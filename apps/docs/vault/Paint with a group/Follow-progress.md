@@ -18,7 +18,7 @@ See how much of a shared template is done, how fast it's moving and when it shou
 
 Where the numbers come from depends on the template:
 
-- **A server template on the world map:** the server counts it from the map [tiles](Glossary#tile) that members' browsers load as they browse and paint. If nobody has looked at part of the template lately, the server hasn't seen that part yet, so it can't count it as finished.
+- **A server template on the world map:** the server counts it from the map tiles that members' browsers load as they browse and paint. A tile is a 1,000 × 1,000 pixel square of the map. If nobody has looked at part of the template lately, the server hasn't seen that part yet, so it can't count it as finished.
 - **A Local template:** your own browser counts what it draws.
 - **A template on an alliance canvas:** your browser counts the copy drawn in the editor.
 

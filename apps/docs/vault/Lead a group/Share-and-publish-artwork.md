@@ -11,7 +11,7 @@ Put a template on your group's server and publish it, so every member sees it on
 2. Place the template in **Local** first, where it belongs on the map. [Your first template](Your-first-template) shows how.
 3. Right-click the template under **Local** and choose **Copy to a server**.
 4. Pick the server and folder, shown as `Server · Folder`, and choose **Copy**. You can also drag the row onto the server or one of its folders.
-5. Read the message that follows. **Kept in Local** lists templates that didn't upload. They're still in Local, so try again.
+5. Wait for **Copied** and the template's name. If a message says the copy failed, the template is still in Local, so try again.
 6. Find the template under the server. Its row is dimmed because it isn't published yet: only administrators see it.
 7. Right-click it and choose **Publish**. Its row turns solid.
 8. Send each member an invite, as [Invite painters](Invite-painters) explains.
@@ -20,7 +20,7 @@ Put a template on your group's server and publish it, so every member sees it on
 
 To publish a whole folder, right-click it and choose **Publish folder**. That publishes every template in it and in its subfolders. If some are already published, it publishes the rest.
 
-You can also make a template straight on the server: right-click the server or a folder and choose **Import template**, **Create from image** or **Capture from canvas**. A template made there starts unpublished too.
+You can also make a template straight on the server: right-click the server or a folder and choose **Import template**, **Create from image** or **Capture from canvas**. A template made there starts unpublished too. After an import, **Kept in Local** lists templates that didn't upload. They stay in Local, so you can copy them later.
 
 To check what members see, open your group's [dashboard](Dashboard) in a private window. It shows only published artwork.
 

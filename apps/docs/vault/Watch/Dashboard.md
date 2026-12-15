@@ -5,72 +5,93 @@ aliases:
   - use-caelestis/dashboard
 ---
 
-<!-- story: As a group member, I want to follow our artwork's progress and timelapse in a browser, so that I can check on it without opening Wplace. -->
-<!-- findings: F-DA1, F-DA2, F-DA4, F-DA5, F-DA6, N52, N53, N54, A19, A20, A21, A22, A23, A24 -->
-
-Browse shared artwork and watch its progress without opening Wplace. Visit your group's dashboard or [the official dashboard](https://caelest.is/frontend/). Opening a saved link on caelestis.mia.cx carries your server, token and view settings to caelest.is/frontend. Anything you already saved on caelest.is takes precedence, and the server and token move only together. Links to the official dashboard from before it moved to /frontend still work. Open `/docs` on any self-hosted dashboard to reach these guides.
+Follow your group's artwork in a browser, without opening Wplace: its progress, its pace, who painted it and a timelapse of the map. Open your group's dashboard, or [the official dashboard](https://caelest.is/frontend/) and [connect it](#connect-the-dashboard) to your server. To watch any part of the Wplace map rather than your group's templates, use the [world timelapse](World-timelapse).
 
 ## Find the artwork
 
-To paint with Caelestis, choose **Install Caelestis** in the dashboard header. It opens [caelest.is](https://caelest.is/), where you can choose your browser’s extension or the userscript.
+The home page lists your server's folders, each with its progress bar, and **Ungrouped templates** for templates outside any folder.
 
-1. Open a folder on the home page. Its page combines published artwork from that folder and its subfolders.
-2. Select a template for its dimensions, position, progress and individual history. **View on wplace** opens its location when a world-map link is available.
-3. Share the page address to link directly to the artwork. Discord previews can include a template timelapse or the server's preview image. Cloudflare servers refresh published templates' share GIFs daily.
+1. Click the arrow beside a folder to show what's in it.
+2. Click a folder's name to open its page. It adds up the published artwork in that folder and its subfolders.
+3. Click a template to open its page, with its size, position, progress and history.
+4. Click **View on wplace** on a template's page to open that spot on the map.
 
-![Folders and template cards on the dashboard home page.](images/dashboard/home.png)
+<!-- capture: The dashboard home page with the current header (Install Caelestis and the theme button), one folder expanded to show template cards, and Ungrouped templates below. Demonstration server. Replaces images/dashboard/home.png. -->
 
-![A template page with its map and progress bar.](images/dashboard/template.png)
+<!-- capture: A template page with its map, progress bar, View on wplace and the timelapse controls. Demonstration server. Replaces images/dashboard/template.png. -->
 
-## Compare a timelapse with the target
+To share a template or folder, copy the page's address. Discord shows a preview with the template's timelapse or the server's image. A server you connected to yourself is remembered only in your browser, so someone else opening a link to the official dashboard won't see your server. Share your group's own dashboard address instead.
 
-1. Open a template or folder. Zoom into the map and adjust **Template overlay** to compare the target with the recorded tiles.
-2. Press play below the map. Choose a playback speed or drag the timeline to a date. Scrubbing the progress chart moves the map to the same point.
-3. Return to the live end to see the latest observation. A frozen template's timeline ends at its freeze point.
+## Watch a timelapse
 
-If a template moves or shrinks, its timelapse still shows tiles from the earlier [backfill](Manage-a-templates-history#backfill-a-template-or-folder). The progress chart covers those imported frames too.
+1. Open a template or folder. Zoom into the map and drag **Template overlay** to compare the target with what's on the map.
+2. Press play below the map. Choose a speed, or under **Whole history in** choose **10 s**, **30 s** or **1 min** to play everything in that time.
+3. Drag the timeline to jump to a date. You can also click the **Progress & pace** graph, or drag the line on it, to move the map to that moment.
+4. Drag the timeline to its end to see the latest map. It shows **live**, or **current** for a finished template. A frozen template's timeline ends where it was frozen.
 
-![Playback speed, timeline and live indicator below the map.](images/dashboard/timelapse.png)
+<!-- capture: The timelapse controls below the map with the speed menu open, showing the speed presets and Whole history in 10 s, 30 s and 1 min. Replaces images/dashboard/timelapse.png. -->
 
 ![A folder timelapse paused on 31 October, with the progress chart's playhead at the same point.](images/dashboard/timelapse-playhead.png)
 
+If a template moved or shrank, its timelapse still shows the map from its earlier [backfill](Manage-a-templates-history#backfill-a-template-or-folder), and the graph covers those frames too.
+
 ## Read progress and pace
 
-**Progress & pace** shows how many pixels match the target and how many have the wrong colour. Combined pace uses the change in matching pixels between observations. It includes work by painters who do not use Caelestis. A change to the target artwork can move the progress line without counting as painting.
+**Progress & pace** shows how many pixels match the target and how many are the wrong colour. Beside its heading is the estimated time to finish.
 
-| Control | What to look for |
+| Control | What it does |
 | --- | --- |
-| **pace** | Choose rolling windows. A short window shows bursts of work. A longer one smooths them out. Choose windows from **30m** to **30d**. The 30-minute line uses the last day's detailed history. |
-| **who** | Select **All users** for combined pace or search for individual painters. Individual lines count reported placements and the painter's Wplace colour. |
-| **range** | Choose how much history to show. Drag the handles below the graph to narrow the dates. Double-click the time window to show everything. |
-| **based on** | Choose the history window for the completion estimate. The default is seven days. |
+| **based on** | The history the finish estimate uses. The default is seven days. |
+| **pace** | Pace lines averaged over windows from **30m** to **30d**. A short window shows bursts of work, and a long one smooths them out. The 30-minute line uses the last day's detailed history. |
+| **who** | **All users** draws the pace of the whole map. Pick painters to add a line for each: the pixels their browser reported, in their Wplace colour. |
+| **range** | How much history to show. Drag the handles below the graph to narrow the dates, or double-click the time window to show everything. |
 
-Hover the graph for counts and rates in pixels per hour. Scroll over a tall hover card to read all its rows. A rolling rate can reach zero between observations. A gap in archive coverage means the server lacks a measurement. Dashed sections use [imported snapshots](Manage-a-templates-history#backfill-a-template-or-folder).
-
-![Progress and pace with its window selectors and timeline.](images/dashboard/pace.png)
+<!-- capture: Progress & pace with two pace windows on, the step-shaped lines and the range handles below. Replaces images/dashboard/pace.png. -->
 
 ![The who selector open, listing All users and each painter with their reported pixels.](images/dashboard/pace-who.png)
 
-![The based on selector open, from last day to all.](images/dashboard/based-on.png)
+Point at the graph for counts and rates in pixels per hour. Scroll inside a tall card to read all its rows.
 
 ![A hover card for an imported snapshot, with its date, source and correct and mismatched counts.](images/dashboard/hover-card.png)
 
-## Find remaining colours and contributions
+How to read the lines:
 
-**Progress by colour** shows how many pixels match each colour. Use **Sort by** to find the largest remaining jobs.
+- **All users** pace counts the change in matching pixels, so it includes people who don't use Caelestis.
+- A change to the target artwork can move the progress line without anyone painting.
+- A rolling rate can drop to zero between measurements.
+- A gap means the server has no measurement for that time.
+- Dashed parts come from [imported snapshots](Manage-a-templates-history#backfill-a-template-or-folder).
 
-![Colour progress with its sort control.](images/dashboard/colour-progress.png)
+## See colours and contributions
 
-**Leaderboard** ranks recorded painter contributions. In **Contributions**, use **who** to view one painter or **All users**. Hover a day to see its activity.
+**Progress by colour** shows how many pixels match in each colour. Use **Sort by** to find the biggest jobs left. On a folder page, it appears once every published template in the folder has been counted.
 
-![The daily contribution heatmap.](images/dashboard/contributions.png)
+<!-- capture: Progress by colour with its Sort by control. Replaces images/dashboard/colour-progress.png. -->
+
+**Leaderboard** ranks up to 100 painters by the pixels their browsers reported.
+
+<!-- capture: The Leaderboard on a demonstration server, with demonstration names. -->
+
+**Contributions** shows a calendar of daily activity. Use **who** to see one painter, or **All users**. Point at a day for its numbers.
+
+<!-- capture: Contributions with the who selector showing All users, the daily calendar below. Replaces images/dashboard/contributions.png. -->
 
 ![Contributions filtered to one painter with the who selector.](images/dashboard/contributions-who.png)
 
 ## Connect the dashboard
 
-A dashboard can use its owner's backend connection. If the footer offers **connect to a server**, enter the **Server URL** and any required **Access token**, then click **Connect**. On a dashboard with a fixed address, **access token** appears when the server requests one.
+Your group's own dashboard usually connects to its server by itself. Use the link at the bottom of the page to connect it yourself or to add a token:
+
+- **connect to a server** opens **Connect to a template server**. Enter the **Server URL**, and an **Access token** if the server needs one, then click **Connect**.
+- **server:** and a name shows which server you're connected to. Click it to switch servers or change your token.
+- **access token** appears instead on a dashboard fixed to one server. Click it to enter your token.
 
 ![Connect to a template server, with an example Server URL, an empty Access token field and Connect.](images/dashboard/connect-server.png)
 
-For a connection error, see [Troubleshooting](Troubleshooting#the-dashboard-says-it-cannot-reach-the-server).
+The server and token stay in this browser only. To stop using a token, for example after connecting with your **Admin** token, open the same dialog, empty **Access token** and click **Connect**.
+
+With an **Admin** token, a **linked accounts** link appears at the bottom too. [Moderate painters](Moderate-painters#find-linked-accounts) explains it.
+
+The button beside **Install Caelestis** at the top switches between light and dark. To paint the artwork you're watching, choose **Install Caelestis**.
+
+If the dashboard can't reach the server, see [Troubleshooting](Troubleshooting#the-dashboard-says-it-cannot-reach-the-server).

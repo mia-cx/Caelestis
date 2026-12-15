@@ -13,7 +13,7 @@ Open **Settings → Privacy and sharing**. All three switches are on by default.
 | --- | --- |
 | **Share where I am** | The area of the map you're looking at and the pixels you've drafted. Other painters on that server see them. |
 | **Report my activity** | Each paint Wplace accepts: the positions and colours, the time, and your Wplace ID and name. |
-| **Share tiles** | The map [tiles](Glossary#tile) your browser loads, as images, with your Wplace ID and name. |
+| **Share tiles** | The map tiles your browser loads, as images, with your Wplace ID and name. |
 
 <!-- capture: Settings → Privacy and sharing on Wplace, showing the three switches with their hints. Crop to the settings page. Replaces images/settings/sharing.png. -->
 
