@@ -1,7 +1,7 @@
 <script lang="ts">
   import { discordComponentEmbed, discordEmbedScript } from '@caelestis/social/discord'
   import Seo from '#lib/Seo.svelte'
-  import { DASHBOARD_PATH, DOCS_PATH, INSTALL_GUIDE, SITE_URL } from '#lib/site.js'
+  import { ARCHIVE_PATH, DASHBOARD_PATH, DOCS_PATH, INSTALL_GUIDE, SITE_URL } from '#lib/site.js'
   import StoreBadges from '#lib/StoreBadges.svelte'
   import { attachDeck } from '#lib/story/deck.js'
   import SlideNav from '#lib/story/SlideNav.svelte'
@@ -127,6 +127,7 @@
   <p class="max-w-[36rem] text-muted">
     Wondering about your Wplace account? <a href="/safe/">Read whether Caelestis is safe to use.</a>
     Using another overlay? <a href="/compare/">See how Wplace overlays compare.</a>
+    Want to rewind Wplace or make a timelapse? <a href={ARCHIVE_PATH}>Open the Wplace archive.</a>
   </p>
   <SlideNav previous={{ href: '#moon', label: 'Back to the start' }} />
 </section>
