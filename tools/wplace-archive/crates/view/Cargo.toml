@@ -6,4 +6,5 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+wpa-codec = { path = "../codec" }
 wpa-pyramid = { path = "../pyramid" }

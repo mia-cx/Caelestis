@@ -12,7 +12,7 @@
 
 pub mod app;
 pub use wpa_view::camera;
-pub mod chain;
+pub use wpa_view::chain;
 pub mod commands;
 pub mod decode;
 pub mod export;

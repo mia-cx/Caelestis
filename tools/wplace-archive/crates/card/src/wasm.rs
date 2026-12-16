@@ -64,15 +64,18 @@ pub extern "C" fn output_len() -> usize {
     OUTPUT.with_borrow(Vec::len)
 }
 
-/// [`Card::new`] from the manifest's bytes: a place when `has_place` is 1; a span from
+/// [`Card::new`] from the manifests' bytes, the older history's (`older_len` 0 for none) and
+/// the archive's: a place when `has_place` is 1; a span from
 /// `start` to `end` at `speed` when `speed` is positive, else the moment `t`, or the newest
 /// when `t` is negative. Null on failure.
 ///
 /// # Safety
-/// `manifest` is `manifest_len` bytes from [`alloc`].
+/// `older` and `manifest` are `older_len` and `manifest_len` bytes from [`alloc`].
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn card_new(
+    older: *const u8,
+    older_len: usize,
     manifest: *const u8,
     manifest_len: usize,
     has_place: u32,
@@ -92,7 +95,9 @@ pub unsafe extern "C" fn card_new(
         Shown::At((t >= 0.0).then_some(t as u64))
     };
     // SAFETY: as the caller promises.
-    match Card::new(unsafe { bytes(manifest, manifest_len) }, place, shown) {
+    let (older, manifest) = unsafe { (bytes(older, older_len), bytes(manifest, manifest_len)) };
+    let manifests: &[&[u8]] = if older.is_empty() { &[manifest] } else { &[older, manifest] };
+    match Card::new(manifests, place, shown) {
         Ok(card) => Box::into_raw(Box::new(card)),
         Err(error) => {
             output(format!("{error:#}").into_bytes());
@@ -111,7 +116,7 @@ pub unsafe extern "C" fn card_t(card: *const Card) -> f64 {
     unsafe { &*card }.t() as f64
 }
 
-/// [`Card::wants`] as the output: `pack, offset, len` triples of little-endian `f64`s.
+/// [`Card::wants`] as the output: `source, pack, offset, len` of each, as little-endian `f64`s.
 ///
 /// # Safety
 /// `card` is from [`card_new`].
@@ -119,7 +124,8 @@ pub unsafe extern "C" fn card_t(card: *const Card) -> f64 {
 pub unsafe extern "C" fn card_wants(card: *const Card) -> i32 {
     // SAFETY: as the caller promises.
     let wants = unsafe { &*card }.wants();
-    finish(Ok(wants.iter().flat_map(|at| [at.pack, at.offset, at.len]).flat_map(|v| (v as f64).to_le_bytes()).collect()))
+    let numbers = wants.iter().flat_map(|w| [w.source as u64, w.at.pack, w.at.offset, w.at.len]);
+    finish(Ok(numbers.flat_map(|v| (v as f64).to_le_bytes()).collect()))
 }
 
 /// [`Card::feed`].
@@ -127,10 +133,10 @@ pub unsafe extern "C" fn card_wants(card: *const Card) -> i32 {
 /// # Safety
 /// `card` is from [`card_new`]; `data` is `len` bytes from [`alloc`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn card_feed(card: *mut Card, pack: f64, offset: f64, data: *const u8, len: usize) -> i32 {
+pub unsafe extern "C" fn card_feed(card: *mut Card, source: u32, pack: f64, offset: f64, data: *const u8, len: usize) -> i32 {
     // SAFETY: as the caller promises.
     let (card, data) = unsafe { (&mut *card, bytes(data, len)) };
-    finish(card.feed(pack as u64, offset as u64, data).map(|()| Vec::new()))
+    finish(card.feed(source as usize, pack as u64, offset as u64, data).map(|()| Vec::new()))
 }
 
 /// [`Card::render`] under a band of `title` and `line` (UTF-8): the WebP file as the output.

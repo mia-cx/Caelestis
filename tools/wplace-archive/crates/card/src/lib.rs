@@ -3,9 +3,13 @@
 //! [`draw`]), at a moment as a lossless WebP still, or over a span of time as a looping
 //! lossless WebP animation, and lays a [`Band`] naming the place and moment over the art.
 //!
+//! Like the player, a card plays a chain of timelapses as one timeline, oldest first
+//! ([`wpa_view::chain`]): the archive's own, and before it the older history built from
+//! someone else's snapshots. Each moment shows the timelapse the chain plays then.
+//!
 //! It does no I/O, so the same code runs natively and in the timelapse's Worker (`wasm`): the
-//! caller reads the destination's `manifest.json`, then fetches the byte ranges
-//! [`Card::wants`] names from its packs and hands them to [`Card::feed`], round after round
+//! caller reads each destination's `manifest.json`, then fetches the byte ranges
+//! [`Card::wants`] names from their packs and hands them to [`Card::feed`], round after round
 //! (the chunks, then the segments they name), until it wants nothing more; then
 //! [`Card::render`] encodes the image.
 //!
@@ -27,11 +31,12 @@ use std::ops::Range;
 use anyhow::{Context, ensure};
 use serde::Deserialize;
 use wpa_codec::Decoder;
-use wpa_codec::manifest::{PageIndex, TileBounds};
+use wpa_codec::manifest::{Manifest, PageIndex};
 use wpa_codec::pack::{Chunk, ChunkId, Location, decode_chunk};
 use wpa_pyramid::{PAGE_SAMPLES, PageId, TILE, sample_bytes};
 use wpa_view::Place;
 use wpa_view::camera::Camera;
+use wpa_view::chain;
 use wpa_view::frame::Frame;
 
 pub use band::Band;
@@ -64,13 +69,16 @@ pub enum Shown {
     Span { start: u64, end: u64, speed: f64 },
 }
 
-/// What a card reads of the manifest.
+/// Bytes a card wants: `at` in the packs of the chain's timelapse number `source`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Want {
+    pub source: usize,
+    pub at: Location,
+}
+
+/// Where a destination's index chunks are, from its manifest.
 #[derive(Deserialize)]
-struct Manifest {
-    palette: Vec<[u8; 4]>,
-    start_ms: u64,
-    end_ms: u64,
-    tiles: TileBounds,
+struct Chunks {
     chunks: BTreeMap<String, Location>,
 }
 
@@ -81,7 +89,7 @@ enum Segment {
     Bytes(Vec<u8>),
 }
 
-/// One page the frame draws.
+/// One page the frame draws, of one timelapse.
 enum Page {
     /// Waiting for its index chunk.
     Chunk(Location),
@@ -93,33 +101,43 @@ enum Page {
 
 /// One preview image under way.
 pub struct Card {
-    palette: Vec<[u8; 4]>,
+    /// The chain, oldest first.
+    manifests: Vec<Manifest>,
     frame: Frame,
     /// Each frame's moment, and how long each lasts in milliseconds (an animation's).
     times: Vec<u64>,
     frame_ms: f64,
-    pages: BTreeMap<PageId, Page>,
+    /// The pages each timelapse needs, by its place in the chain.
+    pages: BTreeMap<(usize, PageId), Page>,
 }
 
 impl Card {
-    /// A card of `place` when `shown`, from the destination's `manifest.json`: without a place,
-    /// the timelapse's tiles fitted, as the player opens. As in the player, the view keeps
-    /// within the canvas and times within the timelapse; a span that keeps nothing of itself
-    /// there is a still of where it lands.
-    pub fn new(manifest: &[u8], place: Option<Place>, shown: Shown) -> anyhow::Result<Self> {
-        let manifest: Manifest = serde_json::from_slice(manifest).context("reading the manifest")?;
+    /// A card of `place` when `shown`, from the `manifest.json` of each timelapse of the chain,
+    /// oldest first: without a place, the chain's tiles fitted, as the player opens. As in the
+    /// player, the view keeps within the canvas and times within the chain; a span that keeps
+    /// nothing of itself there is a still of where it lands.
+    pub fn new(manifests: &[&[u8]], place: Option<Place>, shown: Shown) -> anyhow::Result<Self> {
+        ensure!(!manifests.is_empty(), "a card plays at least one timelapse");
+        let mut chunks = Vec::new();
+        let mut parsed = Vec::new();
+        for bytes in manifests {
+            parsed.push(serde_json::from_slice::<Manifest>(bytes).context("reading a manifest")?);
+            chunks.push(serde_json::from_slice::<Chunks>(bytes).context("reading a manifest's chunks")?.chunks);
+        }
+        let chain: Vec<&Manifest> = parsed.iter().collect();
         let size = SIZE.map(f64::from);
         let camera = match place {
             Some(place) => place.camera(1.0).clamped(size),
             // The player's `fit_tiles`.
             None => {
                 let edge = |tile: u16| f64::from(u32::from(tile) * TILE);
-                let tiles = manifest.tiles;
+                let tiles = chain::tiles(&chain);
                 Camera::fit([edge(tiles.x[0]), edge(tiles.y[0])], [edge(tiles.x[1] + 1), edge(tiles.y[1] + 1)], size)
             }
         };
         let frame = Frame::new(&camera, size);
-        let clamp = |t: u64| t.clamp(manifest.start_ms, manifest.end_ms);
+        let [first, last] = chain::bounds(&chain);
+        let clamp = |t: u64| t.clamp(first, last);
         let (times, frame_ms) = match shown {
             Shown::Span { start, end, speed } if clamp(start) < clamp(end) && speed > 0.0 => {
                 let (start, end) = (clamp(start), clamp(end));
@@ -130,16 +148,19 @@ impl Card {
                 (times, playback_ms / (frames - 1) as f64)
             }
             Shown::Span { start, .. } => (vec![clamp(start)], 0.0),
-            Shown::At(t) => (vec![clamp(t.unwrap_or(manifest.end_ms))], 0.0),
+            Shown::At(t) => (vec![clamp(t.unwrap_or(last))], 0.0),
         };
+        let playing: BTreeSet<usize> = times.iter().map(|&t| chain::playing(&chain, t)).collect();
         let mut pages = BTreeMap::new();
-        for page in frame.grids.iter().flat_map(|grid| grid.pages()) {
-            pages.entry(page).or_insert_with(|| match manifest.chunks.get(&ChunkId::of(page).key()) {
-                Some(&at) => Page::Chunk(at),
-                None => Page::Empty,
-            });
+        for source in playing {
+            for page in frame.grids.iter().flat_map(|grid| grid.pages()) {
+                pages.entry((source, page)).or_insert_with(|| match chunks[source].get(&ChunkId::of(page).key()) {
+                    Some(&at) => Page::Chunk(at),
+                    None => Page::Empty,
+                });
+            }
         }
-        Ok(Self { palette: manifest.palette, frame, times, frame_ms, pages })
+        Ok(Self { manifests: parsed, frame, times, frame_ms, pages })
     }
 
     /// The first frame's moment, Unix milliseconds: a still's only one.
@@ -152,45 +173,54 @@ impl Card {
         self.times.len()
     }
 
-    /// The byte ranges of packs to fetch next, each in one request; none once every page is
-    /// in.
-    pub fn wants(&self) -> Vec<Location> {
-        let wanted: BTreeSet<(u64, u64, u64)> = self
+    fn chain(&self) -> Vec<&Manifest> {
+        self.manifests.iter().collect()
+    }
+
+    /// The byte ranges to fetch next, each in one request; none once every page is in.
+    pub fn wants(&self) -> Vec<Want> {
+        let wanted: BTreeSet<(usize, u64, u64, u64)> = self
             .pages
-            .values()
-            .flat_map(|page| match page {
-                Page::Chunk(at) => vec![*at],
-                Page::History(_, segments) => segments
-                    .values()
-                    .flat_map(|segment| match segment {
-                        Segment::Parts(parts) => parts.iter().filter(|(_, got)| got.is_none()).map(|(at, _)| *at).collect(),
-                        Segment::Bytes(_) => Vec::new(),
-                    })
-                    .collect(),
-                Page::Empty => Vec::new(),
+            .iter()
+            .flat_map(|(&(source, _), page)| {
+                let ats = match page {
+                    Page::Chunk(at) => vec![*at],
+                    Page::History(_, segments) => segments
+                        .values()
+                        .flat_map(|segment| match segment {
+                            Segment::Parts(parts) => parts.iter().filter(|(_, got)| got.is_none()).map(|(at, _)| *at).collect(),
+                            Segment::Bytes(_) => Vec::new(),
+                        })
+                        .collect(),
+                    Page::Empty => Vec::new(),
+                };
+                ats.into_iter().map(move |at| (source, at.pack, at.offset, at.len))
             })
-            .map(|at| (at.pack, at.offset, at.len))
             .collect();
-        let mut runs: Vec<Location> = Vec::new();
-        for (pack, offset, len) in wanted {
+        let mut runs: Vec<Want> = Vec::new();
+        for (source, pack, offset, len) in wanted {
             match runs.last_mut() {
-                Some(run) if run.pack == pack && offset <= run.offset + run.len + GAP => {
-                    run.len = run.len.max(offset + len - run.offset);
+                Some(run) if run.source == source && run.at.pack == pack && offset <= run.at.offset + run.at.len + GAP => {
+                    run.at.len = run.at.len.max(offset + len - run.at.offset);
                 }
-                _ => runs.push(Location { pack, offset, len }),
+                _ => runs.push(Want { source, at: Location { pack, offset, len } }),
             }
         }
         runs
     }
 
-    /// Take the bytes of pack `pack` from `offset`: every wanted range they hold.
-    pub fn feed(&mut self, pack: u64, offset: u64, bytes: &[u8]) -> anyhow::Result<()> {
+    /// Take the bytes of pack `pack` of timelapse `source` from `offset`: every wanted range
+    /// they hold.
+    pub fn feed(&mut self, source: usize, pack: u64, offset: u64, bytes: &[u8]) -> anyhow::Result<()> {
         let within = |at: &Location| {
             let from = at.offset.checked_sub(offset)? as usize;
             (at.pack == pack && from + at.len as usize <= bytes.len()).then(|| &bytes[from..from + at.len as usize])
         };
+        let chain = self.chain();
+        // The moments each timelapse plays.
+        let times: Vec<u64> = self.times.iter().copied().filter(|&t| chain::playing(&chain, t) == source).collect();
         let mut chunks = BTreeMap::new();
-        for (id, page) in &mut self.pages {
+        for (&(_, id), page) in self.pages.range_mut((source, PageId::new(0, 0, 0))..).take_while(|((s, _), _)| *s == source) {
             match page {
                 Page::Chunk(at) => {
                     let Some(chunk_bytes) = within(at) else { continue };
@@ -198,7 +228,7 @@ impl Card {
                         let chunk: Chunk = decode_chunk(chunk_bytes).with_context(|| format!("reading the chunk of {id:?}"))?;
                         chunks.insert(*at, chunk);
                     }
-                    *page = history(&chunks[at], *id, &self.times);
+                    *page = history(&chunks[at], id, &times);
                 }
                 Page::History(_, segments) => {
                     for segment in segments.values_mut() {
@@ -222,12 +252,12 @@ impl Card {
     /// than [`MAX_BYTES`] (a still of the span's end). Every page must be in.
     pub fn render(&self, band: Option<&Band>) -> anyhow::Result<Vec<u8>> {
         ensure!(self.wants().is_empty(), "the card's pages aren't all in");
-        let look = Look::new(&self.palette, BACKGROUND);
+        let looks: Vec<Look> = self.manifests.iter().map(|m| Look::new(&m.palette, BACKGROUND)).collect();
         let pixels = (SIZE[0] * SIZE[1] * 3) as usize;
         let (mut art, mut shown) = (vec![0; pixels], vec![0; pixels]);
-        let mut decoders = Decoders::new();
-        self.advance(&mut decoders, self.times[0])?;
-        self.compose(&look, &decoders, None, &mut art, &mut shown, band);
+        let mut playing = Playing::default();
+        self.advance(&mut playing, self.times[0])?;
+        self.compose(&looks, &playing, None, &mut art, &mut shown, band);
         let frames = self.times.len();
         if frames == 1 {
             return webp::still(&shown, SIZE);
@@ -240,9 +270,9 @@ impl Card {
         let mut previous = shown.clone();
         let (mut written_ms, mut first_bytes, mut written) = (0, None, 0usize);
         for (k, &t) in self.times.iter().enumerate().skip(1) {
-            let runs = self.advance(&mut decoders, t)?;
+            let runs = self.advance(&mut playing, t)?;
             let until = (k + 1) as f64 * self.frame_ms;
-            let painted = self.compose(&look, &decoders, Some(&runs), &mut art, &mut shown, band);
+            let painted = self.compose(&looks, &playing, runs.as_deref(), &mut art, &mut shown, band);
             let Some(rect) = painted.then(|| changed(&previous, &shown)).flatten() else {
                 pending.1 = until;
                 continue;
@@ -256,7 +286,7 @@ impl Card {
             let first = *first_bytes.get_or_insert(animation.len());
             let projected = first + (animation.len() - first) * (frames - 1) / k;
             if animation.len() > MAX_BYTES || (k >= frames / 8 && projected > MAX_BYTES) {
-                return self.end_still(&look, &mut decoders, &mut art, &mut shown, band);
+                return self.end_still(&looks, &mut playing, &mut art, &mut shown, band);
             }
             pending = (rect, until);
             previous.clone_from(&shown);
@@ -267,19 +297,27 @@ impl Card {
         }
         animation.push(&previous, pending.0, (frames as f64 * self.frame_ms).round() as u32 - written_ms)?;
         if animation.len() > MAX_BYTES {
-            return self.end_still(&look, &mut decoders, &mut art, &mut shown, band);
+            return self.end_still(&looks, &mut playing, &mut art, &mut shown, band);
         }
         Ok(animation.finish())
     }
 
-    /// Move every page to `t`: a segment's decoder seeks within it, and a page entering a new
-    /// segment decodes it. Returns the sample runs that changed in each page.
-    fn advance(&self, decoders: &mut Decoders, t: u64) -> anyhow::Result<Vec<(PageId, Range<u32>)>> {
+    /// Move every page to `t`, in the timelapse the chain plays then: a segment's decoder seeks
+    /// within it, and a page entering a new segment decodes it. Returns the sample runs that
+    /// changed in each page, or `None` when the chain moved on to another timelapse, which
+    /// changes everything.
+    fn advance(&self, playing: &mut Playing, t: u64) -> anyhow::Result<Option<Runs>> {
+        let source = chain::playing(&self.chain(), t);
+        let switched = playing.source != Some(source);
+        if switched {
+            *playing = Playing { source: Some(source), decoders: BTreeMap::new() };
+        }
+        let palette = &self.manifests[source].palette;
         let mut runs = Vec::new();
-        for (&id, page) in &self.pages {
+        for (&(_, id), page) in self.pages.range((source, PageId::new(0, 0, 0))..).take_while(|((s, _), _)| *s == source) {
             let Page::History(index, segments) = page else { continue };
             let n = index.segment_at(t).unwrap_or(0);
-            match decoders.get_mut(&id) {
+            match playing.decoders.get_mut(&id) {
                 Some((current, decoder)) if *current == n => {
                     let bytes = sample_bytes(id.level) as u32;
                     runs.extend(decoder.seek(t).into_iter().map(|r| (id, r.start / bytes..r.end / bytes)));
@@ -288,28 +326,29 @@ impl Card {
                     let Some(Segment::Bytes(segment)) = segments.get(&n) else {
                         unreachable!("every frame's segment is in")
                     };
-                    let mut decoder = Decoder::new(segment, &self.palette).with_context(|| format!("decoding {id:?}"))?;
+                    let mut decoder = Decoder::new(segment, palette).with_context(|| format!("decoding {id:?}"))?;
                     decoder.seek(t);
-                    decoders.insert(id, (n, decoder));
+                    playing.decoders.insert(id, (n, decoder));
                     runs.push((id, 0..PAGE_SAMPLES as u32));
                 }
             }
         }
-        Ok(runs)
+        Ok((!switched).then_some(runs))
     }
 
     /// Repaint into `art` the pixels that read samples in `runs` (all of them for `None`), and
     /// lay `band` over a copy in `shown`. Returns whether anything was repainted.
     fn compose(
         &self,
-        look: &Look,
-        decoders: &Decoders,
+        looks: &[Look],
+        playing: &Playing,
         runs: Option<&[(PageId, Range<u32>)]>,
         art: &mut [u8],
         shown: &mut [u8],
         band: Option<&Band>,
     ) -> bool {
-        let frame_art = Art::new(look, &self.frame, |id| decoders.get(&id).map(|(_, decoder)| decoder.state()));
+        let look = &looks[playing.source.unwrap_or(0)];
+        let frame_art = Art::new(look, &self.frame, |id| playing.decoders.get(&id).map(|(_, decoder)| decoder.state()));
         let mut blocks = Blocks::new(SIZE, runs.is_none());
         for (id, samples) in runs.unwrap_or_default() {
             frame_art.touch(*id, samples.clone(), &mut blocks);
@@ -326,15 +365,23 @@ impl Card {
     }
 
     /// A still of the span's last moment.
-    fn end_still(&self, look: &Look, decoders: &mut Decoders, art: &mut [u8], shown: &mut [u8], band: Option<&Band>) -> anyhow::Result<Vec<u8>> {
-        self.advance(decoders, self.times[self.times.len() - 1])?;
-        self.compose(look, decoders, None, art, shown, band);
+    fn end_still(&self, looks: &[Look], playing: &mut Playing, art: &mut [u8], shown: &mut [u8], band: Option<&Band>) -> anyhow::Result<Vec<u8>> {
+        self.advance(playing, self.times[self.times.len() - 1])?;
+        self.compose(looks, playing, None, art, shown, band);
         webp::still(shown, SIZE)
     }
 }
 
-/// Each page's decoder, and the number of the segment it plays.
-type Decoders = BTreeMap<PageId, (usize, Decoder)>;
+/// Runs of samples that changed, by page.
+type Runs = Vec<(PageId, Range<u32>)>;
+
+/// The timelapse of the chain playing, and each of its pages' decoder with the number of the
+/// segment it plays.
+#[derive(Default)]
+struct Playing {
+    source: Option<usize>,
+    decoders: BTreeMap<PageId, (usize, Decoder)>,
+}
 
 /// The rectangle `[x, y, width, height]` where `b` differs from `a` (RGB rows of a [`SIZE`]
 /// image), its corner moved to even coordinates as an animation's frames need; `None` where
@@ -366,12 +413,10 @@ fn history(chunk: &Chunk, page: PageId, times: &[u64]) -> Page {
     if segments.is_empty() { Page::Empty } else { Page::History(index, segments) }
 }
 
-/// The card shown when a view can't be drawn: the throbber's mark on the background, under
-/// `band`, as a lossless WebP still.
+/// The card shown when a view can't be drawn: the throbber's mark and `band` centred on the
+/// background, as a lossless WebP still.
 pub fn fallback(band: &Band) -> anyhow::Result<Vec<u8>> {
     let mut rgb = BACKGROUND.repeat((SIZE[0] * SIZE[1]) as usize);
-    let mut canvas = Canvas { rgb: &mut rgb, size: SIZE };
-    canvas.centred_mark(12);
-    canvas.band(band);
+    Canvas { rgb: &mut rgb, size: SIZE }.emblem(band);
     webp::still(&rgb, SIZE)
 }

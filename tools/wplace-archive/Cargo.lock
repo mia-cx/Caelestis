@@ -5594,6 +5594,7 @@ dependencies = [
 name = "wpa-view"
 version = "0.0.0"
 dependencies = [
+ "wpa-codec",
  "wpa-pyramid",
 ]
 

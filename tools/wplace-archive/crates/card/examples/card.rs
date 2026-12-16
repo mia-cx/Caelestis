@@ -2,7 +2,8 @@
 //!
 //!   cargo run --release -p wpa-card --example card -- out.webp [LAT LNG ZOOM [T | START END SPEED]]
 //!
-//! from `https://cdn.caelest.is` (or `$CDN`); times are Unix milliseconds, and `SPEED` archive
+//! from `https://cdn.caelest.is` (or `$CDN`), and its older history at `eralyon/` for moments
+//! before it starts, as the Worker reads them. Times are Unix milliseconds, and `SPEED` archive
 //! milliseconds a second. Without a place it fits the whole timelapse. `BAND=0` draws the art
 //! alone.
 
@@ -33,23 +34,37 @@ fn main() -> anyhow::Result<()> {
 
     let (mut cpu, mut fetching, mut requests, mut bytes) = (Duration::ZERO, Duration::ZERO, 1, 0);
     let started = Instant::now();
-    let manifest = get(&format!("{base}/manifest.json"), None)?;
+    let live = get(&format!("{base}/manifest.json"), None)?;
+    let live_start = serde_json::from_slice::<serde_json::Value>(&live)?["start_ms"].as_u64().unwrap_or(0);
+    let earliest = match shown {
+        Shown::At(t) => t,
+        Shown::Span { start, .. } => Some(start),
+    };
+    let mut bases = vec![base.clone()];
+    let mut manifests = vec![live];
+    if earliest.is_some_and(|t| t < live_start) {
+        bases.insert(0, format!("{base}/eralyon"));
+        manifests.insert(0, get(&format!("{base}/eralyon/manifest.json"), None)?);
+        requests += 1;
+    }
     fetching += started.elapsed();
     let clock = Instant::now();
-    let mut card = Card::new(&manifest, place, shown)?;
+    let manifests: Vec<&[u8]> = manifests.iter().map(Vec::as_slice).collect();
+    let mut card = Card::new(&manifests, place, shown)?;
     cpu += clock.elapsed();
     loop {
         let wants = card.wants();
         if wants.is_empty() {
             break;
         }
-        for at in wants {
+        for want in wants {
+            let (base, at) = (&bases[want.source], want.at);
             let clock = Instant::now();
             let data = get(&format!("{base}/packs/{}.pack", at.pack), Some((at.offset, at.len)))?;
             fetching += clock.elapsed();
             (requests, bytes) = (requests + 1, bytes + data.len());
             let clock = Instant::now();
-            card.feed(at.pack, at.offset, &data)?;
+            card.feed(want.source, at.pack, at.offset, &data)?;
             cpu += clock.elapsed();
         }
     }

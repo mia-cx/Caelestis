@@ -167,10 +167,19 @@ impl Canvas<'_> {
         self.text(&line, [text_left, top + title_h + LEADING], LINE_SCALE, MUTED);
     }
 
-    /// The throbber's ring centred, `unit` image pixels a mark unit.
-    pub fn centred_mark(&mut self, unit: u32) {
+    /// `band` centred on its own: the throbber's ring, the title under it, then the line.
+    pub fn emblem(&mut self, band: &Band) {
+        let unit = 8;
         let side = (3 * MARK_CELL + 2 * MARK_GAP) * unit;
-        self.mark([(self.size[0] - side) / 2, (self.size[1] - side) / 2], unit);
+        let [title_h, line_h] = [TITLE_SCALES[0], LINE_SCALE].map(|s| CELL[1] * s);
+        let height = side + 2 * GUTTER + title_h + LEADING + line_h;
+        let top = (self.size[1] - height) / 2;
+        let width = self.size[0];
+        let centred = |chars: usize, scale: u32| (width - chars as u32 * CELL[0] * scale) / 2;
+        self.mark([(self.size[0] - side) / 2, top], unit);
+        let title_top = top + side + 2 * GUTTER;
+        self.text(band.title, [centred(band.title.chars().count(), TITLE_SCALES[0]), title_top], TITLE_SCALES[0], TEXT);
+        self.text(band.line, [centred(band.line.chars().count(), LINE_SCALE), title_top + title_h + LEADING], LINE_SCALE, MUTED);
     }
 }
 
