@@ -1,23 +1,36 @@
 const MINUTE_MS = 60_000
 const HOUR_MINUTES = 60
 const DAY_MINUTES = 24 * HOUR_MINUTES
+/** An average year, leap days included, so a month is exactly a twelfth of it. */
+const YEAR_MINUTES = 365.25 * DAY_MINUTES
+const MONTH_MINUTES = YEAR_MINUTES / 12
+
+const UNITS = [
+  ['year', YEAR_MINUTES],
+  ['month', MONTH_MINUTES],
+  ['day', DAY_MINUTES],
+  ['hour', HOUR_MINUTES],
+  ['minute', 1],
+] as const
 
 const count = (value: number, unit: string): string =>
   `${value.toLocaleString('en')} ${unit}${value === 1 ? '' : 's'}`
 
-/** A duration to the minute, in its two largest units: "3 days 4 hours", "12 minutes". */
+/**
+ * A duration in years, months, days and hours, rounded up: "1 year 2 months 3 days 4 hours".
+ * Under a day it keeps the minutes ("5 hours 12 minutes"); past it they are noise.
+ */
 export const duration = (ms: number): string => {
   if (!Number.isFinite(ms)) return 'Never'
   const minutes = Math.ceil(ms / MINUTE_MS)
-  if (minutes < HOUR_MINUTES) return count(minutes, 'minute')
-  const hours = Math.floor(minutes / HOUR_MINUTES)
-  if (minutes < DAY_MINUTES) {
-    const rest = minutes % HOUR_MINUTES
-    return rest === 0 ? count(hours, 'hour') : `${count(hours, 'hour')} ${count(rest, 'minute')}`
+  let rest = minutes < DAY_MINUTES ? minutes : Math.ceil(minutes / HOUR_MINUTES) * HOUR_MINUTES
+  const parts: string[] = []
+  for (const [unit, size] of UNITS) {
+    const value = Math.floor(rest / size)
+    if (value > 0) parts.push(count(value, unit))
+    rest -= value * size
   }
-  const rest = hours % 24
-  const days = count(Math.floor(minutes / DAY_MINUTES), 'day')
-  return rest === 0 ? days : `${days} ${count(rest, 'hour')}`
+  return parts.length === 0 ? count(0, 'minute') : parts.join(' ')
 }
 
 /** A whole number with thousands separators. */
