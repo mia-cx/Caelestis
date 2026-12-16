@@ -17,23 +17,31 @@ const count = (value: number, unit: string): string =>
   `${value.toLocaleString('en')} ${unit}${value === 1 ? '' : 's'}`
 
 /**
- * A duration in years, months, days and hours: "1 year 2 months 3 days 4 hours". Under a day it
- * rounds up to the minute ("5 hours 12 minutes"). Past a day minutes are noise, so it rounds up to
- * the hour and stops there; an average month is 730.5 hours, so an odd number of months reads a
- * half hour short.
+ * A duration in years, months, days and hours, rounded up: "1 year 2 months 3 days 4 hours".
+ * Under a day it keeps the minutes ("5 hours 12 minutes"); past it they are noise, so it stops at
+ * hours.
  */
 export const duration = (ms: number): string => {
   if (!Number.isFinite(ms)) return 'Never'
   const minutes = Math.ceil(ms / MINUTE_MS)
-  const long = minutes >= DAY_MINUTES
-  let rest = long ? Math.ceil(minutes / HOUR_MINUTES) * HOUR_MINUTES : minutes
-  const parts: string[] = []
-  for (const [unit, size] of UNITS) {
-    if (long && unit === 'minute') break
+  const units = minutes < DAY_MINUTES ? UNITS : UNITS.slice(0, -1)
+  let rest = minutes
+  // Every unit but the last takes what fits whole; the last rounds up what remains, which is a
+  // fraction of an hour after an odd number of 730.5-hour months.
+  const values = units.map(([, size], index) => {
     const value = Math.floor(rest / size)
-    if (value > 0) parts.push(count(value, unit))
     rest -= value * size
+    return index === units.length - 1 ? value + (rest > 0 ? 1 : 0) : value
+  })
+  // Rounding up can fill the day: 24 hours carry into it.
+  if (units !== UNITS && values[3] === DAY_MINUTES / HOUR_MINUTES) {
+    values[3] = 0
+    values[2] = (values[2] ?? 0) + 1
   }
+  const parts = units.flatMap(([unit], index) => {
+    const value = values[index] ?? 0
+    return value > 0 ? [count(value, unit)] : []
+  })
   return parts.length === 0 ? count(0, 'minute') : parts.join(' ')
 }
 

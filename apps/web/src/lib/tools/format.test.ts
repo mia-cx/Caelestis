@@ -16,8 +16,10 @@ describe('duration', () => {
     [2 * YEAR + 5 * HOUR, '2 years 5 hours'],
     // Past a day, a stray minute rounds up to the next hour.
     [DAY + MINUTE, '1 day 1 hour'],
-    // A month is 730.5 hours; its half hour never shows as minutes.
-    [31 * DAY, '1 month 13 hours'],
+    // A month is 730.5 hours: its half hour rounds up to an hour, never shows as minutes.
+    [31 * DAY, '1 month 14 hours'],
+    // Rounding up a half hour that fills the day carries into it.
+    [MONTH + 23.5 * HOUR, '1 month 1 day'],
     [Number.POSITIVE_INFINITY, 'Never'],
   ])('%d ms reads as %s', (ms, text) => {
     expect(duration(ms)).toBe(text)
