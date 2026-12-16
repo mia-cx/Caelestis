@@ -2,9 +2,10 @@
  * What a link to the app unfurls as in chat apps and social sites: its title naming the place,
  * its description saying when, and its image (a card the Worker draws at `/card.webp`,
  * src/routes/card.webp/+server.ts), the art alone. A link to a moment gets a still; a link to a
- * span of time, an animation looping it. A bare link to the app introduces it.
+ * span of time, an animation looping it. A bare link uses the fixed image at /social.png.
  */
 
+import { discordComponentEmbed, discordEmbedScript } from '@caelestis/social/discord'
 import { CANVAS_PIXELS, cssPerPixel, type Place, placeQuery, toCanvas } from '../geo.ts'
 import { formatTime, type Permalink, type Span, formatSpan as spanQuery } from '../permalink.ts'
 import { COUNTRIES, TOWNS } from './towns.ts'
@@ -13,11 +14,15 @@ import { COUNTRIES, TOWNS } from './towns.ts'
 export const CARD_SIZE = [1200, 630] as const
 /** Whose site it is, above every preview's title. */
 const SITE = 'Caelestis'
-/** The app's name, as its page title: a bare link's title. */
-const APP = 'Wplace timelapse'
-/** The page's description (app.html): a bare link's. */
-const DESCRIPTION =
-  'Replay the Wplace canvas up to a few minutes ago. Fly anywhere, scrub back through time, and share a link or a clip.'
+/** The app's title and description (app.html) with the static Kyoto share card. */
+const APP: Preview = {
+  title: 'Wplace timelapse',
+  description:
+    'Replay the Wplace canvas up to a few minutes ago. Fly anywhere, scrub back through time, and share a link or a clip.',
+  image: '/social.png',
+  imageAlt:
+    'Caelestis — Rewind your corner of Wplace. A pixel moon over a blurred Kyoto. archive.caelest.is',
+}
 /** Bumped when cards change look, so the Worker's cache stops answering with old ones. */
 const CARD_VERSION = 3
 const SECOND_MS = 1_000
@@ -39,7 +44,7 @@ export type CardView = { place?: Place } & ({ t: number } | { span: Span })
 export type Preview = {
   title: string
   description: string
-  /** The card's path and query. */
+  /** The image path, including the query for a rendered card. */
   image: string
   imageAlt: string
 }
@@ -147,6 +152,11 @@ export function viewName(place: Place): string {
   return `${degrees(place.lat, 'N', 'S')}, ${degrees(place.lng, 'E', 'W')}`
 }
 
+/** Only links to a place, moment or span need a card drawn from the archive. */
+export function hasView(link: Permalink): boolean {
+  return !!link.place || link.t !== undefined || !!link.span
+}
+
 /**
  * The preview of `link`, from an archive whose newest moment is `endMs`, or unknown when its
  * manifest couldn't be read: then the image's link is the link's own, and the card route
@@ -154,13 +164,13 @@ export function viewName(place: Place): string {
  * gets the app's name and description.
  */
 export function preview(link: Permalink, endMs: number | undefined): Preview {
+  if (!hasView(link)) return APP
   const view = endMs === undefined ? linkView(link) : resolve(link, endMs).view
   const name = link.place && viewName(link.place)
   const shown = name ? `The Wplace canvas around ${name}` : 'The whole Wplace canvas'
-  const bare = !link.place && !linkView(link)
   return {
-    title: bare ? APP : (name ?? 'The whole canvas'),
-    description: bare ? DESCRIPTION : view ? `Wplace ${when(view)}.` : 'Wplace as it is now.',
+    title: name ?? 'The whole canvas',
+    description: view ? `Wplace ${when(view)}.` : 'Wplace as it is now.',
     image: view ? cardPath(view) : `/card.webp?${link.place ? placeQuery(link.place) : ''}`,
     imageAlt: view ? `${shown} ${when(view)}` : shown,
   }
@@ -183,7 +193,7 @@ export function metaTags(preview: Preview, url: URL): string {
     ['property', 'og:title', preview.title],
     ['property', 'og:description', preview.description],
     ['property', 'og:image', image],
-    ['property', 'og:image:type', 'image/webp'],
+    ['property', 'og:image:type', preview.image.endsWith('.png') ? 'image/png' : 'image/webp'],
     ['property', 'og:image:width', String(CARD_SIZE[0])],
     ['property', 'og:image:height', String(CARD_SIZE[1])],
     ['property', 'og:image:alt', preview.imageAlt],
@@ -193,9 +203,12 @@ export function metaTags(preview: Preview, url: URL): string {
     ['name', 'twitter:image', image],
     ['name', 'twitter:image:alt', preview.imageAlt],
   ]
-  return tags
-    .map(([key, name, content]) => `<meta ${key}="${name}" content="${attribute(content)}" />`)
-    .join('\n    ')
+  const html = tags.map(
+    ([key, name, content]) => `<meta ${key}="${name}" content="${attribute(content)}" />`,
+  )
+  const embed = discordComponentEmbed({ ...preview, image, url: url.href }, 'Open the archive')
+  html.push(discordEmbedScript(embed))
+  return html.join('\n    ')
 }
 
 /** The first moment `view` shows. */

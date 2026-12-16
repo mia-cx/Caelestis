@@ -8,7 +8,8 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    }
+    },
+    "./discord": "./src/discord-embed.ts"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

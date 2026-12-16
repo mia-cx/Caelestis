@@ -2,8 +2,7 @@
  * Discord component embeds: a link preview layout Discord reads from
  * `script#discord:component-embed`, alongside the Open Graph tags it falls back to.
  *
- * The format is a draft (discord/discord-api-docs#8606), so everything here stays inside its
- * documented subset and limits. A payload that cannot fit is omitted, which leaves Open Graph.
+ * https://docs.discord.com/developers/link-previews/component-embeds
  */
 
 /** Discord drops a payload larger than this, counted in UTF-8 bytes after escaping. */
@@ -20,6 +19,7 @@ const ACCENT_COLOR = 0x4093e4
 const MAX_TITLE_LENGTH = 100
 const MAX_DESCRIPTION_LENGTH = 300
 const MAX_MEDIA_DESCRIPTION_LENGTH = 100
+const MAX_URL_LENGTH = 2048
 
 interface EmbedSource {
   title: string
@@ -46,8 +46,10 @@ const plain = (text: string, max: number) =>
  */
 export const discordComponentEmbed = (
   metadata: EmbedSource,
+  label: string,
   discordInviteUrl?: string,
 ): string | null => {
+  if (metadata.url.length > MAX_URL_LENGTH || metadata.image.length > MAX_URL_LENGTH) return null
   const invite =
     discordInviteUrl === undefined
       ? []
@@ -72,10 +74,7 @@ export const discordComponentEmbed = (
         },
         {
           type: ACTION_ROW,
-          components: [
-            { type: BUTTON, style: LINK_STYLE, url: metadata.url, label: 'Open in Caelestis' },
-            ...invite,
-          ],
+          components: [{ type: BUTTON, style: LINK_STYLE, url: metadata.url, label }, ...invite],
         },
       ],
     },
@@ -83,3 +82,9 @@ export const discordComponentEmbed = (
   const json = JSON.stringify(embed).replaceAll('<', '\\u003c')
   return new TextEncoder().encode(json).length <= COMPONENT_EMBED_MAX_BYTES ? json : null
 }
+
+/** Place the escaped JSON from discordComponentEmbed in the server-rendered head. */
+export const discordEmbedScript = (json: string | null) =>
+  json === null
+    ? ''
+    : `<script id="discord:component-embed" type="application/vnd.discord.component-embed+json">${json}</script>`
