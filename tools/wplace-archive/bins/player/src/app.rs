@@ -54,6 +54,10 @@ const FULL_TIME: f32 = 180.0;
 /// runs; a large frame's encoding can run past it.
 const EXPORT_BUDGET: std::time::Duration = std::time::Duration::from_millis(25);
 
+/// Seconds of viewing one frame moves playback on at most: the first frame after the browser
+/// stopped drawing (a hidden tab, an embed scrolled away) carries on where playback was.
+const MAX_STEP: f64 = 0.25;
+
 /// The embedded view the page's basemap shows in.
 fn basemap_id() -> Id {
     Id::unique("basemap")
@@ -581,7 +585,7 @@ impl eframe::App for PlayerApp {
         self.keys(ui);
         let dt = f64::from(ui.input(|i| i.stable_dt));
         if let Some(playback) = &mut self.playback {
-            playback.advance(dt);
+            playback.advance(dt.min(MAX_STEP));
         }
         if commands::bar() {
             // Decided once from the window, as the page decides it, for both the panel's
