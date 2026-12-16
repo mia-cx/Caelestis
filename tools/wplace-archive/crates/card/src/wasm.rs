@@ -1,6 +1,6 @@
 //! The Worker's way in (apps/timelapse/src/lib/server/card.ts): a plain C ABI over wasm
 //! memory, so the Worker needs no generated glue. The caller copies inputs in through
-//! [`alloc`], and reads each call's result (wanted ranges, a PNG, or an error's message) from
+//! [`alloc`], and reads each call's result (wanted ranges, an image, or an error's message) from
 //! the output buffer at [`output_ptr`] and [`output_len`]; a call returning
 //! [`FAILED`] left the error's message there. A panic traps, leaving its message there too.
 //!
@@ -10,7 +10,7 @@ use std::cell::RefCell;
 
 use wpa_view::Place;
 
-use crate::{Band, Card};
+use crate::{Band, Card, Shown};
 
 const OK: i32 = 0;
 const FAILED: i32 = -1;
@@ -64,18 +64,35 @@ pub extern "C" fn output_len() -> usize {
     OUTPUT.with_borrow(Vec::len)
 }
 
-/// [`Card::new`] from the manifest's bytes; a place when `has_place` is 1, and `t` when it
-/// isn't negative. Null on failure.
+/// [`Card::new`] from the manifest's bytes: a place when `has_place` is 1; a span from
+/// `start` to `end` at `speed` when `speed` is positive, else the moment `t`, or the newest
+/// when `t` is negative. Null on failure.
 ///
 /// # Safety
 /// `manifest` is `manifest_len` bytes from [`alloc`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn card_new(manifest: *const u8, manifest_len: usize, has_place: u32, lat: f64, lng: f64, zoom: f64, t: f64) -> *mut Card {
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn card_new(
+    manifest: *const u8,
+    manifest_len: usize,
+    has_place: u32,
+    lat: f64,
+    lng: f64,
+    zoom: f64,
+    t: f64,
+    start: f64,
+    end: f64,
+    speed: f64,
+) -> *mut Card {
     std::panic::set_hook(Box::new(|info| output(info.to_string().into_bytes())));
     let place = (has_place == 1).then_some(Place { lat, lng, zoom });
-    let t = (t >= 0.0).then_some(t as u64);
+    let shown = if speed > 0.0 {
+        Shown::Span { start: start as u64, end: end as u64, speed }
+    } else {
+        Shown::At((t >= 0.0).then_some(t as u64))
+    };
     // SAFETY: as the caller promises.
-    match Card::new(unsafe { bytes(manifest, manifest_len) }, place, t) {
+    match Card::new(unsafe { bytes(manifest, manifest_len) }, place, shown) {
         Ok(card) => Box::into_raw(Box::new(card)),
         Err(error) => {
             output(format!("{error:#}").into_bytes());
@@ -84,7 +101,7 @@ pub unsafe extern "C" fn card_new(manifest: *const u8, manifest_len: usize, has_
     }
 }
 
-/// The moment the card shows, Unix milliseconds.
+/// The card's first moment, Unix milliseconds.
 ///
 /// # Safety
 /// `card` is from [`card_new`].
@@ -116,7 +133,7 @@ pub unsafe extern "C" fn card_feed(card: *mut Card, pack: f64, offset: f64, data
     finish(card.feed(pack as u64, offset as u64, data).map(|()| Vec::new()))
 }
 
-/// [`Card::render`] under a band of `title` and `line` (UTF-8): the PNG as the output.
+/// [`Card::render`] under a band of `title` and `line` (UTF-8): the WebP file as the output.
 ///
 /// # Safety
 /// `card` is from [`card_new`]; the texts are from [`alloc`].

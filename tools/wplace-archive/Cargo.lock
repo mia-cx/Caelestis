@@ -5356,7 +5356,7 @@ name = "wpa-card"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "png",
+ "image-webp",
  "serde",
  "serde_json",
  "tempfile",

@@ -4,7 +4,7 @@
 //   node scripts/glyphs.mjs /usr/share/fonts/X11/misc/9x18B.pcf.gz
 //
 // It keeps the characters place names and the card's own text use: ASCII, Latin-1, Latin
-// Extended-A and -B, and a few marks of punctuation.
+// Extended-A, -B and Additional (Vietnamese), and a few marks of punctuation.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 
@@ -14,6 +14,7 @@ const OUT = new URL('../src/glyphs.rs', import.meta.url)
 const RANGES = [
   [0x20, 0x7e],
   [0xa0, 0x24f],
+  [0x1e00, 0x1eff],
   [0x2013, 0x2014],
   [0x2018, 0x2019],
   [0x201c, 0x201d],
@@ -93,10 +94,23 @@ function glyphOf(code) {
 
 const [cellWidth, cellHeight] = [metrics[0].width, ascent + descent]
 if (cellWidth > 16) throw new Error(`cells ${cellWidth} wide don't fit a u16 a row`)
+/** The font's glyph for `code`, else for the letter it decomposes to with as many of its
+ * accents as the font has: Vietnamese `ồ` falls back to `ô`, `ạ` to `a`. */
+function glyphOrBase(code) {
+  const index = glyphOf(code)
+  if (index !== undefined) return index
+  const parts = [...String.fromCodePoint(code).normalize('NFD')]
+  for (let k = parts.length - 1; k >= 1; k--) {
+    const base = [...parts.slice(0, k).join('').normalize('NFC')]
+    if (base.length === 1 && glyphOf(base[0].codePointAt(0)) !== undefined) return glyphOf(base[0].codePointAt(0))
+  }
+  return undefined
+}
+
 const lines = []
 for (const [from, to] of RANGES) {
   for (let code = from; code <= to; code++) {
-    const index = glyphOf(code)
+    const index = glyphOrBase(code)
     if (index === undefined) continue
     const m = metrics[index]
     const rowBytes = Math.ceil(Math.ceil((m.right - m.left) / 8) / pad) * pad
@@ -111,8 +125,7 @@ for (const [from, to] of RANGES) {
         }
       }
     }
-    const literal = code === 0x27 ? "'\\''" : code === 0x5c ? "'\\\\'" : `'\\u{${code.toString(16)}}'`
-    lines.push(`    (${literal}, [${rows.join(', ')}]),`)
+    lines.push(`    ('\\u{${code.toString(16)}}', [${rows.join(', ')}]),`)
   }
 }
 
