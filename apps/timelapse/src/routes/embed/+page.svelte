@@ -10,7 +10,7 @@
   import { cssPerPixel, type Place, toCanvas } from '../../lib/geo.ts'
   import { embedSpan } from '../../lib/embed.ts'
   import { formatPermalink, loopSpeed, parsePermalink } from '../../lib/permalink.ts'
-  import { loadPlayer, type Player, startError, type View } from '../../lib/player.ts'
+  import { enableMapTabbing, loadPlayer, type Player, startError, type View } from '../../lib/player.ts'
   import { showsHistory, sources, warmUp } from '../../lib/startup.ts'
   import { storedTheme, type Theme } from '../../lib/theme.ts'
   import Throbber from '../../lib/Throbber.svelte'
@@ -78,6 +78,7 @@
     loaded.onView(onView)
     player = loaded
     await loaded.start(canvas, ...sources(archives), (message) => (error = message))
+    enableMapTabbing(canvas)
   }
 
   function onView(next: View) {

@@ -9,6 +9,21 @@ import type { Theme } from './theme.ts'
 
 const PLAYER = `${__PLAYER__}/wpa_player.js`
 
+/** Restore browser tab order once eframe has attached its hidden IME input
+ * immediately after the canvas. Keep that input focusable by the player. */
+export function enableMapTabbing(canvas: HTMLCanvasElement) {
+  const ime = canvas.nextElementSibling
+  if (ime instanceof HTMLInputElement) ime.tabIndex = -1
+  // eframe cancels Tab in its bubble listener, trapping focus on the map.
+  canvas.addEventListener(
+    'keydown',
+    (event) => {
+      if (event.key === 'Tab') event.stopImmediatePropagation()
+    },
+    { capture: true },
+  )
+}
+
 /** A heatmap the player can draw over the timelapse. */
 export type Heat = 'activity' | 'contested'
 /** The time a heatmap counts, ending at the playback time. */
