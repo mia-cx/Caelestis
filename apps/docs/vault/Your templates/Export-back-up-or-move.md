@@ -59,4 +59,4 @@ To save a picture of painted art without adding a template:
 2. Select the area with the drawing tools at the side of the map.
 3. Choose **Export to PNG**.
 
-<!-- capture: Snapshot from canvas on the world map, current pixel UI: a rectangle selected over painted art, the drawing tools at the side of the map, and Export to PNG in the selection toolbar outlined. Crop to the selection and toolbar. -->
+![Snapshot from canvas: a rectangle drawn over Starry Night, the drawing tools at the side of the map, and Export to PNG outlined in the selection toolbar.](images/templates/snapshot-canvas.png)

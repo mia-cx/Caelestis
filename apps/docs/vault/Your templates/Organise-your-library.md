@@ -46,7 +46,7 @@ To put a template on top, drag it below the other one with the list in **Custom 
 
 A server template on the world map keeps the progress the server counts, whichever template is on top. The overlap only changes what draws on your screen.
 
-<!-- capture: Three crops at the same map patch and panel, current pixel UI, Local demo templates. First, two overlapping templates on the map. Second, their two rows in the list with the sort set to Custom order. Third, the same patch after dragging the other template below, so it now draws on top. -->
+![Rufus and Apple overlapping on the map, with Rufus on top.](images/templates/overlap-before.png) ![Their rows under Local, with the sort outlined on Custom order: Apple above Rufus.](images/templates/overlap-rows.png) ![The same patch after Apple was dragged below Rufus: Apple now draws on top.](images/templates/overlap-after.png)
 
 ## Tag templates
 
