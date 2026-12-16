@@ -59,9 +59,10 @@
 
   /* Pixel chrome: Wplace's .checkbox — field-shaded square, primary with sunken shade when on.
      It applies under a pixel shadow host, or under a `data-caelestis-style="pixel"` ancestor in a
-     page's own DOM, as on the product site. */
+     page's own DOM, as on the product site. A dark host whose ink sinks into its paper sets
+     --caelestis-checkbox-frame so the empty box still shows. */
   :host([data-caelestis-style='pixel']) .checkbox, :global([data-caelestis-style='pixel']) .checkbox {
-    border: 2px solid var(--caelestis-pixel-ink);
+    border: 2px solid var(--caelestis-checkbox-frame, var(--caelestis-pixel-ink));
     border-radius: 0;
     background: var(--caelestis-surface);
     box-shadow: inset 3px 3px 0 var(--caelestis-pixel-field-shade);

@@ -10,7 +10,8 @@
 
   Optional hooks a host may set, each read with its own fallback by one component:
   `--caelestis-track-pattern` (ProgressMeter's track background), `--caelestis-meter-size` and
-  `--caelestis-meter-small-size` (ProgressMeter's percentage text).
+  `--caelestis-meter-small-size` (ProgressMeter's percentage text), `--caelestis-checkbox-frame`
+  (the pixel checkbox's frame, the ink by default).
 -->
 <style>
   :global(:where(:root, :host)) {

@@ -81,6 +81,8 @@
   --caelestis-pixel-well: var(--well);
   --caelestis-pixel-well-shade: var(--well-shade);
   --caelestis-pixel-thumb: var(--thumb);
+  /* The ink frame sinks into the night paper, so an empty checkbox is framed in muted text. */
+  --caelestis-checkbox-frame: var(--muted);
 }
 
 .pixel-button-primary {
