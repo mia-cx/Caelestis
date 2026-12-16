@@ -27,6 +27,17 @@ caelest.is answers one question for a Wplace painter who already uses an overlay
 - Legal policies are single-column documents at `/legal/<policy>/`, with no client JavaScript. Once a policy has more than one version, each page lists every version.
 - Pages such as `/about/` and the comparisons are Markdown in `content/`, a Svartz vault mounted at the site's root (`svartz.config.ts`). They render in the policies' single-column layout and styles (`.page-prose`), with no client JavaScript. Tables are stair-cornered panels that grow out of the column up to the header's width, then scroll inside themselves with the first column pinned; `:yes:`, `:no:` and `:unknown:` draw pixel glyphs on FalseType's grid (`src/lib/glyphs.ts`). `content/README.md` is the writers' guide.
 
+## Timelapse page
+
+`/archive/` sends painters to the Wplace timelapse at archive.caelest.is, a separate app with nothing to install. It shows the product only through the product itself.
+
+- **One live player.** The hero's art is the timelapse's own `/embed` in an iframe (`lib/archive/Player.svelte`), never screenshots or a replica with page-drawn controls. Under it, three moments as pressed pixel buttons in a radio group: central Tokyo since August 2025, the flag there griefed on 16 December 2026 (14:00 to 14:30 UTC, played over 15 s), and Tokyo's last day. Picking one reloads the same iframe, so the page never holds more than one player, which phones and iPads need for memory. The embed plays while a quarter of it is on screen, starts paused under reduced motion, and credits Wplace Daily Archives itself.
+- The embed's player focuses its canvas when it starts. Until it has done so once per load, the page hands focus back to where it was, unless the reader clicked or tabbed into the frame.
+- **The paste field** turns a Wplace link, a timelapse link or coordinates into a link that opens the timelapse there (`lib/archive/link.ts`); anything else gets a recovery message on a line kept empty, so nothing moves.
+- Every other section is copy: griefs, the heatmap modes, export, and the older snapshots. Then the moon (`/logo.png` at 8×) over the second Open the timelapse button.
+- Staging's site build embeds and links staging's timelapse; production's uses archive.caelest.is (`ARCHIVE_URL` in `lib/site.ts`). The embed reaches production with the timelapse release after 0.1.0, so this page deploys after it.
+- Its share card (`lib/archive/card.png`) is the timelapse's own link-preview render of central Tokyo at 14:07 UTC on 16 December 2026.
+
 ## Style
 
 - The dashboard's palette, as role tokens in `src/app.css`: map paper (`--paper`), white panels (`--surface`), Wplace canvas blue (`--accent`). The site is the night sky, so it is always dark, whatever the system's scheme. The story canvas takes the page background (`--paper`), so the art sits on the page itself.

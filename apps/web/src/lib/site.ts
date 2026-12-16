@@ -15,5 +15,15 @@ export const STORES = {
 } as const
 
 export const INSTALL_GUIDE = `${DOCS_PATH}start-here/install/`
+/**
+ * The Wplace timelapse (apps/timelapse), on its own host. Staging's site links and embeds
+ * staging's timelapse, which follows main as this site's staging build does.
+ */
+export const ARCHIVE_URL =
+  SITE_URL === 'https://staging.caelest.is'
+    ? 'https://staging.archive.caelest.is/'
+    : 'https://archive.caelest.is/'
+/** This site's page about it. */
+export const ARCHIVE_PATH = '/archive/'
 export const GITHUB_URL = 'https://github.com/mia-cx/Caelestis'
 export const DISCORD_URL = 'https://discord.gg/b7gQFHhQkk'

@@ -4,11 +4,18 @@
   // static/ still serves it at /social.png for previews that kept that URL.
   import card from '../../static/social.png'
 
-  /** One page's search and share metadata. `path` is the page's own canonical path. */
-  let { title, description, path }: { title: string; description: string; path: string } = $props()
+  /**
+   * One page's search and share metadata. `path` is the page's own canonical path. `image` is a
+   * 1200×630 share card imported from the page's assets; without it the page shares the site's.
+   */
+  let {
+    title,
+    description,
+    path,
+    image = card,
+  }: { title: string; description: string; path: string; image?: string } = $props()
 
   const url = $derived(`${SITE_URL}${path}`)
-  const image = `${SITE_URL}${card}`
 </script>
 
 <svelte:head>
@@ -20,7 +27,7 @@
   <meta property="og:title" content={title} />
   <meta property="og:description" content={description} />
   <meta property="og:url" content={url} />
-  <meta property="og:image" content={image} />
+  <meta property="og:image" content="{SITE_URL}{image}" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta name="twitter:card" content="summary_large_image" />
