@@ -65,7 +65,7 @@ The moon opens the panel, your template library. The extension and the userscrip
 
 Drag the panel's inner edge to make it wider or narrower.
 
-<!-- capture: The docked Caelestis panel with its rail, header buttons (Reload tiles, Pop out menu, Close), Local and a server folder, and the Favourites and Painters drawers at the bottom. Label the parts named in the table. Crop to the panel. -->
+![The docked Caelestis panel with its parts labelled: Reload tiles and Pop out menu in the header, Local and a server in the list, the Favourites and Painters drawers at the bottom, and the rail foot.](images/panel/panel-parts.png)
 
 ![The popped-out library in preview grid view, with Rufus under Local and Pearl Earring and Starry Night under Museum wall.](images/panel/popout-preview-grid.png)
 

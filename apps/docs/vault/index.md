@@ -4,7 +4,7 @@ title: Wplace templates with Caelestis
 
 Caelestis lays your image over the [Wplace](https://wplace.live) map as a template, so you can see which colour each pixel needs and paint only what's left. It runs as a browser extension or a userscript. You can paint alone, or connect to your group's server to share templates, progress and painting areas.
 
-<!-- capture: Desktop Wplace at pixel zoom with one template placed and the Caelestis panel open on the Local list, the panel rail visible down its edge and target markers on the unpainted pixels. Current pixel UI. Crop to the panel and the painted area beside it. -->
+![A template at pixel zoom on Wplace with target markers on the pixels that still need the selected colour, beside the Caelestis panel open on its Local list with the rail down its edge.](images/overview/hero.png)
 
 ## Where to start
 
