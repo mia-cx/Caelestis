@@ -7,28 +7,45 @@
  *   published.
  * - `speed` appears only when playback runs at another speed than the default.
  *
+ * A link may name a span of time to play, as embeds, exports' links and link previews do: `t`
+ * starts it, and either `end` (a time, as `t`) or `span` (a length added to `t`, such as
+ * `24h`, `3d` or `90m`) ends it; given both, `end` wins. Without `t` there is no span, and a
+ * link with only `t` names a moment. Its pace is `speed` or `duration`, how long the span
+ * plays (`15s`); with neither it plays at `SPAN_SPEED`, or faster to fit in `MAX_SPAN_PLAY`.
+ *
  * Playing, the layers and any selection stay out: a link always opens paused.
  */
 
 import { type Place, placeQuery } from './geo.ts'
 
 /**
- * A speed's units as links write it, a number of archive time per second (`30s`, `45m`,
- * `1.5h`, `3d`), largest first, in milliseconds: the player's `short_name` and `parse_speed`
+ * The units links write lengths and speeds in (`30s`, `45m`, `1.5h`, `3d`), largest first, in
+ * milliseconds: as the player's `short_name` and `parse_speed`
  * (tools/wplace-archive/bins/player/src/playback.rs).
  */
-const SPEED_UNITS = { d: 86_400_000, h: 3_600_000, m: 60_000, s: 1_000 }
+const UNITS = { d: 86_400_000, h: 3_600_000, m: 60_000, s: 1_000 }
 /** The speeds the player plays: real time to a year a second. */
-const SLOWEST = SPEED_UNITS.s
-const FASTEST = 365 * SPEED_UNITS.d
+const SLOWEST = UNITS.s
+const FASTEST = 365 * UNITS.d
 /** The player's speed when a link names none. */
-const DEFAULT_SPEED = SPEED_UNITS.h
-const SPEED = /^(\d+(?:\.\d+)?)([dhms])$/
+const DEFAULT_SPEED = UNITS.h
+/** A span's speed when its link names no speed or duration: six hours a second... */
+const SPAN_SPEED = 6 * UNITS.h
+/** ...unless that takes longer than this many milliseconds of viewing; then it plays in this. */
+const MAX_SPAN_PLAY = 30_000
+const LENGTH = /^(\d+(?:\.\d+)?)([dhms])$/
 /** The zoom a link with a place but no zoom opens at, as on Wplace. */
 const DEFAULT_ZOOM = 14.5
 const MINUTE_MS = 60_000
+const SECOND_MS = 1_000
+/** The furthest a date reaches from 1970 either way, in milliseconds. */
+const LATEST = 8.64e15
 /** `2026-12-10T14:30Z`, optionally with seconds. */
 const TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?Z$/
+
+/** A stretch of time to play: Unix milliseconds, and archive milliseconds per second of
+ * viewing. */
+export type Span = { start: number; end: number; speed: number }
 
 /** What a link asks for; what it leaves out stays as the player opens. */
 export type Permalink = {
@@ -37,6 +54,10 @@ export type Permalink = {
   t?: number
   /** Archive milliseconds per second of viewing. */
   speed?: number
+  /** Milliseconds of viewing the span plays in, as the link names it. */
+  duration?: number
+  /** The span to play, its speed resolved. */
+  span?: Span
 }
 
 /** What a link is made from: the player's view. */
@@ -59,35 +80,122 @@ export function parsePermalink(query: URLSearchParams): Permalink {
   if (lat !== undefined && lng !== undefined && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
     link.place = { lat, lng, zoom: zoom ?? DEFAULT_ZOOM }
   }
-  const time = TIME.exec(query.get('t') ?? '')
-  if (time) {
-    const [year, month, day, hour, minute, second] = time.slice(1).map((v) => Number(v ?? 0))
-    const t = Date.UTC(year, month - 1, day, hour, minute, second)
-    // Date.UTC rolls over out-of-range fields (February 31st); a real moment reads back.
-    if (new Date(t).getUTCDate() === day && hour < 24 && minute < 60) link.t = t
-  }
-  const speed = SPEED.exec(query.get('speed') ?? '')
-  if (speed) {
-    const value = Number(speed[1]) * SPEED_UNITS[speed[2] as keyof typeof SPEED_UNITS]
-    if (value >= SLOWEST && value <= FASTEST) link.speed = value
+  const t = parseTime(query.get('t'))
+  if (t !== undefined) link.t = t
+  const speed = parseLength(query.get('speed'))
+  if (speed !== undefined && speed >= SLOWEST && speed <= FASTEST) link.speed = speed
+  const duration = parseLength(query.get('duration'))
+  if (duration !== undefined) link.duration = duration
+  // `t` starts a span when an `end` or a `span` follows it, `end` first; alone it's a moment.
+  const [end, length] = [parseTime(query.get('end')), parseLength(query.get('span'))]
+  const to =
+    t === undefined ? undefined : (end ?? (length !== undefined ? moment(t + length) : undefined))
+  if (t !== undefined && to !== undefined && t < to) {
+    link.span = { start: t, end: to, speed: link.speed ?? loopSpeed(to - t, duration) }
   }
   return link
+}
+
+/** The speed that plays `length` milliseconds of archive in `duration` milliseconds of
+ * viewing, within the speeds the player plays. Without a duration, `SPAN_SPEED`, or faster
+ * to play it in `MAX_SPAN_PLAY`. */
+export function loopSpeed(length: number, duration?: number): number {
+  const speed =
+    duration === undefined
+      ? Math.max(SPAN_SPEED, length / (MAX_SPAN_PLAY / 1000))
+      : length / (duration / 1000)
+  return Math.min(FASTEST, Math.max(SLOWEST, speed))
+}
+
+/** The moment `text` names as links write it (`2026-12-10T14:30Z`), in Unix milliseconds. */
+export function parseTime(text: string | null): number | undefined {
+  const time = TIME.exec(text ?? '')
+  if (!time) return undefined
+  const [year, month, day, hour, minute, second] = time.slice(1).map((v) => Number(v ?? 0))
+  const t = Date.UTC(year, month - 1, day, hour, minute, second)
+  // Date.UTC rolls over out-of-range fields (February 31st); a real moment reads back.
+  return new Date(t).getUTCDate() === day && hour < 24 && minute < 60 ? t : undefined
+}
+
+/** `t` (Unix milliseconds) if a date can hold it, as a span's derived end may not. */
+function moment(t: number): number | undefined {
+  return Math.abs(t) <= LATEST ? t : undefined
+}
+
+/** `t` (Unix milliseconds) to the nearest minute, as links write it: `2026-12-10T14:30Z`; or
+ * to the second, `2026-12-10T14:30:20Z`, its seconds left out when they're 0. */
+export function formatTime(t: number, step = MINUTE_MS): string {
+  const rounded = roundTo(t, step)
+  const iso = new Date(rounded).toISOString()
+  return `${rounded % MINUTE_MS ? iso.slice(0, 19) : iso.slice(0, 16)}Z`
+}
+
+/** `t` to the nearest multiple of `step`. */
+function roundTo(t: number, step: number): number {
+  return Math.round(t / step) * step
+}
+
+/** The length `text` names as a number and a unit (`90m`, `1.5h`), in milliseconds. */
+function parseLength(text: string | null): number | undefined {
+  const length = LENGTH.exec(text ?? '')
+  const ms = length ? Number(length[1]) * UNITS[length[2] as keyof typeof UNITS] : 0
+  return ms > 0 ? ms : undefined
 }
 
 /** The query (without `?`) linking to what `shown` shows. */
 export function formatPermalink(shown: Shown): string {
   const parts = [placeQuery(shown)]
-  if (shown.t < shown.newest) {
-    const minute = new Date(Math.round(shown.t / MINUTE_MS) * MINUTE_MS)
-    parts.push(`t=${minute.toISOString().slice(0, 16)}Z`)
-  }
+  if (shown.t < shown.newest) parts.push(`t=${formatTime(shown.t)}`)
   if (shown.speed !== DEFAULT_SPEED) parts.push(`speed=${speedName(shown.speed)}`)
   return parts.join('&')
 }
 
-/** `speed` in the largest unit it fills, to two decimals: `1s`, `45m`, `1.5h`, `3d`. */
+/** The query (without `?`) linking to `place`, if any, playing `span`, in its shortest form:
+ * `t` and `span`, its ends to the second (a whole minute written as one, so rounding never
+ * moves either end); and the pace only when it isn't the default, as whichever of `speed`
+ * and `duration` names it exactly in fewer characters. */
+export function formatSpan(place: Place | undefined, { start, end, speed }: Span): string {
+  const length = end - start
+  const named = exactName(roundTo(end, SECOND_MS) - roundTo(start, SECOND_MS))
+  const parts = [
+    ...(place ? [placeQuery(place)] : []),
+    `t=${formatTime(start, SECOND_MS)}`,
+    named ? `span=${named}` : `end=${formatTime(end, SECOND_MS)}`,
+  ]
+  if (!near(speed, loopSpeed(length))) {
+    const paces = Object.entries({ speed, duration: (length / speed) * 1000 }).flatMap(
+      ([key, ms]) => {
+        const name = exactName(ms)
+        return name ? [`${key}=${name}`] : []
+      },
+    )
+    const [shortest = `speed=${speedName(speed)}`] = paces.sort((a, b) => a.length - b.length)
+    parts.push(shortest)
+  }
+  return parts.join('&')
+}
+
+/** `ms` as its shortest name in one unit to at most two decimals (`90m`, `1d`), if one reads
+ * back exactly. */
+function exactName(ms: number): string | undefined {
+  const names = Object.entries(UNITS)
+    .map(([unit, size]) => `${Number((ms / size).toFixed(2))}${unit}`)
+    .filter((name) => {
+      const back = parseLength(name)
+      return back !== undefined && near(back, ms)
+    })
+  return names.sort((a, b) => a.length - b.length)[0]
+}
+
+/** Whether `a` and `b` are equal but for floating-point rounding. */
+function near(a: number, b: number): boolean {
+  return Math.abs(a - b) <= 1e-9 * Math.max(Math.abs(a), Math.abs(b))
+}
+
+/** `speed` in the largest unit it fills, to two decimals, as the player's speed button names
+ * it: `1s`, `45m`, `1.5h`, `3d`. */
 function speedName(speed: number): string {
   const [unit, ms] =
-    Object.entries(SPEED_UNITS).find(([, ms]) => speed >= ms) ?? (['s', SPEED_UNITS.s] as const)
+    Object.entries(UNITS).find(([, ms]) => speed >= ms) ?? (['s', UNITS.s] as const)
   return `${Number((speed / ms).toFixed(2))}${unit}`
 }

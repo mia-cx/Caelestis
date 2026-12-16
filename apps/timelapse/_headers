@@ -2,3 +2,7 @@
 /player/*
   ! Cache-Control
   Cache-Control: public, immutable, max-age=31536000
+
+# Other sites put the embed in an iframe.
+/embed
+  Content-Security-Policy: frame-ancestors *

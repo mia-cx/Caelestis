@@ -55,8 +55,13 @@ export type View = {
   /** The playback time and the newest moment published, Unix milliseconds. */
   t: number
   newest: number
+  /** The playback clock, Unix milliseconds: `t`, except while snapshots play, when `t` is the
+   * snapshot on screen and the clock runs on between them. */
+  clock: number
   /** The stretch of time the timeline shows, Unix milliseconds. */
   window: [number, number]
+  /** The span playback loops, Unix milliseconds, once `loopSpan` set one. */
+  span: [number, number] | null
   playing: boolean
   /** Archive milliseconds per second of viewing. */
   speed: number
@@ -93,6 +98,10 @@ export type Player = {
   seek: (t: number) => void
   setPlaying: (playing: boolean) => void
   setSpeed: (speed: number) => void
+  /** Loops `from`..`to` (Unix milliseconds) from its start, holding a moment at the end;
+   * seeks stay inside. Without `to` it ends at the newest moment, without `from` a day
+   * before `to`; both are kept within the timeline. */
+  loopSpan: (from: number | undefined, to: number | undefined) => void
   setLayers: (
     heat: Heat | undefined,
     window: HeatWindow,

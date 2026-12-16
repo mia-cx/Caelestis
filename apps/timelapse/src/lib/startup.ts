@@ -10,6 +10,25 @@ import type { Player } from './player.ts'
 /** The R2 bucket the archive publishes to, behind Cloudflare's cache; in dev, the dev
  * server's proxy to it (vite.config.ts). */
 export const CDN = import.meta.env.DEV ? '/cdn' : 'https://cdn.caelest.is'
+/**
+ * The canvas before the archive started, built from Wplace Daily Archives by
+ * `wpa-backfill`: played before the archive's own (`CDN`) as one timeline while shown, and
+ * fetched only then. Left out while it isn't published.
+ */
+const HISTORY = `${CDN}/eralyon`
+
+/** Whether a page opening at the moment `opening` (Unix milliseconds) shows the older
+ * history: when it falls before the live archive's start, `liveStart`, as far as both are
+ * known. */
+export function showsHistory(opening: number | undefined, liveStart: number | undefined): boolean {
+  return opening !== undefined && liveStart !== undefined && opening < liveStart
+}
+
+/** The player's `start` sources and `later` ones: the older history in the timeline while
+ * `archives` shows it, otherwise fetched only once shown. */
+export function sources(archives: boolean): [string[], string[]] {
+  return archives ? [[HISTORY, CDN], []] : [[CDN], [HISTORY]]
+}
 /** The finest level fetched ahead. From here up each level is one index chunk, about 130 KB
  * in all; finer ones depend on the view. */
 const WARM_LEVEL = 5
