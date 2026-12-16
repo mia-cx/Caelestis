@@ -871,7 +871,7 @@
   <div class="pointer-events-none relative [grid-area:1/1]">
     <div id="moon" bind:this={heroSlide} data-slide data-chapter class="min-h-dvh">
       <div
-        class="mx-auto grid min-h-dvh max-w-[90rem] items-center gap-6 px-4 pt-20 pb-6 sm:px-8 lg:grid-cols-[minmax(0,40rem)_minmax(0,1fr)] lg:gap-10 lg:gap-x-0 lg:py-0"
+        class="container mx-auto grid min-h-dvh items-center gap-6 px-4 pt-20 pb-6 sm:px-8 lg:grid-cols-[minmax(0,40rem)_minmax(0,1fr)] lg:gap-10 lg:gap-x-0 lg:py-0"
       >
         <div
           bind:this={heroCopy}
@@ -915,7 +915,7 @@
       <div id={slide.id} data-slide data-chapter class="min-h-dvh">
         <div
           bind:this={bodies[index]}
-          class="mx-auto flex min-h-dvh max-w-[90rem] flex-col justify-end gap-3 px-4 pt-[40dvh] pb-4 sm:px-8 sm:pb-8 lg:flex-row lg:items-center lg:justify-start lg:gap-6 lg:py-0"
+          class="container mx-auto flex min-h-dvh flex-col justify-end gap-3 px-4 pt-[40dvh] pb-4 sm:px-8 sm:pb-8 lg:flex-row lg:items-center lg:justify-start lg:gap-6 lg:py-0"
         >
           <div class="panel pointer-events-auto flex max-w-[30rem] flex-col items-start gap-3 p-4 sm:gap-4 sm:p-8">
             {@render slide.content()}
