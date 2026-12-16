@@ -372,7 +372,7 @@
       { label: 'Open in Wplace', href: wplaceLink({ ...spot, zoom: Math.max(shown.zoom, WPLACE_MIN_ZOOM) }) },
       { label: 'Copy link to this place', run: () => navigator.clipboard.writeText(link), done: 'Link copied' },
       { label: 'Copy coordinates', run: () => navigator.clipboard.writeText(coordinates), done: 'Coordinates copied' },
-      { label: 'Export this area…', run: () => selectTile(spot) },
+      { label: 'Share or download this area…', run: () => selectTile(spot) },
     ]
   }
 
@@ -452,7 +452,13 @@
       />
     </div>
     <!-- Third in the tools' column, beneath the clean view's toggle. -->
-    <button class="export" aria-label="Export" title="Export an area (Esc to stop)" aria-pressed={!!selection} onclick={toggleSelecting}>
+    <button
+      class="export"
+      aria-label="Share or download"
+      title="Share or download an area (Esc to stop)"
+      aria-pressed={!!selection}
+      onclick={toggleSelecting}
+    >
       <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
         <path d="M10 3v9m-3.5-3.5L10 12l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
         <path d="M3.5 12.5v3a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
