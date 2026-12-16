@@ -17,9 +17,9 @@ Move, resize or hide the buttons on the map, Wplace's and Caelestis's alike, and
 5. To hide a control, drag it to **Hidden** in the edit layout bar, or choose **Hide** in the same menu. To bring it back, drag it from **Hidden** onto the map or into a dock. The paint button and the Caelestis moon can't be hidden.
 6. Choose **Done** to keep your changes, or **Cancel** to throw them away.
 
-<!-- capture: A GIF of five seconds or less: in Edit layout, drag one control, such as Measure, from the right edge into the bottom-left dock, with the dock outline lighting up as it lands. -->
+![In Edit layout, a control dragged from the right edge into the bottom-left dock beside Settings; the dock outline lights up as it lands.](images/panel/edit-layout-drag.gif)
 
-<!-- capture: The edit layout bar: the Layout menu with its New, Duplicate and Delete buttons, Name, the Hidden tray with Overlays in it, and Reset, Cancel and Done. Crop to the bar. -->
+![The edit layout bar: the Layout menu with New, Duplicate and Delete, Name, the Hidden tray holding Overlays, and Reset, Cancel and Done.](images/panel/edit-layout-bar.png)
 
 The panel's rail is a dock too. Drag a button from the rail onto the map, or put a map control such as Wplace's **Search** on the rail. Controls on the rail travel with the panel when you pop it out, and disappear while the panel is closed.
 
@@ -67,6 +67,6 @@ Drag the panel's inner edge to make it wider or narrower.
 
 <!-- capture: The docked Caelestis panel with its rail, header buttons (Reload tiles, Pop out menu, Close), Local and a server folder, and the Favourites and Painters drawers at the bottom. Label the parts named in the table. Crop to the panel. -->
 
-<!-- capture: The popped-out library in preview grid view with the current header and rail. Replaces images/panel/popout-preview-grid.png. -->
+![The popped-out library in preview grid view, with Rufus under Local and Pearl Earring and Starry Night under Museum wall.](images/panel/popout-preview-grid.png)
 
 Press `Shift+/` for the [keyboard reference](Settings-and-shortcuts#keyboard). Hover a key to read what it does.
