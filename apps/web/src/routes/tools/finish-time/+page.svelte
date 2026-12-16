@@ -5,6 +5,7 @@
     pixelsPerCharge,
     WPLACE_OPAQUE_ALPHA,
   } from '@caelestis/shared'
+  import { Checkbox } from '@caelestis/ui'
   import { duration, whole } from '#lib/tools/format.js'
   import ToolPage from '#lib/tools/ToolPage.svelte'
 
@@ -75,11 +76,11 @@
     <div class="grid gap-6 sm:grid-cols-2">
       <label class="flex flex-col gap-2">
         Pixels left to paint
-        <input class="field" type="number" inputmode="numeric" min="0" step="1" bind:value={pixels} />
+        <input class="caelestis-field min-h-11 px-3 text-text tabular-nums" type="number" inputmode="numeric" min="0" step="1" bind:value={pixels} />
       </label>
       <label class="flex flex-col gap-2">
         Painters
-        <input class="field" type="number" inputmode="numeric" min="0" step="1" bind:value={painters} />
+        <input class="caelestis-field min-h-11 px-3 text-text tabular-nums" type="number" inputmode="numeric" min="0" step="1" bind:value={painters} />
       </label>
     </div>
 
@@ -106,11 +107,19 @@
           {pace === FULL_PACE ? 'Every charge, as soon as it’s back' : `${pace}% of their charges`}
         </span>
       </span>
-      <input type="range" min="0" max={FULL_PACE} step="5" bind:value={pace} />
+      <input
+        class="caelestis-slider w-full"
+        type="range"
+        min="0"
+        max={FULL_PACE}
+        step="5"
+        style:--fill="{pace}%"
+        bind:value={pace}
+      />
     </label>
 
     <label class="flex items-start gap-3">
-      <input class="mt-1 size-5 shrink-0" type="checkbox" bind:checked={flags} />
+      <span class="mt-1 flex"><Checkbox checked={flags} onChange={(checked) => (flags = checked)} /></span>
       <span class="flex flex-col gap-1">
         Everyone owns the flags for the template’s regions
         <span class="text-muted">

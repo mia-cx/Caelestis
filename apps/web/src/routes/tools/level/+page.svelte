@@ -9,6 +9,7 @@
     pixelsForLevel,
     pixelsPerCharge,
   } from '@caelestis/shared'
+  import { Checkbox } from '@caelestis/ui'
   import { duration, whole } from '#lib/tools/format.js'
   import ToolPage from '#lib/tools/ToolPage.svelte'
 
@@ -43,13 +44,13 @@
     <div class="grid gap-6 sm:grid-cols-2">
       <label class="flex flex-col gap-2">
         Pixels painted
-        <input class="field" type="number" inputmode="numeric" min="0" step="1" bind:value={painted} />
+        <input class="caelestis-field min-h-11 px-3 text-text tabular-nums" type="number" inputmode="numeric" min="0" step="1" bind:value={painted} />
         <span class="text-muted">On your Wplace profile.</span>
       </label>
       <label class="flex flex-col gap-2">
         Goal level
         <input
-          class="field"
+          class="caelestis-field min-h-11 px-3 text-text tabular-nums"
           type="number"
           inputmode="numeric"
           min={reached + 1}
@@ -61,7 +62,7 @@
     </div>
 
     <label class="flex items-start gap-3">
-      <input class="mt-1 size-5 shrink-0" type="checkbox" bind:checked={flag} />
+      <span class="mt-1 flex"><Checkbox checked={flag} onChange={(checked) => (flag = checked)} /></span>
       <span class="flex flex-col gap-1">
         I paint where I own the flag
         <span class="text-muted">
