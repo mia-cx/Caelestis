@@ -8,6 +8,7 @@
     storedGreyscale,
     storeGreyscale,
   } from '../lib/basemap.ts'
+  import { embedCode, formatEmbed } from '../lib/embed.ts'
   import { canvasAt, type Rect, screenRect, spanning } from '../lib/export.ts'
   import ExportPanel from '../lib/ExportPanel.svelte'
   import { type Bounds, framing, type Spot, spotAt, tileAt, TILE_PIXELS, wplaceLink } from '../lib/geo.ts'
@@ -20,16 +21,11 @@
   import type { Place, PlaceKind } from '../lib/places/search.ts'
   import { type Layers, loadPlayer, type Player, startError, type View } from '../lib/player.ts'
   import Selection from '../lib/Selection.svelte'
-  import { CDN, warmUp } from '../lib/startup.ts'
+  import { CDN, sources, warmUp } from '../lib/startup.ts'
+  import '../lib/tokens.css'
   import { storedTheme, storeTheme, THEME_FADE_MS, type Theme, type ThemeChoice } from '../lib/theme.ts'
   import Throbber from '../lib/Throbber.svelte'
 
-  /**
-   * The canvas before the archive started, built from Wplace Daily Archives by
-   * `wpa-backfill`: played before the archive's own (`CDN`) as one timeline while shown, and
-   * fetched only then. Left out while it isn't published.
-   */
-  const HISTORY = `${CDN}/eralyon`
   /** The archive the older timelapse is built from, credited wherever it can be shown. */
   const ARCHIVE = {
     name: 'Wplace Daily Archives',
@@ -132,8 +128,7 @@
     loaded.setArchives(archives)
     loaded.onView(onView)
     player = loaded
-    const [sources, later] = archives ? [[HISTORY, CDN], []] : [[CDN], [HISTORY]]
-    await loaded.start(canvas, sources, later, (message) => (error = message))
+    await loaded.start(canvas, ...sources(archives), (message) => (error = message))
   }
 
   /** The visitor's country from the Worker's `/start`, or null when it can't tell. */
@@ -356,10 +351,17 @@
 
   function menuItems(spot: Spot, shown: View): MenuItem[] {
     const coordinates = `${spot.lat.toFixed(5)}, ${spot.lng.toFixed(5)}`
-    const link = `${location.origin}${location.pathname}?${formatPermalink({ ...shown, lat: spot.lat, lng: spot.lng })}`
+    const place = { lat: spot.lat, lng: spot.lng, zoom: shown.zoom }
+    const link = `${location.origin}${location.pathname}?${formatPermalink({ ...shown, ...place })}`
+    // The span the timeline shows, so zooming the timeline in picks what the embed loops;
+    // one reaching the newest moment keeps reaching it as the archive grows.
+    const [from, to] = shown.window
+    const span = { from, to: to < shown.newest ? to : undefined }
+    const embed = embedCode(`${location.origin}/embed?${formatEmbed({ place, ...span })}`)
     return [
       { label: 'Open in Wplace', href: wplaceLink({ ...spot, zoom: Math.max(shown.zoom, WPLACE_MIN_ZOOM) }) },
       { label: 'Copy link to this place', run: () => navigator.clipboard.writeText(link), done: 'Link copied' },
+      { label: 'Copy embed code', run: () => navigator.clipboard.writeText(embed), done: 'Embed code copied' },
       { label: 'Copy coordinates', run: () => navigator.clipboard.writeText(coordinates), done: 'Coordinates copied' },
       { label: 'Export this area…', run: () => selectTile(spot) },
     ]
@@ -501,23 +503,9 @@
 {/if}
 
 <style>
-  /* Colour roles (DESIGN.md), day then night; the player's theme.rs holds the same values.
-     `color-scheme` picks one: both under Auto, which follows the system, one when picked. */
   :global(:root) {
-    --background: light-dark(#e6e7ea, #141518);
-    --surface: light-dark(#fbfbfc, #1b1c20);
-    --surface-glass: light-dark(#fbfbfcf2, #1b1c20f2);
-    --raised: light-dark(#ecedf0, #24262b);
-    --hover: light-dark(#e3e5e9, #2a2c32);
-    --selected: light-dark(#d3d6dc, #3a3d46);
-    --border: light-dark(#d7d9de, #2c2e34);
-    --text: light-dark(#1d1e22, #e4e4e7);
-    --muted: light-dark(#5f626a, #8b8d94);
-    --accent: light-dark(#2b8075, #5fb3a8);
-    --radius: 8px;
     /* The player's control bar, as BAR; none in the clean view. */
     --bar: 76px;
-    color-scheme: light dark;
   }
   /* Registered as colours, so they can transition: during a change of theme (`fadePage`), and
      only then, they ease to the new look as the street map's style does. */
@@ -537,12 +525,6 @@
     transition-duration: var(--theme-fade);
     /* MapLibre's easeCubicInOut. */
     transition-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
-  }
-  :global(:root[data-theme='day']) {
-    color-scheme: light;
-  }
-  :global(:root[data-theme='night']) {
-    color-scheme: dark;
   }
   /* The stacked bar, as STACKED_BELOW and STACKED_BAR. */
   @media (max-width: 599.98px) {

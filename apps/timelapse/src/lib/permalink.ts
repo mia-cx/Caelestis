@@ -19,8 +19,8 @@ import { type Place, placeQuery } from './geo.ts'
  */
 const SPEED_UNITS = { d: 86_400_000, h: 3_600_000, m: 60_000, s: 1_000 }
 /** The speeds the player plays: real time to a year a second. */
-const SLOWEST = SPEED_UNITS.s
-const FASTEST = 365 * SPEED_UNITS.d
+export const SLOWEST = SPEED_UNITS.s
+export const FASTEST = 365 * SPEED_UNITS.d
 /** The player's speed when a link names none. */
 const DEFAULT_SPEED = SPEED_UNITS.h
 const SPEED = /^(\d+(?:\.\d+)?)([dhms])$/
@@ -59,13 +59,8 @@ export function parsePermalink(query: URLSearchParams): Permalink {
   if (lat !== undefined && lng !== undefined && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
     link.place = { lat, lng, zoom: zoom ?? DEFAULT_ZOOM }
   }
-  const time = TIME.exec(query.get('t') ?? '')
-  if (time) {
-    const [year, month, day, hour, minute, second] = time.slice(1).map((v) => Number(v ?? 0))
-    const t = Date.UTC(year, month - 1, day, hour, minute, second)
-    // Date.UTC rolls over out-of-range fields (February 31st); a real moment reads back.
-    if (new Date(t).getUTCDate() === day && hour < 24 && minute < 60) link.t = t
-  }
+  const t = parseTime(query.get('t'))
+  if (t !== undefined) link.t = t
   const speed = SPEED.exec(query.get('speed') ?? '')
   if (speed) {
     const value = Number(speed[1]) * SPEED_UNITS[speed[2] as keyof typeof SPEED_UNITS]
@@ -74,19 +69,32 @@ export function parsePermalink(query: URLSearchParams): Permalink {
   return link
 }
 
+/** The moment `text` names as links write it (`2026-12-10T14:30Z`), in Unix milliseconds. */
+export function parseTime(text: string | null): number | undefined {
+  const time = TIME.exec(text ?? '')
+  if (!time) return undefined
+  const [year, month, day, hour, minute, second] = time.slice(1).map((v) => Number(v ?? 0))
+  const t = Date.UTC(year, month - 1, day, hour, minute, second)
+  // Date.UTC rolls over out-of-range fields (February 31st); a real moment reads back.
+  return new Date(t).getUTCDate() === day && hour < 24 && minute < 60 ? t : undefined
+}
+
+/** `t` (Unix milliseconds) to the nearest minute, as links write it: `2026-12-10T14:30Z`. */
+export function formatTime(t: number): string {
+  const minute = new Date(Math.round(t / MINUTE_MS) * MINUTE_MS)
+  return `${minute.toISOString().slice(0, 16)}Z`
+}
+
 /** The query (without `?`) linking to what `shown` shows. */
 export function formatPermalink(shown: Shown): string {
   const parts = [placeQuery(shown)]
-  if (shown.t < shown.newest) {
-    const minute = new Date(Math.round(shown.t / MINUTE_MS) * MINUTE_MS)
-    parts.push(`t=${minute.toISOString().slice(0, 16)}Z`)
-  }
+  if (shown.t < shown.newest) parts.push(`t=${formatTime(shown.t)}`)
   if (shown.speed !== DEFAULT_SPEED) parts.push(`speed=${speedName(shown.speed)}`)
   return parts.join('&')
 }
 
 /** `speed` in the largest unit it fills, to two decimals: `1s`, `45m`, `1.5h`, `3d`. */
-function speedName(speed: number): string {
+export function speedName(speed: number): string {
   const [unit, ms] =
     Object.entries(SPEED_UNITS).find(([, ms]) => speed >= ms) ?? (['s', SPEED_UNITS.s] as const)
   return `${Number((speed / ms).toFixed(2))}${unit}`
