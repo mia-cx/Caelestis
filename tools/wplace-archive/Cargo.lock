@@ -5352,6 +5352,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "wpa-card"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "png",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "ureq",
+ "wpa-codec",
+ "wpa-publish",
+ "wpa-pyramid",
+ "wpa-view",
+]
+
+[[package]]
 name = "wpa-codec"
 version = "0.0.0"
 dependencies = [
@@ -5494,6 +5510,7 @@ dependencies = [
  "wpa-codec",
  "wpa-publish",
  "wpa-pyramid",
+ "wpa-view",
 ]
 
 [[package]]
@@ -5571,6 +5588,13 @@ dependencies = [
  "chrono",
  "serde",
  "wpa-contracts",
+]
+
+[[package]]
+name = "wpa-view"
+version = "0.0.0"
+dependencies = [
+ "wpa-pyramid",
 ]
 
 [[package]]

@@ -8,7 +8,7 @@ use wpa_pyramid::{PAGE, PageId, TOP, pages_per_side};
 use crate::camera::Camera;
 
 /// Samples beyond the view each level keeps, for the filter's neighbours at the edges.
-pub(crate) const MARGIN: f64 = 2.0;
+pub const MARGIN: f64 = 2.0;
 /// Levels above the finest in view of the one loaded first to stand in for it: 8× coarser,
 /// so a page or two covers the view and arrives before the finer pages, and panning within
 /// it shows blurred art rather than the top page's flat colour.

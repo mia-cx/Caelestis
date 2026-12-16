@@ -11,7 +11,7 @@
 //! It also [exports](export) a selection of the map as a PNG, WebP, APNG or GIF.
 
 pub mod app;
-pub mod camera;
+pub use wpa_view::camera;
 pub mod chain;
 pub mod commands;
 pub mod decode;
@@ -32,6 +32,6 @@ pub mod playback;
 pub mod theme;
 pub mod timeline;
 pub mod trends;
-pub mod view;
+pub use wpa_view::frame as view;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
