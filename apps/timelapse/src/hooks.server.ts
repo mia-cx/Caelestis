@@ -35,7 +35,7 @@ export const handle: Handle = async ({ event, resolve }) => {
       return html
         .replaceAll('%player%', __PLAYER__)
         .replaceAll('%cdn%', CDN)
-        .replace('%meta%', meta)
+        .replace('%meta%', () => meta)
     },
   })
   // A prerendered page has no Worker env; it's a static file, which `_headers` covers.

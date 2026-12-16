@@ -1,11 +1,11 @@
 import type { Manifest, ServerInfo, Template, TemplateStatus } from '@caelestis/shared'
 import { API_VERSION_PATH, progressFromStatus, serverAssetPath } from '@caelestis/shared'
 import { DEFAULT_SOCIAL_IMAGE, SOCIAL_IMAGE_HEIGHT, SOCIAL_IMAGE_WIDTH } from '@caelestis/social'
+import { discordComponentEmbed } from '@caelestis/social/discord'
 import type { ObjectInfo } from '@caelestis/storage'
 import { BASE_PATH, READ_PROXY_PATH } from '#lib/base-path.js'
 import { HOME_HEADING, pageTitle } from '#lib/server-info.js'
 import { resolve } from '$app/paths'
-import { discordComponentEmbed } from './discord-embed.js'
 
 interface SocialContext {
   server: ServerInfo | null
@@ -55,7 +55,11 @@ export const socialMetadata = async (
   const metadata = await pageMetadata(url, context, ensureImage)
   return {
     ...metadata,
-    discordEmbed: discordComponentEmbed(metadata, context.server?.discordInviteUrl),
+    discordEmbed: discordComponentEmbed(
+      metadata,
+      'Open in Caelestis',
+      context.server?.discordInviteUrl,
+    ),
   }
 }
 

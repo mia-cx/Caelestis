@@ -1,20 +1,34 @@
 <script lang="ts">
+  import { discordComponentEmbed, discordEmbedScript } from '@caelestis/social/discord'
   import Seo from '#lib/Seo.svelte'
   import { DASHBOARD_PATH, DOCS_PATH, INSTALL_GUIDE, SITE_URL } from '#lib/site.js'
   import StoreBadges from '#lib/StoreBadges.svelte'
   import { attachDeck } from '#lib/story/deck.js'
   import SlideNav from '#lib/story/SlideNav.svelte'
   import Story from '#lib/story/Story.svelte'
+  import card from '../../static/social.png'
 
+  const title = 'Caelestis · Wplace overlay, dithering, and alliance drafts'
   const description =
     'Free, open-source Wplace extension. Style your overlay, spot wrong pixels zoomed out, build templates where you will paint them, and draft live with your alliance.'
+  const url = `${SITE_URL}/`
+  const discordEmbed = discordComponentEmbed(
+    {
+      title,
+      description,
+      url,
+      image: `${SITE_URL}${card}`,
+      imageAlt: 'Caelestis — Stop squinting at your Wplace overlay. A pixel moon and stars.',
+    },
+    'Open Caelestis',
+  )
 
   const structuredData = JSON.stringify({
     '@context': 'https://schema.org',
     '@type': 'SoftwareApplication',
     name: 'Caelestis',
     description,
-    url: `${SITE_URL}/`,
+    url,
     applicationCategory: 'BrowserApplication',
     operatingSystem: 'Chrome, Firefox',
     offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' },
@@ -24,8 +38,9 @@
   $effect(() => attachDeck(window))
 </script>
 
-<Seo title="Caelestis · Wplace overlay, dithering, and alliance drafts" {description} path="/" />
+<Seo {title} {description} path="/" />
 <svelte:head>
+  {@html discordEmbedScript(discordEmbed)}
   {@html `<script type="application/ld+json">${structuredData}</script>`}
 </svelte:head>
 

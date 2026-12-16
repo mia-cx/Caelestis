@@ -5,6 +5,7 @@
  * span of time, an animation looping it. A bare link uses the fixed image at /social.png.
  */
 
+import { discordComponentEmbed, discordEmbedScript } from '@caelestis/social/discord'
 import { CANVAS_PIXELS, cssPerPixel, type Place, placeQuery, toCanvas } from '../geo.ts'
 import { formatTime, type Permalink, type Span, formatSpan as spanQuery } from '../permalink.ts'
 import { COUNTRIES, TOWNS } from './towns.ts'
@@ -202,9 +203,12 @@ export function metaTags(preview: Preview, url: URL): string {
     ['name', 'twitter:image', image],
     ['name', 'twitter:image:alt', preview.imageAlt],
   ]
-  return tags
-    .map(([key, name, content]) => `<meta ${key}="${name}" content="${attribute(content)}" />`)
-    .join('\n    ')
+  const html = tags.map(
+    ([key, name, content]) => `<meta ${key}="${name}" content="${attribute(content)}" />`,
+  )
+  const embed = discordComponentEmbed({ ...preview, image, url: url.href }, 'Open the archive')
+  html.push(discordEmbedScript(embed))
+  return html.join('\n    ')
 }
 
 /** The first moment `view` shows. */
