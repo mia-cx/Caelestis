@@ -12,3 +12,7 @@ binding = "ASSETS"
 [env.staging]
 name = "wplace-timelapse-staging"
 routes = [{ pattern = "staging.archive.caelest.is", custom_domain = true }]
+
+# Keeps staging out of search (src/hooks.server.ts).
+[env.staging.vars]
+ROBOTS = "noindex"
