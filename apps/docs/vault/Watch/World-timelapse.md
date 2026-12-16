@@ -58,7 +58,9 @@ Open **Layers** to switch:
 - **Greyscale map**, so only the art has colour.
 - **Historic daily snapshots from Eralyon**, which adds one picture a day from the [Eralyon archive](Glossary#eralyon-archive), August 2025 to November 2026, from before this archive began.
 - **Art opacity**, to fade the art and see the map under it.
-- **Theme**: **Day**, **Night**, or **Auto** to follow your device.
+- **Theme** changes the colours. Pick **Day**, **Night**, or **Auto** to follow your device.
+
+The controls use **Pixel** by default. Choose **Classic** in **Layers** for rounded controls. The archive remembers your style and theme separately in this browser.
 
 ## Share or download an area
 
