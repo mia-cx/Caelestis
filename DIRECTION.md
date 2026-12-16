@@ -21,6 +21,8 @@ The v1.x milestone holds extension store publication, localisation, reported cli
 Safari gets the same extension build through the Xcode wrapper in `apps/safari`, for macOS, iOS, and iPadOS; Safari 27 runs its page-world content script unchanged.
 The v2 milestone holds personal authentication, campaign coordination, and server federation.
 
+caelest.is/tools lists the tools a painter can use without the extension: the archive, template making (Ditherette, Aseprite and the Wplace palettes), and finish-time and level calculators. Tools that live elsewhere are linked, never mirrored.
+
 The [Wplace archive](https://archive.caelest.is/) lets painters replay the map by place and time. The dashboard follows a template or folder alongside its progress graph. Reusing the archive's format and codec for backend timelapses is under consideration. [Reading pixels from the public archive](https://github.com/mia-cx/Caelestis/issues/1315) is a separate decision.
 
 Marketing articles are Markdown notes in `apps/web/content/`, a Svartz vault mounted at caelest.is's root. Each note is a page at `/<name>/`, written to the Earshot course's decision-page rules (`apps/web/content/README.md`).
