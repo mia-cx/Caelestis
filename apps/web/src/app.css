@@ -48,7 +48,8 @@
  * The extension's own elements (@caelestis/ui) in Wplace's pixel style, on the site's palette:
  * the theme contract the userscript's bridge (apps/userscript/src/ui/theme.ts) fills from Wplace.
  * The page's buttons and pixel-style regions (the tools' forms, under data-caelestis-style) share
- * the same tokens. Set them directly on the hosts, links and regions.
+ * the same tokens. Set them directly on the hosts, links and regions. The primary blue is the
+ * library's own (ThemeDefaults), the one Caelestis shows inside Wplace.
  */
 :where(.pixel-button, [data-caelestis-style='pixel'], caelestis-overlay-controls, caelestis-rail-control, caelestis-pixel-preset, caelestis-studio-panels) {
   --caelestis-surface: var(--surface);
@@ -56,9 +57,6 @@
   --caelestis-text: var(--text);
   --caelestis-muted-text: var(--muted);
   --caelestis-border: var(--rule);
-  --caelestis-focus: var(--accent);
-  --caelestis-primary: var(--accent);
-  --caelestis-primary-content: var(--on-accent);
   --caelestis-warning: oklch(76% 0.15 75);
   --caelestis-warning-content: black;
   --caelestis-success: oklch(75% 0.14 154);
@@ -75,8 +73,6 @@
   --caelestis-pixel-button: var(--well);
   --caelestis-pixel-button-light: var(--thumb);
   --caelestis-pixel-button-shade: var(--well-shade);
-  --caelestis-pixel-primary-light: color-mix(in oklab, var(--accent) 65%, white);
-  --caelestis-pixel-primary-shade: color-mix(in oklab, var(--accent) 60%, black);
   --caelestis-pixel-field-shade: var(--well);
   --caelestis-pixel-well: var(--well);
   --caelestis-pixel-well-shade: var(--well-shade);
@@ -86,10 +82,10 @@
 }
 
 .pixel-button-primary {
-  --caelestis-pixel-button: var(--accent);
+  --caelestis-pixel-button: var(--caelestis-primary);
   --caelestis-pixel-button-light: var(--caelestis-pixel-primary-light);
   --caelestis-pixel-button-shade: var(--caelestis-pixel-primary-shade);
-  color: var(--on-accent);
+  color: var(--caelestis-primary-content);
 }
 
 /*
