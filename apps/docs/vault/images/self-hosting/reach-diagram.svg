@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 470" role="img" aria-labelledby="title desc" font-family="system-ui,-apple-system,'Segoe UI',sans-serif">
+  <title id="title">How painters reach a self-hosted Caelestis server</title>
+  <desc id="desc">A painter's browser and a second device both open https://caelestis.example.com. An HTTPS reverse proxy forwards WebSocket upgrades and keeps connections open, and passes requests to the frontend container on port 3000, which has ORIGIN set to the public address. The frontend serves the dashboard and forwards /backend requests and WebSockets to the backend container. http://localhost:3000 works only on the server machine. On Cloudflare, painters use the backend Worker's workers.dev address and visitors use the frontend Worker's address.</desc>
+  <style>
+    .card { fill: #f4f6f8; }
+    .box { fill: #ffffff; stroke: #5b6b7a; stroke-width: 1.5; }
+    .accent { fill: #e8f0fe; stroke: #2f6fde; stroke-width: 1.5; }
+    .machine { fill: none; stroke: #8a97a4; stroke-width: 1.5; stroke-dasharray: 6 5; }
+    .arrow { stroke: #2f3b46; stroke-width: 2; fill: none; }
+    .head { fill: #2f3b46; }
+    .ws { stroke: #2f6fde; }
+    .wshead { fill: #2f6fde; }
+    .t { fill: #1d2731; font-size: 14px; }
+    .b { font-weight: 600; }
+    .s { fill: #4a5866; font-size: 12px; }
+    .m { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; fill: #1d2731; }
+    .local { fill: #8a3b12; }
+    @media (prefers-color-scheme: dark) {
+      .card { fill: #1b2129; }
+      .box { fill: #262e38; stroke: #8796a5; }
+      .accent { fill: #1d2b45; stroke: #6fa0ff; }
+      .machine { stroke: #6d7a87; }
+      .arrow { stroke: #d6dde4; }
+      .head { fill: #d6dde4; }
+      .ws { stroke: #6fa0ff; }
+      .wshead { fill: #6fa0ff; }
+      .t, .m { fill: #e8edf2; }
+      .s { fill: #aab5c0; }
+      .local { fill: #f0a070; }
+    }
+  </style>
+  <rect class="card" width="840" height="470" rx="12"/>
+
+  <!-- Devices -->
+  <rect class="box" x="24" y="60" width="150" height="64" rx="8"/>
+  <text class="t b" x="99" y="88" text-anchor="middle">Painter's browser</text>
+  <text class="s" x="99" y="108" text-anchor="middle">Wplace + Caelestis</text>
+  <rect class="box" x="24" y="150" width="150" height="64" rx="8"/>
+  <text class="t b" x="99" y="178" text-anchor="middle">Second device</text>
+  <text class="s" x="99" y="198" text-anchor="middle">phone, dashboard</text>
+  <text class="m" x="99" y="240" text-anchor="middle">https://caelestis</text>
+  <text class="m" x="99" y="256" text-anchor="middle">.example.com</text>
+
+  <!-- Server machine -->
+  <rect class="machine" x="214" y="34" width="602" height="268" rx="10"/>
+  <text class="s" x="230" y="56">Server machine</text>
+
+  <!-- Arrows from devices to proxy -->
+  <path class="arrow ws" d="M174 92 L244 128"/>
+  <path class="arrow ws" d="M174 182 L244 146"/>
+  <path class="wshead" d="M252 132 l-12 -1 l6 -9 z"/>
+  <path class="wshead" d="M252 142 l-6 9 l-6 -8 z"/>
+
+  <!-- Proxy -->
+  <rect class="accent" x="254" y="100" width="150" height="74" rx="8"/>
+  <text class="t b" x="329" y="126" text-anchor="middle">HTTPS proxy</text>
+  <text class="s" x="329" y="146" text-anchor="middle">Caddy, nginx…</text>
+  <text class="s" x="254" y="196">Forwards WebSocket</text>
+  <text class="s" x="254" y="212">upgrades and keeps</text>
+  <text class="s" x="254" y="228">connections open</text>
+
+  <!-- Proxy to frontend -->
+  <path class="arrow" d="M404 137 H436"/>
+  <path class="head" d="M446 137 l-11 -6 v12 z"/>
+
+  <!-- Frontend -->
+  <rect class="box" x="448" y="100" width="196" height="104" rx="8"/>
+  <text class="t b" x="546" y="124" text-anchor="middle">frontend</text>
+  <text class="m" x="546" y="142" text-anchor="middle">port 3000</text>
+  <text class="s" x="546" y="158" text-anchor="middle">serves the dashboard</text>
+  <text class="m" x="546" y="178" text-anchor="middle">ORIGIN=https://caelestis</text>
+  <text class="m" x="546" y="194" text-anchor="middle">.example.com</text>
+
+  <!-- Frontend to backend -->
+  <path class="arrow ws" d="M644 137 H664"/>
+  <path class="wshead" d="M674 137 l-11 -6 v12 z"/>
+  <text class="s" x="660" y="74" text-anchor="middle">/backend +</text>
+  <text class="s" x="660" y="90" text-anchor="middle">WebSockets</text>
+
+  <!-- Backend -->
+  <rect class="box" x="676" y="100" width="124" height="74" rx="8"/>
+  <text class="t b" x="738" y="132" text-anchor="middle">backend</text>
+  <text class="s" x="738" y="152" text-anchor="middle">templates, progress</text>
+
+  <!-- Localhost note -->
+  <path class="arrow" d="M546 254 V214" stroke-dasharray="4 4"/>
+  <path class="head" d="M546 206 l-6 11 h12 z"/>
+  <text class="m local" x="546" y="272" text-anchor="middle">http://localhost:3000</text>
+  <text class="s" x="546" y="288" text-anchor="middle">only on the server machine</text>
+
+  <!-- Cloudflare inset -->
+  <rect class="box" x="214" y="320" width="602" height="126" rx="10"/>
+  <text class="t b" x="232" y="346">On Cloudflare</text>
+  <text class="s" x="232" y="366">No proxy to run: each Worker has its own HTTPS address.</text>
+  <rect class="accent" x="232" y="380" width="270" height="50" rx="8"/>
+  <text class="t" x="246" y="400">Painters add the backend Worker</text>
+  <text class="m" x="246" y="418">its https://….workers.dev address</text>
+  <rect class="accent" x="526" y="380" width="270" height="50" rx="8"/>
+  <text class="t" x="540" y="400">Visitors open the frontend Worker</text>
+  <text class="m" x="540" y="418">its own workers.dev or domain</text>
+</svg>

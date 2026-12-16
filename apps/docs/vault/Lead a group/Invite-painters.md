@@ -17,7 +17,7 @@ Give each painter their own invite link, and take it back when you need to. An i
 
 Keep each invite link between you and the painter it's for. The link holds a token, so anyone who opens it gets that token's permissions on your server. Their paint reports still use their own Wplace account. Never post it in a shared channel.
 
-<!-- capture: Settings → Servers → a demonstration server's page as an administrator: the token field with Update, the Access tokens list with two tokens, and the new-token row with "Madeline" typed, Report selected and Create. Replaces images/settings/access-tokens.png and images/settings/create-read-token.png. -->
+![The Moonlit Pixels server page as an administrator: the masked token with Update, the Access tokens list, and a new-token row with Madeline typed, Report selected and Create.](images/settings/access-tokens.png)
 
 ![Access token created for Madeline, with masked token and invite link values beside Copy token and Copy invite link.](images/settings/token-created.png)
 
@@ -53,7 +53,7 @@ To take back a painter's invite, revoke the token you made for it. The invite li
 
 The token stops working at once. Paints it already reported stay in the server's records.
 
-<!-- capture: The Access tokens list on a demonstration server's page, with the × beside one token and the Delete this token? confirmation open. Replaces images/settings/revoke-token.png. -->
+![The Delete this token? confirmation for Theo, open over the Access tokens list with a × beside each token.](images/settings/revoke-token.png)
 
 The administrator token set when the server was installed has no ×. Change it on the server itself, as [Set up your server for a group](Set-up-your-server-for-a-group#bootstrap-administrator-token) explains.
 

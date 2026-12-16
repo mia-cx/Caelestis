@@ -17,7 +17,7 @@ When a new version is out, Caelestis says so on Wplace: **Caelestis v… is avai
 2. Confirm the update in Violentmonkey.
 3. Reload Wplace.
 
-<!-- capture: The "Caelestis v… is available." message on Wplace with its Update userscript button, current pixel UI. Crop to the message. -->
+![The message Caelestis v1.18.0 is available. with its Update userscript button.](images/install/update-available.png)
 
 To stop these messages, turn off **Userscript updates** in **Settings → Notifications**. Violentmonkey also checks for updates on its own schedule.
 

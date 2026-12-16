@@ -22,7 +22,7 @@ Open the menu on a template, a folder, **Local** or a server, and choose a forma
 
 On a template you get one file. On a folder, **Local** or a server you get one ZIP, with a file for each template and a directory for each subfolder. Caelestis leaves out templates that were never placed on the map, and names them when the export finishes.
 
-<!-- capture: a folder's menu open with Export .wplace and Export .png outlined. -->
+![A folder's menu open with Export .wplace and Export .png outlined.](images/templates/export-menu.png)
 
 To open the files elsewhere, [import them](Bring-templates-in) there.
 
@@ -37,7 +37,7 @@ A backup covers the canvas the panel shows: the world map, or the alliance canva
 
 An image you are still placing for the first time is left out. Finish placing it before you back up.
 
-<!-- capture: Local's menu open with Back up and Restore backup outlined. -->
+![Local's menu open with Back up and Restore backup outlined.](images/templates/local-menu-backup.png)
 
 ## Restore a backup or move to another browser
 
@@ -59,4 +59,4 @@ To save a picture of painted art without adding a template:
 2. Select the area with the drawing tools at the side of the map.
 3. Choose **Export to PNG**.
 
-<!-- capture: Snapshot from canvas on the world map, current pixel UI: a rectangle selected over painted art, the drawing tools at the side of the map, and Export to PNG in the selection toolbar outlined. Crop to the selection and toolbar. -->
+![Snapshot from canvas: a rectangle drawn over Starry Night, the drawing tools at the side of the map, and Export to PNG outlined in the selection toolbar.](images/templates/snapshot-canvas.png)

@@ -19,7 +19,7 @@ An event server gives each Wplace team its own [capture lobbies](Territory-event
 
 1. In Caelestis, open **Settings → Servers** and click the event server's name. Under **Access tokens**, enter a label, select **Report** and choose **Create**.
 
-   <!-- capture: The event server's page under Settings → Servers, showing the Access tokens list and the new-token row with a full label typed, Report selected and Create. Current pixel UI, demo server, token values masked. Crop to the server page. -->
+   ![A server page's Access tokens list with Event painters typed as a new label, Report selected and Create.](images/settings/event-new-token.png)
 
 2. Choose **Copy invite link** and send it privately to the group. One report token works across teams. See [Invite painters](Invite-painters) to copy or revoke a credential.
 3. Give painters the [capture lobby guide](Territory-event-capture-lobbies). Anyone with report access can open a lobby.

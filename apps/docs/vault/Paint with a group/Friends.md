@@ -14,7 +14,7 @@ Keep a list of Wplace players with a note and tags for each, so you recognise th
 
 From then on, every pixel card for that player shows their tags and note, with **Edit friend** in place of **Add friend**.
 
-<!-- capture: Wplace's pixel card for a saved friend, showing two tags, a two-line note and Edit friend at the bottom. Demonstration player only. Crop to the card. -->
+![Wplace's pixel card for Juniper, a saved friend, with the tags crew and windows, a two-line note and Edit friend.](images/friends/pixel-card.png)
 
 ## Add a friend by ID
 
@@ -33,7 +33,7 @@ If the ID belongs to someone already on your list, the form switches to editing 
 
 If a friend is in your alliance and lets Wplace show their last pixel, a fly button appears beside them. Click it to go to the last pixel they painted. Wplace shares that only with their alliance, so other friends have no button.
 
-<!-- capture: The Friends list open beside its button on the map's right edge: three friends, one with the fly button, one with the Not synced badge, tags shown under each. Demonstration names only. -->
+![The Friends list filtered by crew, open beside its button: Juniper with a fly button, Theo, and Wren marked Not synced, each with tags and a note.](images/friends/friends-list.png)
 
 ## Edit or remove a friend
 

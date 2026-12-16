@@ -15,7 +15,7 @@ Painters on other devices need an address they can reach. On Docker or Kubernete
 
 The status line under the token reads **Your token can change this server.**, and the button now reads **Update**. Your server now appears in the panel's template list, beside **Local**. To manage tokens, go back to **Servers** and click the server's name again: **Access tokens** shows below the token field.
 
-<!-- capture: Two crops of Settings → Servers, current pixel UI. First: the server's page before connecting, with a masked token typed into Access token and the Connect button. Second: the same page reopened after connecting, with the Update button, the status "Your token can change this server." and the Access tokens section below it. -->
+![The server page before connecting, with a masked admin token in Access token and Connect outlined.](images/self-hosting/connect-admin.png) ![The same page after connecting: Update, "Your token can change this server." and the Access tokens section.](images/self-hosting/connected-admin.png)
 
 [Join your group's server](Join-your-groups-server) shows the same screens from a painter's side.
 
@@ -34,7 +34,7 @@ A template you create or copy to the server stays hidden from painters until you
 
 1. Open your server's menu in the template list and choose **Edit server details**.
 
-   <!-- capture: The panel's template list with the server's menu open and Edit server details highlighted, connected as admin. Current pixel UI, cropped to the template list and the menu. -->
+   ![The template list with the Moonlit Pixels menu open and Edit server details outlined.](images/self-hosting/edit-server-details-button.png)
 
 2. Set **Name**, **Description**, **Home page copy** and **Discord invite**. The Discord invite adds a join button to the dashboard header.
 3. Set **Logo text**, or upload a **Logo image**. **Link preview image** is the picture Discord and other apps show for links to the dashboard.
@@ -48,7 +48,7 @@ A link to a published template shows an animated preview in Discord and other ap
 
 The dashboard also opens these guides at `/docs`, for example `https://caelestis.example.com/docs`, so you can point painters there.
 
-<!-- capture: The dashboard home page after Save details, on a server with logo text set and no logo image: the logo text and the Join on Discord button in the current header (with Install Caelestis), the home page copy, and one published template below. No active warning banner. Desktop width. -->
+![The dashboard home page after Save details: Moonlit Pixels as logo text, Join on Discord and Install Caelestis in the header, the home page copy, and the published templates below.](images/dashboard/home.png)
 
 ## Invite painters
 

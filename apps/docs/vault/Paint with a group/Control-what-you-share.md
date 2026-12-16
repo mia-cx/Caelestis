@@ -15,7 +15,7 @@ Open **Settings → Privacy and sharing**. All three switches are on by default.
 | **Report my activity** | Each paint Wplace accepts: the positions and colours, the time, and your Wplace ID and name. |
 | **Share tiles** | The map tiles your browser loads, as images, with your Wplace ID and name. |
 
-<!-- capture: Settings → Privacy and sharing on Wplace, showing the three switches with their hints. Crop to the settings page. Replaces images/settings/sharing.png. -->
+![Settings → Privacy and sharing with Share where I am, Report my activity and Share tiles, each with its hint.](images/settings/sharing.png)
 
 **Report my activity** and **Share tiles** go only to a server that has a template on that tile. A [tile](Glossary#tile) is 1,000 × 1,000 pixels, larger than most templates, so a server also gets the pixels around its templates on that tile.
 
@@ -46,7 +46,7 @@ Open **Settings → Other painters**. These switches change only what you see. N
 | **Show region claims** | Shows saved claims, yours and theirs. Your own claim's fill steps aside while the pointer is inside it. | On |
 | **Claims only while painting** | Hides claims until you open Wplace's paint drawer. | Off |
 
-<!-- capture: Settings → Other painters on Wplace, showing all five switches with Fill painters' viewports visible. Crop to the settings page. -->
+![Settings → Other painters with Show other painters, Show painters' viewports, Fill painters' viewports, Show region claims and Claims only while painting.](images/settings/other-painters.png)
 
 ## Use claims without being seen
 

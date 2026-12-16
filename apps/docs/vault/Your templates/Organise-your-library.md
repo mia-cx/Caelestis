@@ -17,7 +17,7 @@ Each row in the list has an eye that shows or hides it on the map. With a mouse,
 
 You can also right-click a row to open its menu. On a touchscreen, row buttons stay hidden: press and hold a row for its menu. In a menu, the arrow keys and Enter work too.
 
-<!-- capture: the panel with a folder row and a template row under it, the pointer over the template row so Fly to, Expand progress and the ⋮ button show; the ⋮ button outlined. -->
+![A folder row with two template rows under it; the pointer is on Starry Night, showing Fly to, the outlined ⋮ button and Expand progress.](images/templates/row-actions.png)
 
 ## Group templates into folders
 
@@ -46,8 +46,7 @@ To put a template on top, drag it below the other one with the list in **Custom 
 
 A server template on the world map keeps the progress the server counts, whichever template is on top. The overlap only changes what draws on your screen.
 
-<!-- capture: Three crops at the same map patch and panel, current pixel UI, Local demo templates. First, two overlapping templates on the map. Second, their two rows in the list with the sort set to Custom order. Third, the same patch after dragging the other template below, so it now draws on top. -->
-
+![Rufus and Apple overlapping on the map, with Rufus on top.](images/templates/overlap-before.png) ![Their rows under Local, with the sort outlined on Custom order: Apple above Rufus.](images/templates/overlap-rows.png) ![The same patch after Apple was dragged below Rufus: Apple now draws on top.](images/templates/overlap-after.png)
 
 ## Tag templates
 
@@ -75,7 +74,7 @@ The filter button beside it narrows the list:
 
 The sort button orders the list by **Custom order**, **Recent**, **Name**, **Progress**, **Size** or **Most mismatched**. Choose the same sort again to reverse it. To find unfinished work, sort by **Progress** and reverse it so the least complete comes first, or sort by **Most mismatched** to find templates with the most wrong paint.
 
-<!-- capture: the filter menu open with every group visible, including Lifecycle and Alarms, while connected to a demonstration server. -->
+![The filter menu with Tags, Source, Visibility, Claims, Lifecycle and Alarms groups.](images/templates/filters.png)
 
 ## Show only what you're painting
 
@@ -100,6 +99,6 @@ Open the template's menu:
 | **Use canvas artwork** | Replaces the template with what is painted on the map now, for example after the group agreed on a change. |
 | **Update an area** | The same, for a part you select. |
 
-<!-- capture: a template during Move, with its outline on the map and the confirm and cancel controls beside it. -->
+![Rufus during Move, with its confirm and cancel buttons beside its top-right corner.](images/templates/move-template.png)
 
 To change a template on a server, see [Share and publish artwork](Share-and-publish-artwork).

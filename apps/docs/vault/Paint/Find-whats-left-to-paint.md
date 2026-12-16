@@ -16,11 +16,11 @@ Pick a colour, jump to the pixels that still need it, and paint only those. Ever
 
 ![Wplace's picker used on a template strawberry, with the template's orange selected in the palette and remaining counts on the swatches.](images/painting/native-colour-pick.png)
 
-<!-- capture: A GIF of five seconds or less, current pixel UI: one colour selected, Shift+Space held while the mouse sweeps across a template patch, drafting only the pixels that need that colour and skipping the rest. Crop to the patch. -->
+![Shift and Space held while the pointer sweeps across a row: only the pixels that need Light Green get drafted, and the rest are skipped.](images/painting/shift-paint.gif)
 
 To see where the selected colour belongs before you paint, turn on target [markers](Glossary#markers) with `X`. [Make the overlay readable](Make-the-overlay-readable) covers markers in full.
 
-<!-- capture: A template at pixel zoom with one colour selected in Wplace's paint drawer, cyan target markers on the pixels that still need it, and the remaining count on that swatch. Crop to the template patch and the drawer's swatch row. -->
+![A template at pixel zoom with Yellow selected in Wplace's paint drawer: cyan target markers on the pixels that still need it, and 5 on the Yellow swatch.](images/painting/target-markers.png)
 
 ### If painting doesn't behave as expected
 

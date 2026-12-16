@@ -13,7 +13,7 @@ Keep griefers off your server: ban a painter, and check whether one person paint
 
 You can also right-click a painter's [viewport](Glossary#viewport) on the map. The menu lists every painter whose viewport or draft is under the pointer. Point at one for **Fly to** and **Ban from server**. Right-dragging still rotates the map.
 
-<!-- capture: The right-click painter menu on the map over a demonstration painter's viewport, showing their name with Fly to and Ban from server. Then the Painters drawer's Banned list with one painter and Unban. Demonstration server and names only. -->
+![The right-click menu over a painter's viewport, listing Juniper and Kestrel, with Juniper's Fly to and Ban from server.](images/collaboration/painter-menu.png) ![The Painters drawer with Kestrel under Banned and Unban beside the name.](images/collaboration/banned-list.png)
 
 A ban blocks the painter's Wplace account and the browser it connected from, so their other accounts in that browser are blocked too. Their connections to your server end at once. While banned, they see no one's viewport or draft, and they stop getting your server's template updates. The ban covers every season on that server.
 
@@ -37,7 +37,7 @@ Every server records which Wplace accounts connect from which browser and networ
    - **Same machine info** only means the same browser version, platform and language, which many people share.
 4. To see every browser and network one account used, search **Accounts** by name or Wplace ID.
 
-<!-- capture: The dashboard's Linked accounts page on a demonstration server, with one group under Shared by several accounts marked Same browser and the Accounts search below. Demonstration names and IDs only. -->
+![The Linked accounts page: Wren and Juniper under Same browser, four accounts under Same machine info, and the Accounts list with its Name or ID search.](images/dashboard/linked-accounts.png)
 
 Treat a match as a lead, not proof. Each browser reports its own Wplace ID, so confirm before you ban.
 

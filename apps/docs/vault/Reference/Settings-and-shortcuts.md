@@ -9,7 +9,7 @@ Every Caelestis setting and keyboard shortcut, in the order the **Settings** pag
 
 To open Settings on Wplace, click the Caelestis moon beside **Favorite places** to open the panel, then choose **Settings** at the foot of the panel rail. The top level lists these pages: **Servers**, **Features**, **Notifications**, **Other painters**, **Privacy and sharing**, **Painting**, **Keyboard**, **Accessibility**, **Performance** and **About**. Some rows show a short summary, such as how many servers you have or how many features are on. Choose a page to open it, and use the back button in the panel header to return.
 
-<!-- capture: The panel's Settings top level on Wplace, listing all ten pages, with summaries on the rows that have one (for example "2 servers", "All on", "7 of 7 fixes" and the version on About). Current pixel UI. Crop to the panel. -->
+![The Settings top level with ten pages: Servers (2 servers), Features (All on), Notifications (1 on), Other painters (On), Privacy and sharing, Painting, Keyboard, Accessibility, Performance (7 of 7 fixes) and About (1.17.1).](images/settings/settings-top.png)
 
 The extension's button in the browser toolbar opens a popup with the settings that apply to every Wplace tab. It names some groups differently: **Contribution** and **Painters** hold the switches of **Privacy and sharing** and **Other painters**, **Map** holds **Tile borders**, and **Dangerous settings** is the **Danger zone**. A change in the popup applies to open Wplace tabs straight away.
 
@@ -26,7 +26,7 @@ Click a server's name to open its page:
 - With an administrator token, **Access tokens** lists the server's tokens and lets you create and delete them. See [Invite painters](Invite-painters#create-a-token).
 - **Disconnect** removes this browser's connection to the server.
 
-<!-- capture: Settings → Servers with two servers listed, one connected with its backend version and one with the token badge, and the address field with Add above them. Current pixel UI, demo server addresses. Crop to the panel. -->
+![Settings → Servers with the address field and Add, Moonlit Pixels connected with its backend version, and Northside Crew with a token badge.](images/settings/servers.png)
 
 ## Features
 
@@ -56,7 +56,7 @@ Switching a feature off stops it, removes its controls from the map and from the
 | Charges | **Charge countdown** | The "Full in" countdown above Wplace's Paint button. See [Charge and level reminders](Charge-and-level-reminders). |
 | Charges | **Level calculator** | The level calculator in Wplace's profile menu. |
 
-<!-- capture: Settings → Features showing the Map, Markers, Painting and Charges groups with their switches, all on. Current pixel UI. Crop to the panel, scrolled so all four group headings show, or two captures if it doesn't fit. -->
+![Settings → Features, Map and Markers groups, every switch on.](images/settings/features-map-markers.png) ![Settings → Features, Painting and Charges groups, every switch on.](images/settings/features-painting-charges.png)
 
 ## Notifications
 
@@ -104,13 +104,13 @@ The switch descriptions show your own keys if you changed them. With **Cycle unf
 
 On an alliance HQ, avatar or banner, all five actions work without their switches, because Wplace doesn't check for simulated input there. The one exception: if Wplace's world paint drawer is open underneath the editor, **Paint past skipped pixels** still needs its switch.
 
-<!-- capture: Settings → Painting → Danger zone with the warning text and all five switches off, each showing its key hints and its Pawtect flags. Current pixel UI. Crop to the panel. -->
+![Settings → Painting → Danger zone: the warning about Pawtect flags, then five switches, all off, each with its keys and the flags it trips.](images/settings/danger-zone.png)
 
 ## Keyboard
 
 Press `?` (`Shift+/`) or `` ` `` on Wplace to open the keyboard reference. It lists every action with the keys assigned to it now, including any you changed.
 
-<!-- capture: The keyboard reference window open over Wplace, showing the Painting and Overlay groups with their current keys, including Shift+B for Open or commit shade swap. Current pixel UI. Crop to the window. -->
+![The keyboard reference over Wplace, listing the Painting and Overlay keys, including Shift+B for Open or commit shade swap, beside a keyboard map.](images/settings/keyboard-reference.png)
 
 To change a key, open **Settings → Keyboard** and select the action's key. Press the new key or combination. Press `Escape` to keep the current one.
 
@@ -119,7 +119,7 @@ To change a key, open **Settings → Keyboard** and select the action's key. Pre
 - **Reset** restores every default key.
 - Switching off **Keyboard shortcuts** under [Features](#features) turns off every key below.
 
-<!-- capture: Settings → Keyboard with one action recording ("Press a key…") and the greyed Previous and Next unfinished colour rows. Current pixel UI. Crop to the panel. -->
+![Settings → Keyboard with Jump to selected colour waiting for a key, and Previous and Next unfinished colour greyed out.](images/settings/keyboard-recording.png)
 
 These are the default keys. On a Mac, `Ctrl` is `Cmd`.
 
@@ -177,7 +177,7 @@ To use a colour-blind filter, choose it and its strength in Wplace's settings. C
 
 **Visible marker limit** sets how many markers of each kind Caelestis sends to your graphics card for the area on screen. The default is 16,384, and the choices run from 4,096 to 131,072. When more markers than that are in view, Caelestis draws only a sample of them. Lower the limit if the map stutters with many markers on screen. Raise it to see every marker over a wider area, at a higher cost.
 
-<!-- capture: Settings → Performance with all seven fixes on and the Visible marker limit set to 16,384. Current pixel UI. Crop to the panel. -->
+![Settings → Performance with all seven fixes on and Visible marker limit at 16,384.](images/settings/performance.png)
 
 ## About
 
@@ -194,4 +194,4 @@ When the extension and the userscript are both installed in this browser, About 
 
 Remove tokens and private information before you share logs or a profile. See [Report a bug](Troubleshooting#report-a-bug).
 
-<!-- capture: Settings → About → Diagnostics with Debug logging off and Performance profiling on, showing a few profile metrics and the Reset and Copy report buttons. Current pixel UI. Crop to the panel. -->
+![Settings → About → Diagnostics with Performance profiling on, its CPU, GPU, memory and frame measurements, and Reset and Copy report.](images/settings/diagnostics.png)

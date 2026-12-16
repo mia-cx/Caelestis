@@ -18,7 +18,7 @@ You need:
 1. Click the Caelestis moon on Wplace to open the panel. **Local** holds the templates kept in this browser.
 2. Open the menu on **Local**: hover it and click its **⋮** button, or right-click it. On a touchscreen, press and hold it. Choose **Create from image**.
 
-   <!-- capture: the panel with Local's menu open and Create from image outlined. -->
+   ![The Caelestis panel with Local's menu open and Create from image outlined.](images/getting-started/local-menu-create.png)
 
 3. The [template studio](Prepare-an-image) opens over the map. Click **Choose file** and pick your image, or drop or paste it. The image starts in the middle of your view at one map pixel per image pixel.
 4. Drag the artwork to where you want it on the map. To make it larger or smaller, set its width and height in map pixels in the **Size** panel.
@@ -26,7 +26,7 @@ You need:
 
 The template appears under **Local** and on the map. Its eye button shows or hides it.
 
-<!-- capture: the current panel with only Local, one new template under it, beside that template on the map. -->
+![The Rufus template on the map beside the Caelestis panel, which lists it under Local.](images/getting-started/first-template-placed.png)
 
 ## Paint a pixel
 
@@ -36,8 +36,8 @@ Wplace keeps the pixels you place as a [draft](Glossary#draft) until you press i
 2. Open Wplace's paint drawer and choose Wplace's colour picker. Click or tap a template square. Wplace selects that square's colour. With a mouse, middle-clicking a template square does the same in one step.
 3. Click or tap a pixel whose square has that colour, then press **Paint**.
 
-<!-- capture: Wplace on a phone, current pixel UI: the paint drawer open with Wplace's colour picker active over a template square at pixel zoom. Then the same view after the tap, with that colour's swatch selected in the drawer. Two crops. -->
+![On a phone, Wplace's colour picker active over the template, with Pick a color from the map.](images/getting-started/phone-picker.png) ![The same view after tapping a yellow square: Yellow is selected in the drawer and its squares show target markers.](images/getting-started/phone-picked.png)
 
-<!-- capture: the template on the map at pixel zoom, one colour selected in Wplace's paint drawer with its remaining count, and a drafted pixel on a matching square. -->
+![The template at pixel zoom with Yellow selected and 4 left on its swatch, and one yellow pixel drafted on a matching square.](images/getting-started/first-pixel.png)
 
 Next, [find what's left to paint](Find-whats-left-to-paint): it covers remaining counts, jumping to the next pixel and Shift painting. To use only the colours you own, [prepare the image](Prepare-an-image).

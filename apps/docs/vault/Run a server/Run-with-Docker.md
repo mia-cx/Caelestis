@@ -67,7 +67,7 @@ On first start, the backend registers `CAELESTIS_READ_TOKEN` as a read-only toke
 
 Open [http://localhost:3000](http://localhost:3000) on the same machine. A new server shows **No templates yet**.
 
-<!-- capture: The dashboard of a brand-new Docker server at http://localhost:3000, showing No templates yet and the current header with Install Caelestis. Desktop width, cropped to the header and the empty state. -->
+![A brand-new server's dashboard: the header with Install Caelestis and No templates yet.](images/dashboard/empty-server.png)
 
 Next, [set up your server for a group](Set-up-your-server-for-a-group): connect as administrator, [add a first template](Share-and-publish-artwork#share-a-template-with-your-group) and invite painters. The address `localhost` works only on this machine, so painters on other devices also need the server to [have an HTTPS address](Let-your-group-reach-it).
 

@@ -18,7 +18,7 @@ Open **Appearance** at the foot of the Caelestis panel's [rail](Glossary#rail), 
 | **Target markers** | A cyan + | Unfinished pixels that need the colour selected in Wplace's paint drawer | Off |
 | **Overflow markers** | A red × | [Drafts](Glossary#draft), pixels you placed but haven't sent yet, that land outside every visible template, or on a pixel that already matches. Transparent parts of a template count as outside. | On |
 
-<!-- capture: One patch of map at pixel zoom with a template, annotated: a template marker, a magenta mismatch marker on a wrong pixel, a cyan target marker with a colour selected, and a red overflow × on a stray draft. Label each kind. Crop to about 40 × 25 pixels of map. -->
+![One patch of map at pixel zoom, labelled: a template marker on a pixel that still needs paint, a cyan target marker on a pixel that needs the selected Yellow, a magenta mismatch marker on a wrong pixel, and a red overflow × on a stray draft.](images/overlay/marker-kinds.png)
 
 In the default layout, the buttons down the left edge of the map toggle the same markers: **Show only the selected colour**, then mismatch, target and overflow markers. `W` toggles mismatch markers and `X` toggles target markers.
 
@@ -37,9 +37,9 @@ To fine-tune a marker of any kind:
 
 Each row has a reset button that restores its default. The reset in the group's header restores the whole group, including its on/off switch.
 
-<!-- capture: The Appearance editor open in the panel, current pixel UI: the four marker groups (Template, Mismatch, Target, Overflow markers) with their header switches, Template markers expanded to show Presets with Diamond selected, Measured in, and the contrast outline control. Crop to the panel. -->
+![Appearance in the panel: Template markers expanded with the Diamond preset, Art pixels, and Fill and outline showing Contrast outline; Mismatch, Target and Overflow markers collapsed with their header switches.](images/overlay/marker-settings.png)
 
-<!-- capture: The same template marker style, Measured in Art pixels, at two map zoom levels side by side, so the marker visibly grows. Crop each half to the same patch of about 12 × 8 pixels. -->
+![The same 12 × 8 pixel patch at two map zoom levels, with diamond template markers that grow as the map zooms in.](images/overlay/marker-zoom.png)
 
 ## Show only the colours you need
 
@@ -49,7 +49,7 @@ Each row has a reset button that restores its default. The reset in the group's 
 
 While you follow the selected colour, mismatch markers for other colours turn yellow, so they read as "not this pass". Change that under **Mismatch markers → Marking**: **Dim other colours** turns it on or off, **Faded to** sets their strength, and **Marked in** sets their colour.
 
-<!-- capture: The Colours group with a few swatches hidden, beside the overlay showing only the remaining colours. Crop to the panel group and the template patch. -->
+![The Colours group with six greys, greens and teals struck through, beside the template showing only its remaining colours.](images/overlay/colour-visibility.png)
 
 ## Change one template
 
@@ -63,7 +63,7 @@ The settings above are the defaults for every template. To give one template its
 
 When other paint around your template makes it hard to read, choose **Hide art outside templates** on the panel's rail. Painted pixels stay visible wherever a visible template asks for a pixel, so you still see your progress. Everything else, including paint in the template's transparent gaps, disappears. Choose **Show art outside templates** to bring it back.
 
-<!-- capture: The same template before and after Hide art outside templates: busy art around it and in its transparent gaps, then only the template area left. Crop both to the same patch. -->
+![The same template before and after Hide art outside templates: the neighbouring artwork disappears except where the template covers it.](images/overlay/hide-art.png)
 
 ## When templates overlap
 
@@ -75,6 +75,6 @@ Where two visible templates cover the same pixel, only the top one draws, gets m
 2. Drag from the first pixel to the last. The label shows the pixels across and down, then the straight-line distance in pixels and [tiles](Glossary#tile).
 3. Click or tap without dragging to clear the line. Press Escape or choose **Stop measuring (Esc)** to put the tool away.
 
-<!-- capture: A measured line across part of a template with its label showing across, down and distance. Crop to the line and label. -->
+![A measured line across the template with its label: 51 × 45 · 68 px · 0.07 tiles.](images/overlay/measure.png)
 
 To see where each 1,000 × 1,000 pixel tile ends, choose **Show tile borders** on the panel's rail, or turn on **Tile borders** in [**Settings → Painting**](Settings-and-shortcuts#painting).

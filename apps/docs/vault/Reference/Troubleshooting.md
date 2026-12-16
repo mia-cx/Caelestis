@@ -67,7 +67,7 @@ Check the address in **Settings → Servers**. Caelestis adds `/backend` to a pl
 
 A **token** badge on the server's row means the server wants an access token. Ask its owner for one. Click the server's name, paste the token and click **Connect**.
 
-<!-- capture: Two crops of the panel, current pixel UI, demo server. First, Settings → Servers with the token badge on one server's row. Second, that server's page with an empty token field, the Connect button and the status line "This server needs an access token from whoever runs it." -->
+![Settings → Servers with a token badge on the Moonlit Pixels row.](images/servers/join-server-listed.png) ![The server page with an empty Access token field, Connect, and "This server needs an access token from whoever runs it."](images/servers/server-needs-token.png)
 
 To paint with the group, you need a **Report** or **Admin** token. A **Read** token only lets you view.
 

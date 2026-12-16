@@ -16,7 +16,7 @@ Put a template on your group's server and publish it, so every member sees it on
 7. Right-click it and choose **Publish**. Its row turns solid.
 8. Send each member an invite, as [Invite painters](Invite-painters) explains.
 
-<!-- capture: The Caelestis panel as an administrator, with a dimmed unpublished template under a server and its menu open on Publish. Then the same server in a member's panel with the template published. Demonstration server and names. -->
+![The administrator's panel with the dimmed, unpublished Canal houses and its menu open, Publish outlined.](images/templates/publish-admin.png) ![A member's panel for the same server after publishing, with Canal houses listed under Amsterdam.](images/templates/publish-member.png)
 
 To publish a whole folder, right-click it and choose **Publish folder**. That publishes every template in it and in its subfolders. If some are already published, it publishes the rest.
 
@@ -41,7 +41,7 @@ Pick the route that matches where the new version is:
 - **From an image file:** choose **Replace from image**. The template studio opens with the original image and settings, if the server has them. A new image starts fitted inside the template's current size, and you can resize or crop it freely. Check its outline and size, choose **Replace template**, then confirm.
 - **From a Local template:** place the new version in **Local** first, on the same map and where it belongs. Choose **Replace artwork**, pick the Local template and choose **Replace**. Any Local template on the same canvas works, whatever its size. Its position goes with it.
 
-<!-- capture: Replace from image in the template studio, current pixel UI, demo server: the old template's footprint outlined on the map, the new image previewed inside it, and the Replace template confirmation open. Crop to the studio and the footprint. -->
+![Replace from image in the studio: the new image previewed in the Rainbow apple's footprint, with the Replace “Rainbow apple”? confirmation open.](images/templates/replace-from-image.png)
 
 From then on the server compares the map with the new artwork, so the progress line can jump without anyone painting.
 
@@ -58,7 +58,7 @@ Caelestis won't move a published template, so unpublish it first.
 3. Drag the template to its new place and choose **Apply template position**.
 4. Check the position, then choose **Publish** again.
 
-<!-- capture: An unpublished server template on the map, current pixel UI, demo server: its outline, the ⋮ button just outside its top-right corner, and the menu open with Move this overlay outlined. Crop to the template and its menu. -->
+![The unpublished Rainbow apple on the map with its display menu open from the ⋮ button and Move this overlay outlined.](images/templates/move-overlay.png)
 
 ### Hide or delete it
 

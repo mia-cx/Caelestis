@@ -14,7 +14,7 @@ See how much of a shared template is done, how fast it's moving and when it shou
 3. Read the three counts: pixels painted the right colour, pixels painted the wrong colour (mismatched), and pixels nobody has painted yet.
 4. Choose **Show colour progress** to see each colour's correct pixels out of its total. In a narrow panel each colour shows a percentage instead. To count what's left in each colour, see [Find what's left to paint](Find-whats-left-to-paint).
 
-<!-- capture: The Caelestis panel on Wplace, list view, with a published server template's row expanded: the three counts, the progress graph with its pace line, the Pace window selector and the completion estimate. Use a demonstration server. Crop to the panel. -->
+![The panel with Starry Night's row expanded: its counts, the progress graph with its pace line, the 7d pace selector and Complete.](images/progress/template-progress.png)
 
 Where the numbers come from depends on the template:
 
@@ -39,7 +39,7 @@ The **Finish calendar** shows a month of finish dates for the published world-ma
 3. Click a day to list what finishes on it, with the time. Use **Previous month**, **Next month** and **Today** to move around, or the arrow keys.
 4. Click a template in the list to fly to it on the map.
 
-<!-- capture: The Finish calendar open beside its button on the map's right edge, showing a month with filled and hollow dots and one day selected, its list naming two templates with times. Crop to the calendar and its button. -->
+![The Finish calendar open beside its button, with 16 December selected and its list naming Starry Night and Pearl Earring, both finished at 17:21.](images/progress/finish-calendar.png)
 
 The calendar uses the panel's **Pace window**, so both give the same date. A template has no entry when it's Local, unpublished, on an alliance canvas, finished without a recorded date, or not moving forward, or while its history is still loading.
 

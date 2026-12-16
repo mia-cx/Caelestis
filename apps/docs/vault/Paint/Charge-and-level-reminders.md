@@ -14,7 +14,7 @@ The charge countdown sits above Wplace's **Paint** button. It reads **Full in** 
 
 The event uses the time predicted when you pressed it. If you paint again before it, your charges fill later, so press the countdown again for a new event.
 
-<!-- capture: The charge countdown above Wplace's Paint button, reading "Full in …" with the calendar icon. Crop to the countdown and the Paint button. -->
+![The charge countdown above Wplace's Paint button, reading Full in 22:41 with the calendar icon.](images/painting/charge-countdown.png)
 
 ## Charges-full notifications
 
@@ -32,7 +32,7 @@ The countdown on Wplace then shows a bell instead of the calendar icon. The noti
 
 The calculator shows your current level, the pixels you still need to paint, and how long that takes at your charge rate. If you already have the charges for it, it reads **Ready now**. Signed out, it asks you to sign in.
 
-<!-- capture: Wplace's open profile menu with the level calculator at the bottom: current level, Goal field, pixels left and time. Crop to the menu. -->
+![Wplace's profile menu with the level calculator at the bottom: Level 29, Goal 30, 213 pixels and 1 h 37 min at your charge rate.](images/painting/level-calculator.png)
 
 To see when your group's templates should finish, open the [Finish calendar](Follow-progress#see-when-templates-finish).
 

@@ -18,7 +18,7 @@ Pick the tool that fits how long you need the area:
 1. Open the Caelestis panel and open the **Painters** drawer at its bottom. It lists painters near the part of the map you're looking at. Each one shows **browsing**, or how many pixels they're painting.
 2. Click the fly button beside a name to go to them. It flies to the pixels they're drafting, or to the area they're looking at if they aren't painting.
 
-<!-- capture: The Caelestis panel with the Painters drawer open: two painter rows (one "painting 42 px", one "browsing") with their fly buttons, the Claim a region button, and one claim under Your claims. Use demonstration names. Crop to the drawer. -->
+![The Painters drawer: Juniper painting 14 px and Kestrel browsing, each with a fly button, Claim a region, and one rectangle under Your claims.](images/collaboration/painters-drawer.png)
 
 Other painters' [viewports](Glossary#viewport) show on your map as coloured outlines, and their drafted pixels show inside them. The server finds painters near your own viewport, so both of you share where you are. These settings must be on, and all are on by default:
 
@@ -47,7 +47,7 @@ If you're an administrator, you can favourite a template on someone's behalf.
 
 To take them off it, click the × beside their name in the same list. In the **Favourites** drawer, switch on **Show everyone's favourites** to also list templates that other painters favourited, or that someone assigned, on the servers you administer.
 
-<!-- capture: A published template's claims list open from its icon in the panel, showing one painter with the × beside their name, Favourite, and Assign someone… expanded with the Wplace username and Wplace #ID fields and Assign. Demonstration names only. -->
+![Starry Night's claims list: Juniper with the × beside the name, Favourite, and Assign someone… expanded with Wplace username, Wplace #ID and Assign.](images/collaboration/claims-list.png)
 
 ## Claim an area for this painting session
 
@@ -65,7 +65,7 @@ Without these, `Ctrl`-drag does what it does in Wplace without Caelestis.
 
 Your quick claims disappear when you close the paint drawer, whether you painted or cancelled, and when you close the tab.
 
-<!-- capture: A GIF of five seconds or less: the paint drawer open, Ctrl held, a rectangle dragged out on the map, then Ctrl-click inside it to remove it. -->
+![With the paint drawer open, Ctrl held and a rectangle dragged out on the map makes a quick claim; a Ctrl-click inside it removes it.](images/collaboration/quick-claim.gif)
 
 ## Draw a region claim
 
@@ -84,7 +84,7 @@ If something is missing, **Claim a region** is greyed out, and pointing at it te
 4. Click **Save claims**. **Cancel** throws your changes away.
 5. Check the **Painters** drawer: your claim is listed under **Your claims**. Use its fly button to see it, or **Clear claim** to remove it.
 
-<!-- capture: The claim editor with one shape drawn, its tools on the left and Save claims at the top. Replaces images/collaboration/claim-editor.png. -->
+![The claim editor with one rectangle drawn, its tools on the left of the map and Save claims at the top.](images/collaboration/claim-editor.png)
 
 A claim goes to every server you're connected to with a **Report** or **Admin** token that has a template under it. If none has, it goes to every such server for that season. Members of those servers see it on their map. It can cross several templates.
 

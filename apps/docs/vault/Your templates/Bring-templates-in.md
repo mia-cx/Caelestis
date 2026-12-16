@@ -26,7 +26,7 @@ Templates you keep in **Local** on the world map also appear in Wplace's own tem
 
 On a touch screen, row buttons stay hidden. Press and hold the row instead, then choose **Import template** in its menu.
 
-<!-- capture: the panel with a folder row's New template menu open, Import template outlined. -->
+![A folder's New template menu open with Import template outlined.](images/templates/folder-new-template.png)
 
 A template can hold up to 64 megapixels, for example 8,000 × 8,000 pixels.
 
