@@ -16,9 +16,10 @@ use chrono::{DateTime, Datelike, TimeZone, Utc};
 use eframe::egui::{self, Color32, CornerRadius, Key, Pos2, Rect, Sense, Stroke, Vec2};
 use wpa_codec::manifest::Manifest;
 
-use crate::app::format_time;
+use crate::app::{PIXEL_EDGE, format_time};
 use crate::chain;
-use crate::theme::Palette;
+use crate::commands;
+use crate::theme::{self, Palette};
 
 const MINUTE_MS: f64 = 60_000.0;
 const HOUR_MS: f64 = 60.0 * MINUTE_MS;
@@ -46,7 +47,8 @@ const OVERVIEW_GAP: f32 = 3.0;
 const HANDLE_REACH: f32 = 12.0;
 /// The playhead's handle on the ruler, in points across.
 const HANDLE_WIDTH: f32 = 12.0;
-const TRACK_CORNER: CornerRadius = CornerRadius::same(6);
+/// The track's corners, in points; square in the pixel style ([`theme::corner`]).
+const TRACK_CORNER: u8 = 6;
 /// How faint the activity still ahead of the playhead is, beside what has played.
 const AHEAD: f32 = 0.45;
 /// How faint the activity's area is at the track's bottom, beside its top.
@@ -333,10 +335,20 @@ impl Timeline {
         if (left..=rect.right()).contains(&x) {
             let playhead = palette.playhead;
             painter.line_segment([Pos2::new(x, ruler.center().y), Pos2::new(x, track.bottom() - 2.0)], Stroke::new(2.0, playhead));
-            painter.rect_filled(Rect::from_center_size(Pos2::new(x, ruler.center().y), Vec2::new(HANDLE_WIDTH, RULER - 2.0)), CornerRadius::same(3), playhead);
+            let handle = Rect::from_center_size(Pos2::new(x, ruler.center().y), Vec2::new(HANDLE_WIDTH, RULER - 2.0));
+            if commands::pixel() {
+                // Wplace's slider thumb: square, framed in ink, shaded at its bottom right.
+                painter.rect_filled(handle, CornerRadius::ZERO, palette.ink);
+                let face = handle.shrink(PIXEL_EDGE);
+                painter.rect_filled(face, CornerRadius::ZERO, palette.button_shade);
+                painter.rect_filled(Rect::from_min_max(face.min, face.max - Vec2::splat(PIXEL_EDGE)), CornerRadius::ZERO, playhead);
+            } else {
+                painter.rect_filled(handle, CornerRadius::same(3), playhead);
+            }
         }
         if response.has_focus() {
-            painter.rect_stroke(track, TRACK_CORNER, Stroke::new(1.5, palette.accent), egui::StrokeKind::Outside);
+            let (corner, colour) = if commands::pixel() { (CornerRadius::ZERO, theme::PRIMARY) } else { (CornerRadius::same(TRACK_CORNER), palette.accent) };
+            painter.rect_stroke(track, corner, Stroke::new(1.5, colour), egui::StrokeKind::Outside);
         }
 
         response.on_hover_ui_at_pointer(|ui| {
@@ -363,7 +375,9 @@ fn fit_button(ui: &mut egui::Ui, palette: &Palette, enabled: bool) -> bool {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), if enabled { Sense::click() } else { Sense::hover() });
     let response = response.on_hover_text("Show the whole archive (0)");
     let painter = ui.painter();
-    if enabled && response.hovered() {
+    if enabled && commands::pixel() {
+        theme::bevel(painter, rect, theme::Bevel::button(palette).interact(&response));
+    } else if enabled && response.hovered() {
         painter.rect_filled(rect, CornerRadius::same(6), palette.hover);
     }
     // Two arrows pointing apart: the window widening to the whole archive.
@@ -383,18 +397,19 @@ fn fit_button(ui: &mut egui::Ui, palette: &Palette, enabled: bool) -> bool {
 /// The whole archive in `rect`, the visible `window` marked on it, and the playhead.
 fn draw_overview(painter: &egui::Painter, palette: &Palette, rect: Rect, window: Window, bounds: [f64; 2], t: f64) {
     let whole = Window::whole(bounds);
-    painter.rect_filled(rect, CornerRadius::same(2), palette.raised);
+    let corner = theme::corner(2);
+    painter.rect_filled(rect, corner, palette.raised);
     let x = |t: f64| whole.x(t, rect.left(), rect.width());
     let shown = Rect::from_x_y_ranges(x(window.from)..=x(window.to).max(x(window.from) + 2.0), rect.y_range());
-    painter.rect_filled(shown, CornerRadius::same(2), palette.selected);
-    painter.rect_stroke(shown, CornerRadius::same(2), Stroke::new(1.0, palette.muted), egui::StrokeKind::Inside);
+    painter.rect_filled(shown, corner, palette.selected);
+    painter.rect_stroke(shown, corner, Stroke::new(1.0, palette.muted), egui::StrokeKind::Inside);
     painter.line_segment([Pos2::new(x(t), rect.top()), Pos2::new(x(t), rect.bottom())], Stroke::new(1.0, palette.playhead));
 }
 
 /// The ruler: each tick a short mark above the track with its label centred over it, leaving
 /// out a label that would run off either end.
 fn draw_ruler(painter: &egui::Painter, palette: &Palette, ruler: Rect, window: Window) {
-    let font = egui::FontId::proportional(10.0);
+    let font = theme::font(10.0);
     for (t, label) in ticks(window, ruler.width()) {
         let x = window.x(t, ruler.left(), ruler.width());
         painter.line_segment([Pos2::new(x, ruler.bottom() - 4.0), Pos2::new(x, ruler.bottom() - 1.0)], Stroke::new(1.0, palette.border));
@@ -411,7 +426,8 @@ fn draw_ruler(painter: &egui::Painter, palette: &Palette, ruler: Rect, window: W
 /// behind the playhead at `played`, fainter ahead of it. Spans from a credited archive are
 /// tinted and spans nobody watched hatched.
 fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&Manifest], window: Window, played: f32) {
-    painter.rect_filled(rect, TRACK_CORNER, palette.raised);
+    let corner = theme::corner(TRACK_CORNER);
+    painter.rect_filled(rect, corner, palette.raised);
     let (left, width) = (rect.left(), rect.width());
     let x = |t: f64| window.x(t, left, width).clamp(left, rect.right());
     let columns = width.max(1.0) as usize;
@@ -421,7 +437,7 @@ fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&
         let [from, to] = chain::span(chain, i).map(|ms| ms as f64);
         let colour = match manifest.source {
             Some(_) => {
-                painter.rect_filled(Rect::from_x_y_ranges(x(from)..=x(to), rect.y_range()), TRACK_CORNER, palette.archived_track);
+                painter.rect_filled(Rect::from_x_y_ranges(x(from)..=x(to), rect.y_range()), corner, palette.archived_track);
                 palette.archived_activity
             }
             None => palette.accent,
@@ -485,6 +501,10 @@ fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&
         }
     }
     painter.add(area);
+    // In the pixel style the track is framed in ink, as Wplace frames its sliders' tracks.
+    if commands::pixel() {
+        painter.rect_stroke(rect, CornerRadius::ZERO, Stroke::new(PIXEL_EDGE, palette.ink), egui::StrokeKind::Inside);
+    }
 }
 
 /// Diagonal lines across `rect`, clipped to it, or a plain shade when it's too narrow for them.

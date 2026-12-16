@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-caelestis-style="pixel">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -24,11 +24,14 @@
     <link rel="preload" href="%cdn%/manifest.json" as="fetch" crossorigin />
     <link rel="modulepreload" href="%player%/wpa_player.js" />
     <link rel="preload" href="%player%/wpa_player_bg.wasm" as="fetch" type="application/wasm" crossorigin />
-    <!-- The viewer's theme before the first paint, as src/lib/theme.ts stores it. -->
+    <!-- The viewer's theme and style before the first paint, as src/lib/theme.ts stores them.
+         Pixel, set on <html> above, stays when storage is unavailable. -->
     <script>
       try {
+        const root = document.documentElement
         const theme = localStorage.getItem('timelapse-theme')
-        if (theme === 'day' || theme === 'night') document.documentElement.dataset.theme = theme
+        if (theme === 'day' || theme === 'night') root.dataset.theme = theme
+        if (localStorage.getItem('timelapse-style') === 'classic') root.dataset.caelestisStyle = 'classic'
       } catch {}
     </script>
     %sveltekit.head%

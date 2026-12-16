@@ -93,6 +93,12 @@ pub fn set_theme(theme: &str, fade_ms: f64) {
     commands::set_theme(look(theme), fade_ms.max(0.0) / 1000.0);
 }
 
+/// Draw the control bar in the `"pixel"` style, Wplace's, or the classic one (any other name).
+#[wasm_bindgen(js_name = setStyle)]
+pub fn set_style(style: &str) {
+    commands::set_style(style == "pixel");
+}
+
 /// Show the control bar below the map, or hide it and give the map the whole canvas.
 #[wasm_bindgen(js_name = setBar)]
 pub fn set_bar(shown: bool) {

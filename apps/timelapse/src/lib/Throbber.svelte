@@ -89,7 +89,7 @@
   .chip {
     padding: 6px;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: min(6px, var(--radius));
     background: var(--surface-glass);
   }
   rect {

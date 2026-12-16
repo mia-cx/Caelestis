@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte'
+  import { PixelStyles, SliderStyles } from '@caelestis/ui/styles'
   import { goto } from '$app/navigation'
   import {
     BASEMAP_CREDIT,
@@ -31,7 +32,16 @@
   import Selection from '../lib/Selection.svelte'
   import { CDN, showsHistory, sources, warmUp } from '../lib/startup.ts'
   import '../lib/tokens.css'
-  import { storedTheme, storeTheme, THEME_FADE_MS, type Theme, type ThemeChoice } from '../lib/theme.ts'
+  import {
+    storedStyle,
+    storedTheme,
+    storeStyle,
+    storeTheme,
+    THEME_FADE_MS,
+    type Theme,
+    type ThemeChoice,
+    type UiStyle,
+  } from '../lib/theme.ts'
   import Throbber from '../lib/Throbber.svelte'
 
   /** The archive the older timelapse is built from, credited wherever it can be shown. */
@@ -90,6 +100,8 @@
   let themeChoice = $state<ThemeChoice>('auto')
   let systemDark = $state(true)
   const theme: Theme = $derived(themeChoice === 'auto' ? (systemDark ? 'night' : 'day') : themeChoice)
+  /** How the controls are drawn; app.html already set it on the root before the first paint. */
+  let uiStyle = $state<UiStyle>(storedStyle())
   const ramp = $derived(player?.ramp(theme) ?? [])
   /** Only the clean view's toggle and the credits show; the map takes the whole window. */
   let clean = $state(false)
@@ -129,6 +141,7 @@
     if (showsHistory(t, warm.start)) archives = true
     // Set before it starts, so its first frame is already in the page's look.
     loaded.setTheme(theme, 0)
+    loaded.setStyle(uiStyle)
     loaded.setBar(!clean)
     basemap = createBasemap({ theme, greyscale })
     basemapOn = !!basemap
@@ -233,6 +246,17 @@
   function pickTheme(choice: ThemeChoice) {
     themeChoice = choice
     storeTheme(choice)
+  }
+
+  // The page's controls follow the root's `data-caelestis-style`, the player's bar its own copy.
+  $effect(() => {
+    document.documentElement.dataset.caelestisStyle = uiStyle
+    player?.setStyle(uiStyle)
+  })
+
+  function pickStyle(style: UiStyle) {
+    uiStyle = style
+    storeStyle(style)
   }
 
   function toggleClean() {
@@ -427,6 +451,10 @@
   onkeydowncapture={onKeydown}
 />
 
+<!-- @caelestis/ui's pixel roles and slider, for the controls under the root's style. -->
+<PixelStyles />
+<SliderStyles />
+
 <canvas bind:this={canvas}></canvas>
 <!-- Hidden rather than removed in the clean view, so a search typed keeps its place. -->
 <div class="hud" class:hidden={clean}>
@@ -467,11 +495,13 @@
         onArt={(art) => pickArt(layers, art)}
         theme={themeChoice}
         onTheme={pickTheme}
+        {uiStyle}
+        onStyle={pickStyle}
       />
     </div>
     <!-- Third in the tools' column, beneath the clean view's toggle. -->
     <button
-      class="export"
+      class="export caelestis-bevel"
       aria-label="Share or download"
       title="Share or download an area (Esc to stop)"
       aria-pressed={!!selection}
@@ -484,10 +514,10 @@
     </button>
     <!-- Last in the tools' column, where it never meets the search field. -->
     <div class="loading"><Throbber active={view.loading} label="Loading the map" chip /></div>
-    <ModeSwitcher {layers} {theme} onChange={setLayers} />
+    <ModeSwitcher {layers} {theme} pixel={uiStyle === 'pixel'} onChange={setLayers} />
   </div>
   <button
-    class="clean-toggle"
+    class="clean-toggle caelestis-bevel"
     bind:this={cleanToggle}
     aria-label="Hide controls"
     aria-pressed={clean}
@@ -608,21 +638,24 @@
     width: 40px;
     height: 40px;
     padding: 0;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--surface-glass);
     color: var(--text);
     cursor: pointer;
     transition: opacity 120ms ease-out;
+    --caelestis-bevel-size: 40px;
   }
   .export {
     top: calc(12px + 2 * (40px + 8px));
   }
-  .clean-toggle:hover,
-  .export:hover {
+  /* Pixel draws them as Wplace's bevelled buttons (caelestis-bevel). */
+  :global([data-caelestis-style='classic']) :is(.clean-toggle, .export) {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface-glass);
+  }
+  :global([data-caelestis-style='classic']) :is(.clean-toggle, .export):hover {
     background: var(--hover);
   }
-  .export[aria-pressed='true'] {
+  :global([data-caelestis-style='classic']) .export[aria-pressed='true'] {
     background: var(--selected);
   }
   /* Faded, yet still findable over the busiest art. */
@@ -664,7 +697,7 @@
     align-items: flex-end;
     gap: 4px;
     max-width: calc(100vw - 24px - 64px - 12px);
-    font: 11px/1.4 system-ui, sans-serif;
+    font: var(--size-tiny) / 1.4 var(--font);
   }
   .corner :global(.legend) {
     margin-bottom: 4px;
@@ -672,7 +705,7 @@
   .credit {
     margin: 0;
     padding: 2px 6px;
-    border-radius: 4px;
+    border-radius: min(4px, var(--radius));
     background: var(--surface-glass);
     color: var(--muted);
     text-align: right;
@@ -691,7 +724,7 @@
     padding: 24px;
     background: var(--background);
     color: var(--text);
-    font: 14px/1.5 ui-monospace, monospace;
+    font: var(--size) / 1.5 var(--mono);
     white-space: pre-wrap;
   }
 </style>

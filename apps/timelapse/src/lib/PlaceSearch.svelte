@@ -123,6 +123,7 @@
 <div class="search">
   <input
     type="search"
+    class="caelestis-field"
     placeholder="Search places"
     aria-label="Search places"
     role="combobox"
@@ -142,7 +143,7 @@
     onblur={() => (open = false)}
   />
   {#if showList}
-    <div class="panel">
+    <div class="panel caelestis-surface">
       {#if !spot}
         <p class="credit">
           Results from <a href="https://www.geonames.org" target="_blank" rel="noreferrer">GeoNames</a>
@@ -202,7 +203,7 @@
     left: 12px;
     /* Clear of the Layers button at the top right on narrow screens. */
     width: min(340px, calc(100vw - 76px));
-    font: 14px/1.4 system-ui, sans-serif;
+    font: var(--size) / 1.4 var(--font);
     color: var(--text);
   }
   input {
@@ -210,18 +211,27 @@
     width: 100%;
     height: 40px;
     padding: 0 12px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--surface-glass);
     color: inherit;
     font: inherit;
-    outline: none;
   }
   input::placeholder {
     color: var(--muted);
   }
-  input:focus-visible {
+  /* Pixel draws the field as Wplace's (caelestis-field) and the results framed in ink
+     (caelestis-surface). */
+  :global([data-caelestis-style='classic']) input {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface-glass);
+    outline: none;
+  }
+  :global([data-caelestis-style='classic']) input:focus-visible {
     border-color: var(--accent);
+  }
+  :global([data-caelestis-style='classic']) .panel {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface-glass);
   }
   /* The clear button, in the app's colours rather than the browser's blue. */
   input::-webkit-search-cancel-button {
@@ -237,16 +247,13 @@
   }
   .panel {
     margin-top: 4px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--surface-glass);
     overflow: hidden;
   }
   .credit {
     margin: 0;
     padding: 6px 12px 2px;
     text-align: right;
-    font-size: 11px;
+    font-size: var(--size-tiny);
     color: var(--muted);
   }
   .credit a {
@@ -278,7 +285,7 @@
     font-weight: 400;
   }
   .context {
-    font-size: 12px;
+    font-size: var(--size-small);
   }
   .empty {
     color: var(--muted);

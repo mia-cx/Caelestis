@@ -67,18 +67,48 @@ background so the heat reads over it: 88% at night, 65% by day, since in linear 
 fade towards a light background washes the art out far faster than one towards near-black
 darkens it. The map modes' previews (`static/modes/`) show each theme's look.
 
+## Style
+
+Two styles, in either theme: Pixel, the default, and Classic. Pixel is Wplace's game
+interface as the Caelestis extension and caelest.is draw it, so a painter coming from either
+finds the same controls; Classic is the rounded look below. The viewer picks one in the Layers
+menu, next to the theme and independent of it, and it is remembered in this browser
+(`timelapse-style`, read in `src/app.html` before the first paint; Pixel when storage is
+unavailable). The page sets it as `data-caelestis-style` on its root, which `@caelestis/ui`'s
+pixel roles key on, and tells the player, which draws its bar to match. Changing it leaves the
+map, the time, playback and any selection as they are. The style changes only the controls:
+the map's colours, the timeline's activity, exports and link previews are the same in both.
+
+Pixel reuses the library rather than drawing its own: FalseType and the pixel unit
+(`pixel-grid.css`), Wplace's bevelled button (`caelestis-bevel`), ink-framed menus and
+panels (`caelestis-surface`, `caelestis-menu`, `caelestis-panel-surface`), fields
+(`caelestis-field`), the slider (`caelestis-slider`) and the primary blue (`ThemeDefaults`).
+`src/lib/tokens.css` fills the library's theme contract from the roles above, with a button,
+its light and shade faces and an ink per theme. Each component keeps its Classic chrome under
+`[data-caelestis-style='classic']`, so the two never fight over a property. Wplace's blue
+(`#0069ff`) takes the accent's interactive jobs in Pixel: focus rings, switches that are on,
+a picked segment, the primary button, progress. The player draws the same: bevelled square
+transport buttons (Play the blue one, Reverse pressed in while on), an ink edge over the bar,
+an ink-framed track, a square thumb on the playhead, FalseType for the time, the ruler and the
+speed, square menus with a flat offset shadow. The page's own line icons stay in both styles:
+Pixelarticons has no layers or viewfinder glyph to match them.
+
 ## Type
 
-The system UI font at 14 px for controls and results, 12 px for secondary lines, 11 px for
-credits and the map modes' names. The time at the playhead is monospace so its digits don't
-jitter as it runs.
+Classic: the system UI font at 14 px for controls and results, 12 px for secondary lines,
+11 px for credits and the map modes' names. The time at the playhead is monospace so its
+digits don't jitter as it runs. Pixel: FalseType at 12 px throughout, one canvas pixel to a
+CSS pixel; its digits share one width, so the time holds still too. The sizes are tokens
+(`--size`, `--size-small`, `--size-tiny`, with `--font` and `--mono`).
 
 ## Shape and depth
 
-8 px corners on floating surfaces, 6 px on controls inside them. No shadows: a 1 px `border`
-edge separates a surface from the map. A surface never holds another surface: inside one,
-groups are separated by a 1 px `border` divider. Icons are drawn as plain shapes (triangles,
-bars, outlined layers) in `text`, so they look the same on every system; no emoji.
+Classic: 8 px corners on floating surfaces, 6 px on controls inside them. No shadows: a 1 px
+`border` edge separates a surface from the map. Pixel: square corners, 2 px ink frames with
+open corners, and Wplace's flat offset shadow under menus and panels. A surface never holds
+another surface: inside one, groups are separated by a 1 px `border` divider. Icons are drawn
+as plain shapes (triangles, bars, outlined layers) in `text`, so they look the same on every
+system; no emoji.
 
 ## Layout
 
@@ -108,7 +138,7 @@ from the edges.
   divider, Theme picks Day, Night or Auto as a segmented control. It lives here because it
   is a setting of how the map looks in every mode, like the overlays, and it changes the
   street map's style with everything else; it gets no button of its own, since it is set
-  rarely.
+  rarely. Under it, Style picks Pixel or Classic ([Style](#style)), for the same reasons.
 - **Top right, beneath Layers: the clean view.** A 40 px button (a viewfinder's corners)
   hides every control for an unobstructed view: search, Layers, the map mode, the legend
   and the control bar, whose room the map takes. Only the button stays, faded to 60% until
@@ -291,7 +321,9 @@ day published, with the historic snapshots shown when it starts before the live 
 `/oembed` zooms out as far as a site narrows the frame, so the same area stays in it. The map
 fills the frame above a 44 px strip with play or pause, a scrubber filled to the playhead
 in `accent`, the time (`MM-DD HH:MM` below 440 px) and a theme switch. The switch shows a
-sun by day and a moon at night and saves the choice in the app's theme preference.
+sun by day and a moon at night and saves the choice in the app's theme preference. The strip
+follows the app's remembered style and offers no switch for it: in Pixel, Play is Wplace's
+blue button, the theme switch a bevelled one, and the scrubber Wplace's slider.
 
 The view stays where the author framed it. An inert wrapper keeps focus and gestures off
 the canvas so wheel and touch scrolling pass through to the host page. The credits stay

@@ -5,7 +5,7 @@
  */
 
 import type { ExportPlan, ExportSettings } from './export.ts'
-import type { Theme } from './theme.ts'
+import type { Theme, UiStyle } from './theme.ts'
 
 const PLAYER = `${__PLAYER__}/wpa_player.js`
 
@@ -137,6 +137,8 @@ export type Player = {
   /** Draws the map, its background and the control bar in `theme`'s colours, fading to them
    * over `fadeMs` milliseconds (0 switches at once). */
   setTheme: (theme: Theme, fadeMs: number) => void
+  /** Draws the control bar in Wplace's pixel style or the classic one; the map is the same. */
+  setStyle: (style: UiStyle) => void
   /** Shows the control bar below the map, or hides it and gives the map the whole canvas. */
   setBar: (shown: boolean) => void
   /** What exporting with `settings` gives: the levels and upscales offered, the output size,

@@ -1,3 +1,6 @@
+/* FalseType and the pixel unit, as the Caelestis site and dashboard load them. */
+@import "@caelestis/ui/pixel-grid.css";
+
 /* Colour roles (DESIGN.md), day then night; the player's theme.rs holds the same values.
    `color-scheme` picks one: both under Auto, which follows the system, one when picked. */
 :root {
@@ -12,11 +15,55 @@
   --muted: light-dark(#5f626a, #8b8d94);
   --accent: light-dark(#2b8075, #5fb3a8);
   --radius: 8px;
+  /* Type: the system's UI font, and the sizes of controls, secondary lines and credits. */
+  --font: system-ui, sans-serif;
+  --mono: ui-monospace, monospace;
+  --size: 14px;
+  --size-small: 12px;
+  --size-tiny: 11px;
   color-scheme: light dark;
+
+  /* The theme contract of @caelestis/ui's pixel roles (bevel, surfaces, fields, sliders), on
+     the roles above; the primary blue is the library's own (ThemeDefaults). The bevel's
+     faces are Wplace's button: an ink frame, a light top left and a shaded bottom right. */
+  --caelestis-surface: var(--surface);
+  --caelestis-raised-surface: var(--raised);
+  --caelestis-text: var(--text);
+  --caelestis-muted-text: var(--muted);
+  --caelestis-border: var(--border);
+  --caelestis-pixel-ink: light-dark(#1d1e22, #050506);
+  --caelestis-pixel-button: light-dark(#fbfbfc, #2a2c32);
+  --caelestis-pixel-button-light: light-dark(#ffffff, #42454e);
+  --caelestis-pixel-button-shade: light-dark(#c3c6cd, #141518);
+  --caelestis-pixel-field-shade: light-dark(#d7d9de, #0e0f11);
+  --caelestis-pixel-well: light-dark(#e3e5e9, #24262b);
+  --caelestis-pixel-well-shade: light-dark(#e3e5e9, #24262b);
+  --caelestis-pixel-thumb: light-dark(#ffffff, #c9cbd1);
 }
 :root[data-theme="day"] {
   color-scheme: light;
 }
 :root[data-theme="night"] {
   color-scheme: dark;
+}
+
+/* Pixel, the default style: Wplace's game interface, as the Caelestis extension draws it.
+   FalseType at 12 px, one canvas pixel to a CSS pixel; square corners; flat offset shadows;
+   Wplace's blue for focus and what's on. Components tag their controls with the library's
+   roles (`caelestis-bevel`, `caelestis-surface`, `caelestis-field`) and keep their classic
+   chrome under `[data-caelestis-style='classic']`. */
+:root[data-caelestis-style="pixel"] {
+  --radius: 0;
+  --accent: var(--caelestis-primary);
+  --font: "FalseType", system-ui, sans-serif;
+  --mono: "FalseType", ui-monospace, monospace;
+  --size: 12px;
+  --size-small: 12px;
+  --size-tiny: 12px;
+  --caelestis-shadow: 6px 6px 0 rgb(0 0 0 / 0.3);
+  --caelestis-popover-shadow: 4px 4px 0 rgb(0 0 0 / 0.3);
+  /* FalseType has one face: no kerning, ligatures or faked bold to smear its pixels. */
+  font-kerning: none;
+  font-variant-ligatures: none;
+  font-synthesis: none;
 }

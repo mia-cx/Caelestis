@@ -35,3 +35,29 @@ export function storeTheme(choice: ThemeChoice) {
     else localStorage.setItem(KEY, choice)
   } catch {}
 }
+
+/**
+ * How the controls are drawn, in either theme: Wplace's pixel interface, as the Caelestis
+ * extension and site draw it (the default), or the classic rounded one. The page sets it as
+ * `data-caelestis-style` on its root, the attribute `@caelestis/ui`'s pixel roles key on.
+ */
+export type UiStyle = 'pixel' | 'classic'
+
+/** The browser storage key for the style; app.html reads it too, before the page paints. */
+const STYLE_KEY = 'timelapse-style'
+
+/** The viewer's stored style; pixel when there is none or storage is unavailable. */
+export function storedStyle(): UiStyle {
+  try {
+    if (localStorage.getItem(STYLE_KEY) === 'classic') return 'classic'
+  } catch {}
+  return 'pixel'
+}
+
+/** Remembers `style` in this browser, if storage allows; pixel, the default, forgets it. */
+export function storeStyle(style: UiStyle) {
+  try {
+    if (style === 'pixel') localStorage.removeItem(STYLE_KEY)
+    else localStorage.setItem(STYLE_KEY, style)
+  } catch {}
+}
