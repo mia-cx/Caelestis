@@ -1,0 +1,22 @@
+/* Colour roles (DESIGN.md), day then night; the player's theme.rs holds the same values.
+   `color-scheme` picks one: both under Auto, which follows the system, one when picked. */
+:root {
+  --background: light-dark(#e6e7ea, #141518);
+  --surface: light-dark(#fbfbfc, #1b1c20);
+  --surface-glass: light-dark(#fbfbfcf2, #1b1c20f2);
+  --raised: light-dark(#ecedf0, #24262b);
+  --hover: light-dark(#e3e5e9, #2a2c32);
+  --selected: light-dark(#d3d6dc, #3a3d46);
+  --border: light-dark(#d7d9de, #2c2e34);
+  --text: light-dark(#1d1e22, #e4e4e7);
+  --muted: light-dark(#5f626a, #8b8d94);
+  --accent: light-dark(#2b8075, #5fb3a8);
+  --radius: 8px;
+  color-scheme: light dark;
+}
+:root[data-theme="day"] {
+  color-scheme: light;
+}
+:root[data-theme="night"] {
+  color-scheme: dark;
+}

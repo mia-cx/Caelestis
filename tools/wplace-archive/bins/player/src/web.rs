@@ -53,6 +53,14 @@ pub fn set_speed(speed: f64) {
     commands::send(Command::SetSpeed(speed));
 }
 
+/// Loop playback between `from` and `to`, Unix milliseconds, starting from `from`: at either
+/// end it holds a moment and starts over, and seeks stay inside. Without `to` it ends at the
+/// newest moment; without `from`, a day before `to`. Both are kept within the timeline.
+#[wasm_bindgen(js_name = loopSpan)]
+pub fn loop_span(from: Option<f64>, to: Option<f64>) {
+    commands::send(Command::Loop { from, to });
+}
+
 /// Play the timelapses built from someone else's archive before the archive's own, or leave
 /// them out of the timeline. They're in until this leaves them out, but for those [`start`]
 /// was given as `later`, which are out until this shows them.
@@ -105,7 +113,7 @@ fn look(theme: &str) -> egui::Theme {
 }
 
 /// The view as last drawn, `undefined` until playback starts, as [`View`]: `{ lat, lng, zoom,
-/// t, newest, window: [from, to], playing, speed, loading, layers: { heat, window, opacity, grid, art }, legend, credit
+/// t, newest, window: [from, to], span: [from, to] | null, playing, speed, loading, layers: { heat, window, opacity, grid, art }, legend, credit
 /// }`, with `heat` and `window` named as [`set_layers`] takes them; `legend` `null` or `{
 /// title, low, high, top, perPixel, since }`: what the ramp measures, the values at its ends
 /// as labelled, the top's value, and for contested when counting began (Unix milliseconds) or
@@ -300,20 +308,23 @@ fn to_js(view: &View) -> JsValue {
             ("note", source.note.as_str().into()),
         ])
     });
+    let pair = |[from, to]: [f64; 2]| -> JsValue { js_sys::Array::of2(&from.into(), &to.into()).into() };
     object([
         ("lat", view.place.lat.into()),
         ("lng", view.place.lng.into()),
         ("zoom", view.place.zoom.into()),
         ("t", view.t.into()),
         ("newest", view.newest.into()),
-        ("window", [view.window[0], view.window[1]].into_iter().map(JsValue::from).collect::<js_sys::Array>().into()),
+        ("clock", view.clock.into()),
+        ("window", pair(view.window)),
+        ("span", view.span.map_or(JsValue::NULL, pair)),
         ("playing", view.playing.into()),
         ("speed", view.speed.into()),
         ("loading", view.loading.into()),
         ("layers", layers),
         ("legend", legend),
         ("credit", credit),
-        ("archived", view.archived.map_or(JsValue::NULL, |[from, to]| [from, to].into_iter().map(JsValue::from).collect::<js_sys::Array>().into())),
+        ("archived", view.archived.map_or(JsValue::NULL, pair)),
     ])
 }
 
