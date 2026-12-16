@@ -70,6 +70,7 @@ use wpa_pyramid::{SHARD_LEVEL, TOP, UNITS};
 
 pub use remote::{Remote, unpack};
 pub use sink::MAX_PACK;
+pub use top::build_above_regions;
 pub use upload::{Sent, Uploader};
 
 /// The environment variables holding the bucket's access key, never the config file.
