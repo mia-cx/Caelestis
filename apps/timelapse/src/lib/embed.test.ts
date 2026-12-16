@@ -76,6 +76,12 @@ describe('oEmbed', () => {
     })
   })
 
+  it('keeps the pace of a link to the newest moment, which names no t', () => {
+    const html = ask(`${ORIGIN}/?lat=1&lng=2&zoom=3&speed=2h`)?.html ?? ''
+    const src = /src="([^"]+)"/.exec(html)?.[1].replaceAll('&amp;', '&') ?? ''
+    expect(parsePermalink(new URL(src).searchParams).speed).toBe(2 * 3_600_000)
+  })
+
   it('answers nothing when the size a site asks for leaves no room for the map', () => {
     expect(ask(`${ORIGIN}/embed?lat=1&lng=2&zoom=3`, '&maxheight=44')).toBeUndefined()
   })

@@ -99,5 +99,11 @@ function embedQuery(link: URL, zoomBy: number): string {
   }
   const played = embedSpan(parsed)
   if (played) return formatSpan(fitted, played)
-  return fitted ? placeQuery(fitted) : ''
+  // The last day published, at the link's pace if it names one.
+  const query = new URLSearchParams(fitted ? placeQuery(fitted) : '')
+  for (const pace of ['speed', 'duration']) {
+    const value = link.searchParams.get(pace)
+    if (value !== null) query.set(pace, value)
+  }
+  return query.toString()
 }

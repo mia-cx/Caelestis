@@ -239,9 +239,10 @@ impl Playback {
         }
     }
 
-    /// Start playing; from the far end when already at the end playback heads for.
+    /// Start playing; from the far end when already at the end playback heads for, unless
+    /// paused while holding there, which finishes the hold first.
     fn start_playing(&mut self) {
-        if self.t == self.end_ahead() {
+        if self.hold <= 0.0 && self.t == self.end_ahead() {
             self.start_over();
         }
         self.playing = true;
@@ -411,6 +412,22 @@ mod tests {
         assert_eq!(p.t, 12.0 * HOUR);
         p.skip(-100.0);
         assert_eq!(p.t, 6.0 * HOUR);
+    }
+
+    /// Criterion: an embed scrolled away during the hold on its last moment holds there for the
+    /// rest of it when it comes back, rather than starting over at once.
+    #[test]
+    fn a_hold_paused_part_way_finishes_when_playback_resumes() {
+        let mut p = day();
+        p.set_span(Some(6.0 * HOUR), Some(12.0 * HOUR));
+        p.toggle();
+        p.advance(7.0);
+        p.advance(LOOP_HOLD - 0.5);
+        p.toggle();
+        p.toggle();
+        assert_eq!(p.t, 12.0 * HOUR, "it resumes holding the last moment");
+        p.advance(0.5);
+        assert_eq!(p.t, 6.0 * HOUR, "then starts over");
     }
 
     #[test]
