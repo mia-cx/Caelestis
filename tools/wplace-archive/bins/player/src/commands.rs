@@ -102,6 +102,9 @@ pub struct View {
     /// The playback time and the newest moment published, in Unix milliseconds.
     pub t: f64,
     pub newest: f64,
+    /// The playback clock, Unix milliseconds: `t`, except while snapshots play, when `t` is
+    /// the snapshot on screen and the clock runs on between them.
+    pub clock: f64,
     /// The stretch of time the timeline shows, Unix milliseconds.
     pub window: [f64; 2],
     /// The span playback loops, Unix milliseconds, if it loops one.

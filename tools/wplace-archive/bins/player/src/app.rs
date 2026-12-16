@@ -538,6 +538,7 @@ impl PlayerApp {
             place: Place::of(camera, ppp),
             t: shown,
             newest: playback.end,
+            clock: playback.t,
             window: [window.from, window.to],
             span: playback.span,
             playing: playback.playing,

@@ -13,6 +13,9 @@ export const EMBED_SIZE = { width: 640, height: 360 }
 /** The embed's strip under the map, in CSS pixels (`--strip` in routes/embed/+page.svelte):
  * the map is the frame above it. */
 const STRIP = 44
+/** The narrowest embed whose strip fits its controls in their narrow layout: play, a usable
+ * scrubber, the short time and the archive icon, in CSS pixels. */
+const MIN_WIDTH = 240
 /** The map in a snippet's frame, above its strip: what an embed's zoom is chosen for. */
 export const EMBED_MAP = { width: EMBED_SIZE.width, height: EMBED_SIZE.height - STRIP }
 /** The iframe's accessible name. */
@@ -67,8 +70,8 @@ export function oembed(request: URL) {
   )
   const width = Math.floor(EMBED_SIZE.width * scale)
   const height = Math.floor(EMBED_SIZE.height * scale)
-  // Limits that leave the strip no map above it get no embed.
-  if (height <= STRIP) return
+  // Limits too small for the strip's controls get no embed; at 16:9 that also leaves a map.
+  if (width < MIN_WIDTH) return
   // A smaller frame zooms out by as much as its map shrank, so the same area stays in it. The
   // strip keeps its height, so a narrowed map shrinks more down than across.
   const shrink = Math.min(width / EMBED_MAP.width, (height - STRIP) / EMBED_MAP.height)

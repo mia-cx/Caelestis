@@ -315,6 +315,7 @@ fn to_js(view: &View) -> JsValue {
         ("zoom", view.place.zoom.into()),
         ("t", view.t.into()),
         ("newest", view.newest.into()),
+        ("clock", view.clock.into()),
         ("window", pair(view.window)),
         ("span", view.span.map_or(JsValue::NULL, pair)),
         ("playing", view.playing.into()),

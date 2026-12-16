@@ -55,6 +55,9 @@ export type View = {
   /** The playback time and the newest moment published, Unix milliseconds. */
   t: number
   newest: number
+  /** The playback clock, Unix milliseconds: `t`, except while snapshots play, when `t` is the
+   * snapshot on screen and the clock runs on between them. */
+  clock: number
   /** The stretch of time the timeline shows, Unix milliseconds. */
   window: [number, number]
   /** The span playback loops, Unix milliseconds, once `loopSpan` set one. */

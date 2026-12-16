@@ -226,8 +226,8 @@
       min={span[0]}
       max={span[1]}
       step="any"
-      value={view.t}
-      style:--played={`${((view.t - span[0]) / (span[1] - span[0] || 1)) * 100}%`}
+      value={view.clock}
+      style:--played={`${((view.clock - span[0]) / (span[1] - span[0] || 1)) * 100}%`}
       oninput={(event) => player?.seek(Number(event.currentTarget.value))}
     />
     <span class="time">{timeText(view.t, narrow)}</span>

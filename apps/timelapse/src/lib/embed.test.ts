@@ -82,8 +82,11 @@ describe('oEmbed', () => {
     expect(parsePermalink(new URL(src).searchParams).speed).toBe(2 * 3_600_000)
   })
 
-  it('answers nothing when the size a site asks for leaves no room for the map', () => {
-    expect(ask(`${ORIGIN}/embed?lat=1&lng=2&zoom=3`, '&maxheight=44')).toBeUndefined()
+  it.each([
+    ['no room for the map', '&maxheight=44'],
+    ['too little width for the controls', '&maxwidth=100'],
+  ])('answers nothing when the size a site asks for leaves %s', (_, size) => {
+    expect(ask(`${ORIGIN}/embed?lat=1&lng=2&zoom=3`, size)).toBeUndefined()
   })
 
   it('fits the iframe within the size a site asks for, keeping its shape', () => {
