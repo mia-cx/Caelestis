@@ -15,7 +15,7 @@
   import Legend from '../lib/Legend.svelte'
   import MapMenu, { type MenuItem } from '../lib/MapMenu.svelte'
   import ModeSwitcher, { MODES } from '../lib/ModeSwitcher.svelte'
-  import { formatPermalink, parsePermalink } from '../lib/permalink.ts'
+  import { formatPermalink, formatSpan, parsePermalink, type Span } from '../lib/permalink.ts'
   import PlaceSearch from '../lib/PlaceSearch.svelte'
   import type { Place, PlaceKind } from '../lib/places/search.ts'
   import { type Layers, loadPlayer, type Player, startError, type View } from '../lib/player.ts'
@@ -123,6 +123,7 @@
     basemapOn = !!basemap
     // A link opens on its view and moment, paused, without a flight; otherwise the visitor's
     // country, or the whole map.
+    opened = link.span && { span: link.span }
     const place = link.place ?? (home && framing(home,mapSize.width, mapSize.height))
     if (place) loaded.flyTo(place.lat, place.lng, place.zoom, false)
     if (t !== undefined) loaded.seek(t)
@@ -230,6 +231,9 @@
   }
 
   let urlTimer: ReturnType<typeof setTimeout> | undefined
+  /** The span the link opened with, and the view it opened on: the address keeps the span
+   * until the viewer plays, seeks, changes the speed or moves the view. */
+  let opened: { span: Span; at?: View } | undefined
 
   function onView(next: View) {
     // In this frame, so the street map moves with the canvas.
@@ -240,10 +244,20 @@
       setLayers({ ...next.layers, art: storedArt })
       storedArt = undefined
     }
+    if (opened) {
+      opened.at ??= next
+      const { lat, lng, zoom, t, speed } = opened.at
+      const moved = next.lat !== lat || next.lng !== lng || next.zoom !== zoom
+      if (next.playing || next.t !== t || next.speed !== speed || moved) {
+        opened = undefined
+      }
+    }
     // The address bar follows the view without adding history; copying it shares the view.
     urlTimer ??= setTimeout(() => {
       urlTimer = undefined
-      if (view) goto(`?${formatPermalink(view)}`, { shallow: true, replace: true })
+      if (!view) return
+      const query = opened ? formatSpan(view, opened.span) : formatPermalink(view)
+      goto(`?${query}`, { shallow: true, replace: true })
     }, URL_MS)
   }
 

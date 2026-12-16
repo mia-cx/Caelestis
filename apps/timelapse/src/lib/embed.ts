@@ -11,7 +11,9 @@ import { formatSpan, loopSpeed, parsePermalink, type Span } from './permalink.ts
 export const EMBED_SIZE = { width: 640, height: 360 }
 /** The embed's strip under the map, in CSS pixels (`--strip` in routes/embed/+page.svelte):
  * the map is the frame above it. */
-export const STRIP = 44
+const STRIP = 44
+/** The map in a snippet's frame, above its strip: what an embed's zoom is chosen for. */
+export const EMBED_MAP = { width: EMBED_SIZE.width, height: EMBED_SIZE.height - STRIP }
 /** The iframe's accessible name. */
 const TITLE = 'Wplace timelapse'
 /** What an embed of a moment loops: the day up to it. */
@@ -54,7 +56,10 @@ export function oembed(request: URL) {
   )
   const width = Math.floor(EMBED_SIZE.width * scale)
   const height = Math.floor(EMBED_SIZE.height * scale)
-  const src = `${request.origin}/embed?${embedQuery(link)}`
+  // A smaller frame zooms out by as much as its map shrank, so the same area stays in it. The
+  // strip keeps its height, so a narrowed map shrinks more down than across.
+  const shrink = Math.min(width / EMBED_MAP.width, (height - STRIP) / EMBED_MAP.height)
+  const src = `${request.origin}/embed?${embedQuery(link, Math.log2(shrink))}`
   return {
     version: '1.0',
     type: 'rich',
@@ -68,12 +73,17 @@ export function oembed(request: URL) {
   }
 }
 
-/** The embed's query for `link`: an embed's own, or an app link's view and span, or the day
- * up to its moment. */
-function embedQuery(link: URL): string {
-  if (link.pathname === '/embed') return link.searchParams.toString()
+/** The embed's query for `link`, its zoom moved by `zoomBy`: an embed's own, or an app link's
+ * view and span, or the day up to its moment. */
+function embedQuery(link: URL, zoomBy: number): string {
   const { place, t, span } = parsePermalink(link.searchParams)
+  const fitted = place && { ...place, zoom: place.zoom + zoomBy }
+  if (link.pathname === '/embed') {
+    const query = new URLSearchParams(link.searchParams)
+    if (fitted) query.set('zoom', String(Number(fitted.zoom.toFixed(2))))
+    return query.toString()
+  }
   const played = span ?? (t !== undefined ? dayBefore(t) : undefined)
-  if (played) return formatSpan(place, played)
-  return place ? placeQuery(place) : ''
+  if (played) return formatSpan(fitted, played)
+  return fitted ? placeQuery(fitted) : ''
 }

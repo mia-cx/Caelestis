@@ -1,12 +1,49 @@
 import { describe, expect, it } from 'vitest'
-import { oembed } from './embed.ts'
-import { parsePermalink } from './permalink.ts'
+import { EMBED_MAP, oembed } from './embed.ts'
+import { framingRect, screenRect } from './export.ts'
+import { formatSpan, parsePermalink } from './permalink.ts'
 
 const ORIGIN = 'https://archive.caelest.is'
 const ask = (link: string, extra = '') =>
   oembed(new URL(`${ORIGIN}/oembed?url=${encodeURIComponent(link)}${extra}`))
 
 describe('oEmbed', () => {
+  // A 1000 × 500 pixel selection over Paris, as Copy iframe frames it for the snippet.
+  const rect = {
+    x: [1_037_000, 1_038_000] as [number, number],
+    y: [704_000, 704_500] as [number, number],
+  }
+  const span = {
+    start: Date.UTC(2026, 11, 10, 12),
+    end: Date.UTC(2026, 11, 11, 12),
+    speed: 6 * 3_600_000,
+  }
+  const copied = `${ORIGIN}/embed?${formatSpan(framingRect(rect, EMBED_MAP), span)}`
+
+  it.each([
+    ["at the snippet's own size", ''],
+    ['narrowed by the site', '&maxwidth=320'],
+  ])('keeps a copied selection whole in the iframe, %s', (_, extra) => {
+    const answer = ask(copied, extra)
+    const src = /src="([^"]+)"/.exec(answer?.html ?? '')?.[1].replaceAll('&amp;', '&') ?? ''
+    const place = parsePermalink(new URL(src).searchParams).place
+    if (!answer || !place) throw new Error('no embed')
+    const map = { width: answer.width, height: answer.height - 44 }
+    const on = screenRect(place, rect, map)
+    // Inside the map, to within the zoom's two decimals, and filling it one way.
+    const slack = 1
+    expect(on.left).toBeGreaterThanOrEqual(-slack)
+    expect(on.top).toBeGreaterThanOrEqual(-slack)
+    expect(on.left + on.width).toBeLessThanOrEqual(map.width + slack)
+    expect(on.top + on.height).toBeLessThanOrEqual(map.height + slack)
+    expect(Math.max(on.width / map.width, on.height / map.height)).toBeCloseTo(1, 1)
+  })
+
+  it('answers a link whose span runs past any date with its view alone', () => {
+    const answer = ask(`${ORIGIN}/?lat=1&lng=2&zoom=3&end=2026-12-10T12:00Z&span=999999999999d`)
+    expect(answer?.html).toContain('/embed?lat=1&amp;lng=2&amp;zoom=3"')
+  })
+
   it('answers an app link with an iframe looping the day up to its moment', () => {
     const answer = ask(`${ORIGIN}/?lat=48.8566&lng=2.3522&zoom=13&t=2026-12-10T14:30Z`)
     expect(answer).toMatchObject({ version: '1.0', type: 'rich', width: 640, height: 360 })

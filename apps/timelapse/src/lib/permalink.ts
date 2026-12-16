@@ -36,6 +36,12 @@ const LENGTH = /^(\d+(?:\.\d+)?)([dhms])$/
 /** The zoom a link with a place but no zoom opens at, as on Wplace. */
 const DEFAULT_ZOOM = 14.5
 const MINUTE_MS = 60_000
+const SECOND_MS = 1_000
+/** How far rounding a span's ends to the minute may change its length, as a share of it,
+ * before its link writes seconds instead. */
+const ROUNDING_SLACK = 0.01
+/** The furthest a date reaches from 1970 either way, in milliseconds. */
+const LATEST = 8.64e15
 /** `2026-12-10T14:30Z`, optionally with seconds. */
 const TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?Z$/
 
@@ -87,8 +93,10 @@ export function parsePermalink(query: URLSearchParams): Permalink {
     parseTime(query.get('end')),
     parseLength(query.get('span')),
   ]
-  const from = start ?? (end !== undefined && length !== undefined ? end - length : undefined)
-  const to = end ?? (start !== undefined && length !== undefined ? start + length : undefined)
+  const from =
+    start ?? (end !== undefined && length !== undefined ? moment(end - length) : undefined)
+  const to =
+    end ?? (start !== undefined && length !== undefined ? moment(start + length) : undefined)
   if (from !== undefined && to !== undefined && from < to) {
     link.span = { start: from, end: to, speed: link.speed ?? loopSpeed(to - from, duration) }
   }
@@ -116,14 +124,22 @@ export function parseTime(text: string | null): number | undefined {
   return new Date(t).getUTCDate() === day && hour < 24 && minute < 60 ? t : undefined
 }
 
-/** `t` (Unix milliseconds) to the nearest minute, as links write it: `2026-12-10T14:30Z`. */
-export function formatTime(t: number): string {
-  return `${new Date(toMinute(t)).toISOString().slice(0, 16)}Z`
+/** `t` (Unix milliseconds) if a date can hold it, as a span's derived end may not. */
+function moment(t: number): number | undefined {
+  return Math.abs(t) <= LATEST ? t : undefined
 }
 
-/** `t` (Unix milliseconds) to the nearest minute. */
-function toMinute(t: number): number {
-  return Math.round(t / MINUTE_MS) * MINUTE_MS
+/** `t` (Unix milliseconds) to the nearest minute, as links write it: `2026-12-10T14:30Z`; or
+ * to the second, `2026-12-10T14:30:20Z`, its seconds left out when they're 0. */
+export function formatTime(t: number, step = MINUTE_MS): string {
+  const rounded = roundTo(t, step)
+  const iso = new Date(rounded).toISOString()
+  return `${rounded % MINUTE_MS ? iso.slice(0, 19) : iso.slice(0, 16)}Z`
+}
+
+/** `t` to the nearest multiple of `step`. */
+function roundTo(t: number, step: number): number {
+  return Math.round(t / step) * step
 }
 
 /** The length `text` names as a number and a unit (`90m`, `1.5h`), in milliseconds. */
@@ -142,17 +158,20 @@ export function formatPermalink(shown: Shown): string {
 }
 
 /** The query (without `?`) linking to `place`, if any, playing `span`, in its shortest form:
- * `start` and `span` (its ends to the minute, as links write times); and the pace only when it
- * isn't the default, as whichever of `speed` and `duration` names it exactly in fewer
+ * `start` and `span`, its ends to the minute as links write times, or to the second where the
+ * minute would collapse or stretch it by more than `ROUNDING_SLACK`; and the pace only when
+ * it isn't the default, as whichever of `speed` and `duration` names it exactly in fewer
  * characters. */
 export function formatSpan(place: Place | undefined, { start, end, speed }: Span): string {
   const length = end - start
-  const minutes = toMinute(end) - toMinute(start)
-  const named = exactName(minutes)
+  const minutes = roundTo(end, MINUTE_MS) - roundTo(start, MINUTE_MS)
+  const step =
+    minutes > 0 && Math.abs(minutes - length) <= ROUNDING_SLACK * length ? MINUTE_MS : SECOND_MS
+  const named = exactName(roundTo(end, step) - roundTo(start, step))
   const parts = [
     ...(place ? [placeQuery(place)] : []),
-    `start=${formatTime(start)}`,
-    named ? `span=${named}` : `end=${formatTime(end)}`,
+    `start=${formatTime(start, step)}`,
+    named ? `span=${named}` : `end=${formatTime(end, step)}`,
   ]
   if (!near(speed, loopSpeed(length))) {
     const paces = Object.entries({ speed, duration: (length / speed) * 1000 }).flatMap(

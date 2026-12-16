@@ -154,6 +154,38 @@ describe('permalinks', () => {
     expect(formatSpan(undefined, span)).toBe('start=2026-12-10T12:00Z&span=1441m&duration=7s')
   })
 
+  it('write back the view, span and pace a link opened with, as the address keeps them', () => {
+    const opened = parsePermalink(
+      query('lat=48.8566&lng=2.3522&zoom=13&start=2026-12-10T12:00Z&span=3d&duration=10s'),
+    )
+    const address = opened.span && formatSpan(opened.place, opened.span)
+    const { place, span } = parsePermalink(query(address ?? ''))
+    expect({ place, span }).toEqual({ place: opened.place, span: opened.span })
+    expect(span).toEqual({
+      start: Date.UTC(2026, 11, 10, 12),
+      end: Date.UTC(2026, 11, 13, 12),
+      speed: (3 * DAY) / 10,
+    })
+  })
+
+  it.each([
+    ['20 seconds, which minutes would collapse', 'start=2026-12-10T12:00Z&span=20s'],
+    [
+      '90 seconds from a half minute, which minutes would stretch',
+      'start=2026-12-10T12:00:30Z&span=90s',
+    ],
+  ])('write a short span to the second: %s', (_, text) => {
+    const { span } = parsePermalink(query(text))
+    expect(span && formatSpan(undefined, span)).toBe(text)
+  })
+
+  it.each([
+    ['before', 'end=2026-12-10T12:00Z&span=999999999999d'],
+    ['after', 'start=2026-12-10T12:00Z&span=999999999999d'],
+  ])('name no span whose far end lies %s any date', (_, text) => {
+    expect(parsePermalink(query(text)).span).toBeUndefined()
+  })
+
   it.each([
     [90 * 60_000, '1.5h'],
     [45 * 60_000, '45m'],

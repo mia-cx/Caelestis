@@ -20,7 +20,7 @@
     type Time,
     toUtcInput,
   } from './export.ts'
-  import { dayBefore, EMBED_SIZE, embedCode, STRIP } from './embed.ts'
+  import { dayBefore, EMBED_MAP, embedCode } from './embed.ts'
   import { placeQuery } from './geo.ts'
   import { formatSpan, formatTime, loopSpeed, type Span } from './permalink.ts'
   import type { Credit, Player, View } from './player.ts'
@@ -62,8 +62,6 @@
   const TOP_CLEAR = 64
   /** How long a copy button says it copied. */
   const COPIED_MS = 1500
-  /** The map an embed's iframe shows, above its strip. */
-  const EMBED_MAP = { width: EMBED_SIZE.width, height: EMBED_SIZE.height - STRIP }
 
   // Starts from what the player shows: its moment, the timeline's window, its level.
   const shown = untrack(() => view)
