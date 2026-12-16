@@ -18,14 +18,17 @@ const count = (value: number, unit: string): string =>
 
 /**
  * A duration in years, months, days and hours, rounded up: "1 year 2 months 3 days 4 hours".
- * Under a day it keeps the minutes ("5 hours 12 minutes"); past it they are noise.
+ * Under a day it keeps the minutes ("5 hours 12 minutes"); past it they are noise, so it stops at
+ * hours. An average month is 730.5 hours, so an odd number of months drops a half hour.
  */
 export const duration = (ms: number): string => {
   if (!Number.isFinite(ms)) return 'Never'
   const minutes = Math.ceil(ms / MINUTE_MS)
-  let rest = minutes < DAY_MINUTES ? minutes : Math.ceil(minutes / HOUR_MINUTES) * HOUR_MINUTES
+  const long = minutes >= DAY_MINUTES
+  let rest = long ? Math.ceil(minutes / HOUR_MINUTES) * HOUR_MINUTES : minutes
   const parts: string[] = []
   for (const [unit, size] of UNITS) {
+    if (long && unit === 'minute') break
     const value = Math.floor(rest / size)
     if (value > 0) parts.push(count(value, unit))
     rest -= value * size
