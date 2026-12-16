@@ -27,6 +27,12 @@ const APP: Preview = {
   imageAlt:
     'Caelestis — Rewind your corner of Wplace. A pixel moon over a blurred Kyoto. archive.caelest.is',
 }
+/** Who the archive's data comes from, beneath Discord's preview image. The card shows the art
+ * alone, so the street map is credited to the player (`BASEMAP_CREDIT` in src/lib/basemap.ts). */
+const CREDITS = [
+  'Historic snapshots: Wplace Daily Archives by Hugi-R',
+  'Street map in the player: OpenFreeMap © OpenMapTiles Data from OpenStreetMap',
+]
 /** Bumped when cards change look, so the Worker's cache stops answering with old ones. */
 const CARD_VERSION = 5
 const SECOND_MS = 1_000
@@ -223,6 +229,7 @@ export function metaTags(preview: Preview, url: URL): string {
       image,
       imageAlt: preview.imageAlt,
       url: url.href,
+      credits: CREDITS,
     },
     'Open the archive',
   )

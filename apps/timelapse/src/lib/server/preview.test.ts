@@ -62,7 +62,7 @@ describe('link previews', () => {
     )
   })
 
-  it('show the pinned replay in Discord and open the original span at its shared speed', () => {
+  it('show the pinned replay in Discord, credit its sources, and open the original span', () => {
     const page = new URL(
       'https://archive.test/?lat=52.5&lng=13.4&zoom=12&t=2026-12-16T08:00Z&span=1h&duration=5s',
     )
@@ -81,6 +81,12 @@ describe('link previews', () => {
             ),
           },
           { type: 12, items: [{ media: { url: image } }] },
+          {
+            type: 10,
+            content:
+              '-# Historic snapshots: Wplace Daily Archives by Hugi\\-R\n' +
+              '-# Street map in the player: OpenFreeMap © OpenMapTiles Data from OpenStreetMap',
+          },
           { type: 1, components: [{ type: 2, style: 5, url: page.href }] },
         ],
       },
