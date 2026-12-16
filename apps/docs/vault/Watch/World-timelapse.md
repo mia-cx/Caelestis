@@ -12,7 +12,7 @@ Watch any part of the Wplace map change over time, and save a picture or an anim
 
 To go back to the same place later, right-click the map and choose **Copy link to this place**. The link opens paused at the moment you were watching. **Open in Wplace** opens the same spot on Wplace.
 
-<!-- capture: archive.caelest.is zoomed into a well-known artwork, with Search places at the top, the Layers and map mode buttons, and the control bar with the timeline at the bottom. Night theme. -->
+![The world timelapse zoomed into Amsterdam's Starry Night and Girl with a Pearl Earring, with Search places, Layers, Export and the map mode button, and the timeline at the bottom.](images/timelapse/archive-overview.png)
 
 ## Play and scrub
 
@@ -48,7 +48,7 @@ Click the map mode button to switch what the map shows:
 
 For **Activity** and **Contested**, pick a **Window** of **24 h**, **7 d**, **30 d** or **All**, and set their **Opacity**.
 
-<!-- capture: The same area in Contested mode with the map mode menu open, showing the three modes, Window and Opacity. -->
+![The same area in Contested mode, with the map mode menu showing Timelapse, Activity and Contested, Window set to All, and Opacity.](images/timelapse/archive-contested.png)
 
 ## Change the view
 
@@ -69,6 +69,6 @@ Open **Layers** to switch:
 5. Choose the **Resolution** and **Scale**, and whether to add a **Timestamp** or the **Street map**.
 6. Check the size and file size at the bottom, then click the **Export** button. **Cancel** stops an export partway.
 
-<!-- capture: The export panel beside a selection on the map, with Animation and GIF chosen, From and To set, and the size line above the Export GIF button. -->
+![The export panel beside a selection on the map, with Animation and GIF chosen, From and To set, and the size line above Export GIF.](images/timelapse/archive-export.png)
 
 Press `Esc` or click **Export** again to stop selecting.

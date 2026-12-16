@@ -134,7 +134,7 @@ kubectl -n caelestis port-forward service/caelestis-caelestis 3000:80
 
 A new server shows **No templates yet**.
 
-<!-- capture: The dashboard of a brand-new server showing No templates yet and the current header with Install Caelestis. Desktop width, cropped to the header and the empty state. Same capture as Run with Docker step 4. -->
+![A brand-new server's dashboard: the header with Install Caelestis and No templates yet.](images/dashboard/empty-server.png)
 
 Next, [set up your server for a group](Set-up-your-server-for-a-group).
 

@@ -129,7 +129,7 @@ CAELESTIS_FRONTEND_WRANGLER_CONFIG=wrangler.self-hosted.toml pnpm --filter @cael
 
 Open the frontend address Wrangler prints. A new server shows **No templates yet**.
 
-<!-- capture: The dashboard of a brand-new server showing No templates yet and the current header with Install Caelestis, on a workers.dev address. Desktop width, cropped to the header and the empty state. -->
+![A brand-new server's dashboard: the header with Install Caelestis and No templates yet.](images/dashboard/empty-server.png)
 
 The dashboard reads from the backend through a direct link between the two Workers, using its read token. Painters never see that token.
 

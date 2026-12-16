@@ -48,7 +48,7 @@ A link to a published template shows an animated preview in Discord and other ap
 
 The dashboard also opens these guides at `/docs`, for example `https://caelestis.example.com/docs`, so you can point painters there.
 
-<!-- capture: The dashboard home page after Save details, on a server with logo text set and no logo image: the logo text and the Join on Discord button in the current header (with Install Caelestis), the home page copy, and one published template below. No active warning banner. Desktop width. -->
+![The dashboard home page after Save details: Moonlit Pixels as logo text, Join on Discord and Install Caelestis in the header, the home page copy, and the published templates below.](images/dashboard/home.png)
 
 ## Invite painters
 

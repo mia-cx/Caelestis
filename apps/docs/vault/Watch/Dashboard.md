@@ -16,9 +16,9 @@ The home page lists your server's folders, each with its progress bar, and **Ung
 3. Click a template to open its page, with its size, position, progress and history.
 4. Click **View on wplace** on a template's page to open that spot on the map.
 
-<!-- capture: The dashboard home page with the current header (Install Caelestis and the theme button), one folder expanded to show template cards, and Ungrouped templates below. Demonstration server. Replaces images/dashboard/home.png. -->
+![The dashboard home page for Moonlit Pixels: the header with Join on Discord, Install Caelestis and the theme button, the home page copy, the Amsterdam folder expanded to its template card, and Ungrouped templates below.](images/dashboard/home.png)
 
-<!-- capture: A template page with its map, progress bar, View on wplace and the timelapse controls. Demonstration server. Replaces images/dashboard/template.png. -->
+![The Starry Night page with its size and position, View on wplace, the progress bar, the map and the timelapse controls.](images/dashboard/template.png)
 
 To share a template or folder, copy the page's address. Discord shows a preview with the template's timelapse or the server's image. A server you connected to yourself is remembered only in your browser, so someone else opening a link to the official dashboard won't see your server. Share your group's own dashboard address instead.
 
@@ -29,7 +29,7 @@ To share a template or folder, copy the page's address. Discord shows a preview 
 3. Drag the timeline to jump to a date. You can also click the **Progress & pace** graph, or drag the line on it, to move the map to that moment.
 4. Drag the timeline to its end to see the latest map. It shows **live**, or **current** for a finished template. A frozen template's timeline ends where it was frozen.
 
-<!-- capture: The timelapse controls below the map with the speed menu open, showing the speed presets and Whole history in 10 s, 30 s and 1 min. Replaces images/dashboard/timelapse.png. -->
+![The speed menu open above the timelapse controls, with speed presets and Whole history in 10 s, 30 s and 1 min.](images/dashboard/timelapse.png)
 
 ![A folder timelapse paused on 31 October, with the progress chart's playhead at the same point.](images/dashboard/timelapse-playhead.png)
 
@@ -46,7 +46,7 @@ If a template moved or shrank, its timelapse still shows the map from its earlie
 | **who** | **All users** draws the pace of the whole map. Pick painters to add a line for each: the pixels their browser reported, in their Wplace colour. |
 | **range** | How much history to show. Drag the handles below the graph to narrow the dates, or double-click the time window to show everything. |
 
-<!-- capture: Progress & pace with two pace windows on, the step-shaped lines and the range handles below. Replaces images/dashboard/pace.png. -->
+![Progress & pace over the whole history with the 1d pace line, and the range handles below the graph.](images/dashboard/pace.png)
 
 ![The who selector open, listing All users and each painter with their reported pixels.](images/dashboard/pace-who.png)
 
@@ -66,15 +66,15 @@ How to read the lines:
 
 **Progress by colour** shows how many pixels match in each colour. Use **Sort by** to find the biggest jobs left. On a folder page, it appears once every published template in the folder has been counted.
 
-<!-- capture: Progress by colour with its Sort by control. Replaces images/dashboard/colour-progress.png. -->
+![Progress by colour, sorted by palette index, with a bar and count for each colour.](images/dashboard/colour-progress.png)
 
 **Leaderboard** ranks up to 100 painters by the pixels their browsers reported.
 
-<!-- capture: The Leaderboard on a demonstration server, with demonstration names. -->
+![The Leaderboard ranking five demonstration painters by pixels placed, with active days and last seen.](images/dashboard/leaderboard.png)
 
 **Contributions** shows a calendar of daily activity. Use **who** to see one painter, or **All users**. Point at a day for its numbers.
 
-<!-- capture: Contributions with the who selector showing All users, the daily calendar below. Replaces images/dashboard/contributions.png. -->
+![Contributions with who set to all users, above a calendar of daily activity.](images/dashboard/contributions.png)
 
 ![Contributions filtered to one painter with the who selector.](images/dashboard/contributions-who.png)
 
