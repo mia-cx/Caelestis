@@ -63,6 +63,7 @@
   /** How long a copy button says it copied. */
   const COPIED_MS = 1500
   const MINUTE_MS = 60_000
+  const HOUR_MS = 60 * MINUTE_MS
 
   // Starts from what the player shows: its moment, the timeline's window, its level.
   const shown = untrack(() => view)
@@ -125,14 +126,15 @@
     return { left, top }
   })
 
-  /** The animation's range as a span to play, at its pace: forward, however it's set. Its ends
-   * round to the minute, so a range taken off the timeline links as `span=5d`, not to the
-   * second, unless the span is shorter than a minute. */
+  /** The animation's range as a span to play, at its pace: forward, however it's set. A span of
+   * an hour or more rounds its ends to the minute, so a range taken off the timeline links as
+   * `span=5d`, not to the second; a shorter one keeps its seconds, which a minute would visibly
+   * change. */
   const span = $derived.by<Span | undefined>(() => {
     if ('at' in time || time.from === time.to) return undefined
     const [from, to] = [Math.min(time.from, time.to), Math.max(time.from, time.to)]
     const minute = (ms: number) => Math.round(ms / MINUTE_MS) * MINUTE_MS
-    const [start, end] = minute(to) > minute(from) ? [minute(from), minute(to)] : [from, to]
+    const [start, end] = to - from >= HOUR_MS ? [minute(from), minute(to)] : [from, to]
     const duration = 'seconds' in time.timing ? time.timing.seconds * 1000 : (end - start) / time.timing.speed
     return { start, end, speed: loopSpeed(end - start, duration) }
   })
