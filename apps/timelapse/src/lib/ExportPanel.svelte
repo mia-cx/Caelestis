@@ -80,8 +80,10 @@
   const TOP_CLEAR = 64
   /** How long a copy button says it copied. */
   const COPIED_MS = 1500
-  const MINUTE_MS = 60_000
-  const HOUR_MS = 60 * MINUTE_MS
+  const SECOND_MS = 1000
+
+  // Match the second the timeline displays, even after a scrub between milliseconds.
+  const second = (ms: number) => Math.floor(ms / SECOND_MS) * SECOND_MS
 
   // Starts on Share, from what the player shows: its moment, the timeline's window, its level.
   // Both modes share the selection's time, so switching keeps it.
@@ -89,9 +91,9 @@
   let mode = $state<Mode>('share')
   let kind = $state<Kind>('still')
   let formats = $state({ still: 'png' as Format, animation: 'apng' as Format })
-  let at = $state(shown.t)
-  let from = $state(shown.window[0])
-  let to = $state(shown.window[1])
+  let at = $state(second(shown.t))
+  let from = $state(second(shown.window[0]))
+  let to = $state(second(shown.window[1]))
   let timing = $state<'seconds' | 'speed'>('seconds')
   let seconds = $state(10)
   let speed = $state(3600)
@@ -106,11 +108,10 @@
   let height = $state(0)
 
   const format = $derived(formats[kind])
-  // The playhead stops between milliseconds after a scrub, and the player only plans whole ones.
   const time = $derived<Time>(
     kind === 'still'
-      ? { at: Math.round(at) }
-      : { from: Math.round(from), to: Math.round(to), fps, timing: timing === 'seconds' ? { seconds } : { speed } },
+      ? { at }
+      : { from, to, fps, timing: timing === 'seconds' ? { seconds } : { speed } },
   )
   /** The archive this export shows moments of, to credit. */
   const archive = $derived.by(() => {
@@ -161,22 +162,17 @@
     }
   }
 
-  /** The animation's range as a span to play, at its pace: forward, however it's set. A span of
-   * an hour or more rounds its ends to the minute, so a range taken off the timeline links as
-   * `span=5d`, not to the second; a shorter one keeps its seconds, which a minute would visibly
-   * change. */
+  /** Play the selected seconds forward, even when the fields are reversed. */
   const span = $derived.by<Span | undefined>(() => {
     if ('at' in time || time.from === time.to) return undefined
-    const [from, to] = [Math.min(time.from, time.to), Math.max(time.from, time.to)]
-    const minute = (ms: number) => Math.round(ms / MINUTE_MS) * MINUTE_MS
-    const [start, end] = to - from >= HOUR_MS ? [minute(from), minute(to)] : [from, to]
+    const [start, end] = [Math.min(time.from, time.to), Math.max(time.from, time.to)]
     const duration = 'seconds' in time.timing ? time.timing.seconds * 1000 : (end - start) / time.timing.speed
     return { start, end, speed: loopSpeed(end - start, duration) }
   })
   /** The link to the selection: its span, or the image's moment. */
   const linkQuery = $derived.by(() => {
     const place = framingRect(rect, CARD_SIZE)
-    return span ? formatSpan(place, span) : `${placeQuery(place)}&t=${formatTime('at' in time ? time.at : time.from)}`
+    return span ? formatSpan(place, span) : `${placeQuery(place)}&t=${formatTime('at' in time ? time.at : time.from, SECOND_MS)}`
   })
   /** The embed of the selection: its span, or the day up to the image's moment. */
   const embedQuery = $derived(
@@ -248,8 +244,9 @@
    * hand still holds its last time, which may be that same moment, so the state alone wouldn't
    * fill it again. */
   function setToPlayhead(id: string, set: (t: number) => void) {
-    set(view.t)
-    fields[id].value = toUtcInput(view.t)
+    const t = second(view.t)
+    set(t)
+    fields[id].value = toUtcInput(t)
   }
 </script>
 
@@ -260,6 +257,7 @@
       {id}
       bind:this={fields[id]}
       type="datetime-local"
+      step="1"
       value={toUtcInput(value)}
       onchange={(event) => {
         const t = fromUtcInput(event.currentTarget.value)

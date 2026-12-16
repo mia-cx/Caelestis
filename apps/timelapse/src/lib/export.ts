@@ -106,9 +106,9 @@ export function shownLevel(zoom: number, dpr: number): number {
   return perPixel <= 1 ? 0 : Math.floor(Math.log2(perPixel))
 }
 
-/** `ms` as a `datetime-local` input's value in UTC, to the minute. */
+/** The UTC second shown on the timeline, in a datetime-local field's normalised form. */
 export function toUtcInput(ms: number): string {
-  return new Date(ms).toISOString().slice(0, 16)
+  return new Date(ms).toISOString().slice(0, 19).replace(/:00$/, '')
 }
 
 /** A `datetime-local` input's value read as UTC; NaN when it isn't a time. */

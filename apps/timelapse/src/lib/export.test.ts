@@ -87,4 +87,6 @@ it('reads and writes time inputs in UTC', () => {
   const at = Date.UTC(2026, 11, 10, 14, 30)
   expect(toUtcInput(at)).toBe('2026-12-10T14:30')
   expect(fromUtcInput('2026-12-10T14:30')).toBe(at)
+  expect(toUtcInput(at + 31_999.8)).toBe('2026-12-10T14:30:31')
+  expect(fromUtcInput('2026-12-10T14:30:31')).toBe(at + 31_000)
 })
