@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers'
 import type { Handle } from '@sveltejs/kit/hooks'
-import { building } from '$app/environment'
+import { building } from '$app/env'
 import { parsePermalink } from './lib/permalink.ts'
 import { LIVE, timelapse } from './lib/server/archive.ts'
 import { linkView, metaTags, preview } from './lib/server/preview.ts'
