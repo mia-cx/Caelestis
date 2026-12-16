@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use anyhow::{Context, ensure};
 use serde::{Deserialize, Serialize};
 use wpa_codec::manifest::{Activity, FORMAT, MANIFEST, Manifest, Provenance, TileBounds};
-use wpa_contracts::TileId;
+use wpa_contracts::{CANVAS_TILES, TileId};
 use wpa_encode::{Batch, PALETTE, Pyramid, read_json};
 use wpa_publish::{Sent, Uploader, build_above_regions};
 use wpa_pyramid::{PageId, SHARD_LEVEL, TOP};
@@ -173,15 +173,14 @@ fn start_hour(file: &Path) -> anyhow::Result<u32> {
 
 /// Checkpoint four independent level-6 subtrees (128 × 128 tiles) at a time. Morton
 /// order puts every tile of a region together, including on a resumed run.
-fn region((page, _): &(PageId, u32)) -> u32 {
+fn region(page: &PageId) -> u32 {
     page.ancestor(SHARD_LEVEL + 1).morton()
 }
 
-/// Bind each compressed history to its tile and the sequence number used by the encoder.
-fn tile_hash(page: PageId, seq: u32, history: &[u8]) -> [u8; 32] {
+/// Bind each compressed history to its tile, independent of other regions' contents.
+fn tile_hash(page: PageId, history: &[u8]) -> [u8; 32] {
     *blake3::Hasher::new()
         .update(&page.morton().to_le_bytes())
-        .update(&seq.to_le_bytes())
         .update(history)
         .finalize()
         .as_bytes()
@@ -203,14 +202,9 @@ fn encode_week<'a>(
         work.display()
     );
 
-    let mut tiles: Vec<(PageId, u32)> = week
-        .tiles()?
-        .into_iter()
-        .map(PageId::of_tile)
-        .zip(0..)
-        .collect();
-    tiles.sort_by_key(|(page, _)| page.morton());
-    for (page, _) in &tiles {
+    let mut tiles: Vec<_> = week.tiles()?.into_iter().map(PageId::of_tile).collect();
+    tiles.sort_by_key(|page| page.morton());
+    for page in &tiles {
         let bounds = &mut manifest.tiles;
         bounds.x = [bounds.x[0].min(page.x), bounds.x[1].max(page.x)];
         bounds.y = [bounds.y[0].min(page.y), bounds.y[1].max(page.y)];
@@ -230,9 +224,9 @@ fn encode_week<'a>(
             week.path.display()
         );
         skip = tiles.partition_point(|tile| region(tile) <= progress.region);
-        for &(page, seq) in &tiles[..skip] {
+        for &page in &tiles[..skip] {
             let history = week.history(TileId::new(page.x, page.y))?;
-            source.update(&tile_hash(page, seq, &history));
+            source.update(&tile_hash(page, &history));
         }
         ensure!(
             progress.source_hash == source.finalize().to_hex().as_str(),
@@ -297,25 +291,24 @@ fn encode_week<'a>(
 fn encode_region(
     pyramid: &Pyramid<'_>,
     week: &Week,
-    tiles: &[(PageId, u32)],
+    tiles: &[PageId],
     counts: &[AtomicU64],
     latest: &AtomicU64,
     bucket: impl Fn(u64) -> usize + Sync,
     source: &mut blake3::Hasher,
 ) -> anyhow::Result<()> {
     // Workers finish out of order. Keep just this region's digests in Morton order.
-    let mut inputs: Vec<_> = tiles
-        .iter()
-        .map(|&(page, seq)| (page, seq, [0; 32]))
-        .collect();
+    let mut inputs: Vec<_> = tiles.iter().map(|&page| (page, [0; 32])).collect();
     pyramid.build(
         &mut inputs,
-        |(page, _, _)| *page,
+        |(page, _)| *page,
         |pyramid, id, items| {
-            let seq = items[0].1;
+            // Preserve the SQLite index's (x, y) order for simultaneous changes
+            // without renumbering existing tiles when a missing tile arrives.
+            let seq = u32::from(id.x) * u32::from(CANVAS_TILES) + u32::from(id.y);
             let mut leaf = pyramid.leaf(id)?;
             let history = week.history(TileId::new(id.x, id.y))?;
-            items[0].2 = tile_hash(id, seq, &history);
+            items[0].1 = tile_hash(id, &history);
             replay(&history, |hour, pixels| {
                 let at_ms = hour_ms(hour);
                 let first = leaf.state().is_none();
@@ -338,7 +331,7 @@ fn encode_region(
             leaf.finish(pyramid)
         },
     )?;
-    for (_, _, hash) in inputs {
+    for (_, hash) in inputs {
         source.update(&hash);
     }
     Ok(())

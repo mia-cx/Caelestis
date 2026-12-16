@@ -340,6 +340,10 @@ fn a_run_cut_short_resumes_after_the_last_finished_region() {
             }
         }
     }
+    // D belongs to a later region but sorts before B in the SQLite index.
+    // It arrives with the repair and must not invalidate B's checkpoint.
+    let d = paint(&vec![0; PIXELS], 0..10, 0..10, 8);
+    source.weeks[2].2.push(((0, 130), vec![(436, d)]));
     let clean = tempfile::tempdir().unwrap();
     let (archive, work) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     source.write(archive.path());
@@ -358,7 +362,10 @@ fn a_run_cut_short_resumes_after_the_last_finished_region() {
     let original = fs::read(&db).unwrap();
     Connection::open(&db)
         .unwrap()
-        .execute("UPDATE tiles SET data = x'00' WHERE z=11 AND x=260", [])
+        .execute_batch(
+            "DELETE FROM tiles WHERE x=0 AND y=130;
+             UPDATE tiles SET data = x'00' WHERE z=11 AND x=260;",
+        )
         .unwrap();
     let mut finished = Vec::new();
     let failed = convert(
