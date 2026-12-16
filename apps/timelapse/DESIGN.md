@@ -244,9 +244,9 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
   street map is quantized to 256 colours a frame; every other export is exact. The file is
   named for the selection's centre and the moment or range:
   `wplace-48.8566N-2.3522E-2026-12-10T1430Z.png`.
-- **The stamp** is white on `background` at 75%, a 1-bit pixel font 14 px tall, flush with
-  the bottom left. The street map's credit is drawn small at the bottom right, in `muted`
-  on `surface-glass`.
+- **The stamp** uses a white 14 px pixel font on `background` at 75%, flush with the
+  bottom left. Snapshot and street map credits sit in a narrow banner below the stamp,
+  in `muted` on `surface-glass`. They wrap to fit the export width.
 
 ## Links
 
@@ -270,7 +270,15 @@ The archive homepage shares a 1200×630 PNG of the Wplace canvas in Kyoto on 28 
 2025 at 23:00 UTC. A soft blur lets the city's colours show through while keeping the
 pixel moon and left-aligned headline distinct. Links to a place, moment or span keep
 the artwork unobstructed. The preview renders a 1920×1080 map at the link's zoom.
-Larger displays can show more of the canvas around the edges.
+Copy link fits a selection to that preview, independent of the sender's screen.
+Copy iframe fits it to the map above the player's controls. Both round the centre
+before fitting the area and round zoom down to keep every edge inside the frame.
+Ordinary map links retain the map's zoom.
+
+Animated WebP previews hold the first distinct frame for at least one second and
+the last for at least five seconds. The frames in between keep the shared pace.
+Discord shows the archive name above the place and time, then the image, the
+source credits in small text and the link button, all in one container.
 
 ## Embed
 
