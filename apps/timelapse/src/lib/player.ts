@@ -9,16 +9,30 @@ import type { Theme } from './theme.ts'
 
 const PLAYER = `${__PLAYER__}/wpa_player.js`
 
-/** Restore browser tab order once eframe has attached its hidden IME input
- * immediately after the canvas. Keep that input focusable by the player. */
-export function enableMapTabbing(canvas: HTMLCanvasElement) {
-  const ime = canvas.nextElementSibling
-  if (ime instanceof HTMLInputElement) ime.tabIndex = -1
-  // eframe cancels Tab in its bubble listener, trapping focus on the map.
+/** Leave Tab and browser shortcuts to the browser once eframe has attached its input. */
+export function enableBrowserShortcuts(canvas: HTMLCanvasElement) {
+  // eframe cancels some browser shortcuts and treats others as plain player keys.
+  // Skip its bubble listener without cancelling the browser's default action.
   canvas.addEventListener(
     'keydown',
     (event) => {
-      if (event.key === 'Tab') event.stopImmediatePropagation()
+      if (event.key === 'Tab' || event.metaKey || event.ctrlKey || event.altKey) {
+        event.stopImmediatePropagation()
+      }
+    },
+    { capture: true },
+  )
+
+  // The custom speed field needs editing shortcuts. Bypass only the four browser
+  // commands eframe reserves even while typing (Save, Open, Print and Preferences).
+  const ime = canvas.nextElementSibling
+  if (!(ime instanceof HTMLInputElement)) return
+  ime.tabIndex = -1
+  ime.addEventListener(
+    'keydown',
+    (event) => {
+      if (!event.metaKey && !event.ctrlKey) return
+      if (['s', 'o', 'p', ','].includes(event.key.toLowerCase())) event.stopImmediatePropagation()
     },
     { capture: true },
   )
