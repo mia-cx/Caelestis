@@ -1,3 +1,6 @@
+/** The viewport of a shared map preview, in pixels (wpa_card::SIZE). */
+export const CARD_SIZE = { width: 1920, height: 1080 } as const
+
 /**
  * Warms the preview card of a link to the app, so a chat app or social site that unfurls it
  * soon after finds the card drawn rather than waiting for a first render (src/routes/card.webp).

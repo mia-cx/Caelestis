@@ -21,8 +21,7 @@ pub const BAND: [u8; 4] = {
 };
 pub const TEXT: [u8; 4] = [0xff, 0xff, 0xff, 0xff];
 
-/// Glyph cells are 5 × 7 font pixels; each font pixel is this many image pixels a side, so the
-/// text is 14 px tall: readable on a 512 px export, small on a large one.
+/// A glyph is normally 14 px tall. Use native size if even the unpadded glyphs won't fit.
 const SCALE: u32 = 2;
 const GLYPH: [u32; 2] = [5, 7];
 /// Font pixels between glyphs, and around the text inside the band.
@@ -79,21 +78,26 @@ pub fn text(ms: u64) -> String {
 /// as `x`, `y` and what covers it; clipped to the image.
 pub fn draw(text: &str, [width, height]: [u32; 2], mut cover: impl FnMut(u32, u32, Cover)) {
     let chars = text.chars().count() as u32;
-    let band = [
-        (2 * PAD + chars * (GLYPH[0] + GAP) - GAP) * SCALE,
-        (2 * PAD + GLYPH[1]) * SCALE,
-    ];
-    let top = height.saturating_sub(band[1]);
+    let ink = (chars * (GLYPH[0] + GAP)).saturating_sub(GAP);
+    let scale = if width < ink * SCALE || height < GLYPH[1] * SCALE {
+        1
+    } else {
+        SCALE
+    };
+    // Give up padding first. A 32 px export with an 18 px credit still fits all 14 rows.
+    let band_width = width.min((ink + 2 * PAD) * scale);
+    let top = height.saturating_sub((GLYPH[1] + 2 * PAD) * scale);
+    let left = band_width.saturating_sub(ink * scale) / 2;
+    let first = top + (height - top).saturating_sub(GLYPH[1] * scale) / 2;
     for y in top..height {
-        for x in 0..band[0].min(width) {
-            // Font pixel within the band, then within the glyph it falls in.
-            let [fx, fy] = [x / SCALE, (y - top) / SCALE];
-            let lit = fx >= PAD && fy >= PAD && fy < PAD + GLYPH[1] && {
-                let (i, gx) = ((fx - PAD) / (GLYPH[0] + GAP), (fx - PAD) % (GLYPH[0] + GAP));
+        for x in 0..band_width {
+            let lit = x >= left && y >= first && y < first + GLYPH[1] * scale && {
+                let fx = (x - left) / scale;
+                let (i, gx) = (fx / (GLYPH[0] + GAP), fx % (GLYPH[0] + GAP));
                 let row = text
                     .chars()
                     .nth(i as usize)
-                    .map_or(0, |c| glyph(c)[(fy - PAD) as usize]);
+                    .map_or(0, |c| glyph(c)[((y - first) / scale) as usize]);
                 gx < GLYPH[0] && (row >> (GLYPH[0] - 1 - gx)) & 1 == 1
             };
             cover(x, y, if lit { Cover::Text } else { Cover::Band });
@@ -123,6 +127,16 @@ pub fn blend(under: [u8; 4], over: [u8; 4]) -> [u8; 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_short_export_keeps_the_whole_time_above_its_credit() {
+        // A 1,000 × 32 export with one line of credits has 14 rows for the stamp.
+        let mut rows = [false; 14];
+        draw("2026-12-10 14:30", [1000, 14], |_, y, cover| {
+            rows[y as usize] |= cover == Cover::Text;
+        });
+        assert!(rows.into_iter().all(|lit| lit));
+    }
 
     /// The stamp reads its moment in UTC, lies flush with the bottom left corner, and draws the
     /// glyphs' pixels as text over a band around them.

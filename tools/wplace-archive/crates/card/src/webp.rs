@@ -12,6 +12,9 @@ use image_webp::{ColorType, WebPEncoder};
 
 /// The longest a frame lasts, in milliseconds: 24 bits.
 const MAX_DURATION: u32 = (1 << 24) - 1;
+/// Give viewers time to compare the start and end of a looping preview.
+const FIRST_FRAME_MS: u32 = 1_000;
+const LAST_FRAME_MS: u32 = 5_000;
 
 /// `rgb` (`size` pixels) as a lossless WebP file.
 pub fn still(rgb: &[u8], size: [u32; 2]) -> anyhow::Result<Vec<u8>> {
@@ -58,9 +61,11 @@ impl Animation {
 
     /// Set the previous frame's duration once we know when the next change occurs.
     /// This lets us keep just one previous full HD canvas.
-    fn end_at(&mut self, end: u32) {
+    fn end_at(&mut self, end: u32, minimum_ms: u32) {
         if let Some((at, start)) = self.last {
-            let duration = (end - start).clamp(1, MAX_DURATION);
+            // Only extend the encoded delay. Later samples keep their original pace.
+            let minimum = if start == 0 { minimum_ms.max(FIRST_FRAME_MS) } else { minimum_ms };
+            let duration = (end - start).clamp(minimum, MAX_DURATION);
             self.frames[at..at + 3].copy_from_slice(&duration.to_le_bytes()[..3]);
         }
     }
@@ -103,7 +108,7 @@ impl Animation {
                 image = out;
             }
         }
-        self.end_at(start);
+        self.end_at(start, 1);
         let payload = vp8l(&image)?;
         // The ANMF header is 16 bytes, followed by the already padded VP8L chunk.
         self.frames.extend_from_slice(b"ANMF");
@@ -130,7 +135,7 @@ impl Animation {
 
     /// The file, looping for good.
     pub fn finish(mut self, end: u32) -> Vec<u8> {
-        self.end_at(end);
+        self.end_at(end, LAST_FRAME_MS);
         let mut body = b"WEBP".to_vec();
         // Animated (bit 1), with frames that may hold transparent pixels (bit 4).
         let mut vp8x = vec![0b1_0010, 0, 0, 0];

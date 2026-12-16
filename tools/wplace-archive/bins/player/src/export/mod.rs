@@ -31,8 +31,8 @@ pub struct Source {
     pub manifest: Manifest,
 }
 
-/// An RGBA image laid at the bottom right of each frame after upscaling: the credits the
-/// export owes, the street map's and an archive's, drawn by the page.
+/// The credit banner below the timestamp. The page draws the text as RGBA and the exporter
+/// extends the background to the right edge, even on frames wider than a browser canvas.
 pub struct Overlay {
     pub size: [u32; 2],
     pub rgba: Vec<u8>,
@@ -241,15 +241,18 @@ impl Exporter {
         let width = size[0] as usize;
         if self.settings.timestamp {
             let (out, colours) = (&mut self.out, self.colours as u8);
+            // The stamp sits on top of the credit, never over it.
+            let credit = self.credit.as_ref().map_or(0, |credit| credit.size[1]);
+            let above = [size[0], size[1].saturating_sub(credit)];
             match &self.pixels {
-                Pixels::Indexed(_) => stamp::draw(&stamp::text(t), size, |x, y, cover| {
+                Pixels::Indexed(_) => stamp::draw(&stamp::text(t), above, |x, y, cover| {
                     let pixel = &mut out[y as usize * width + x as usize];
                     *pixel = match cover {
                         Cover::Band => colours + *pixel,
                         Cover::Text => 2 * colours,
                     };
                 }),
-                Pixels::Rgba => stamp::draw(&stamp::text(t), size, |x, y, cover| {
+                Pixels::Rgba => stamp::draw(&stamp::text(t), above, |x, y, cover| {
                     let at = (y as usize * width + x as usize) * 4;
                     let pixel = &mut out[at..at + 4];
                     let over = if cover == Cover::Text {
@@ -264,13 +267,11 @@ impl Exporter {
         }
         if let (Some(credit), Pixels::Rgba) = (&self.credit, &self.pixels) {
             let [w, h] = credit.size.map(|v| v as usize);
-            let (left, top) = (
-                width.saturating_sub(w),
-                (size[1] as usize).saturating_sub(h),
-            );
+            let top = (size[1] as usize).saturating_sub(h);
             for y in 0..h.min(size[1] as usize) {
-                for x in 0..w.min(width) {
-                    let (at, from) = (((top + y) * width + left + x) * 4, (y * w + x) * 4);
+                for x in 0..width {
+                    let at = ((top + y) * width + x) * 4;
+                    let from = (y * w + x.min(w - 1)) * 4;
                     let over = &credit.rgba[from..from + 4];
                     let pixel = &mut self.out[at..at + 4];
                     let blended = stamp::blend(

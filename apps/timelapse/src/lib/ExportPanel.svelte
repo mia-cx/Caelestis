@@ -22,8 +22,8 @@
   } from './export.ts'
   import { dayBefore, EMBED_MAP, embedCode } from './embed.ts'
   import { placeQuery } from './geo.ts'
-  import { formatSpan, formatTime, loopSpeed, type Span } from './permalink.ts'
-  import { warmPreview } from './preview.ts'
+  import { displayedSecond, formatSpan, formatTime, loopSpeed, type Span } from './permalink.ts'
+  import { CARD_SIZE, warmPreview } from './preview.ts'
   import type { Credit, Player, View } from './player.ts'
 
   type Props = {
@@ -80,8 +80,6 @@
   const TOP_CLEAR = 64
   /** How long a copy button says it copied. */
   const COPIED_MS = 1500
-  const MINUTE_MS = 60_000
-  const HOUR_MS = 60 * MINUTE_MS
 
   // Starts on Share, from what the player shows: its moment, the timeline's window, its level.
   // Both modes share the selection's time, so switching keeps it.
@@ -89,9 +87,9 @@
   let mode = $state<Mode>('share')
   let kind = $state<Kind>('still')
   let formats = $state({ still: 'png' as Format, animation: 'apng' as Format })
-  let at = $state(shown.t)
-  let from = $state(shown.window[0])
-  let to = $state(shown.window[1])
+  let at = $state(displayedSecond(shown.t))
+  let from = $state(displayedSecond(shown.window[0]))
+  let to = $state(displayedSecond(shown.window[1]))
   let timing = $state<'seconds' | 'speed'>('seconds')
   let seconds = $state(10)
   let speed = $state(3600)
@@ -160,21 +158,16 @@
     }
   }
 
-  /** The animation's range as a span to play, at its pace: forward, however it's set. A span of
-   * an hour or more rounds its ends to the minute, so a range taken off the timeline links as
-   * `span=5d`, not to the second; a shorter one keeps its seconds, which a minute would visibly
-   * change. */
+  /** Play the selected seconds forward, even when the fields are reversed. */
   const span = $derived.by<Span | undefined>(() => {
     if ('at' in time || time.from === time.to) return undefined
-    const [from, to] = [Math.min(time.from, time.to), Math.max(time.from, time.to)]
-    const minute = (ms: number) => Math.round(ms / MINUTE_MS) * MINUTE_MS
-    const [start, end] = to - from >= HOUR_MS ? [minute(from), minute(to)] : [from, to]
+    const [start, end] = [Math.min(time.from, time.to), Math.max(time.from, time.to)]
     const duration = 'seconds' in time.timing ? time.timing.seconds * 1000 : (end - start) / time.timing.speed
     return { start, end, speed: loopSpeed(end - start, duration) }
   })
   /** The link to the selection: its span, or the image's moment. */
   const linkQuery = $derived.by(() => {
-    const place = framingRect(rect, size)
+    const place = framingRect(rect, CARD_SIZE)
     return span ? formatSpan(place, span) : `${placeQuery(place)}&t=${formatTime('at' in time ? time.at : time.from)}`
   })
   /** The embed of the selection: its span, or the day up to the image's moment. */
@@ -209,7 +202,7 @@
         ...(archive ? [`Snapshots: ${archive.name} by ${archive.maintainer}`] : []),
         ...(streetMap ? [BASEMAP_CREDIT_TEXT] : []),
       ]
-      const credit = credits.length ? creditImage(credits) : undefined
+      const credit = credits.length ? creditImage(credits, plan.width) : undefined
       const basemap = streetMap && look ? await renderStreetMap(plan.samples, chosenLevel, look) : undefined
       const file = await player.exportArea(settings, basemap, credit?.rgba, credit?.width ?? 0, (frame, of) => {
         progress = { frame, of }
@@ -241,7 +234,40 @@
   })
 
   const number = (n: number) => n.toLocaleString('en')
+
+  const fields: Record<string, HTMLInputElement> = {}
+  /** Sets a time field to the moment at the playhead. Writes the field as well: one cleared by
+   * hand still holds its last time, which may be that same moment, so the state alone wouldn't
+   * fill it again. */
+  function setToPlayhead(id: string, set: (t: number) => void) {
+    const t = displayedSecond(view.t)
+    set(t)
+    fields[id].value = toUtcInput(t)
+  }
 </script>
+
+{#snippet timeField(id: string, label: string, value: number, set: (t: number) => void)}
+  <label for={id}>{label}</label>
+  <span class="when">
+    <input
+      {id}
+      bind:this={fields[id]}
+      type="datetime-local"
+      step="1"
+      value={toUtcInput(value)}
+      onchange={(event) => {
+        const t = fromUtcInput(event.currentTarget.value)
+        if (Number.isFinite(t)) set(t)
+      }}
+    />
+    <button
+      class="secondary now"
+      aria-label="Now for {label}"
+      title="Set to the time at the playhead"
+      onclick={() => setToPlayhead(id, set)}>Now</button
+    >
+  </span>
+{/snippet}
 
 <section
   class="panel"
@@ -285,37 +311,10 @@
 
   <fieldset class="group settings" disabled={!!progress}>
     {#if kind === 'still'}
-      <label for="export-at">Time (UTC)</label>
-      <input
-        id="export-at"
-        type="datetime-local"
-        value={toUtcInput(at)}
-        onchange={(event) => {
-          const t = fromUtcInput(event.currentTarget.value)
-          if (Number.isFinite(t)) at = t
-        }}
-      />
+      {@render timeField('export-at', 'Time (UTC)', at, (t) => (at = t))}
     {:else}
-      <label for="export-from">From (UTC)</label>
-      <input
-        id="export-from"
-        type="datetime-local"
-        value={toUtcInput(from)}
-        onchange={(event) => {
-          const t = fromUtcInput(event.currentTarget.value)
-          if (Number.isFinite(t)) from = t
-        }}
-      />
-      <label for="export-to">To (UTC)</label>
-      <input
-        id="export-to"
-        type="datetime-local"
-        value={toUtcInput(to)}
-        onchange={(event) => {
-          const t = fromUtcInput(event.currentTarget.value)
-          if (Number.isFinite(t)) to = t
-        }}
-      />
+      {@render timeField('export-from', 'From (UTC)', from, (t) => (from = t))}
+      {@render timeField('export-to', 'To (UTC)', to, (t) => (to = t))}
       <span class="label" id="export-timing">Timing</span>
       <div class="segments" role="radiogroup" aria-labelledby="export-timing">
         <label><input type="radio" name="export-timing" bind:group={timing} value="seconds" />Length</label>
@@ -493,6 +492,23 @@
   input[type='number'] {
     width: 72px;
   }
+  /* A time field takes the panel's width under its label, so its whole date and time shows
+   * beside its Now button. */
+  .settings > label:has(+ .when),
+  .when {
+    grid-column: 1 / -1;
+  }
+  /* Nearer its own field than the one above. */
+  .settings > label:has(+ .when) {
+    margin-bottom: -4px;
+  }
+  .when {
+    display: flex;
+    gap: 6px;
+  }
+  .when input {
+    flex: 1;
+  }
   .amount {
     display: flex;
     align-items: center;
@@ -635,6 +651,12 @@
   }
   button.secondary:hover {
     background: var(--hover);
+  }
+  /* As tall as the field beside it. */
+  button.now {
+    height: 30px;
+    padding: 0 10px;
+    font-size: 13px;
   }
   button:focus-visible,
   input:focus-visible,

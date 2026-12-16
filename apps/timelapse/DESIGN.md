@@ -229,6 +229,11 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
   the output's size, its frame count, and a rough file size, then "Download PNG" (the
   format named); while it runs, a progress bar, "Frame n of m" and Cancel, and Share is
   unavailable until it ends.
+- **Times** are in UTC. Each field sits under its label with a Now button beside it.
+  Now copies the second shown at the playhead into that field alone. Links, embeds and
+  downloads keep that second at both ends of a replay. Scrubbing leaves the
+  chosen times in place. Links play a reversed range forward. Download requires the
+  end to come after the start.
 - **A pace** below 0.1 seconds or 1× real time, or one that isn't a number, isn't taken:
   the field shows the last usable one again.
 - **Defaults** follow what the player shows: the playhead's moment, the timeline's visible
@@ -240,15 +245,17 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
   street map is quantized to 256 colours a frame; every other export is exact. The file is
   named for the selection's centre and the moment or range:
   `wplace-48.8566N-2.3522E-2026-12-10T1430Z.png`.
-- **The stamp** is white on `background` at 75%, a 1-bit pixel font 14 px tall, flush with
-  the bottom left. The street map's credit is drawn small at the bottom right, in `muted`
-  on `surface-glass`.
+- **The stamp** uses a white 14 px pixel font on `background` at 75%, flush with the
+  bottom left. Snapshot and street map credits sit in a narrow banner below the stamp,
+  in `muted` on `surface-glass`. They wrap to fit the export width. In tight spaces
+  the stamp drops padding first, then uses the 7 px font at its native size.
 
 ## Links
 
 The address bar follows the view, as a link to it: `?lat=…&lng=…&zoom=…&t=…`, with `t` left
 out at the newest moment and `speed` only when it isn't the default (`src/lib/permalink.ts`).
-A link opens paused, on its view and moment, without a flight.
+A link opens paused, on its view and moment, without a flight. The address keeps the
+second shown at the playhead, so refreshing or copying it preserves that moment.
 
 A link may name a span instead of a moment: `t` starts it, and either `end` (a time, as `t`)
 or `span` (a length added to `t`: `24h`, `3d`, `90m`) ends it; given both, `end` wins.
@@ -266,7 +273,15 @@ The archive homepage shares a 1200×630 PNG of the Wplace canvas in Kyoto on 28 
 2025 at 23:00 UTC. A soft blur lets the city's colours show through while keeping the
 pixel moon and left-aligned headline distinct. Links to a place, moment or span keep
 the artwork unobstructed. The preview renders a 1920×1080 map at the link's zoom.
-Larger displays can show more of the canvas around the edges.
+Copy link fits a selection to that preview, independent of the sender's screen.
+Copy iframe fits it to the map above the player's controls. Both round the centre
+before fitting the area and round zoom down to keep every edge inside the frame.
+Ordinary map links retain the map's zoom.
+
+Animated WebP previews hold the first distinct frame for at least one second and
+the last for at least five seconds. The frames in between keep the shared pace.
+Discord shows the archive name above the place and time, then the image, the
+source credits in small text and the link button, all in one container.
 
 ## Embed
 

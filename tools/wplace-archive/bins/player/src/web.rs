@@ -210,7 +210,7 @@ pub fn export_plan(settings: JsValue) -> Result<JsValue, JsError> {
 /// bytes, or rejects with why there are none, [`CANCELLED`](commands::CANCELLED) if
 /// [`cancel_export`] stopped it. `basemap` is the street map under the selection, straight
 /// RGBA a pixel a sample at the level; `credit` an RGBA image `credit_width` pixels wide laid
-/// at the bottom right. `on_progress` hears the frame times written and how many there are.
+/// below the timestamp. `on_progress` hears the frame times written and how many there are.
 /// Starting another export cancels this one.
 #[wasm_bindgen(js_name = exportArea)]
 pub fn export_area(

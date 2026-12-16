@@ -230,25 +230,41 @@ function token(name: string): string {
 /** The street map's credit, as text. */
 export const BASEMAP_CREDIT_TEXT = BASEMAP_CREDIT.map((credit) => credit.name).join(' ')
 
-/** `credits` as a small image to burn into an export, on one line: its RGBA and width. */
-export function creditImage(credits: string[]): { rgba: Uint8Array; width: number } {
-  const text = credits.join(' · ')
+/** `credits` as a banner to burn along the bottom of an export `width` pixels wide, under its
+ * timestamp: on one line when they fit, else a line each, wrapped at spaces. Its RGBA and width. */
+export function creditImage(credits: string[], width: number): { rgba: Uint8Array; width: number } {
   const font = '11px system-ui, sans-serif'
-  const [padX, height] = [6, 18]
+  const [padX, padY, lineHeight] = [6, 2, 14]
   const image = document.createElement('canvas')
   const context = image.getContext('2d', { willReadFrequently: true })
   if (!context) return { rgba: new Uint8Array(), width: 0 }
   context.font = font
-  image.width = Math.ceil(context.measureText(text).width) + 2 * padX
-  image.height = height
+  const fits = (line: string) => context.measureText(line).width <= width - 2 * padX
+  const joined = credits.join(' · ')
+  const lines = fits(joined) ? [joined] : credits.flatMap((credit) => wrap(credit, fits))
+  // The exporter repeats the right padding across any remaining width.
+  image.width = Math.min(width, Math.ceil(context.measureText(joined).width) + 2 * padX)
+  image.height = lines.length * lineHeight + 2 * padY
   context.font = font
   context.fillStyle = token('surface-glass')
-  context.fillRect(0, 0, image.width, height)
+  context.fillRect(0, 0, image.width, image.height)
   context.fillStyle = token('muted')
   context.textBaseline = 'middle'
-  context.fillText(text, padX, height / 2)
+  for (const [i, line] of lines.entries())
+    context.fillText(line, padX, padY + (i + 0.5) * lineHeight)
   return {
-    rgba: new Uint8Array(context.getImageData(0, 0, image.width, height).data.buffer),
+    rgba: new Uint8Array(context.getImageData(0, 0, image.width, image.height).data.buffer),
     width: image.width,
   }
+}
+
+/** `text` in lines that each `fit`, broken at spaces; a word too long for any line gets its own. */
+function wrap(text: string, fits: (line: string) => boolean): string[] {
+  const lines: string[] = []
+  for (const word of text.split(' ')) {
+    const longer = lines.length ? `${lines[lines.length - 1]} ${word}` : ''
+    if (longer && fits(longer)) lines[lines.length - 1] = longer
+    else lines.push(word)
+  }
+  return lines
 }

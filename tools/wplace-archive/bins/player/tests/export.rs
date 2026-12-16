@@ -14,7 +14,7 @@ use wpa_codec::manifest::{
 use wpa_codec::{PAGE_SAMPLES, SegmentWriter};
 use wpa_player::commands::{CANCELLED, Export};
 use wpa_player::export::plan::{Format, Rect, Settings, Time, Timing};
-use wpa_player::export::{Exporter, Job, Source, Step, stamp};
+use wpa_player::export::{Exporter, Job, Overlay, Source, Step, stamp};
 use wpa_pyramid::{PAGE, PageId, Reducer};
 
 const PALETTE: [[u8; 4]; 4] = [
@@ -114,9 +114,13 @@ fn timelapse(dir: &Path) -> Source {
 }
 
 fn export(settings: Settings) -> Vec<u8> {
+    export_with_credit(settings, None)
+}
+
+fn export_with_credit(settings: Settings, credit: Option<Overlay>) -> Vec<u8> {
     let dir = tempfile::tempdir().unwrap();
     let mut exporter =
-        Exporter::new(settings, vec![timelapse(dir.path())], None, None, || {}).unwrap();
+        Exporter::new(settings, vec![timelapse(dir.path())], None, credit, || {}).unwrap();
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         match exporter.step(Duration::from_millis(50)) {
@@ -337,6 +341,43 @@ fn the_stamp_keeps_the_export_indexed() {
     // The top of the first glyph, a 2, starts one font pixel in: (3 + 1) × 2 across, 3 × 2
     // down from the band's top at 40 - 26.
     assert_eq!(at(8, 20), stamp::TEXT);
+}
+
+/// Every frame keeps the full stamp above the credit, even when the banner spans the image.
+#[test]
+fn the_stamp_sits_above_the_credit() {
+    let settings = Settings {
+        area: Rect {
+            x: [0, 300],
+            y: [0, 60],
+        },
+        format: Format::Apng,
+        level: 0,
+        scale: 1,
+        time: Time::Range {
+            from: 1_000,
+            to: 5_000,
+            fps: 10,
+            timing: Timing::Seconds(0.3),
+        },
+        timestamp: true,
+    };
+    let blue = [0, 0, 255, 255];
+    let credit = Overlay {
+        size: [250, 18],
+        rgba: blue.repeat(250 * 18),
+    };
+    let frames = play_apng(&export_with_credit(settings, Some(credit)));
+    assert_eq!(frames.len(), 3);
+    for (v, (frame, _)) in (0..).zip(frames) {
+        let (above, banner) = frame.split_at(42 * 300 * 4);
+        assert!(banner.chunks_exact(4).all(|p| p == blue));
+        // The full 26-row stamp fits immediately above the credit.
+        for y in [16, 41] {
+            let at = y as usize * 300 * 4;
+            assert_eq!(&above[at..at + 4], &stamp::blend(colour(v, 0, y), stamp::BAND));
+        }
+    }
 }
 
 /// Cancelling stops an export and tells the page so, once.

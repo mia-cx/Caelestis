@@ -9,7 +9,9 @@ import {
   spanning,
   toUtcInput,
 } from './export.ts'
-import { CANVAS_PIXELS, toCanvas } from './geo.ts'
+import { CANVAS_PIXELS, placeQuery, toCanvas } from './geo.ts'
+import { parsePermalink } from './permalink.ts'
+import { CARD_SIZE } from './preview.ts'
 
 const SIZE = { width: 1600, height: 900 }
 
@@ -17,18 +19,18 @@ describe('the selection on screen', () => {
   // Paris at zoom 14: 2 ** 14 * 512 / 2,048,000 = 4.096 CSS pixels a canvas pixel.
   const paris = { lat: 48.8566, lng: 2.3522, zoom: 14 }
 
-  it("frames a selection for a link: centred, filling the map's narrower side", () => {
-    const rect = {
-      x: [1_037_000, 1_038_000] as [number, number],
-      y: [704_000, 704_500] as [number, number],
-    }
-    const view = framingRect(rect, SIZE)
-    expect(screenRect(view, rect, SIZE)).toEqual({
-      left: expect.closeTo(0, 6),
-      top: expect.closeTo(50, 6),
-      width: expect.closeTo(1600, 6),
-      height: expect.closeTo(800, 6),
-    })
+  it.each([
+    [1000, 1000],
+    [1000, 200],
+    [40, 100],
+  ])('keeps a shared %i × %i selection inside the preview after URL rounding', (w, h) => {
+    const rect = spanning([1_053_000, 666_000], [1_053_000 + w - 1, 666_000 + h - 1])
+    const query = placeQuery(framingRect(rect, CARD_SIZE))
+    const { place } = parsePermalink(new URLSearchParams(query))
+    if (!place) throw new Error('missing selection')
+    const { left, top, width, height } = screenRect(place, rect, { width: 1920, height: 1080 })
+    expect(Math.min(left, top, 1920 - left - width, 1080 - top - height)).toBeGreaterThanOrEqual(0)
+    expect(Math.max(width / 1920, height / 1080)).toBeGreaterThan(0.99)
   })
 
   it('draws a rectangle where its canvas pixels are, and reads them back', () => {
@@ -85,4 +87,6 @@ it('reads and writes time inputs in UTC', () => {
   const at = Date.UTC(2026, 11, 10, 14, 30)
   expect(toUtcInput(at)).toBe('2026-12-10T14:30')
   expect(fromUtcInput('2026-12-10T14:30')).toBe(at)
+  expect(toUtcInput(at + 31_999.8)).toBe('2026-12-10T14:30:31')
+  expect(fromUtcInput('2026-12-10T14:30:31')).toBe(at + 31_000)
 })

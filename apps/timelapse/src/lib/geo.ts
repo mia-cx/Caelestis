@@ -94,14 +94,15 @@ export function wplaceLink(place: Place): string {
   return `https://wplace.live/?${placeQuery(place)}`
 }
 
-/** `lat=…&lng=…&zoom=…`, to about a metre and a hundredth of a zoom level. */
-export function placeQuery({ lat, lng, zoom }: Place): string {
-  return `lat=${round(lat, 5)}&lng=${round(lng, 5)}&zoom=${round(zoom, 2)}`
+/** The centre a link will actually open at, to about a metre. */
+export function linkCentre({ lat, lng }: Spot) {
+  return { lat: Number(lat.toFixed(5)), lng: Number(lng.toFixed(5)) }
 }
 
-/** `v` to `digits` decimals, without trailing zeros. */
-function round(v: number, digits: number): string {
-  return String(Number(v.toFixed(digits)))
+/** `lat=…&lng=…&zoom=…`, to about a metre and a hundredth of a zoom level. */
+export function placeQuery(place: Place): string {
+  const { lat, lng } = linkCentre(place)
+  return `lat=${lat}&lng=${lng}&zoom=${Number(place.zoom.toFixed(2))}`
 }
 
 const NUMBER = String.raw`[-+]?\d+(?:\.\d+)?`

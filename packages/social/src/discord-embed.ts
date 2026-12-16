@@ -19,6 +19,7 @@ const ACCENT_COLOR = 0x4093e4
 const MAX_TITLE_LENGTH = 100
 const MAX_DESCRIPTION_LENGTH = 300
 const MAX_MEDIA_DESCRIPTION_LENGTH = 100
+const MAX_CREDIT_LENGTH = 100
 const MAX_URL_LENGTH = 2048
 
 interface EmbedSource {
@@ -27,6 +28,8 @@ interface EmbedSource {
   url: string
   image: string
   imageAlt: string
+  /** Lines of small text beneath the image, such as who the data comes from. */
+  credits?: readonly string[]
 }
 
 const truncate = (text: string, max: number) => {
@@ -54,6 +57,16 @@ export const discordComponentEmbed = (
     discordInviteUrl === undefined
       ? []
       : [{ type: BUTTON, style: LINK_STYLE, url: discordInviteUrl, label: 'Join Discord' }]
+  const credits = metadata.credits?.length
+    ? [
+        {
+          type: TEXT_DISPLAY,
+          content: metadata.credits
+            .map((line) => `-# ${plain(line, MAX_CREDIT_LENGTH)}`)
+            .join('\n'),
+        },
+      ]
+    : []
   const embed = {
     component: {
       type: CONTAINER,
@@ -72,6 +85,7 @@ export const discordComponentEmbed = (
             },
           ],
         },
+        ...credits,
         {
           type: ACTION_ROW,
           components: [{ type: BUTTON, style: LINK_STYLE, url: metadata.url, label }, ...invite],

@@ -8,11 +8,10 @@
 import { discordComponentEmbed, discordEmbedScript } from '@caelestis/social/discord'
 import { CANVAS_PIXELS, cssPerPixel, type Place, placeQuery, toCanvas } from '../geo.ts'
 import { formatTime, type Permalink, type Span, formatSpan as spanQuery } from '../permalink.ts'
+import { CARD_SIZE } from '../preview.ts'
 import { COUNTRIES, TOWNS } from './towns.ts'
 
-/** The card's size in pixels, as wpa-card draws it (`wpa_card::SIZE`). */
-export const CARD_SIZE = [1920, 1080] as const
-const SOCIAL_SIZE = [1200, 630] as const
+const SOCIAL_SIZE = { width: 1200, height: 630 } as const
 /** Keep place names centred on the shared spot even when neighbouring countries
  * appear at the edges of the full HD map. */
 const NAME_AREA = [1200, 630] as const
@@ -27,8 +26,14 @@ const APP: Preview = {
   imageAlt:
     'Caelestis — Rewind your corner of Wplace. A pixel moon over a blurred Kyoto. archive.caelest.is',
 }
+/** Who the archive's data comes from, beneath Discord's preview image. The card shows the art
+ * alone, so the street map is credited to the player (`BASEMAP_CREDIT` in src/lib/basemap.ts). */
+const CREDITS = [
+  'Historic snapshots: Wplace Daily Archives by Hugi-R',
+  'Street map in the player: OpenFreeMap © OpenMapTiles Data from OpenStreetMap',
+]
 /** Bumped when cards change look, so the Worker's cache stops answering with old ones. */
-const CARD_VERSION = 4
+const CARD_VERSION = 5
 const SECOND_MS = 1_000
 const MINUTE_MS = 60_000
 /** Views at least this deep are named for their biggest place; from `COUNTRY_ZOOM`, for its
@@ -48,6 +53,8 @@ export type CardView = { place?: Place } & ({ t: number } | { span: Span })
 export type Preview = {
   title: string
   description: string
+  /** Includes the place when Discord uses the archive name as its heading. */
+  discordDescription?: string
   /** The image path, including the query for a rendered card. */
   image: string
   imageAlt: string
@@ -113,7 +120,7 @@ export function cardPath(view: CardView): string {
   const version = `&v=${CARD_VERSION}`
   if ('span' in view) return `/card.webp?${spanQuery(view.place, view.span)}${version}`
   const place = view.place ? `${placeQuery(view.place)}&` : ''
-  return `/card.webp?${place}t=${formatTime(view.t, SECOND_MS)}${version}`
+  return `/card.webp?${place}t=${formatTime(view.t)}${version}`
 }
 
 /** What the Worker caches `view`'s card under: its numbers, so every link to the same view
@@ -171,10 +178,13 @@ export function preview(link: Permalink, endMs: number | undefined): Preview {
   if (!hasView(link)) return APP
   const view = endMs === undefined ? linkView(link) : resolve(link, endMs).view
   const name = link.place && viewName(link.place)
+  const title = name ?? 'The whole canvas'
+  const time = view ? when(view) : 'as it is now'
   const shown = name ? `The Wplace canvas around ${name}` : 'The whole Wplace canvas'
   return {
-    title: name ?? 'The whole canvas',
-    description: view ? `Wplace ${when(view)}.` : 'Wplace as it is now.',
+    title,
+    description: `Wplace ${time}.`,
+    discordDescription: `${title} ${time}.`,
     image: view ? cardPath(view) : `/card.webp?${link.place ? placeQuery(link.place) : ''}`,
     imageAlt: view ? `${shown} ${when(view)}` : shown,
   }
@@ -190,7 +200,7 @@ const attribute = (text: string) =>
 /** `preview`'s tags for the page at `url`, as HTML. */
 export function metaTags(preview: Preview, url: URL): string {
   const image = new URL(preview.image, url).href
-  const [width, height] = preview.image === APP.image ? SOCIAL_SIZE : CARD_SIZE
+  const { width, height } = preview.image === APP.image ? SOCIAL_SIZE : CARD_SIZE
   const tags: [string, string, string][] = [
     ['property', 'og:site_name', SITE],
     ['property', 'og:type', 'website'],
@@ -211,7 +221,17 @@ export function metaTags(preview: Preview, url: URL): string {
   const html = tags.map(
     ([key, name, content]) => `<meta ${key}="${name}" content="${attribute(content)}" />`,
   )
-  const embed = discordComponentEmbed({ ...preview, image, url: url.href }, 'Open the archive')
+  const embed = discordComponentEmbed(
+    {
+      title: `${SITE} · Wplace timelapse archive`,
+      description: preview.discordDescription ?? preview.description,
+      image,
+      imageAlt: preview.imageAlt,
+      url: url.href,
+      credits: CREDITS,
+    },
+    'Open the archive',
+  )
   html.push(discordEmbedScript(embed))
   return html.join('\n    ')
 }

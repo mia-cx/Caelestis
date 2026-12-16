@@ -51,7 +51,7 @@ describe('a link to a span', () => {
     const span = { start, end: start + 24 * HOUR, speed: 6 * HOUR }
     const image = ogImage(query)
     expect(image).toBe(
-      `${SITE}/card.webp?lat=48.8566&lng=2.3522&zoom=14&t=2026-12-10T14:30Z&span=1d&v=4`,
+      `${SITE}/card.webp?lat=48.8566&lng=2.3522&zoom=14&t=2026-12-10T14:30Z&span=1d&v=5`,
     )
     const response = await card(image)
     expect(response.headers.get('content-type')).toBe('image/webp')
