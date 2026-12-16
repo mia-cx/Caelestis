@@ -4,12 +4,11 @@
 //!
 //! from `https://cdn.caelest.is` (or `$CDN`), and its older history at `eralyon/` for moments
 //! before it starts, as the Worker reads them. Times are Unix milliseconds, and `SPEED` archive
-//! milliseconds a second. Without a place it fits the whole timelapse. `BAND=0` draws the art
-//! alone.
+//! milliseconds a second. Without a place it fits the whole timelapse.
 
 use std::time::{Duration, Instant};
 
-use wpa_card::{Band, Card, Shown};
+use wpa_card::{Card, Shown};
 use wpa_view::Place;
 
 fn get(url: &str, range: Option<(u64, u64)>) -> anyhow::Result<Vec<u8>> {
@@ -69,8 +68,7 @@ fn main() -> anyhow::Result<()> {
         }
     }
     let clock = Instant::now();
-    let band = Band { title: "Wplace timelapse", line: "archive.caelest.is" };
-    let image = card.render((std::env::var("BAND").as_deref() != Ok("0")).then_some(&band))?;
+    let image = card.render()?;
     let render = clock.elapsed();
     std::fs::write(out, &image)?;
     println!(

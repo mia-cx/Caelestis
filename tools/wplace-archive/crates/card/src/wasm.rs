@@ -11,7 +11,7 @@ use std::cell::RefCell;
 
 use wpa_view::Place;
 
-use crate::{Band, Card, Shown};
+use crate::{Card, Shown};
 
 const OK: i32 = 0;
 const FAILED: i32 = -1;
@@ -42,11 +42,6 @@ fn finish(result: anyhow::Result<Vec<u8>>) -> i32 {
 unsafe fn bytes<'a>(ptr: *const u8, len: usize) -> &'a [u8] {
     // SAFETY: the caller hands back a range `alloc` gave it, filled.
     unsafe { std::slice::from_raw_parts(ptr, len) }
-}
-
-unsafe fn text<'a>(ptr: *const u8, len: usize) -> &'a str {
-    // SAFETY: as `bytes`; the caller writes UTF-8.
-    std::str::from_utf8(unsafe { bytes(ptr, len) }).unwrap_or("")
 }
 
 /// Room for `len` bytes the caller fills, until it hands them to [`free`].
@@ -150,13 +145,12 @@ pub unsafe extern "C" fn card_feed(card: *mut Card, source: u32, pack: f64, offs
     finish(card.feed(source as usize, pack as u64, offset as u64, data).map(|()| Vec::new()))
 }
 
-/// [`Card::render`] under a band of `title` and `line` (UTF-8): the WebP file as the output.
+/// [`Card::render`]: the WebP file as the output.
 ///
 /// # Safety
-/// `card` is from [`card_new`]; the texts are from [`alloc`].
+/// `card` is from [`card_new`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn card_render(card: *mut Card, title: *const u8, title_len: usize, line: *const u8, line_len: usize) -> i32 {
+pub unsafe extern "C" fn card_render(card: *mut Card) -> i32 {
     // SAFETY: as the caller promises.
-    let (card, title, line) = unsafe { (&mut *card, text(title, title_len), text(line, line_len)) };
-    finish(card.render(Some(&Band { title, line })))
+    finish(unsafe { &mut *card }.render())
 }

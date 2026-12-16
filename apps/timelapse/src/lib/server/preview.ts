@@ -1,8 +1,8 @@
 /**
- * What a link to the app unfurls as in chat apps and social sites: its title, its image (a
- * card the Worker draws at `/card.webp`, src/routes/card.webp/+server.ts) and the band on that
- * image naming the place and moment. A link to a moment gets a still; a link to a span of
- * time, an animation looping it.
+ * What a link to the app unfurls as in chat apps and social sites: its title naming the place,
+ * its description saying when, and its image (a card the Worker draws at `/card.webp`,
+ * src/routes/card.webp/+server.ts), the art alone. A link to a moment gets a still; a link to a
+ * span of time, an animation looping it. A bare link to the app introduces it.
  */
 
 import { CANVAS_PIXELS, cssPerPixel, type Place, placeQuery, toCanvas } from '../geo.ts'
@@ -11,13 +11,15 @@ import { COUNTRIES, TOWNS } from './towns.ts'
 
 /** The card's size in pixels, as wpa-card draws it (`wpa_card::SIZE`). */
 export const CARD_SIZE = [1200, 630] as const
-/** The app's name, as its page title. */
-export const SITE = 'Wplace timelapse'
-/** The page's description (app.html). */
-export const DESCRIPTION =
-  'Watch the whole Wplace canvas change, up to a few minutes ago. Fly anywhere, scrub through time, and export a clip.'
+/** Whose site it is, above every preview's title. */
+const SITE = 'Caelestis'
+/** The app's name, as its page title: a bare link's title. */
+const APP = 'Wplace timelapse'
+/** The page's description (app.html): a bare link's. */
+const DESCRIPTION =
+  'Replay the Wplace canvas up to a few minutes ago. Fly anywhere, scrub back through time, and share a link or a clip.'
 /** Bumped when cards change look, so the Worker's cache stops answering with old ones. */
-const CARD_VERSION = 1
+const CARD_VERSION = 2
 const SECOND_MS = 1_000
 const MINUTE_MS = 60_000
 /** Views at least this deep are named for their biggest place; from `COUNTRY_ZOOM`, for its
@@ -42,23 +44,28 @@ export type Preview = {
   imageAlt: string
 }
 
-/** What the band on a card says. */
-export type Band = { title: string; line: string }
+/** A UTC day as a preview says it: `10 Dec 2026`. */
+const DAY = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  timeZone: 'UTC',
+})
 
-/** `t` as a card shows it: `2026-12-10 14:30 UTC`, with seconds only when it has some. */
-export function formatMoment(t: number): string {
-  const iso = new Date(t).toISOString()
-  const seconds = iso.slice(17, 19)
-  return `${iso.slice(0, 10)} ${iso.slice(11, 16)}${seconds === '00' ? '' : `:${seconds}`} UTC`
+/** `t`'s UTC time of day: `14:30`, with seconds only when it has some. */
+function clock(t: number): string {
+  const time = new Date(t).toISOString().slice(11, 19)
+  return time.endsWith(':00') ? time.slice(0, 5) : time
 }
 
-/** `start` to `end` as a card shows them, leaving out of `end` what it shares with `start`:
- * `2026-12-15 08:00 – 12-16 08:00 UTC`, `2026-12-16 02:00 – 08:00 UTC`. */
-export function formatSpan(start: number, end: number): string {
-  const [from, to] = [formatMoment(start).slice(0, -4), formatMoment(end)]
-  const shared =
-    from.slice(0, 10) === to.slice(0, 10) ? 11 : from.slice(0, 4) === to.slice(0, 4) ? 5 : 0
-  return `${from} – ${to.slice(shared)}`
+/** When `view` shows, as a preview says it: `on 10 Dec 2026 at 14:30 UTC`, `on 16 Dec 2026
+ * from 02:00 to 08:00 UTC`, `from 15 Dec 2026 08:00 to 16 Dec 2026 08:00 UTC`. */
+function when(view: CardView): string {
+  if ('t' in view) return `on ${DAY.format(view.t)} at ${clock(view.t)} UTC`
+  const { start, end } = view.span
+  const [from, to] = [DAY.format(start), DAY.format(end)]
+  if (from === to) return `on ${from} from ${clock(start)} to ${clock(end)} UTC`
+  return `from ${from} ${clock(start)} to ${to} ${clock(end)} UTC`
 }
 
 /** The view a link shows on its card, taken as it stands, or `undefined` for one without a
@@ -71,13 +78,15 @@ export function linkView(link: Permalink): CardView | undefined {
 /**
  * The view `link`'s card shows, from an archive whose newest moment is `endMs`: a link
  * without a moment shows the newest to the minute, and a moment or span reaching past the
- * newest ends there, to the second as links write it, so the card never changes once drawn.
- * `pinned` tells whether that changed the link's own view.
+ * newest ends there, to the second as links write it, so the card never changes once drawn;
+ * a span starting at or after the newest is a still of it. `pinned` tells whether that changed
+ * the link's own view.
  */
 export function resolve(link: Permalink, endMs: number): { view: CardView; pinned: boolean } {
   const newest = Math.floor(endMs / SECOND_MS) * SECOND_MS
   if (link.span) {
     const end = Math.min(link.span.end, newest)
+    if (end <= link.span.start) return { view: { place: link.place, t: end }, pinned: true }
     return {
       view: { place: link.place, span: { ...link.span, end } },
       pinned: end !== link.span.end,
@@ -89,11 +98,13 @@ export function resolve(link: Permalink, endMs: number): { view: CardView; pinne
 }
 
 /** The card's path for `view`, its query written as the app writes links (permalink.ts), so a
- * copied link's card and its page's `og:image` are the same card. */
+ * copied link's card and its page's `og:image` are the same card. It ends with the card's
+ * version, so a crawler that kept an older look of the same view fetches the new one. */
 export function cardPath(view: CardView): string {
-  if ('span' in view) return `/card.webp?${spanQuery(view.place, view.span)}`
+  const version = `&v=${CARD_VERSION}`
+  if ('span' in view) return `/card.webp?${spanQuery(view.place, view.span)}${version}`
   const place = view.place ? `${placeQuery(view.place)}&` : ''
-  return `/card.webp?${place}t=${formatTime(view.t, SECOND_MS)}`
+  return `/card.webp?${place}t=${formatTime(view.t, SECOND_MS)}${version}`
 }
 
 /** What the Worker caches `view`'s card under: its numbers, so every link to the same view
@@ -136,33 +147,23 @@ export function viewName(place: Place): string {
   return `${degrees(place.lat, 'N', 'S')}, ${degrees(place.lng, 'E', 'W')}`
 }
 
-/** When `view` shows, as a card says it. */
-const when = (view: CardView) =>
-  't' in view ? formatMoment(view.t) : formatSpan(view.span.start, view.span.end)
-
 /**
  * The preview of `link`, from an archive whose newest moment is `endMs`, or unknown when its
  * manifest couldn't be read: then the image's link is the link's own, and the card route
- * pins it.
+ * pins it. The title names the place, and the description when the card shows it; a bare link
+ * gets the app's name and description.
  */
 export function preview(link: Permalink, endMs: number | undefined): Preview {
   const view = endMs === undefined ? linkView(link) : resolve(link, endMs).view
-  const name = link.place ? viewName(link.place) : undefined
-  // The title names the link's own moment; a link to the newest opens on a later one later.
-  const own = linkView(link)
-  const title = [name ?? SITE, own && when(own)].filter(Boolean).join(' · ')
+  const name = link.place && viewName(link.place)
   const shown = name ? `The Wplace canvas around ${name}` : 'The whole Wplace canvas'
+  const bare = !link.place && !linkView(link)
   return {
-    title,
-    description: DESCRIPTION,
+    title: bare ? APP : (name ?? 'The whole canvas'),
+    description: bare ? DESCRIPTION : view ? `Wplace ${when(view)}.` : 'Wplace as it is now.',
     image: view ? cardPath(view) : `/card.webp?${link.place ? placeQuery(link.place) : ''}`,
-    imageAlt: view ? `${shown}${'t' in view ? ' at ' : ', '}${when(view)}` : shown,
+    imageAlt: view ? `${shown} ${when(view)}` : shown,
   }
-}
-
-/** The band on `view`'s card, on the site at `host`. */
-export function band(view: CardView, host: string): Band {
-  return { title: view.place ? viewName(view.place) : SITE, line: `${when(view)} · ${host}` }
 }
 
 const attribute = (text: string) =>

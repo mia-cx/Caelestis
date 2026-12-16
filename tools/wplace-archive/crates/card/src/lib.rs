@@ -1,7 +1,7 @@
 //! **wpa-card**: a link's preview image. A [`Card`] draws exactly what the player shows for a
 //! [`Place`] in a [`SIZE`] window (the player's camera, levels and shader, on the CPU; see
 //! [`draw`]), at a moment as a lossless WebP still, or over a span of time as a looping
-//! lossless WebP animation, and lays a [`Band`] naming the place and moment over the art.
+//! lossless WebP animation. The art fills the card; the link's tags say the rest.
 //!
 //! Like the player, a card plays a chain of timelapses as one timeline, oldest first
 //! ([`wpa_view::chain`]): the archive's own, and before it the older history built from
@@ -18,9 +18,7 @@
 //! the blocks of pixels whose samples changed. Frames that change nothing lengthen the one
 //! before.
 
-mod band;
 mod draw;
-mod glyphs;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 mod webp;
@@ -39,8 +37,6 @@ use wpa_view::camera::Camera;
 use wpa_view::chain;
 use wpa_view::frame::Frame;
 
-pub use band::Band;
-use band::Canvas;
 use draw::{Art, Blocks, Look};
 
 /// A card's size in pixels: what link previews show large (Open Graph, X's large summary card).
@@ -247,35 +243,34 @@ impl Card {
         Ok(())
     }
 
-    /// The card as a WebP file, its art under `band`: a still for one moment, else a looping
-    /// animation, unless nothing in view changes (a still), or the animation would take more
-    /// than [`MAX_BYTES`] (a still of the span's end). Every page must be in. Rendering lets go
-    /// of each segment's bytes once decoded.
-    pub fn render(&mut self, band: Option<&Band>) -> anyhow::Result<Vec<u8>> {
+    /// The card as a WebP file: a still for one moment, else a looping animation, unless
+    /// nothing in view changes (a still), or the animation would take more than [`MAX_BYTES`]
+    /// (a still of the span's end). Every page must be in. Rendering lets go of each segment's
+    /// bytes once decoded.
+    pub fn render(&mut self) -> anyhow::Result<Vec<u8>> {
         ensure!(self.wants().is_empty(), "the card's pages aren't all in");
         let looks: Vec<Look> = self.manifests.iter().map(|m| Look::new(&m.palette, BACKGROUND)).collect();
-        let pixels = (SIZE[0] * SIZE[1] * 3) as usize;
-        let (mut art, mut shown) = (vec![0; pixels], vec![0; pixels]);
+        let mut art = vec![0; (SIZE[0] * SIZE[1] * 3) as usize];
         let mut playing = Playing::default();
         self.advance(&mut playing, self.times[0])?;
-        self.compose(&looks, &playing, None, &mut art, &mut shown, band);
+        self.paint(&looks, &playing, None, &mut art);
         let frames = self.times.len();
         if frames == 1 {
-            return webp::still(&shown, SIZE);
+            return webp::still(&art, SIZE);
         }
         let mut animation = webp::Animation::new(SIZE);
         // The frame on screen, not yet written: where it changed, and when it ends, in
         // milliseconds from the start. Ends are rounded only when written, so durations never
         // drift.
         let mut pending = ([0, 0, SIZE[0], SIZE[1]], self.frame_ms);
-        let mut previous = shown.clone();
+        let mut previous = art.clone();
         let (mut written_ms, mut first_bytes, mut written) = (0, None, 0usize);
         for k in 1..frames {
             let t = self.times[k];
             let runs = self.advance(&mut playing, t)?;
             let until = (k + 1) as f64 * self.frame_ms;
-            let painted = self.compose(&looks, &playing, runs.as_deref(), &mut art, &mut shown, band);
-            let Some(rect) = painted.then(|| changed(&previous, &shown)).flatten() else {
+            let painted = self.paint(&looks, &playing, runs.as_deref(), &mut art);
+            let Some(rect) = painted.then(|| changed(&previous, &art)).flatten() else {
                 pending.1 = until;
                 continue;
             };
@@ -288,10 +283,10 @@ impl Card {
             let first = *first_bytes.get_or_insert(animation.len());
             let projected = first + (animation.len() - first) * (frames - 1) / k;
             if animation.len() > MAX_BYTES || (k >= frames / 8 && projected > MAX_BYTES) {
-                return self.end_still(&looks, &mut playing, &mut art, &mut shown, band);
+                return self.end_still(&looks, &mut playing, &mut art);
             }
             pending = (rect, until);
-            previous.clone_from(&shown);
+            previous.clone_from(&art);
         }
         // A span where nothing in view changed is a still.
         if written == 0 {
@@ -299,7 +294,7 @@ impl Card {
         }
         animation.push(&previous, pending.0, (frames as f64 * self.frame_ms).round() as u32 - written_ms)?;
         if animation.len() > MAX_BYTES {
-            return self.end_still(&looks, &mut playing, &mut art, &mut shown, band);
+            return self.end_still(&looks, &mut playing, &mut art);
         }
         Ok(animation.finish())
     }
@@ -340,17 +335,9 @@ impl Card {
         Ok((!switched).then_some(runs))
     }
 
-    /// Repaint into `art` the pixels that read samples in `runs` (all of them for `None`), and
-    /// lay `band` over a copy in `shown`. Returns whether anything was repainted.
-    fn compose(
-        &self,
-        looks: &[Look],
-        playing: &Playing,
-        runs: Option<&[(PageId, Range<u32>)]>,
-        art: &mut [u8],
-        shown: &mut [u8],
-        band: Option<&Band>,
-    ) -> bool {
+    /// Repaint into `art` the pixels that read samples in `runs` (all of them for `None`).
+    /// Returns whether anything was repainted.
+    fn paint(&self, looks: &[Look], playing: &Playing, runs: Option<&[(PageId, Range<u32>)]>, art: &mut [u8]) -> bool {
         let look = &looks[playing.source.unwrap_or(0)];
         let frame_art = Art::new(look, &self.frame, |id| playing.decoders.get(&id).map(|(_, decoder)| decoder.state()));
         let mut blocks = Blocks::new(SIZE, runs.is_none());
@@ -361,18 +348,14 @@ impl Card {
             return false;
         }
         frame_art.paint(&blocks, art);
-        shown.copy_from_slice(art);
-        if let Some(band) = band {
-            Canvas { rgb: shown, size: SIZE }.band(band);
-        }
         true
     }
 
     /// A still of the span's last moment.
-    fn end_still(&mut self, looks: &[Look], playing: &mut Playing, art: &mut [u8], shown: &mut [u8], band: Option<&Band>) -> anyhow::Result<Vec<u8>> {
+    fn end_still(&mut self, looks: &[Look], playing: &mut Playing, art: &mut [u8]) -> anyhow::Result<Vec<u8>> {
         self.advance(playing, self.times[self.times.len() - 1])?;
-        self.compose(looks, playing, None, art, shown, band);
-        webp::still(shown, SIZE)
+        self.paint(looks, playing, None, art);
+        webp::still(art, SIZE)
     }
 }
 
@@ -415,12 +398,4 @@ fn history(chunk: &Chunk, page: PageId, times: &[u64]) -> Page {
         .filter_map(|n| Some((n, Segment::Parts(entry.segments.get(n)?.parts().map(|at| (at, None)).collect()))))
         .collect();
     if segments.is_empty() { Page::Empty } else { Page::History(index, segments) }
-}
-
-/// The card shown when a view can't be drawn: the throbber's mark and `band` centred on the
-/// background, as a lossless WebP still.
-pub fn fallback(band: &Band) -> anyhow::Result<Vec<u8>> {
-    let mut rgb = BACKGROUND.repeat((SIZE[0] * SIZE[1]) as usize);
-    Canvas { rgb: &mut rgb, size: SIZE }.emblem(band);
-    webp::still(&rgb, SIZE)
 }
