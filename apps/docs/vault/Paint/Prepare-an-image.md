@@ -26,7 +26,7 @@ Turn any image into a template in Wplace's colours, at the size and place you wa
 6. Drag the image on the map to where it should go.
 7. Check the name in **Template name**. The studio fills in the file's name. Choose **Save**. The template appears in the folder you chose in step 1.
 
-![The studio toolbar with Rufus as the name, 72 × 68 · 20 colours, Replace image, Crop, Opacity, undo and redo, Panels, Cancel and Save outlined, above the finished preview on the map.](images/studio/save.png)
+![The studio toolbar with Garden dog as the name, its size and colour count, Replace image, Crop, Opacity, undo and redo, Panels, Cancel and Save outlined, above the finished preview on the map.](images/studio/save.png)
 
 Changed your mind about the source? **Replace image** loads another one and keeps your colour and effect settings. **Undo** and **Redo** step through your edits.
 
