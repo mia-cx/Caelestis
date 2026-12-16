@@ -3,7 +3,7 @@ import type { Handle } from '@sveltejs/kit/hooks'
 import { building } from '$app/env'
 import { parsePermalink } from './lib/permalink.ts'
 import { LIVE, timelapse } from './lib/server/archive.ts'
-import { metaTags, preview } from './lib/server/preview.ts'
+import { hasView, metaTags, preview } from './lib/server/preview.ts'
 import { CDN } from './lib/startup.ts'
 
 /** How long the page waits for the archive's manifest to end a link's preview at its newest
@@ -22,12 +22,13 @@ export const handle: Handle = async ({ event, resolve }) => {
   const link = event.route.id === '/' ? parsePermalink(event.url.searchParams) : undefined
   // The newest moment, which a link without its own shows, and where a span or moment past it
   // ends, so the description says what the card shows; fetched while the page renders.
-  const end = link
-    ? Promise.race([
-        timelapse(LIVE).then((live) => live.end),
-        new Promise<undefined>((done) => setTimeout(done, MANIFEST_WAIT_MS)),
-      ]).catch(() => undefined)
-    : Promise.resolve(undefined)
+  const end =
+    link && hasView(link)
+      ? Promise.race([
+          timelapse(LIVE).then((live) => live.end),
+          new Promise<undefined>((done) => setTimeout(done, MANIFEST_WAIT_MS)),
+        ]).catch(() => undefined)
+      : Promise.resolve(undefined)
   const response = await resolve(event, {
     transformPageChunk: async ({ html }) => {
       const meta = link ? metaTags(preview(link, await end), event.url) : ''

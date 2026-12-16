@@ -46,12 +46,18 @@ describe('link previews', () => {
     expect(late).toEqual({ view: { t: Date.UTC(2026, 11, 16, 8, 7, 31) }, pinned: true })
   })
 
-  it('introduce the app for a bare link, over the whole canvas now', () => {
-    const shown = preview(link(''), END)
+  it('share the static PNG for a bare link even without the archive manifest', () => {
+    const page = new URL('https://archive.test/')
+    const shown = preview(link(''), undefined)
     expect(shown.title).toBe('Wplace timelapse')
     expect(shown.description).toMatch(/^Replay the Wplace canvas/)
-    expect(shown.image).toBe('/card.webp?t=2026-12-16T08:07Z&v=2')
-    expect(shown.imageAlt).toBe('The whole Wplace canvas on 16 Dec 2026 at 08:07 UTC')
+    expect(preview(link(''), END)).toEqual(shown)
+    const tags = metaTags(shown, page)
+    expect(tags).toContain('<meta property="og:image" content="https://archive.test/social.png" />')
+    expect(tags).toContain('<meta property="og:image:type" content="image/png" />')
+    expect(tags).toContain(
+      '<meta name="twitter:image" content="https://archive.test/social.png" />',
+    )
   })
 
   it('show the whole canvas for a link to a moment without a place', () => {
