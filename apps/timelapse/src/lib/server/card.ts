@@ -7,7 +7,7 @@
  * and every request an isolate serves shares its 128 MB.
  */
 
-import { packRange, type Timelapse } from './archive.ts'
+import { delay, packRange, type Timelapse } from './archive.ts'
 import wasm from './card/card.wasm'
 import type { Band, CardView } from './preview.ts'
 
@@ -51,9 +51,21 @@ type Exports = {
 }
 
 const OK = 0
+/** The longest a card may take to fetch what it draws. */
+const FETCH_TIMEOUT_MS = 20_000
+/** How long a card waits for the one before it, before drawing anyway: past the longest a card
+ * draws, so it passes only one whose fetches were cancelled under it and never settle. */
+const QUEUE_WAIT_MS = FETCH_TIMEOUT_MS + 5_000
 
 /** The card the isolate is drawing; the next waits for it. */
 let drawing: Promise<unknown> = Promise.resolve()
+
+/** Runs `job` once the job before it settles, or `QUEUE_WAIT_MS` after it was queued. */
+export function oneAtATime<T>(job: () => Promise<T>): Promise<T> {
+  const turn = Promise.race([drawing, delay(QUEUE_WAIT_MS)]).then(job)
+  drawing = turn.catch(() => {})
+  return turn
+}
 
 /** `view`'s card under `band`, as a WebP file, from `chain`: the live archive, after its older
  * history when the view needs it. */
@@ -61,11 +73,8 @@ export function renderCard(
   chain: [Timelapse] | [Timelapse, Timelapse],
   view: CardView,
   band: Band,
-  signal: AbortSignal,
 ): Promise<Uint8Array<ArrayBuffer>> {
-  const card = drawing.then(() => draw(chain, view, band, signal))
-  drawing = card.catch(() => {})
-  return card
+  return oneAtATime(() => draw(chain, view, band, AbortSignal.timeout(FETCH_TIMEOUT_MS)))
 }
 
 async function draw(

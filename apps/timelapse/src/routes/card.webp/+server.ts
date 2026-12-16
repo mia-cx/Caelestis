@@ -13,8 +13,6 @@ import {
 } from '../../lib/server/preview.ts'
 import type { RequestHandler } from './$types'
 
-/** The longest a card may take to fetch what it draws before the fallback stands in. */
-const FETCH_TIMEOUT_MS = 20_000
 /** A drawn card never changes: its view and moments are fixed and published. */
 const FOREVER = 'public, max-age=31536000, immutable'
 /** A link to the newest moment points at a newer card after the next upload. */
@@ -47,17 +45,21 @@ export const GET: RequestHandler = async ({ url }) => {
     }
     const chain: [Timelapse] | [Timelapse, Timelapse] =
       earliest(view) < live.start ? [await timelapse(HISTORY), live] : [live]
-    const image = await renderCard(
-      chain,
-      view,
-      band(view, url.host),
-      AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    const card = (image: Uint8Array<ArrayBuffer>) =>
+      new Response(image, { headers: { 'content-type': 'image/webp', 'cache-control': FOREVER } })
+    const drawn = renderCard(chain, view, band(view, url.host))
+    // Drawn and cached even when the crawler hangs up, which would cancel the request's
+    // fetches. A failed draw is logged below.
+    waitUntil(
+      drawn.then(
+        (image) =>
+          cache
+            .put(new URL(cardKey(view), url), card(image))
+            .catch((error) => console.error(`card ${url.search} not cached:`, error)),
+        () => {},
+      ),
     )
-    const response = new Response(image, {
-      headers: { 'content-type': 'image/webp', 'cache-control': FOREVER },
-    })
-    waitUntil(cache.put(new URL(cardKey(view), url), response.clone()))
-    return response
+    return card(await drawn)
   } catch (error) {
     console.error(`card ${url.search}:`, error)
     return new Response(null, {

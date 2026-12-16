@@ -1,0 +1,43 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { timelapse } from './archive.ts'
+import { oneAtATime } from './card.ts'
+
+vi.mock('./card/card.wasm', () => ({ default: undefined }))
+
+/** A fetch whose request was cancelled when its client hung up: it never settles. */
+const never = () => new Promise<never>(() => {})
+
+beforeEach(() => vi.useFakeTimers())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+describe('a request cancelled mid-render', () => {
+  it("doesn't hold up the next card past the wait", async () => {
+    oneAtATime(never)
+    const next = oneAtATime(async () => 'drawn')
+    let drawn: string | undefined
+    next.then((card) => (drawn = card))
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(drawn).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(25_000)
+    expect(drawn).toBe('drawn')
+    expect(await oneAtATime(async () => 'after')).toBe('after')
+  })
+
+  it("doesn't keep a manifest fetch that never settles for the next request", async () => {
+    const manifest = { start_ms: 1, end_ms: 2 }
+    const fetch = vi
+      .fn()
+      .mockImplementationOnce(never)
+      .mockResolvedValue(new Response(JSON.stringify(manifest)))
+    vi.stubGlobal('fetch', fetch)
+    const first = timelapse('https://cdn.test/stall')
+    const failed = expect(first).rejects.toThrow('took over')
+    await vi.advanceTimersByTimeAsync(10_000)
+    await failed
+    await expect(timelapse('https://cdn.test/stall')).resolves.toMatchObject({ start: 1, end: 2 })
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+})
