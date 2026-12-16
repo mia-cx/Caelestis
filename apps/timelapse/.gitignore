@@ -1,2 +1,4 @@
 # Built by `pnpm player`.
 /static/player/
+# Built by `pnpm card`.
+/src/lib/server/card/

@@ -81,7 +81,9 @@ const pad = 1 << (bitmaps.format & 3)
 const msbBit = (bitmaps.format & 8) !== 0
 
 const encodings = table(ENCODINGS)
-const [firstCol, lastCol, firstRow, lastRow] = [0, 2, 4, 6].map((k) => encodings.i16(encodings.start + k))
+const [firstCol, lastCol, firstRow, lastRow] = [0, 2, 4, 6].map((k) =>
+  encodings.i16(encodings.start + k),
+)
 const cols = lastCol - firstCol + 1
 /** The glyph index for `code`, or undefined. */
 function glyphOf(code) {
@@ -102,7 +104,8 @@ function glyphOrBase(code) {
   const parts = [...String.fromCodePoint(code).normalize('NFD')]
   for (let k = parts.length - 1; k >= 1; k--) {
     const base = [...parts.slice(0, k).join('').normalize('NFC')]
-    if (base.length === 1 && glyphOf(base[0].codePointAt(0)) !== undefined) return glyphOf(base[0].codePointAt(0))
+    if (base.length === 1 && glyphOf(base[0].codePointAt(0)) !== undefined)
+      return glyphOf(base[0].codePointAt(0))
   }
   return undefined
 }
