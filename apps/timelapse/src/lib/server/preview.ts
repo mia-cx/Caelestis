@@ -28,7 +28,7 @@ const APP: Preview = {
     'Caelestis — Rewind your corner of Wplace. A pixel moon over a blurred Kyoto. archive.caelest.is',
 }
 /** Bumped when cards change look, so the Worker's cache stops answering with old ones. */
-const CARD_VERSION = 4
+const CARD_VERSION = 5
 const SECOND_MS = 1_000
 const MINUTE_MS = 60_000
 /** Views at least this deep are named for their biggest place; from `COUNTRY_ZOOM`, for its

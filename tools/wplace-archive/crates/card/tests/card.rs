@@ -154,8 +154,7 @@ fn before_the_live_timelapse_a_card_shows_the_older_history() {
 }
 
 /// Criterion: a span plays as a looping animation of the view: each frame the moment it
-/// stands for, frames that change nothing merged into the one before, and the frames together
-/// lasting the playback (a second here, at 12 frames a second) and one frame's hold at the end.
+/// stands for, frames that change nothing merged into the one before, and a pause at each end.
 /// Its last frame is the still of the span's end.
 #[test]
 fn a_span_loops_its_moments() {
@@ -165,9 +164,9 @@ fn a_span_loops_its_moments() {
     let frames = decode(draw(root.path(), &["live"], &[&manifest], Some(marked_place()), shown));
     let colours: Vec<[u8; 3]> = frames.iter().map(|(rgb, _)| pixel(rgb, MIDDLE)).collect();
     assert_eq!(colours, [GREEN, BLUE], "the event at 1,500 ms is the only change");
-    // 13 frames 83⅓ ms apart: green for the six before 1,500 ms, blue for the seven from it.
+    // Both colours would last less than a second at this speed.
     let durations: Vec<u32> = frames.iter().map(|&(_, ms)| ms).collect();
-    assert_eq!(durations, [500, 583]);
+    assert_eq!(durations, [1_000, 5_000]);
     let end = decode(draw(root.path(), &["live"], &[&manifest], Some(marked_place()), Shown::At(Some(2_000))));
     assert!(frames.last().unwrap().0 == end[0].0, "the last frame is the end's still");
 }

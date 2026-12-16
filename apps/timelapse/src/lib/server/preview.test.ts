@@ -22,7 +22,7 @@ describe('link previews', () => {
     const shown = preview(link('lat=52.53627&lng=13.44727&zoom=12&t=2026-12-10T14:30Z'), END)
     expect(shown.title).toBe('Berlin, Germany')
     expect(shown.description).toBe('Wplace on 10 Dec 2026 at 14:30 UTC.')
-    expect(shown.image).toBe('/card.webp?lat=52.53627&lng=13.44727&zoom=12&t=2026-12-10T14:30Z&v=4')
+    expect(shown.image).toBe('/card.webp?lat=52.53627&lng=13.44727&zoom=12&t=2026-12-10T14:30Z&v=5')
     expect(shown.imageAlt).toBe(
       'The Wplace canvas around Berlin, Germany on 10 Dec 2026 at 14:30 UTC',
     )
@@ -32,7 +32,7 @@ describe('link previews', () => {
     const shown = preview(link('lat=52.53627&lng=13.44727&zoom=12'), END)
     expect(shown.title).toBe('Berlin, Germany')
     expect(shown.description).toBe('Wplace on 16 Dec 2026 at 08:07 UTC.')
-    expect(shown.image).toBe('/card.webp?lat=52.53627&lng=13.44727&zoom=12&t=2026-12-16T08:07Z&v=4')
+    expect(shown.image).toBe('/card.webp?lat=52.53627&lng=13.44727&zoom=12&t=2026-12-16T08:07Z&v=5')
     // Without the manifest, the card route pins it.
     expect(preview(link('lat=52.53627&lng=13.44727&zoom=12'), undefined).image).toBe(
       '/card.webp?lat=52.53627&lng=13.44727&zoom=12',
@@ -107,7 +107,7 @@ describe('link previews', () => {
     })
     const shown = preview({ span: { start, end: start + 24 * HOUR, speed: 6 * HOUR } }, END)
     expect(shown.description).toBe('Wplace from 15 Dec 2026 08:00 to 16 Dec 2026 08:00 UTC.')
-    expect(shown.image).toBe('/card.webp?t=2026-12-15T08:00Z&span=1d&v=4')
+    expect(shown.image).toBe('/card.webp?t=2026-12-15T08:00Z&span=1d&v=5')
     const hours = preview({ span: { start, end: start + 6 * HOUR, speed: HOUR } }, END)
     expect(hours.description).toBe('Wplace on 15 Dec 2026 from 08:00 to 14:00 UTC.')
     // A span past the newest moment says where its card ends.
@@ -116,7 +116,7 @@ describe('link previews', () => {
     // One starting after it is a still of the newest moment.
     const ahead = preview(link('t=2026-12-16T09:00Z&span=1h'), END)
     expect(ahead.description).toBe('Wplace on 16 Dec 2026 at 08:07:31 UTC.')
-    expect(ahead.image).toBe('/card.webp?t=2026-12-16T08:07:31Z&v=4')
+    expect(ahead.image).toBe('/card.webp?t=2026-12-16T08:07:31Z&v=5')
   })
 
   it('cache one card for every link to the same view and moment', () => {
@@ -133,7 +133,7 @@ describe('link previews', () => {
     )
     const tags = metaTags(preview(link(page.search), END), page)
     expect(tags).toContain(
-      '<meta property="og:image" content="https://archive.caelest.is/card.webp?lat=52.53627&amp;lng=13.44727&amp;zoom=12&amp;t=2026-12-10T14:30Z&amp;v=4" />',
+      '<meta property="og:image" content="https://archive.caelest.is/card.webp?lat=52.53627&amp;lng=13.44727&amp;zoom=12&amp;t=2026-12-10T14:30Z&amp;v=5" />',
     )
     expect(tags).toContain('<meta property="og:image:type" content="image/webp" />')
     expect(tags).toContain('<meta property="og:image:width" content="1920" />')
