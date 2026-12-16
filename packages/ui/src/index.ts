@@ -1,4 +1,5 @@
 export { default as Icon } from './foundations/Icon.svelte'
+export { default as BevelStyles } from './foundations/BevelStyles.svelte'
 export { useIconSet } from './foundations/icons.svelte.js'
 export { default as MenuStyles } from './foundations/MenuStyles.svelte'
 export { default as ThemeDefaults } from './foundations/ThemeDefaults.svelte'

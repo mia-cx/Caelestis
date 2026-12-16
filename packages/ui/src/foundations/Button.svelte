@@ -133,7 +133,7 @@
     button:is(.primary, .success, .warning, .danger) { background: Highlight; color: HighlightText; }
   }
 
-  /* Pixel chrome: the .caelestis-bevel stack from PixelStyles does the drawing; these rules only
+  /* Pixel chrome: the .caelestis-bevel stack from BevelStyles does the drawing; these rules only
      steer its --bevel-* inputs and re-assert the stack over the classic backgrounds. */
   :host([data-caelestis-style='pixel']) button {
     --bevel-size: var(--button-size);
