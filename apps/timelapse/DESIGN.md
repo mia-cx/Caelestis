@@ -254,8 +254,8 @@ back into a link to the moment. A link whose moment falls before the live archiv
 opens with the historic daily snapshots shown.
 
 The archive homepage shares a 1200×630 PNG. Its background is the Wplace canvas in Kyoto
-on 28 August 2025 at 23:00 UTC. The Caelestis moon and headline identify the archive at
-chat size. Links to a place, moment or span keep the artwork unobstructed.
+on 28 August 2025 at 23:00 UTC. It shares the product site's starfield, pixel moon and
+left-aligned headline. Links to a place, moment or span keep the artwork unobstructed.
 
 ## Embed
 

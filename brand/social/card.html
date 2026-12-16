@@ -1,7 +1,8 @@
 <!doctype html>
 <!--
   The 1200×630 share cards: a still of caelest.is's hero (apps/web/DESIGN.md), the pixel moon in a
-  starfield on the site's night paper. Render both after a brand change:
+  starfield on the site's night paper. The archive's card lays that night over Kyoto (kyoto.png, a
+  real frame of the canvas). Render all three after a brand change:
 
     shoot() {
       chromium --headless --hide-scrollbars --allow-file-access-from-files --window-size=1200,630 \
@@ -9,6 +10,7 @@
     }
     shoot site apps/web/static/social.png
     shoot dashboard apps/frontend/static/social/site.png
+    shoot archive apps/timelapse/static/social.png
 -->
 <html lang="en">
   <head>
@@ -60,6 +62,13 @@
         image-rendering: pixelated;
       }
       .star { position: absolute; width: var(--cell); height: var(--cell); }
+      /* Kyoto stays a faint texture under the night, darkest behind the copy. */
+      .archive {
+        background:
+          linear-gradient(90deg, color-mix(in oklab, var(--paper) 94%, transparent) 40%, color-mix(in oklab, var(--paper) 84%, transparent)),
+          url('kyoto.png') 0 0 / 1200px 630px;
+      }
+      .archive h1 { text-wrap: balance; }
     </style>
   </head>
   <body>
@@ -71,9 +80,15 @@
     <img class="moon" src="../logo/caelestis-16.png" alt="" />
     <script>
       // Every server's dashboard falls back to its card, so it keeps its own line and names no host.
-      if (new URLSearchParams(location.search).get('card') === 'dashboard') {
+      const card = new URLSearchParams(location.search).get('card')
+      if (card === 'dashboard') {
         document.getElementById('line').textContent = 'Wplace templates, progress and timelapses'
         document.querySelector('.host').remove()
+      }
+      if (card === 'archive') {
+        document.body.classList.add('archive')
+        document.getElementById('line').textContent = 'Rewind your corner of Wplace'
+        document.querySelector('.host').textContent = 'archive.caelest.is'
       }
 
       // The hero's star templates and colours (apps/web/src/lib/story/world.ts), on the moon's grid.
