@@ -62,6 +62,24 @@ describe('oEmbed', () => {
     expect(parsePermalink(new URL(src).searchParams)).toMatchObject({ place, span })
   })
 
+  it.each([
+    ['speed', '&speed=2h', 2 * 3_600_000],
+    ['duration', '&duration=12s', 2 * 3_600_000],
+  ])("loops the day up to a moment at the link's %s", (_, pace, speed) => {
+    const link = `?lat=1&lng=2&zoom=3&t=2026-12-12T12:00Z${pace}`
+    const html = ask(`${ORIGIN}/${link}`)?.html ?? ''
+    const src = /src="([^"]+)"/.exec(html)?.[1].replaceAll('&amp;', '&') ?? ''
+    expect(parsePermalink(new URL(src).searchParams).span).toEqual({
+      start: Date.UTC(2026, 11, 11, 12),
+      end: Date.UTC(2026, 11, 12, 12),
+      speed,
+    })
+  })
+
+  it('answers nothing when the size a site asks for leaves no room for the map', () => {
+    expect(ask(`${ORIGIN}/embed?lat=1&lng=2&zoom=3`, '&maxheight=44')).toBeUndefined()
+  })
+
   it('fits the iframe within the size a site asks for, keeping its shape', () => {
     expect(ask(`${ORIGIN}/embed?lat=1&lng=2&zoom=3`, '&maxwidth=320&maxheight=1000')).toMatchObject(
       {

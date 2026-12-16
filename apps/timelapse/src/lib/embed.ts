@@ -26,15 +26,19 @@ export function embedCode(src: string, { width, height } = EMBED_SIZE): string {
   return `<iframe src="${url}" width="${width}" height="${height}" title="${TITLE}" loading="lazy" allow="fullscreen" style="border: 0"></iframe>`
 }
 
-/** The span an embed of the moment `t` loops: the day up to it, at the default pace. */
-export function dayBefore(t: number): Span {
-  return { start: t - DAY_MS, end: t, speed: loopSpeed(DAY_MS) }
+/** The span an embed of the moment `t` loops: the day up to it, at `speed`, or in `duration`,
+ * or at the default pace. */
+export function dayBefore(
+  t: number,
+  { speed, duration }: Pick<Permalink, 'speed' | 'duration'> = {},
+): Span {
+  return { start: t - DAY_MS, end: t, speed: speed ?? loopSpeed(DAY_MS, duration) }
 }
 
-/** The span an embed of `link` loops: its span, or the day up to its moment; none for a link
- * without either, which loops the last day published. */
+/** The span an embed of `link` loops: its span, or the day up to its moment at the link's pace;
+ * none for a link without either, which loops the last day published. */
 export function embedSpan(link: Permalink): Span | undefined {
-  return link.span ?? (link.t !== undefined ? dayBefore(link.t) : undefined)
+  return link.span ?? (link.t !== undefined ? dayBefore(link.t, link) : undefined)
 }
 
 /** Pages whose links embed: the app and its embeds. */
@@ -46,7 +50,7 @@ export const OEMBED_CACHE_AGE = 86_400
  * The oEmbed answer (https://oembed.com) to `request`, an `/oembed` URL whose `url` is a link
  * into the app on the same origin, or an embed: a `rich` iframe of it, an app link's span or
  * the day up to its moment, within `maxwidth` × `maxheight` if given. Undefined for any other
- * link.
+ * link, and for limits too small to fit any map above the embed's strip.
  */
 export function oembed(request: URL) {
   const query = request.searchParams
@@ -63,6 +67,8 @@ export function oembed(request: URL) {
   )
   const width = Math.floor(EMBED_SIZE.width * scale)
   const height = Math.floor(EMBED_SIZE.height * scale)
+  // Limits that leave the strip no map above it get no embed.
+  if (height <= STRIP) return
   // A smaller frame zooms out by as much as its map shrank, so the same area stays in it. The
   // strip keeps its height, so a narrowed map shrinks more down than across.
   const shrink = Math.min(width / EMBED_MAP.width, (height - STRIP) / EMBED_MAP.height)
@@ -83,14 +89,15 @@ export function oembed(request: URL) {
 /** The embed's query for `link`, its zoom moved by `zoomBy`: an embed's own, or an app link's
  * view and span, or the day up to its moment. */
 function embedQuery(link: URL, zoomBy: number): string {
-  const { place, t, span } = parsePermalink(link.searchParams)
+  const parsed = parsePermalink(link.searchParams)
+  const { place } = parsed
   const fitted = place && { ...place, zoom: place.zoom + zoomBy }
   if (link.pathname === '/embed') {
     const query = new URLSearchParams(link.searchParams)
     if (fitted) query.set('zoom', String(Number(fitted.zoom.toFixed(2))))
     return query.toString()
   }
-  const played = embedSpan({ t, span })
+  const played = embedSpan(parsed)
   if (played) return formatSpan(fitted, played)
   return fitted ? placeQuery(fitted) : ''
 }
