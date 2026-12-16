@@ -35,6 +35,13 @@ describe('link previews', () => {
     )
   })
 
+  it('keep a moment the link names to the second, ending one past the newest there', () => {
+    const exact = resolve(link('t=2026-12-16T08:07:20Z'), END)
+    expect(exact).toEqual({ view: { t: Date.UTC(2026, 11, 16, 8, 7, 20) }, pinned: false })
+    const late = resolve(link('t=2026-12-16T08:07:50Z'), END)
+    expect(late).toEqual({ view: { t: Date.UTC(2026, 11, 16, 8, 7, 31) }, pinned: true })
+  })
+
   it('show the whole canvas for a link without a place', () => {
     const shown = preview(link(''), END)
     expect(shown.title).toBe('Wplace timelapse')
@@ -49,7 +56,7 @@ describe('link previews', () => {
     expect(pinned).toBe(true)
     expect(view).toEqual({
       place: { lat: 1, lng: 2, zoom: 12 },
-      span: { ...span, end: Date.UTC(2026, 11, 16, 8, 7) },
+      span: { ...span, end: Date.UTC(2026, 11, 16, 8, 7, 31) },
     })
     const shown = preview({ span: { start, end: start + 24 * HOUR, speed: 6 * HOUR } }, END)
     expect(shown.title).toBe('Wplace timelapse · 2026-12-15 08:00 – 12-16 08:00 UTC')

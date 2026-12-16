@@ -18,6 +18,7 @@ export const DESCRIPTION =
   'Watch the whole Wplace canvas change, up to a few minutes ago. Fly anywhere, scrub through time, and export a clip.'
 /** Bumped when cards change look, so the Worker's cache stops answering with old ones. */
 const CARD_VERSION = 1
+const SECOND_MS = 1_000
 const MINUTE_MS = 60_000
 /** Views at least this deep are named for their biggest place; from `COUNTRY_ZOOM`, for its
  * country; shallower ones span too much for either. */
@@ -81,12 +82,12 @@ export function linkView(link: Link): CardView | undefined {
 
 /**
  * The view `link`'s card shows, from an archive whose newest moment is `endMs`: a link
- * without a moment shows the newest to the minute, and a moment or span reaching past it ends
- * there, so the card never changes once drawn. `pinned` tells whether that changed the link's
- * own view.
+ * without a moment shows the newest to the minute, and a moment or span reaching past the
+ * newest ends there, to the second as links write it, so the card never changes once drawn.
+ * `pinned` tells whether that changed the link's own view.
  */
 export function resolve(link: Link, endMs: number): { view: CardView; pinned: boolean } {
-  const newest = Math.floor(endMs / MINUTE_MS) * MINUTE_MS
+  const newest = Math.floor(endMs / SECOND_MS) * SECOND_MS
   if (link.span) {
     const end = Math.min(link.span.end, newest)
     return {
@@ -94,7 +95,8 @@ export function resolve(link: Link, endMs: number): { view: CardView; pinned: bo
       pinned: end !== link.span.end,
     }
   }
-  const t = link.t === undefined ? newest : Math.min(link.t, newest)
+  const t =
+    link.t === undefined ? Math.floor(endMs / MINUTE_MS) * MINUTE_MS : Math.min(link.t, newest)
   return { view: { place: link.place, t }, pinned: t !== link.t }
 }
 
