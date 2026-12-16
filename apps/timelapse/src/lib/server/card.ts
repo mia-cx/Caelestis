@@ -2,6 +2,9 @@
  * Draws a link preview's card in the Worker with wpa-card (tools/wplace-archive/crates/card),
  * built to `card/card.wasm` by `pnpm card`. Each card gets a fresh instance, so a failed one
  * leaves nothing behind and memory goes back after every card.
+ *
+ * An isolate draws one card at a time: a country-scale card peaks near 90 MB of wasm memory,
+ * and every request an isolate serves shares its 128 MB.
  */
 
 import { packRange, type Timelapse } from './archive.ts'
@@ -49,9 +52,23 @@ type Exports = {
 
 const OK = 0
 
+/** The card the isolate is drawing; the next waits for it. */
+let drawing: Promise<unknown> = Promise.resolve()
+
 /** `view`'s card under `band`, as a WebP file, from `chain`: the live archive, after its older
  * history when the view needs it. */
-export async function renderCard(
+export function renderCard(
+  chain: [Timelapse] | [Timelapse, Timelapse],
+  view: CardView,
+  band: Band,
+  signal: AbortSignal,
+): Promise<Uint8Array<ArrayBuffer>> {
+  const card = drawing.then(() => draw(chain, view, band, signal))
+  drawing = card.catch(() => {})
+  return card
+}
+
+async function draw(
   chain: [Timelapse] | [Timelapse, Timelapse],
   view: CardView,
   band: Band,
