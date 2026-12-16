@@ -43,7 +43,11 @@
 
   let { player, view, look, archived, rect, anchor, size, onClose }: Props = $props()
 
-  const FORMATS: Record<'still' | 'animation', { value: Format; name: string }[]> = {
+  /** Share copies a link or an iframe of the selection; Download exports it as a file. */
+  type Mode = 'share' | 'download'
+  type Kind = 'still' | 'animation'
+
+  const FORMATS: Record<Kind, { value: Format; name: string }[]> = {
     still: [
       { value: 'png', name: 'PNG' },
       { value: 'webp', name: 'WebP' },
@@ -53,6 +57,19 @@
       { value: 'gif', name: 'GIF' },
     ],
   }
+  /** What a selection shows, named for sharing it or for the file it downloads as. */
+  const KINDS: Record<Mode, { value: Kind; name: string }[]> = {
+    share: [
+      { value: 'still', name: 'Moment' },
+      { value: 'animation', name: 'Replay' },
+    ],
+    download: [
+      { value: 'still', name: 'Image' },
+      { value: 'animation', name: 'Animation' },
+    ],
+  }
+  /** The smallest length in seconds and speed in times real time an animation takes. */
+  const MIN_AMOUNT = { seconds: 0.1, speed: 1 }
   const MIME: Record<Format, string> = { png: 'image/png', webp: 'image/webp', apng: 'image/apng', gif: 'image/gif' }
   const PANEL_WIDTH = 296
   const GAP = 12
@@ -66,9 +83,11 @@
   const MINUTE_MS = 60_000
   const HOUR_MS = 60 * MINUTE_MS
 
-  // Starts from what the player shows: its moment, the timeline's window, its level.
+  // Starts on Share, from what the player shows: its moment, the timeline's window, its level.
+  // Both modes share the selection's time, so switching keeps it.
   const shown = untrack(() => view)
-  let kind = $state<'still' | 'animation'>('still')
+  let mode = $state<Mode>('share')
+  let kind = $state<Kind>('still')
   let formats = $state({ still: 'png' as Format, animation: 'apng' as Format })
   let at = $state(shown.t)
   let from = $state(shown.window[0])
@@ -102,6 +121,7 @@
   const base = $derived<ExportSettings>({ area: rect, format, level: 0, scale: 1, time, timestamp })
   // What's offered depends on the choices before it: the levels on the area and format, the
   // upscales on the level. A choice no longer offered falls back to the nearest that is.
+  // Deriveds run when read, and only Download reads these, so Share never asks the wasm.
   const offered = $derived(player.exportPlan(base))
   const chosenLevel = $derived(
     Math.min(Math.max(level, offered.levels[0].level), offered.levels[offered.levels.length - 1].level),
@@ -124,8 +144,21 @@
           ? anchor.left - GAP - PANEL_WIDTH
           : size.width - PANEL_WIDTH - GAP
     const top = Math.max(TOP_CLEAR, Math.min(anchor.top, size.height - height - GAP))
-    return { left, top }
+    // On a short window the panel scrolls rather than running past the map.
+    return { left, top, maxHeight: size.height - TOP_CLEAR - GAP }
   })
+
+  /** Takes a length or speed typed in once it's a usable one; otherwise the field shows the
+   * last usable one again, so a link or file never gets an empty or zero pace. */
+  function commitAmount(input: HTMLInputElement) {
+    const amount = input.valueAsNumber
+    if (Number.isFinite(amount) && amount >= MIN_AMOUNT[timing]) {
+      if (timing === 'seconds') seconds = amount
+      else speed = amount
+    } else {
+      input.value = String(timing === 'seconds' ? seconds : speed)
+    }
+  }
 
   /** The animation's range as a span to play, at its pace: forward, however it's set. A span of
    * an hour or more rounds its ends to the minute, so a range taken off the timeline links as
@@ -213,14 +246,22 @@
 <section
   class="panel"
   class:sheet={!placement}
-  aria-label="Export"
+  aria-label="Share or download"
   bind:clientHeight={height}
   style:left={placement && `${placement.left}px`}
   style:top={placement && `${placement.top}px`}
+  style:max-height={placement && `${placement.maxHeight}px`}
 >
   <header>
-    <h2>Export</h2>
-    <button class="close" aria-label="Close export" title="Close (Esc)" onclick={onClose}>
+    <div class="segments mode" role="radiogroup" aria-label="Share or download">
+      <label>
+        <input type="radio" name="export-mode" bind:group={mode} value="share" disabled={!!progress} onchange={() => (error = undefined)} />Share
+      </label>
+      <label>
+        <input type="radio" name="export-mode" bind:group={mode} value="download" disabled={!!progress} onchange={() => (error = undefined)} />Download
+      </label>
+    </div>
+    <button class="close" aria-label="Close" title="Close (Esc)" onclick={onClose}>
       <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
         <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
       </svg>
@@ -228,15 +269,18 @@
   </header>
 
   <fieldset class="group" disabled={!!progress}>
-    <div class="segments" role="radiogroup" aria-label="Kind">
-      <label><input type="radio" bind:group={kind} value="still" />Image</label>
-      <label><input type="radio" bind:group={kind} value="animation" />Animation</label>
-    </div>
-    <div class="segments" role="radiogroup" aria-label="Format">
-      {#each FORMATS[kind] as option (option.value)}
-        <label><input type="radio" bind:group={formats[kind]} value={option.value} />{option.name}</label>
+    <div class="segments" role="radiogroup" aria-label={mode === 'share' ? 'What to share' : 'Kind'}>
+      {#each KINDS[mode] as option (option.value)}
+        <label><input type="radio" name="export-kind" bind:group={kind} value={option.value} />{option.name}</label>
       {/each}
     </div>
+    {#if mode === 'download'}
+      <div class="segments" role="radiogroup" aria-label="Format">
+        {#each FORMATS[kind] as option (option.value)}
+          <label><input type="radio" name="export-format" bind:group={formats[kind]} value={option.value} />{option.name}</label>
+        {/each}
+      </div>
+    {/if}
   </fieldset>
 
   <fieldset class="group settings" disabled={!!progress}>
@@ -274,78 +318,86 @@
       />
       <span class="label" id="export-timing">Timing</span>
       <div class="segments" role="radiogroup" aria-labelledby="export-timing">
-        <label><input type="radio" bind:group={timing} value="seconds" />Length</label>
-        <label><input type="radio" bind:group={timing} value="speed" />Speed</label>
+        <label><input type="radio" name="export-timing" bind:group={timing} value="seconds" />Length</label>
+        <label><input type="radio" name="export-timing" bind:group={timing} value="speed" />Speed</label>
       </div>
-      {#if timing === 'seconds'}
-        <label for="export-amount">Length</label>
-        <span class="amount">
-          <input id="export-amount" type="number" min="0.1" step="any" bind:value={seconds} />seconds
-        </span>
-      {:else}
-        <label for="export-amount">Speed</label>
-        <span class="amount">
-          <input id="export-amount" type="number" min="1" step="any" bind:value={speed} />× real time
-        </span>
+      <label for="export-amount">{timing === 'seconds' ? 'Length' : 'Speed'}</label>
+      <span class="amount">
+        <input
+          id="export-amount"
+          type="number"
+          min={MIN_AMOUNT[timing]}
+          step="any"
+          value={timing === 'seconds' ? seconds : speed}
+          onchange={(event) => commitAmount(event.currentTarget)}
+        />{timing === 'seconds' ? 'seconds' : '× real time'}
+      </span>
+      {#if mode === 'download'}
+        <label for="export-fps">Frame rate</label>
+        <select id="export-fps" bind:value={fps}>
+          {#each plan.fps as rate (rate)}<option value={rate}>{rate} fps</option>{/each}
+        </select>
       {/if}
-      <label for="export-fps">Frame rate</label>
-      <select id="export-fps" bind:value={fps}>
-        {#each plan.fps as rate (rate)}<option value={rate}>{rate} fps</option>{/each}
-      </select>
     {/if}
   </fieldset>
 
-  <fieldset class="group settings" disabled={!!progress}>
-    <label for="export-level">Resolution</label>
-    <select id="export-level" value={chosenLevel} onchange={(event) => (level = Number(event.currentTarget.value))}>
-      {#each offered.levels as option (option.level)}
-        <option value={option.level}>1:{2 ** option.level} · {number(option.width)} × {number(option.height)}</option>
-      {/each}
-    </select>
-    <label for="export-scale">Scale</label>
-    <select id="export-scale" value={chosenScale} onchange={(event) => (scale = Number(event.currentTarget.value))}>
-      {#each atLevel.scales as option (option)}<option value={option}>{option}×</option>{/each}
-    </select>
-  </fieldset>
-
-  <fieldset class="group" disabled={!!progress}>
-    <label class="switch">
-      <span>Timestamp</span>
-      <input type="checkbox" role="switch" bind:checked={timestamp} />
-    </label>
-    {#if look}
-      <label class="switch" title={streetMapFits ? undefined : 'Too large to draw the street map under'}>
-        <span>Street map</span>
-        <input type="checkbox" role="switch" bind:checked={streetMap} disabled={!streetMapFits} />
-      </label>
-    {/if}
-  </fieldset>
-
-  <footer class="group">
-    {#if progress}
-      <progress value={progress.frame} max={progress.of}></progress>
-      <div class="actions">
-        <span class="label" aria-live="polite">
-          {progress.frame === 0 ? 'Loading…' : `Frame ${number(progress.frame)} of ${number(progress.of)}`}
-        </span>
-        <button class="secondary" onclick={cancel}>Cancel</button>
+  {#if mode === 'share'}
+    <footer class="group">
+      {#if error}<p class="error" role="alert">{error}</p>{/if}
+      <div class="copies" aria-live="polite">
+        <button class="primary" onclick={() => copy('link')}>{copied === 'link' ? 'Link copied' : 'Copy link'}</button>
+        <button class="secondary" onclick={() => copy('iframe')}>
+          {copied === 'iframe' ? 'Iframe copied' : 'Copy iframe'}
+        </button>
       </div>
-    {:else}
-      <p class="label">
-        {number(plan.width)} × {number(plan.height)} px
-        {#if kind === 'animation'}· {number(plan.frames)} frames{/if}
-        · {formatBytes(plan.bytes)}
-      </p>
-      {#if error || plan.error}<p class="error" role="alert">{error ?? plan.error}</p>{/if}
-      <button class="primary" disabled={!!plan.error} onclick={run}>Export {formatName}</button>
-    {/if}
-    <div class="copies" aria-live="polite">
-      <button class="secondary" onclick={() => copy('link')}>{copied === 'link' ? 'Link copied' : 'Copy link'}</button>
-      <button class="secondary" onclick={() => copy('iframe')}>
-        {copied === 'iframe' ? 'Iframe copied' : 'Copy iframe'}
-      </button>
-    </div>
-  </footer>
+    </footer>
+  {:else}
+    <fieldset class="group settings" disabled={!!progress}>
+      <label for="export-level">Resolution</label>
+      <select id="export-level" value={chosenLevel} onchange={(event) => (level = Number(event.currentTarget.value))}>
+        {#each offered.levels as option (option.level)}
+          <option value={option.level}>1:{2 ** option.level} · {number(option.width)} × {number(option.height)}</option>
+        {/each}
+      </select>
+      <label for="export-scale">Scale</label>
+      <select id="export-scale" value={chosenScale} onchange={(event) => (scale = Number(event.currentTarget.value))}>
+        {#each atLevel.scales as option (option)}<option value={option}>{option}×</option>{/each}
+      </select>
+    </fieldset>
+
+    <fieldset class="group" disabled={!!progress}>
+      <label class="switch">
+        <span>Timestamp</span>
+        <input type="checkbox" role="switch" bind:checked={timestamp} />
+      </label>
+      {#if look}
+        <label class="switch" title={streetMapFits ? undefined : 'Too large to draw the street map under'}>
+          <span>Street map</span>
+          <input type="checkbox" role="switch" bind:checked={streetMap} disabled={!streetMapFits} />
+        </label>
+      {/if}
+    </fieldset>
+
+    <footer class="group">
+      {#if progress}
+        <progress value={progress.frame} max={progress.of}></progress>
+        <div class="actions">
+          <span class="label" aria-live="polite">
+            {progress.frame === 0 ? 'Loading…' : `Frame ${number(progress.frame)} of ${number(progress.of)}`}
+          </span>
+          <button class="secondary" onclick={cancel}>Cancel</button>
+        </div>
+      {:else}
+        <p class="label">
+          {number(plan.width)} × {number(plan.height)} px
+          {#if kind === 'animation'}· {number(plan.frames)} frames{/if}
+          · {formatBytes(plan.bytes)}
+        </p>
+        {#if error || plan.error}<p class="error" role="alert">{error ?? plan.error}</p>{/if}
+        <button class="primary" disabled={!!plan.error} onclick={run}>Download {formatName}</button>
+      {/if}
+    </footer>
+  {/if}
 </section>
 
 <style>
@@ -359,6 +411,8 @@
     background: var(--surface-glass);
     color: var(--text);
     font: 14px/1.4 system-ui, sans-serif;
+    overflow-y: auto;
+    scrollbar-width: thin;
   }
   /* On a phone: along the bottom, above the control bar. */
   .sheet {
@@ -367,18 +421,20 @@
     bottom: calc(var(--bar) + 12px);
     width: auto;
     max-height: 60vh;
-    overflow-y: auto;
   }
   header {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    padding: 8px 8px 0 12px;
+    gap: 8px;
+    padding: 12px 8px 12px 12px;
   }
-  h2 {
-    margin: 0;
+  /* Share or Download heads the panel, so it reads at the panel's size. */
+  .mode {
+    flex: 1;
+  }
+  .segments.mode label {
     font-size: 14px;
-    font-weight: 600;
+    font-weight: 500;
   }
   .close {
     display: grid;
@@ -406,9 +462,6 @@
     border: 0;
     border-top: 1px solid var(--border);
     min-width: 0;
-  }
-  header + .group {
-    border-top: 0;
   }
   .settings {
     display: grid;

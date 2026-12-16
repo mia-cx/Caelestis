@@ -60,15 +60,19 @@ Open **Layers** to switch:
 - **Art opacity**, to fade the art and see the map under it.
 - **Theme**: **Day**, **Night**, or **Auto** to follow your device.
 
-## Export a picture or an animation
+## Share or download an area
 
-1. Click **Export**, the download arrow at the top right. A selection appears in the middle of the view. Or right-click the map and choose **Export this area…** to select one whole tile.
+1. Click **Share or download**, the download arrow at the top right. A selection appears in the middle of the view. Or right-click the map and choose **Share or download this area…** to select one whole tile.
 2. Drag the selection to move it, and drag its edges to resize it. The arrow keys move it, and `Ctrl` or `⌘` with the arrow keys resizes it.
-3. Choose **Image** for one moment or **Animation** for a stretch of time, then a format: **PNG** or **WebP** for an image, **APNG** or **GIF** for an animation.
-4. For an image, set **Time (UTC)**. For an animation, set **From (UTC)** and **To (UTC)**, then its **Length** or **Speed** and its **Frame rate**.
-5. Choose the **Resolution** and **Scale**, and whether to add a **Timestamp** or the **Street map**.
-6. Check the size and file size at the bottom, then click the **Export** button. **Cancel** stops an export partway.
+3. In **Share**, choose **Moment** for a single time or **Replay** for a range. For a replay, set **From (UTC)** and **To (UTC)**, then choose **Length** or **Speed**.
+4. Click **Copy link** to share the view or **Copy iframe** to put the player on a website. An iframe for a moment loops the day leading up to it.
 
-![The export panel beside a selection on the map, with Animation and GIF chosen, From and To set, and the size line above Export GIF.](images/timelapse/archive-export.png)
+To save a file, switch to **Download**. Your selection and times stay in place.
 
-Press `Esc` or click **Export** again to stop selecting.
+1. Choose **Image** for a PNG or WebP, or **Animation** for an APNG or GIF. For an animation, choose the **Frame rate**.
+2. Choose the **Resolution** and **Scale**, and whether to add a **Timestamp** or the **Street map**.
+3. Check the dimensions and estimated file size, then click the download button for your format. **Cancel** stops an export partway.
+
+![The Download panel beside a selection on the map, with Animation and APNG chosen and the estimated size above Download APNG.](images/timelapse/archive-export.png)
+
+Press `Esc` or close the panel to stop selecting.
