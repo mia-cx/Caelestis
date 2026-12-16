@@ -7,6 +7,7 @@ import {
   PALETTE_RGB,
   quantiseToPalette,
   WORLD_PIXELS,
+  WPLACE_OPAQUE_ALPHA,
 } from '@caelestis/shared'
 import { pageWindow } from '../page-world.js'
 import { loadAccount, ownedColours } from '../wplace-account.js'
@@ -144,9 +145,6 @@ export const nativeMetadata = (
     order: template.sortOrder ?? 0,
   }
 }
-
-/** Wplace paints any pixel at least this opaque. */
-const WPLACE_OPAQUE_ALPHA = 16
 
 /**
  * Read palette indices from pixels Wplace has already quantised.
