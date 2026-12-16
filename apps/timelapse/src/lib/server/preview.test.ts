@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { parsePermalink } from '../permalink.ts'
-import { cardKey, metaTags, preview, resolve, viewName } from './preview.ts'
+import { framingRect, type Rect, screenRect } from '../export.ts'
+import { parsePermalink, viewQuery } from '../permalink.ts'
+import { CARD_SIZE, cardKey, metaTags, preview, resolve, viewName } from './preview.ts'
 
 /** The archive's newest moment: 2026-12-16 08:07:31.407 UTC. */
 const END = Date.UTC(2026, 11, 16, 8, 7, 31, 407)
@@ -81,6 +82,26 @@ describe('link previews', () => {
     const ahead = preview(link('t=2026-12-16T09:00Z&span=1h'), END)
     expect(ahead.description).toBe('Wplace on 16 Dec 2026 at 08:07:31 UTC.')
     expect(ahead.image).toBe('/card.webp?t=2026-12-16T08:07:31Z&v=2')
+  })
+
+  it.each([
+    ['wide', 4000, 1000],
+    ['tall', 500, 2000],
+  ])("show all of a %s selection on its link's card, filling it", (_, across, down) => {
+    const rect: Rect = { x: [1_000_000, 1_000_000 + across], y: [600_000, 600_000 + down] }
+    const map = { width: 1440, height: 800 }
+    const place = framingRect(rect, map)
+    const query = viewQuery({ ...place, fit: screenRect(place, rect, map) })
+    const { place: carded } = resolve(link(`${query}&t=2026-12-10T14:30Z`), END).view
+    const [width, height] = CARD_SIZE
+    const shown = screenRect(carded ?? place, rect, { width, height })
+    expect(carded).toBeDefined()
+    // Inside the card, but for the centre written to about a metre...
+    expect(Math.min(shown.left, shown.top)).toBeGreaterThan(-1)
+    expect(shown.left + shown.width).toBeLessThan(width + 1)
+    expect(shown.top + shown.height).toBeLessThan(height + 1)
+    // ...and filling it along one side, but for the zoom written to a hundredth of a level.
+    expect(Math.max(shown.width / width, shown.height / height)).toBeGreaterThan(0.99)
   })
 
   it('cache one card for every link to the same view and moment', () => {

@@ -68,11 +68,21 @@ function when(view: CardView): string {
   return `from ${from} ${clock(start)} to ${to} ${clock(end)} UTC`
 }
 
+/** The place a link's card shows: its own, zoomed so all of the view it was copied from (its
+ * `fit`) fits the card, down to a hundredth of a level as links write it. */
+function cardPlace({ place, fit }: Permalink): Place | undefined {
+  if (!place || !fit) return place
+  const zoomBy = Math.log2(Math.min(CARD_SIZE[0] / fit.width, CARD_SIZE[1] / fit.height))
+  // The epsilon keeps a zoom already in hundredths, as 9.17 * 100 may land just under 917.
+  return { ...place, zoom: Math.floor((place.zoom + zoomBy) * 100 + 1e-9) / 100 }
+}
+
 /** The view a link shows on its card, taken as it stands, or `undefined` for one without a
  * moment (it shows the newest). */
 export function linkView(link: Permalink): CardView | undefined {
-  if (link.span) return { place: link.place, span: link.span }
-  return link.t === undefined ? undefined : { place: link.place, t: link.t }
+  const place = cardPlace(link)
+  if (link.span) return { place, span: link.span }
+  return link.t === undefined ? undefined : { place, t: link.t }
 }
 
 /**
@@ -84,17 +94,15 @@ export function linkView(link: Permalink): CardView | undefined {
  */
 export function resolve(link: Permalink, endMs: number): { view: CardView; pinned: boolean } {
   const newest = Math.floor(endMs / SECOND_MS) * SECOND_MS
+  const place = cardPlace(link)
   if (link.span) {
     const end = Math.min(link.span.end, newest)
-    if (end <= link.span.start) return { view: { place: link.place, t: end }, pinned: true }
-    return {
-      view: { place: link.place, span: { ...link.span, end } },
-      pinned: end !== link.span.end,
-    }
+    if (end <= link.span.start) return { view: { place, t: end }, pinned: true }
+    return { view: { place, span: { ...link.span, end } }, pinned: end !== link.span.end }
   }
   const t =
     link.t === undefined ? Math.floor(endMs / MINUTE_MS) * MINUTE_MS : Math.min(link.t, newest)
-  return { view: { place: link.place, t }, pinned: t !== link.t }
+  return { view: { place, t }, pinned: t !== link.t }
 }
 
 /** The card's path for `view`, its query written as the app writes links (permalink.ts), so a
@@ -155,13 +163,14 @@ export function viewName(place: Place): string {
  */
 export function preview(link: Permalink, endMs: number | undefined): Preview {
   const view = endMs === undefined ? linkView(link) : resolve(link, endMs).view
-  const name = link.place && viewName(link.place)
+  const place = cardPlace(link)
+  const name = place && viewName(place)
   const shown = name ? `The Wplace canvas around ${name}` : 'The whole Wplace canvas'
-  const bare = !link.place && !linkView(link)
+  const bare = !place && !linkView(link)
   return {
     title: bare ? APP : (name ?? 'The whole canvas'),
     description: bare ? DESCRIPTION : view ? `Wplace ${when(view)}.` : 'Wplace as it is now.',
-    image: view ? cardPath(view) : `/card.webp?${link.place ? placeQuery(link.place) : ''}`,
+    image: view ? cardPath(view) : `/card.webp?${place ? placeQuery(place) : ''}`,
     imageAlt: view ? `${shown} ${when(view)}` : shown,
   }
 }

@@ -37,6 +37,15 @@ describe('permalinks', () => {
     expect(parsePermalink(query(text))).toEqual({ place: { lat: 1, lng: 2, zoom: 3 } })
   })
 
+  it("carry the size of the view they were copied from, only with the view's place", () => {
+    const shown = { lat: 1, lng: 2, zoom: 3, t: NEWEST, newest: NEWEST, speed: HOUR_PER_SECOND }
+    const text = formatPermalink({ ...shown, fit: { width: 2560, height: 1341.5 } })
+    expect(text).toBe('lat=1&lng=2&zoom=3&fit=2560x1342')
+    expect(parsePermalink(query(text)).fit).toEqual({ width: 2560, height: 1342 })
+    expect(parsePermalink(query('fit=2560x1342')).fit).toBeUndefined()
+    expect(parsePermalink(query('lat=1&lng=2&fit=0x1342')).fit).toBeUndefined()
+  })
+
   it('name the moment to the nearest minute', () => {
     const t = Date.UTC(2026, 11, 10, 14, 30, 40)
     const text = formatPermalink({

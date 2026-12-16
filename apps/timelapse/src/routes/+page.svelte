@@ -256,7 +256,8 @@
     urlTimer ??= setTimeout(() => {
       urlTimer = undefined
       if (!view) return
-      const query = opened ? formatSpan(view, opened.span) : formatPermalink(view)
+      const framed = { ...view, fit: mapSize }
+      const query = opened ? formatSpan(framed, opened.span) : formatPermalink(framed)
       goto(`?${query}`, { shallow: true, replace: true })
     }, URL_MS)
   }
@@ -367,7 +368,7 @@
 
   function menuItems(spot: Spot, shown: View): MenuItem[] {
     const coordinates = `${spot.lat.toFixed(5)}, ${spot.lng.toFixed(5)}`
-    const link = `${location.origin}${location.pathname}?${formatPermalink({ ...shown, lat: spot.lat, lng: spot.lng })}`
+    const link = `${location.origin}${location.pathname}?${formatPermalink({ ...shown, lat: spot.lat, lng: spot.lng, fit: mapSize })}`
     return [
       { label: 'Open in Wplace', href: wplaceLink({ ...spot, zoom: Math.max(shown.zoom, WPLACE_MIN_ZOOM) }) },
       { label: 'Copy link to this place', run: () => navigator.clipboard.writeText(link), done: 'Link copied' },

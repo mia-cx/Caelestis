@@ -16,13 +16,13 @@
     fromUtcInput,
     type MapSize,
     type Rect,
+    screenRect,
     shownLevel,
     type Time,
     toUtcInput,
   } from './export.ts'
   import { dayBefore, EMBED_MAP, embedCode } from './embed.ts'
-  import { placeQuery } from './geo.ts'
-  import { formatSpan, formatTime, loopSpeed, type Span } from './permalink.ts'
+  import { formatSpan, formatTime, loopSpeed, type Span, viewQuery } from './permalink.ts'
   import { warmPreview } from './preview.ts'
   import type { Credit, Player, View } from './player.ts'
 
@@ -139,10 +139,12 @@
     const duration = 'seconds' in time.timing ? time.timing.seconds * 1000 : (end - start) / time.timing.speed
     return { start, end, speed: loopSpeed(end - start, duration) }
   })
-  /** The link to the selection: its span, or the image's moment. */
+  /** The link to the selection, framing it on its preview card: its span, or the image's
+   * moment. */
   const linkQuery = $derived.by(() => {
-    const place = framingRect(rect, size)
-    return span ? formatSpan(place, span) : `${placeQuery(place)}&t=${formatTime('at' in time ? time.at : time.from)}`
+    const view = framingRect(rect, size)
+    const place = { ...view, fit: screenRect(view, rect, size) }
+    return span ? formatSpan(place, span) : `${viewQuery(place)}&t=${formatTime('at' in time ? time.at : time.from)}`
   })
   /** The embed of the selection: its span, or the day up to the image's moment. */
   const embedQuery = $derived(

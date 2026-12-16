@@ -6,6 +6,8 @@
  * - `t` names the moment shown, to the minute; without it a link opens at the newest moment
  *   published.
  * - `speed` appears only when playback runs at another speed than the default.
+ * - `fit` names the size in CSS pixels of the view the link was copied from (`2560x1340`): the
+ *   map, or a selection on it. Its preview card shows all of it; the player opens at `zoom`.
  *
  * A link may name a span of time to play, as embeds, exports' links and link previews do: `t`
  * starts it, and either `end` (a time, as `t`) or `span` (a length added to `t`, such as
@@ -42,14 +44,24 @@ const SECOND_MS = 1_000
 const LATEST = 8.64e15
 /** `2026-12-10T14:30Z`, optionally with seconds. */
 const TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?Z$/
+/** `2560x1340`. */
+const FIT = /^(\d+)x(\d+)$/
 
 /** A stretch of time to play: Unix milliseconds, and archive milliseconds per second of
  * viewing. */
 export type Span = { start: number; end: number; speed: number }
 
+/** The size of a view in CSS pixels. */
+export type Fit = { width: number; height: number }
+
+/** A place, and the size of the view of it a link was copied from, when known. */
+export type Framed = Place & { fit?: Fit }
+
 /** What a link asks for; what it leaves out stays as the player opens. */
 export type Permalink = {
   place?: Place
+  /** The size of the view `place` was shown in. */
+  fit?: Fit
   /** Unix milliseconds. */
   t?: number
   /** Archive milliseconds per second of viewing. */
@@ -61,7 +73,7 @@ export type Permalink = {
 }
 
 /** What a link is made from: the player's view. */
-export type Shown = Place & {
+export type Shown = Framed & {
   /** The moment shown and the newest moment published, Unix milliseconds. */
   t: number
   newest: number
@@ -80,6 +92,9 @@ export function parsePermalink(query: URLSearchParams): Permalink {
   if (lat !== undefined && lng !== undefined && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
     link.place = { lat, lng, zoom: zoom ?? DEFAULT_ZOOM }
   }
+  const fit = FIT.exec(query.get('fit') ?? '')
+  const [width, height] = [Number(fit?.[1]), Number(fit?.[2])]
+  if (link.place && width > 0 && height > 0) link.fit = { width, height }
   const t = parseTime(query.get('t'))
   if (t !== undefined) link.t = t
   const speed = parseLength(query.get('speed'))
@@ -142,23 +157,30 @@ function parseLength(text: string | null): number | undefined {
   return ms > 0 ? ms : undefined
 }
 
+/** `placeQuery(place)`, and its view's size when known: `…&fit=2560x1340`. */
+export function viewQuery(place: Framed): string {
+  if (!place.fit) return placeQuery(place)
+  const [width, height] = [place.fit.width, place.fit.height].map((v) => Math.max(1, Math.round(v)))
+  return `${placeQuery(place)}&fit=${width}x${height}`
+}
+
 /** The query (without `?`) linking to what `shown` shows. */
 export function formatPermalink(shown: Shown): string {
-  const parts = [placeQuery(shown)]
+  const parts = [viewQuery(shown)]
   if (shown.t < shown.newest) parts.push(`t=${formatTime(shown.t)}`)
   if (shown.speed !== DEFAULT_SPEED) parts.push(`speed=${speedName(shown.speed)}`)
   return parts.join('&')
 }
 
-/** The query (without `?`) linking to `place`, if any, playing `span`, in its shortest form:
- * `t` and `span`, its ends to the second (a whole minute written as one, so rounding never
+/** The query (without `?`) linking to `place` and its `fit`, if any, playing `span`, in its
+ * shortest form: `t` and `span`, its ends to the second (a whole minute written as one, so rounding never
  * moves either end); and the pace only when it isn't the default, as whichever of `speed`
  * and `duration` names it exactly in fewer characters. */
-export function formatSpan(place: Place | undefined, { start, end, speed }: Span): string {
+export function formatSpan(place: Framed | undefined, { start, end, speed }: Span): string {
   const length = end - start
   const named = exactName(roundTo(end, SECOND_MS) - roundTo(start, SECOND_MS))
   const parts = [
-    ...(place ? [placeQuery(place)] : []),
+    ...(place ? [viewQuery(place)] : []),
     `t=${formatTime(start, SECOND_MS)}`,
     named ? `span=${named}` : `end=${formatTime(end, SECOND_MS)}`,
   ]

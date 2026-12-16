@@ -41,6 +41,20 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
+describe('a link copied from a view of a known size', () => {
+  it('previews all of that view, warmed and crawled as the same card', async () => {
+    // A 2560 × 1342 map: its card zooms out until all of it fits 1200 × 630.
+    const query = 'lat=-78.81055&lng=-122.01422&zoom=9.17&fit=2560x1342&t=2026-12-16T08:00Z'
+    const place = { lat: -78.81055, lng: -122.01422, zoom: 8.07 }
+    expect(ogImage(query)).toBe(
+      `${SITE}/card.webp?lat=-78.81055&lng=-122.01422&zoom=8.07&t=2026-12-16T08:00Z&v=2`,
+    )
+    await card(`/card.webp?${query}`)
+    await card(ogImage(query))
+    expect(drawn).toEqual([{ place, t: Date.UTC(2026, 11, 16, 8) }])
+  })
+})
+
 describe('a link to a span', () => {
   const start = Date.UTC(2026, 11, 10, 14, 30)
 
