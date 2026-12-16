@@ -20,6 +20,8 @@ describe('duration', () => {
     [31 * DAY, '1 month 14 hours'],
     // Rounding up a half hour that fills the day carries into it.
     [MONTH + 23.5 * HOUR, '1 month 1 day'],
+    // Rounding up reaches the year, never "11 months 30 days 11 hours".
+    [YEAR - MINUTE, '1 year'],
     [Number.POSITIVE_INFINITY, 'Never'],
   ])('%d ms reads as %s', (ms, text) => {
     expect(duration(ms)).toBe(text)

@@ -24,17 +24,19 @@ const count = (value: number, unit: string): string =>
 export const duration = (ms: number): string => {
   if (!Number.isFinite(ms)) return 'Never'
   const minutes = Math.ceil(ms / MINUTE_MS)
-  const units = minutes < DAY_MINUTES ? UNITS : UNITS.slice(0, -1)
-  let rest = minutes
-  // Every unit but the last takes what fits whole; the last rounds up what remains, which is a
-  // fraction of an hour after an odd number of 730.5-hour months.
+  const long = minutes >= DAY_MINUTES
+  const units = long ? UNITS.slice(0, -1) : UNITS
+  // Rounded up to the hour before it splits, so a value just under a year reads as the year.
+  let rest = long ? Math.ceil(minutes / HOUR_MINUTES) * HOUR_MINUTES : minutes
+  // Every unit but the last takes what fits whole; the last rounds up what remains, which is half
+  // an hour after an odd number of 730.5-hour months.
   const values = units.map(([, size], index) => {
     const value = Math.floor(rest / size)
     rest -= value * size
     return index === units.length - 1 ? value + (rest > 0 ? 1 : 0) : value
   })
   // Rounding up can fill the day: 24 hours carry into it.
-  if (units !== UNITS && values[3] === DAY_MINUTES / HOUR_MINUTES) {
+  if (long && values[3] === DAY_MINUTES / HOUR_MINUTES) {
     values[3] = 0
     values[2] = (values[2] ?? 0) + 1
   }
