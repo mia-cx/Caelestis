@@ -1,5 +1,6 @@
 <script lang="ts">
   import '../app.css'
+  import { BevelStyles } from '@caelestis/ui'
   import { page } from '$app/state'
   import { ARCHIVE_PATH, DASHBOARD_PATH, DISCORD_URL, DOCS_PATH, GITHUB_URL } from '#lib/site.js'
 
@@ -7,6 +8,8 @@
   // The homepage's first slide fills the screen, so the header lies over it.
   const overlay = $derived(page.route.id === '/')
 </script>
+
+<BevelStyles />
 
 <!-- Header and footer keep the page gutter; main runs edge to edge so the story canvas can. -->
 <div class="relative flex min-h-dvh flex-col">

@@ -33,7 +33,8 @@ caelest.is answers one question for a Wplace painter who already uses an overlay
 
 - The dashboard's palette, as role tokens in `src/app.css`: map paper (`--paper`), white panels (`--surface`), Wplace canvas blue (`--accent`). The site is the night sky, so it is always dark, whatever the system's scheme. The story canvas takes the page background (`--paper`), so the art sits on the page itself.
 - FalseType for all page text, from `@caelestis/ui/pixel-grid.css`. The painters' name chips on the canvas keep the userscript's system sans, as they look on Wplace. Copy is 18px, chapter headings 24px on phones and 36px from 64rem, the headline 36px on phones and 60px from 64rem. Line heights sit on the 1.5px grid.
-- The site's own panels and buttons wear the shared stair-stepped corners, with no shadows.
+- The site's own panels wear the shared stair-stepped corners, with no shadows.
+- Buttons and button links use the same `BevelStyles` as the extension’s Wplace controls. The site supplies its palette and scales the small button by 1.5 to match the overlay menu, giving it a 48px minimum height and 18px type. Longer labels wrap inside the frame when the reader enlarges the text. Both “Open the archive” links use the primary style with the player’s teal accent.
 - The extension's elements draw in Wplace's pixel style, as the userscript does over Wplace's game UI. `app.css` maps the site's palette onto their theme tokens, so they keep their flat offset shadows, and from 40rem scales the menu by 1.5 so its 12px type reads at the copy's 18px.
 - Markers are magenta, the extension's default, because Wplace cannot paint it. Painter colours come from `presenceColour` in `@caelestis/shared`, the colour Wplace gives each user id: pink, violet and emerald.
 

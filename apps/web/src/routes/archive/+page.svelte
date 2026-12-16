@@ -63,7 +63,7 @@
         </p>
       </div>
       <div class="hero-actions">
-        <a class="action archive-cta" href={ARCHIVE_URL} target="_blank" rel="noopener">
+        <a class="pixel-button pixel-button-primary archive-cta" href={ARCHIVE_URL} target="_blank" rel="noopener">
           Open the archive
         </a>
       </div>
@@ -113,7 +113,7 @@
       <a href={DASHBOARD_PATH}>try the demo dashboard</a>.
     </p>
     <div class="close-actions">
-      <a class="action archive-cta" href={ARCHIVE_URL} target="_blank" rel="noopener">
+      <a class="pixel-button pixel-button-primary archive-cta" href={ARCHIVE_URL} target="_blank" rel="noopener">
         Open the archive
       </a>
       <a class="secondary-link" href="/">Get the Caelestis extension</a>
@@ -178,14 +178,10 @@
     flex-shrink: 0;
   }
 
+  /* The primary pixel button, in the player's teal: its fill, faces and focus ring follow the accent. */
   .archive-cta {
-    background: var(--archive-teal);
-    color: var(--archive-teal-ink);
-    white-space: nowrap;
-  }
-
-  .archive-cta:hover {
-    background: color-mix(in oklab, var(--archive-teal) 88%, white);
+    --accent: var(--archive-teal);
+    --on-accent: var(--archive-teal-ink);
   }
 
   .player-shell {
