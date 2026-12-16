@@ -27,7 +27,7 @@
   import { formatPermalink, formatSpan, parsePermalink, type Span } from '../lib/permalink.ts'
   import PlaceSearch from '../lib/PlaceSearch.svelte'
   import type { PlaceKind } from '../lib/places/search.ts'
-  import { enableMapTabbing, type Layers, loadPlayer, type Player, startError, type View } from '../lib/player.ts'
+  import { enableBrowserShortcuts, type Layers, loadPlayer, type Player, startError, type View } from '../lib/player.ts'
   import Selection from '../lib/Selection.svelte'
   import { CDN, showsHistory, sources, warmUp } from '../lib/startup.ts'
   import '../lib/tokens.css'
@@ -143,7 +143,7 @@
     loaded.onView(onView)
     player = loaded
     await loaded.start(canvas, ...sources(archives), (message) => (error = message))
-    enableMapTabbing(canvas)
+    enableBrowserShortcuts(canvas)
   }
 
   /** The visitor's country from the Worker's `/start`, or null when it can't tell. */
