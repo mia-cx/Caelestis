@@ -3,10 +3,10 @@ import type { Handle } from '@sveltejs/kit/hooks'
 import { building } from '$app/env'
 import { parsePermalink } from './lib/permalink.ts'
 import { LIVE, timelapse } from './lib/server/archive.ts'
-import { linkView, metaTags, preview } from './lib/server/preview.ts'
+import { metaTags, preview } from './lib/server/preview.ts'
 import { CDN } from './lib/startup.ts'
 
-/** How long the page waits for the archive's manifest to pin a link's preview to its newest
+/** How long the page waits for the archive's manifest to end a link's preview at its newest
  * moment, before leaving that to the card's own redirect. */
 const MANIFEST_WAIT_MS = 1_000
 
@@ -20,14 +20,14 @@ const MANIFEST_WAIT_MS = 1_000
 export const handle: Handle = async ({ event, resolve }) => {
   // Only the app page has a link to preview; prerendered pages (/embed) have no query to read.
   const link = event.route.id === '/' ? parsePermalink(event.url.searchParams) : undefined
-  // Only a link without its own moment needs the newest; fetched while the page renders.
-  const end =
-    link && !linkView(link)
-      ? Promise.race([
-          timelapse(LIVE).then((live) => live.end),
-          new Promise<undefined>((done) => setTimeout(done, MANIFEST_WAIT_MS)),
-        ]).catch(() => undefined)
-      : Promise.resolve(undefined)
+  // The newest moment, which a link without its own shows, and where a span or moment past it
+  // ends, so the description says what the card shows; fetched while the page renders.
+  const end = link
+    ? Promise.race([
+        timelapse(LIVE).then((live) => live.end),
+        new Promise<undefined>((done) => setTimeout(done, MANIFEST_WAIT_MS)),
+      ]).catch(() => undefined)
+    : Promise.resolve(undefined)
   const response = await resolve(event, {
     transformPageChunk: async ({ html }) => {
       const meta = link ? metaTags(preview(link, await end), event.url) : ''

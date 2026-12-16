@@ -96,11 +96,13 @@ export function resolve(link: Permalink, endMs: number): { view: CardView; pinne
 }
 
 /** The card's path for `view`, its query written as the app writes links (permalink.ts), so a
- * copied link's card and its page's `og:image` are the same card. */
+ * copied link's card and its page's `og:image` are the same card. It ends with the card's
+ * version, so a crawler that kept an older look of the same view fetches the new one. */
 export function cardPath(view: CardView): string {
-  if ('span' in view) return `/card.webp?${spanQuery(view.place, view.span)}`
+  const version = `&v=${CARD_VERSION}`
+  if ('span' in view) return `/card.webp?${spanQuery(view.place, view.span)}${version}`
   const place = view.place ? `${placeQuery(view.place)}&` : ''
-  return `/card.webp?${place}t=${formatTime(view.t, SECOND_MS)}`
+  return `/card.webp?${place}t=${formatTime(view.t, SECOND_MS)}${version}`
 }
 
 /** What the Worker caches `view`'s card under: its numbers, so every link to the same view
