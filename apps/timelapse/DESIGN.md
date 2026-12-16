@@ -217,7 +217,11 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
   (Resolution as `1:2ⁿ` with each level's size, Scale 1–8×), and what is burned in
   (Timestamp, Street map, both off). The footer shows the output's size, its frame count,
   and a rough file size, then "Export PNG" (the format named); while it runs, a progress
-  bar, "Frame n of m" and Cancel.
+  bar, "Frame n of m" and Cancel. Under it, Copy link and Copy iframe share the export
+  instead of downloading it: the selection framed whole, and the animation's range and pace
+  as a span ([Links](#links)), or an image's moment (the iframe loops the day up to it).
+  Each confirms in place ("Link copied"). Copying a link also asks for its preview image,
+  so it's rendered before a site fetches it.
 - **Defaults** follow what the player shows: the playhead's moment, the timeline's visible
   window as the range, the level the player draws at that zoom; 10 seconds at 30 fps.
 - **Choices left open by #1292:** the frame rates are 10, 15, 24, 30 and 50 fps, each a
@@ -236,6 +240,24 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
 The address bar follows the view, as a link to it: `?lat=…&lng=…&zoom=…&t=…`, with `t` left
 out at the newest moment and `speed` only when it isn't the default (`src/lib/permalink.ts`).
 A link opens paused, on its view and moment, without a flight.
+
+A link may name a span instead of a moment: any two of `start`, `end` (times, as `t`) and
+`span` (a length: `24h`, `3d`, `90m`), and its pace as `speed` or as `duration`, how long the
+span plays (`15s`); with neither, about 15 seconds. Links are written in the shortest form:
+`start` and `span`, and the pace only when it isn't the default. The app opens a span at its
+start, at its speed; embeds and link previews play it.
+
+## Embed
+
+`/embed` takes the same links and loops the span at that view, in an iframe on any site
+(`frame-ancestors *`); without a span, the last day published. The map fills the frame
+above a 44 px strip: play or pause, the span as a slim scrubber filling with `accent` up to
+the playhead, the time at it, and "Open in the archive" (the app at the same view and
+moment, in a new tab), which drops its words below 440 px. It plays while a quarter of it
+is on screen and pauses off it; with reduced motion it starts paused. A tap on the map or
+Space plays or pauses; the map pans and zooms, and a Reset view button then appears at the
+top right. At each end of the span it holds for 1.5 s before starting over. `/oembed`
+answers app and embed links with that iframe, so a CMS embeds a pasted link.
 
 Without a view in the link, the map opens on the visitor's country, framed whole, so the art
 is visible from the first frame. The Worker's `/start` answers the country's area from

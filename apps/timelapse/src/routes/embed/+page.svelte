@@ -7,9 +7,8 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { BASEMAP_CREDIT, type Basemap, createBasemap } from '../../lib/basemap.ts'
-  import { parseEmbed, loopSpeed } from '../../lib/embed.ts'
   import { cssPerPixel, type Place, toCanvas } from '../../lib/geo.ts'
-  import { formatPermalink } from '../../lib/permalink.ts'
+  import { formatPermalink, loopSpeed, parsePermalink } from '../../lib/permalink.ts'
   import { loadPlayer, type Player, startError, type View } from '../../lib/player.ts'
   import { sources, warmUp } from '../../lib/startup.ts'
   import { storedTheme, type Theme } from '../../lib/theme.ts'
@@ -28,7 +27,7 @@
   const MOVED_PX = 4
   const MOVED_ZOOM = 0.05
 
-  const embed = parseEmbed(new URLSearchParams(location.search))
+  const link = parsePermalink(new URLSearchParams(location.search))
 
   let canvas: HTMLCanvasElement
   let player = $state<Player>()
@@ -63,13 +62,16 @@
     const [loaded, warm] = await Promise.all([loadPlayer(), warmUp()])
     warm.prime(loaded)
     // A span reaching back before the archive began plays the older history too.
-    const archives = embed.from !== undefined && warm.start !== undefined && embed.from < warm.start
+    const { place, span } = link
+    const archives = !!span && warm.start !== undefined && span.start < warm.start
     loaded.setTheme(theme, 0)
     loaded.setBar(false)
     basemap = createBasemap({ theme, greyscale: false })
-    if (embed.place) loaded.flyTo(embed.place.lat, embed.place.lng, embed.place.zoom, false)
-    loaded.loopSpan(embed.from, embed.to)
-    if (embed.speed !== undefined) loaded.setSpeed(embed.speed)
+    if (place) loaded.flyTo(place.lat, place.lng, place.zoom, false)
+    // Without a span, the last day published, its pace set once the player knows it.
+    loaded.loopSpan(span?.start, span?.end)
+    const speed = span?.speed ?? link.speed
+    if (speed !== undefined) loaded.setSpeed(speed)
     loaded.setArchives(archives)
     loaded.onView(onView)
     player = loaded
@@ -82,7 +84,9 @@
     // The first view already shows the embedded place and span.
     if (home || !next.span || !player) return
     home = { lat: next.lat, lng: next.lng, zoom: next.zoom }
-    if (embed.speed === undefined) player.setSpeed(loopSpeed(next.span))
+    if (!link.span && link.speed === undefined) {
+      player.setSpeed(loopSpeed(next.span[1] - next.span[0], link.duration))
+    }
     if (onScreen && resume) player.setPlaying(true)
   }
 
@@ -248,7 +252,7 @@
 
 <style>
   :global(:root) {
-    /* The strip under the map. */
+    /* The strip under the map, as STRIP in embed.ts. */
     --strip: 44px;
   }
   :global(html, body) {

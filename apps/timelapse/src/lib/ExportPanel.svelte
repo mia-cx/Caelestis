@@ -12,6 +12,7 @@
     type Format,
     fileName,
     formatBytes,
+    framingRect,
     fromUtcInput,
     type MapSize,
     type Rect,
@@ -19,6 +20,9 @@
     type Time,
     toUtcInput,
   } from './export.ts'
+  import { dayBefore, EMBED_SIZE, embedCode, STRIP } from './embed.ts'
+  import { placeQuery } from './geo.ts'
+  import { formatSpan, formatTime, loopSpeed, type Span } from './permalink.ts'
   import type { Credit, Player, View } from './player.ts'
 
   type Props = {
@@ -56,6 +60,10 @@
   const NARROW = 640
   /** The panel keeps clear of the search field above it. */
   const TOP_CLEAR = 64
+  /** How long a copy button says it copied. */
+  const COPIED_MS = 1500
+  /** The map an embed's iframe shows, above its strip. */
+  const EMBED_MAP = { width: EMBED_SIZE.width, height: EMBED_SIZE.height - STRIP }
 
   // Starts from what the player shows: its moment, the timeline's window, its level.
   const shown = untrack(() => view)
@@ -118,6 +126,42 @@
     return { left, top }
   })
 
+  /** The animation's range as a span to play, at its pace: forward, however it's set. */
+  const span = $derived.by<Span | undefined>(() => {
+    if ('at' in time || time.from === time.to) return undefined
+    const [start, end] = [Math.min(time.from, time.to), Math.max(time.from, time.to)]
+    const duration = 'seconds' in time.timing ? time.timing.seconds * 1000 : (end - start) / time.timing.speed
+    return { start, end, speed: loopSpeed(end - start, duration) }
+  })
+  /** The link to the selection: its span, or the image's moment. */
+  const linkQuery = $derived.by(() => {
+    const place = framingRect(rect, size)
+    return span ? formatSpan(place, span) : `${placeQuery(place)}&t=${formatTime('at' in time ? time.at : time.from)}`
+  })
+  /** The embed of the selection: its span, or the day up to the image's moment. */
+  const embedQuery = $derived(
+    formatSpan(framingRect(rect, EMBED_MAP), span ?? dayBefore('at' in time ? time.at : time.from)),
+  )
+  let copied = $state<'link' | 'iframe'>()
+  let copiedTimer: ReturnType<typeof setTimeout> | undefined
+
+  async function copy(what: 'link' | 'iframe') {
+    error = undefined
+    const text =
+      what === 'link' ? `${location.origin}/?${linkQuery}` : embedCode(`${location.origin}/embed?${embedQuery}`)
+    try {
+      await navigator.clipboard.writeText(text)
+    } catch (reason) {
+      error = `Couldn't copy the ${what}: ${reason instanceof Error ? reason.message : reason}`
+      return
+    }
+    // Renders the link's preview now, so it's ready before a site asks for it.
+    if (what === 'link') fetch(`/card.webp?${linkQuery}`).catch(() => {})
+    copied = what
+    clearTimeout(copiedTimer)
+    copiedTimer = setTimeout(() => (copied = undefined), COPIED_MS)
+  }
+
   async function run() {
     error = undefined
     cancelling = false
@@ -155,6 +199,7 @@
 
   onDestroy(() => {
     if (progress) cancel()
+    clearTimeout(copiedTimer)
   })
 
   const number = (n: number) => n.toLocaleString('en')
@@ -289,6 +334,12 @@
       {#if error || plan.error}<p class="error" role="alert">{error ?? plan.error}</p>{/if}
       <button class="primary" disabled={!!plan.error} onclick={run}>Export {formatName}</button>
     {/if}
+    <div class="copies" aria-live="polite">
+      <button class="secondary" onclick={() => copy('link')}>{copied === 'link' ? 'Link copied' : 'Copy link'}</button>
+      <button class="secondary" onclick={() => copy('iframe')}>
+        {copied === 'iframe' ? 'Iframe copied' : 'Copy iframe'}
+      </button>
+    </div>
   </footer>
 </section>
 
@@ -470,6 +521,12 @@
     margin: 0;
     color: var(--text);
     font-size: 12px;
+  }
+  /* Two equal halves, so neither shifts as its label changes. */
+  .copies {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
   }
   .actions {
     display: flex;

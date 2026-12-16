@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   canvasAt,
   fileName,
+  framingRect,
   fromUtcInput,
   screenRect,
   shownLevel,
@@ -15,6 +16,20 @@ const SIZE = { width: 1600, height: 900 }
 describe('the selection on screen', () => {
   // Paris at zoom 14: 2 ** 14 * 512 / 2,048,000 = 4.096 CSS pixels a canvas pixel.
   const paris = { lat: 48.8566, lng: 2.3522, zoom: 14 }
+
+  it("frames a selection for a link: centred, filling the map's narrower side", () => {
+    const rect = {
+      x: [1_037_000, 1_038_000] as [number, number],
+      y: [704_000, 704_500] as [number, number],
+    }
+    const view = framingRect(rect, SIZE)
+    expect(screenRect(view, rect, SIZE)).toEqual({
+      left: expect.closeTo(0, 6),
+      top: expect.closeTo(50, 6),
+      width: expect.closeTo(1600, 6),
+      height: expect.closeTo(800, 6),
+    })
+  })
 
   it('draws a rectangle where its canvas pixels are, and reads them back', () => {
     const [cx, cy] = toCanvas(paris.lat, paris.lng)

@@ -1,63 +1,31 @@
 /**
- * Embeds: the timelapse looping a stretch of time at one view, in an iframe on another site,
- * as in `/embed?lat=48.8566&lng=2.3522&zoom=13&from=2026-12-10T12:00Z&to=2026-12-11T12:00Z`.
- *
- * - `lat`, `lng` and `zoom` name the view, as in the app's links; without them, the whole map.
- * - `from` and `to` name the span, as links write `t`. Without `to` it ends at the newest
- *   moment, without `from` a day before `to`; the player keeps both within the archive.
- * - `speed`, as links write it, only when the span shouldn't play in about `LOOP_SECONDS`.
- *
- * An app link reads as an embed too, its `t` ending the span, so `/oembed` takes either.
+ * Embeds: the timelapse looping a span of time at one view, in an iframe on another site, as
+ * in `/embed?lat=48.8566&lng=2.3522&zoom=13&start=2026-12-10T12:00Z&span=24h`. It takes the
+ * app's links (`permalink.ts`); without a span it loops the last day published.
  */
 
-import { type Place, placeQuery } from './geo.ts'
-import { FASTEST, formatTime, parsePermalink, parseTime, SLOWEST, speedName } from './permalink.ts'
+import { placeQuery } from './geo.ts'
+import { formatSpan, loopSpeed, parsePermalink, type Span } from './permalink.ts'
 
-/** Seconds of viewing a span plays in when its embed names no speed. */
-export const LOOP_SECONDS = 15
 /** The snippet's size in CSS pixels, a 16:9 frame. */
 export const EMBED_SIZE = { width: 640, height: 360 }
+/** The embed's strip under the map, in CSS pixels (`--strip` in routes/embed/+page.svelte):
+ * the map is the frame above it. */
+export const STRIP = 44
 /** The iframe's accessible name. */
 const TITLE = 'Wplace timelapse'
-
-/** What an embed asks for; what it leaves out the player decides. */
-export type Embed = {
-  place?: Place
-  /** Unix milliseconds. */
-  from?: number
-  to?: number
-  /** Archive milliseconds per second of viewing. */
-  speed?: number
-}
-
-/** The embed in a URL's query, ignoring anything it can't read. */
-export function parseEmbed(query: URLSearchParams): Embed {
-  const { place, t, speed } = parsePermalink(query)
-  return { place, from: parseTime(query.get('from')), to: parseTime(query.get('to')) ?? t, speed }
-}
-
-/** The query (without `?`) of the embed showing `embed`. */
-export function formatEmbed({ place, from, to, speed }: Embed): string {
-  return [
-    place && placeQuery(place),
-    from !== undefined && `from=${formatTime(from)}`,
-    to !== undefined && `to=${formatTime(to)}`,
-    speed !== undefined && `speed=${speedName(speed)}`,
-  ]
-    .filter(Boolean)
-    .join('&')
-}
-
-/** The speed that plays `span` (Unix milliseconds) in about `LOOP_SECONDS`, within the
- * speeds the player plays. */
-export function loopSpeed([from, to]: [number, number]): number {
-  return Math.min(FASTEST, Math.max(SLOWEST, (to - from) / LOOP_SECONDS))
-}
+/** What an embed of a moment loops: the day up to it. */
+const DAY_MS = 86_400_000
 
 /** The `<iframe>` showing the embed at `src`, `width` × `height` CSS pixels. */
 export function embedCode(src: string, { width, height } = EMBED_SIZE): string {
   const url = src.replaceAll('&', '&amp;')
   return `<iframe src="${url}" width="${width}" height="${height}" title="${TITLE}" loading="lazy" allow="fullscreen" style="border: 0"></iframe>`
+}
+
+/** The span an embed of the moment `t` loops: the day up to it, at the default pace. */
+export function dayBefore(t: number): Span {
+  return { start: t - DAY_MS, end: t, speed: loopSpeed(DAY_MS) }
 }
 
 /** Pages whose links embed: the app and its embeds. */
@@ -67,8 +35,8 @@ export const OEMBED_CACHE_AGE = 86_400
 
 /**
  * The oEmbed answer (https://oembed.com) to `request`, an `/oembed` URL whose `url` is a link
- * into the app on the same origin, or an embed: a `rich` iframe of its view, an app link's
- * moment ending the span, within `maxwidth` × `maxheight` if given. Undefined for any other
+ * into the app on the same origin, or an embed: a `rich` iframe of it, an app link's span or
+ * the day up to its moment, within `maxwidth` × `maxheight` if given. Undefined for any other
  * link.
  */
 export function oembed(request: URL) {
@@ -86,7 +54,7 @@ export function oembed(request: URL) {
   )
   const width = Math.floor(EMBED_SIZE.width * scale)
   const height = Math.floor(EMBED_SIZE.height * scale)
-  const src = `${request.origin}/embed?${formatEmbed(parseEmbed(link.searchParams))}`
+  const src = `${request.origin}/embed?${embedQuery(link)}`
   return {
     version: '1.0',
     type: 'rich',
@@ -98,4 +66,14 @@ export function oembed(request: URL) {
     height,
     cache_age: OEMBED_CACHE_AGE,
   }
+}
+
+/** The embed's query for `link`: an embed's own, or an app link's view and span, or the day
+ * up to its moment. */
+function embedQuery(link: URL): string {
+  if (link.pathname === '/embed') return link.searchParams.toString()
+  const { place, t, span } = parsePermalink(link.searchParams)
+  const played = span ?? (t !== undefined ? dayBefore(t) : undefined)
+  if (played) return formatSpan(place, played)
+  return place ? placeQuery(place) : ''
 }

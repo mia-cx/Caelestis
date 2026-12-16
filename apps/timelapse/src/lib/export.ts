@@ -65,6 +65,16 @@ export function screenRect(place: Place, rect: Rect, size: MapSize) {
   }
 }
 
+/** The view of a map of `size` that `rect` fills, centred on it, as large as fits. */
+export function framingRect(rect: Rect, size: MapSize): Place {
+  const { lat, lng } = fromCanvas((rect.x[0] + rect.x[1]) / 2, (rect.y[0] + rect.y[1]) / 2)
+  const scale = Math.min(
+    size.width / (rect.x[1] - rect.x[0]),
+    size.height / (rect.y[1] - rect.y[0]),
+  )
+  return { lat, lng, zoom: Math.log2(scale / cssPerPixel(0)) }
+}
+
 /** The canvas position (not rounded) under CSS pixel `sx`, `sy` of a map of `size` showing
  * `place`, `x` within the first copy of the world. */
 export function canvasAt(place: Place, sx: number, sy: number, size: MapSize): [number, number] {

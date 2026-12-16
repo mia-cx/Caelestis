@@ -8,7 +8,6 @@
     storedGreyscale,
     storeGreyscale,
   } from '../lib/basemap.ts'
-  import { embedCode, formatEmbed } from '../lib/embed.ts'
   import { canvasAt, type Rect, screenRect, spanning } from '../lib/export.ts'
   import ExportPanel from '../lib/ExportPanel.svelte'
   import { type Bounds, framing, type Spot, spotAt, tileAt, TILE_PIXELS, wplaceLink } from '../lib/geo.ts'
@@ -112,8 +111,11 @@
     const link = parsePermalink(new URLSearchParams(location.search))
     const [loaded, home, warm] = await Promise.all([loadPlayer(), link.place ? null : homeArea(), warmUp()])
     warm.prime(loaded)
+    // A link with a span opens at its start, at its speed.
+    const t = link.span?.start ?? link.t
+    const speed = link.span?.speed ?? link.speed
     // A link into the older history shows it, for this visit.
-    if (link.t !== undefined && warm.start !== undefined && link.t < warm.start) archives = true
+    if (t !== undefined && warm.start !== undefined && t < warm.start) archives = true
     // Set before it starts, so its first frame is already in the page's look.
     loaded.setTheme(theme, 0)
     loaded.setBar(!clean)
@@ -123,8 +125,8 @@
     // country, or the whole map.
     const place = link.place ?? (home && framing(home,mapSize.width, mapSize.height))
     if (place) loaded.flyTo(place.lat, place.lng, place.zoom, false)
-    if (link.t !== undefined) loaded.seek(link.t)
-    if (link.speed !== undefined) loaded.setSpeed(link.speed)
+    if (t !== undefined) loaded.seek(t)
+    if (speed !== undefined) loaded.setSpeed(speed)
     loaded.setArchives(archives)
     loaded.onView(onView)
     player = loaded
@@ -351,17 +353,10 @@
 
   function menuItems(spot: Spot, shown: View): MenuItem[] {
     const coordinates = `${spot.lat.toFixed(5)}, ${spot.lng.toFixed(5)}`
-    const place = { lat: spot.lat, lng: spot.lng, zoom: shown.zoom }
-    const link = `${location.origin}${location.pathname}?${formatPermalink({ ...shown, ...place })}`
-    // The span the timeline shows, so zooming the timeline in picks what the embed loops;
-    // one reaching the newest moment keeps reaching it as the archive grows.
-    const [from, to] = shown.window
-    const span = { from, to: to < shown.newest ? to : undefined }
-    const embed = embedCode(`${location.origin}/embed?${formatEmbed({ place, ...span })}`)
+    const link = `${location.origin}${location.pathname}?${formatPermalink({ ...shown, lat: spot.lat, lng: spot.lng })}`
     return [
       { label: 'Open in Wplace', href: wplaceLink({ ...spot, zoom: Math.max(shown.zoom, WPLACE_MIN_ZOOM) }) },
       { label: 'Copy link to this place', run: () => navigator.clipboard.writeText(link), done: 'Link copied' },
-      { label: 'Copy embed code', run: () => navigator.clipboard.writeText(embed), done: 'Embed code copied' },
       { label: 'Copy coordinates', run: () => navigator.clipboard.writeText(coordinates), done: 'Coordinates copied' },
       { label: 'Export this area…', run: () => selectTile(spot) },
     ]
