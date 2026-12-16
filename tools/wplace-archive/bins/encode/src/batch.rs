@@ -126,7 +126,13 @@ impl<'a> Batch<'a> {
     }
 
     /// Install the staged files in parallel, then commit with the last file staged.
-    pub fn publish(mut self) -> anyhow::Result<()> {
+    pub fn publish(self) -> anyhow::Result<()> {
+        self.checkpoint().map(drop)
+    }
+
+    /// Install this batch and start the next without releasing the directory lock.
+    /// On failure only a fresh open may recover the pending install.
+    pub fn checkpoint(mut self) -> anyhow::Result<Self> {
         let staged = self.staged.get_mut().expect("staged paths poisoned");
         // Move the map's copies of the paths into the list. Drop still needs the
         // originals if writing or committing the list fails.
@@ -160,7 +166,9 @@ impl<'a> Batch<'a> {
         // Recovery owns the files from the rename on, even if the directory sync fails.
         staged.order.clear();
         sync_dir(self.root)?;
-        finish(self.root, &pending, flush)
+        finish(self.root, &pending, flush)?;
+        self.staged = Mutex::default();
+        Ok(self)
     }
 }
 

@@ -78,7 +78,7 @@ encoder:
 
 # A one-off Job building the older timelapse from Wplace Daily Archives (Eralyon) and
 # uploading it under `prefix` in the publish bucket; see docs/backfill-eralyon.md. Run it
-# again (delete the finished Job, upgrade) to resume after the last week it finished.
+# again (delete the finished Job, upgrade) to resume after the last region it finished.
 backfill:
   enabled: false
   prefix: eralyon

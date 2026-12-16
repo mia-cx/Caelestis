@@ -337,12 +337,19 @@ fn a_converted_archive_plays_back_every_snapshot_with_its_credit() {
     assert_eq!((manifest.tiles.x, manifest.tiles.y), ([0, 5], [0, 3]));
 }
 
-/// A run that fails part-way through a week leaves the weeks before it published, and the
-/// next run finishes the job: the bucket ends up exactly as one clean run leaves it, so no
-/// snapshot was encoded twice.
+/// A failed region leaves the last full week published. A retry skips the region already
+/// installed and produces the same activity, coarse views and tiles as a clean run.
 #[test]
-fn a_run_cut_short_resumes_after_the_last_finished_week() {
-    let source = Archive::new();
+fn a_run_cut_short_resumes_after_the_last_finished_region() {
+    let mut source = Archive::new();
+    // Put C in another region so the broken tile fails after A and B have committed.
+    for (_, _, tiles) in &mut source.weeks {
+        for (tile, _) in tiles {
+            if *tile == (5, 3) {
+                *tile = (260, 3);
+            }
+        }
+    }
     let clean = tempfile::tempdir().unwrap();
     let (archive, work) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     source.write(archive.path(), 3, false);
@@ -367,7 +374,30 @@ fn a_run_cut_short_resumes_after_the_last_finished_week() {
     assert!(failed.is_err(), "the cut-short tile fails its week");
     assert_eq!(finished.len(), 2);
 
+    let published_before = files(resumed.path());
+    let db = archive.path().join("w03_436/w03_436.db");
+    fs::remove_file(&db).unwrap();
+    let missing = convert(
+        archive.path(),
+        work.path(),
+        &uploader(work.path(), resumed.path()),
+        |_| {},
+    );
+    assert!(missing.is_err());
+    assert!(
+        files(resumed.path()) == published_before,
+        "no partial upload on restart"
+    );
+
     source.write(archive.path(), 3, false);
+    // A second read of A would now fail. Its successful checkpoint must be sufficient.
+    Connection::open(db)
+        .unwrap()
+        .execute(
+            "UPDATE tiles SET data = x'00' WHERE z = 11 AND x = 0 AND y = 0",
+            [],
+        )
+        .unwrap();
     let mut finished = Vec::new();
     convert(
         archive.path(),
