@@ -43,3 +43,10 @@ caelest.is answers one question for a Wplace painter who already uses an overlay
 ## Copy
 
 Gemini 4 Neon wrote the homepage copy from a brief listing only true claims, with the rule that nothing every overlay does earns a line.
+
+## Archive page (`/archive/`)
+
+The `/archive/` landing page introduces the standalone Wplace archive player (`https://archive.caelest.is/` in production, `https://staging.archive.caelest.is/` in staging builds via `CAELESTIS_ARCHIVE_URL` or staging `CAELESTIS_SITE_URL` / `CLOUDFLARE_ENV`).
+
+- **Composition.** Uses normal vertical scrolling (no `[data-slide]` snap deck) inside the shared site header and footer, keeping the Caelestis pixel moon (`/logo.png`), FalseType typography, and stair-stepped action corners. A compact hero opens straight into one embedded instance of the real archive player (`/?lat=35.0116&lng=135.7681&zoom=12&t=2025-08-28T22:00Z&speed=7d`), so searching, scrubbing, layer/heatmap switching, and exporting all run inside the real player with no locally recreated UI or mock screenshots. Two editorial columns below explain recovering painted-over art and exporting a timelapse, followed by a closing entry to the standalone player and alliance dashboard links.
+- **Colour and geometry.** Pairs the site's dark violet map paper (`--paper`) with the archive player's darkroom canvas (`#141518`) and live timeline teal (`#5fb3a8` with `#10201e` ink) for the primary archive CTA and active player focus ring. The iframe reserves fixed responsive height (`clamp(32rem, 74dvh, 40rem)` on narrow screens, `clamp(34rem, 72dvh, 48rem)` from `40rem`) so nothing shifts while the player boots.

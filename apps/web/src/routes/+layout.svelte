@@ -1,7 +1,7 @@
 <script lang="ts">
   import '../app.css'
   import { page } from '$app/state'
-  import { DASHBOARD_PATH, DISCORD_URL, DOCS_PATH, GITHUB_URL } from '#lib/site.js'
+  import { ARCHIVE_PATH, DASHBOARD_PATH, DISCORD_URL, DOCS_PATH, GITHUB_URL } from '#lib/site.js'
 
   let { children } = $props()
   // The homepage's first slide fills the screen, so the header lies over it.
@@ -20,7 +20,8 @@
       Caelestis
     </a>
     <nav aria-label="Site" class="[&_a]:no-underline [&_a:hover]:underline">
-      <ul class="flex gap-6">
+      <ul class="flex flex-wrap gap-x-6 gap-y-2">
+        <li><a href={ARCHIVE_PATH}>Archive</a></li>
         <li><a href={DOCS_PATH}>Docs</a></li>
         <li><a href={DASHBOARD_PATH}>Demo</a></li>
         <li><a href={GITHUB_URL}>GitHub</a></li>
@@ -41,6 +42,7 @@
       <p class="max-w-[36rem]">Caelestis is a community project. Wplace does not make or endorse it.</p>
       <nav aria-label="Project">
         <ul class="flex flex-wrap gap-x-6 gap-y-2">
+          <li><a href={ARCHIVE_PATH}>Archive</a></li>
           <li><a href={DOCS_PATH}>Docs</a></li>
           <li><a href="/about/">About</a></li>
           <li><a href="/compare/">Wplace overlays compared</a></li>

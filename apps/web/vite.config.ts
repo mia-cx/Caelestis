@@ -6,6 +6,7 @@ import adapter from '@sveltejs/adapter-static'
 import { sveltekit } from '@sveltejs/kit/vite'
 import tailwindcss from '@tailwindcss/vite'
 import { defineConfig, type Plugin, searchForWorkspaceRoot } from 'vite'
+import { resolveArchiveUrl } from './src/lib/archive.js'
 import { SKY_CACHE_DIR } from './src/lib/server/sky-cache-dir.js'
 
 /**
@@ -37,11 +38,20 @@ const skyTileCache = (): Plugin => ({
 
 /** The origin pages link and share from. Staging builds set `https://staging.caelest.is`. */
 const siteUrl = process.env.CAELESTIS_SITE_URL ?? 'https://caelest.is'
+/** The archive player origin. Production uses archive.caelest.is; staging builds target staging.archive.caelest.is. */
+const archiveUrl = resolveArchiveUrl({
+  siteUrl,
+  archiveUrl: process.env.CAELESTIS_ARCHIVE_URL,
+  cloudflareEnv: process.env.CLOUDFLARE_ENV,
+})
 
 // Notes in content/ take every URL the site's own routes leave free (svartz.config.ts).
 export default withSvartzHost(
   defineConfig({
-    define: { __CAELESTIS_SITE_URL__: JSON.stringify(siteUrl) },
+    define: {
+      __CAELESTIS_SITE_URL__: JSON.stringify(siteUrl),
+      __CAELESTIS_ARCHIVE_URL__: JSON.stringify(archiveUrl),
+    },
     server: {
       // FalseType loads from @caelestis/ui, outside this app's folder.
       fs: {
