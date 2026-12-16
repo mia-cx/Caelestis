@@ -18,7 +18,7 @@ Open **Appearance** at the foot of the Caelestis panel's [rail](Glossary#rail), 
 | **Target markers** | A cyan + | Unfinished pixels that need the colour selected in Wplace's paint drawer | Off |
 | **Overflow markers** | A red × | [Drafts](Glossary#draft), pixels you placed but haven't sent yet, that land outside every visible template, or on a pixel that already matches. Transparent parts of a template count as outside. | On |
 
-<!-- capture: One patch of map at pixel zoom with a template, annotated: a template marker, a magenta mismatch marker on a wrong pixel, a cyan target marker with a colour selected, and a red overflow × on a stray draft. Label each kind. Crop to about 40 × 25 pixels of map. -->
+![One patch of map at pixel zoom, labelled: a template marker on a pixel that still needs paint, a cyan target marker on a pixel that needs the selected Yellow, a magenta mismatch marker on a wrong pixel, and a red overflow × on a stray draft.](images/overlay/marker-kinds.png)
 
 In the default layout, the buttons down the left edge of the map toggle the same markers: **Show only the selected colour**, then mismatch, target and overflow markers. `W` toggles mismatch markers and `X` toggles target markers.
 

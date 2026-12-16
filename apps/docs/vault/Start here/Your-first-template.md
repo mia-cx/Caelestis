@@ -36,8 +36,8 @@ Wplace keeps the pixels you place as a [draft](Glossary#draft) until you press i
 2. Open Wplace's paint drawer and choose Wplace's colour picker. Click or tap a template square. Wplace selects that square's colour. With a mouse, middle-clicking a template square does the same in one step.
 3. Click or tap a pixel whose square has that colour, then press **Paint**.
 
-<!-- capture: Wplace on a phone, current pixel UI: the paint drawer open with Wplace's colour picker active over a template square at pixel zoom. Then the same view after the tap, with that colour's swatch selected in the drawer. Two crops. -->
+![On a phone, Wplace's colour picker active over the template, with Pick a color from the map.](images/getting-started/phone-picker.png) ![The same view after tapping a yellow square: Yellow is selected in the drawer and its squares show target markers.](images/getting-started/phone-picked.png)
 
-<!-- capture: the template on the map at pixel zoom, one colour selected in Wplace's paint drawer with its remaining count, and a drafted pixel on a matching square. -->
+![The template at pixel zoom with Yellow selected and 4 left on its swatch, and one yellow pixel drafted on a matching square.](images/getting-started/first-pixel.png)
 
 Next, [find what's left to paint](Find-whats-left-to-paint): it covers remaining counts, jumping to the next pixel and Shift painting. To use only the colours you own, [prepare the image](Prepare-an-image).
