@@ -132,20 +132,17 @@ async function draw(
     if (numbers.length === 0) break
     const ranges = []
     for (let i = 0; i < numbers.length; i += 4) ranges.push(numbers.slice(i, i + 4))
-    const fetched = await Promise.all(
-      ranges.map(async ([source, pack, offset, length]) => ({
-        source,
-        pack,
-        offset,
-        bytes: await packRange(chain[source].base, pack, offset, length, signal),
-      })),
+    // Let each response go as soon as wasm has its bytes. A full HD view can
+    // otherwise keep tens of megabytes of duplicate segment data until rendering.
+    await Promise.all(
+      ranges.map(async ([source, pack, offset, length]) => {
+        const bytes = await packRange(chain[source].base, pack, offset, length, signal)
+        const fed = withInputs([bytes], (data, length) =>
+          card.card_feed(handle, source, pack, offset, data, length),
+        )
+        if (fed !== OK) throw failure()
+      }),
     )
-    for (const { source, pack, offset, bytes } of fetched) {
-      const fed = withInputs([bytes], (data, length) =>
-        card.card_feed(handle, source, pack, offset, data, length),
-      )
-      if (fed !== OK) throw failure()
-    }
   }
   if (withInputs([], () => card.card_render(handle)) !== OK) throw failure()
   return output().slice()
