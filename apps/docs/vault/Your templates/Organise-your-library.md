@@ -99,6 +99,6 @@ Open the template's menu:
 | **Use canvas artwork** | Replaces the template with what is painted on the map now, for example after the group agreed on a change. |
 | **Update an area** | The same, for a part you select. |
 
-<!-- capture: a template during Move, with its outline on the map and the confirm and cancel controls beside it. -->
+![Rufus during Move, with its confirm and cancel buttons beside its top-right corner.](images/templates/move-template.png)
 
 To change a template on a server, see [Share and publish artwork](Share-and-publish-artwork).
