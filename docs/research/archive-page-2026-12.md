@@ -44,3 +44,31 @@ Score each implementation from 1 to 5 on each of the following. A 5 means the pa
 | Identity | Does the composition fit the archive and keep the Caelestis moon? |
 | Usability | Do small screens, keyboard input and reduced motion work? |
 | Discovery | Can a crawler reach the page, read the answer and find its canonical URL in the sitemap? |
+
+## Recommendation
+
+Use [Astra’s copy](https://github.com/mia-cx/Caelestis/commit/a7e92c92) in [Neon’s Kyoto layout](https://github.com/mia-cx/Caelestis/commit/c56eab7a). Take the page-specific share image support from [Opus’s Tokyo page](https://github.com/mia-cx/Caelestis/commit/90904958) and show the same Kyoto view the player opens on.
+
+These are editorial judgments from 16 December 2026. They measure fit with the brief. Search traffic and conversion remain unknown.
+
+| Criterion | Astra | Neon | Opus |
+| --- | ---: | ---: | ---: |
+| Intent | 5 | 5 | 4 |
+| Accuracy | 5 | 5 | 3 |
+| Voice | 5 | 3 | 4 |
+| Evidence | 4 | 4 | 5 |
+| Action | 5 | 5 | 4 |
+| Identity | 5 | 5 | 5 |
+| Usability | 4 | 4 | 4 |
+| Discovery | 5 | 5 | 5 |
+| **Total out of 40** | **38** | **36** | **34** |
+
+- **Astra** answers the question a painter might think rules them out. Can I make a timelapse if I never recorded one? At 390 px wide the map starts 391 px down the page, compared with 487 px for Neon.
+- **Neon** gives painters the whole player, including search and export. The introduction and the two sections below the player cover much of the same ground. Both Kyoto versions open paused, so visitors have to press play to see the changes. Keyboard playback worked after focusing the map, but the player can trap Tab on its canvas.
+- **Opus** shows the strongest story. The Tokyo flag changes in a specific half hour a visitor can replay. The introduction promises freshness within a few minutes, which the archive’s publication schedule cannot guarantee. The embed offers playback and scrubbing. Search and export require opening the full player. The embed is available on staging and needs a timelapse release before a production rollout.
+
+### Checks
+
+The local builds used a single real staging player in Chromium. A Kyoto export from 28 August to 4 September 2025 at 23:00 UTC produced a ten-second GIF with eight distinct frames. The Tokyo example switched the same iframe to 14:00 UTC on 16 December 2026 and played from there. The paste field rejected a city name and requested a link or coordinates.
+
+Each production build included one H1, the copy in the initial HTML, a homepage link and a sitemap entry matching the canonical URL. Indexing and real-device Safari behaviour remain unverified.
