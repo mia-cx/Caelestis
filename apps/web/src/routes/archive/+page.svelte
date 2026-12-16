@@ -1,7 +1,9 @@
 <script lang="ts">
   import Seo from '#lib/Seo.svelte'
   import { ARCHIVE_PATH, ARCHIVE_URL, DASHBOARD_PATH, DOCS_PATH, SITE_URL } from '#lib/site.js'
+  import kyoto from './kyoto.png'
 
+  // The share card is the archive's render of this opening view.
   const playerUrl = `${ARCHIVE_URL}?lat=35.0116&lng=135.7681&zoom=12&t=2025-08-28T23:00Z&speed=7d`
 
   const title = 'Wplace archive and timelapse maker · Caelestis'
@@ -36,7 +38,13 @@
   ]).replace(/</g, '\\u003c')
 </script>
 
-<Seo {title} {description} path={ARCHIVE_PATH} />
+<Seo
+  {title}
+  {description}
+  path={ARCHIVE_PATH}
+  image={kyoto}
+  imageAlt="The Wplace canvas around Kyoto, Japan on 28 August 2025 at 23:00 UTC"
+/>
 
 <svelte:head>
   <link rel="preconnect" href={ARCHIVE_URL} />
