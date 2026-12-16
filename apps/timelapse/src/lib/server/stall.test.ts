@@ -26,6 +26,21 @@ describe('a request cancelled mid-render', () => {
     expect(await oneAtATime(async () => 'after')).toBe('after')
   })
 
+  it('still draws one card at a time when slow cards queue together', async () => {
+    let [running, most, finished] = [0, 0, 0]
+    const slowCard = async () => {
+      most = Math.max(most, ++running)
+      await new Promise((done) => setTimeout(done, 15_000))
+      running--
+      finished++
+    }
+    const cards = Promise.all([oneAtATime(slowCard), oneAtATime(slowCard), oneAtATime(slowCard)])
+    await vi.advanceTimersByTimeAsync(45_000)
+    await cards
+    expect(finished).toBe(3)
+    expect(most).toBe(1)
+  })
+
   it("doesn't keep a manifest fetch that never settles for the next request", async () => {
     const manifest = { start_ms: 1, end_ms: 2 }
     const fetch = vi

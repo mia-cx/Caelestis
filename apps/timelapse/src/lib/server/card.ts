@@ -53,18 +53,30 @@ type Exports = {
 const OK = 0
 /** The longest a card may take to fetch what it draws. */
 const FETCH_TIMEOUT_MS = 20_000
-/** How long a card waits for the one before it, before drawing anyway: past the longest a card
- * draws, so it passes only one whose fetches were cancelled under it and never settle. */
-const QUEUE_WAIT_MS = FETCH_TIMEOUT_MS + 5_000
+/** How long a card may hold the isolate's one drawing slot before the next takes it over: past
+ * the longest a card draws, so only one whose fetches were cancelled under it, and never
+ * settle, is passed. */
+const HOLD_MS = FETCH_TIMEOUT_MS + 5_000
 
-/** The card the isolate is drawing; the next waits for it. */
-let drawing: Promise<unknown> = Promise.resolve()
+/** The card the isolate is drawing: when it started, and its end, settled either way. */
+let slot: { since: number; done: Promise<unknown> } | undefined
 
-/** Runs `job` once the job before it settles, or `QUEUE_WAIT_MS` after it was queued. */
-export function oneAtATime<T>(job: () => Promise<T>): Promise<T> {
-  const turn = Promise.race([drawing, delay(QUEUE_WAIT_MS)]).then(job)
-  drawing = turn.catch(() => {})
-  return turn
+/** Runs `job` once no other job holds the slot, or once the one holding it has held it for
+ * `HOLD_MS`. Each waiter rechecks who holds the slot when it wakes, so as one job ends, only
+ * the first waiter takes it. */
+export async function oneAtATime<T>(job: () => Promise<T>): Promise<T> {
+  for (let held = slot; held; held = slot) {
+    const left = held.since + HOLD_MS - Date.now()
+    if (left <= 0) break
+    await Promise.race([held.done, delay(left)])
+  }
+  const result = job()
+  const mine = { since: Date.now(), done: result.catch(() => {}) }
+  slot = mine
+  mine.done.then(() => {
+    if (slot === mine) slot = undefined
+  })
+  return result
 }
 
 /** `view`'s card under `band`, as a WebP file, from `chain`: the live archive, after its older
