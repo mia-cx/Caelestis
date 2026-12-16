@@ -74,7 +74,7 @@ The filter button beside it narrows the list:
 
 The sort button orders the list by **Custom order**, **Recent**, **Name**, **Progress**, **Size** or **Most mismatched**. Choose the same sort again to reverse it. To find unfinished work, sort by **Progress** and reverse it so the least complete comes first, or sort by **Most mismatched** to find templates with the most wrong paint.
 
-<!-- capture: the filter menu open with every group visible, including Lifecycle and Alarms, while connected to a demonstration server. -->
+![The filter menu with Tags, Source, Visibility, Claims, Lifecycle and Alarms groups.](images/templates/filters.png)
 
 ## Show only what you're painting
 

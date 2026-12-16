@@ -22,7 +22,7 @@ Open the menu on a template, a folder, **Local** or a server, and choose a forma
 
 On a template you get one file. On a folder, **Local** or a server you get one ZIP, with a file for each template and a directory for each subfolder. Caelestis leaves out templates that were never placed on the map, and names them when the export finishes.
 
-<!-- capture: a folder's menu open with Export .wplace and Export .png outlined. -->
+![A folder's menu open with Export .wplace and Export .png outlined.](images/templates/export-menu.png)
 
 To open the files elsewhere, [import them](Bring-templates-in) there.
 
