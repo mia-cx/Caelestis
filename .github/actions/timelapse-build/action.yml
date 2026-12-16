@@ -35,6 +35,6 @@ runs:
         key: timelapse-player-${{ runner.os }}-${{ hashFiles('tools/wplace-archive/Cargo.lock', 'tools/wplace-archive/rust-toolchain.toml') }}
         restore-keys: timelapse-player-${{ runner.os }}-
 
-    - name: Build the timelapse
+    - name: Build the timelapse and its workspace dependencies
       shell: bash
-      run: pnpm --filter @caelestis/timelapse build
+      run: pnpm --filter '@caelestis/timelapse...' build
