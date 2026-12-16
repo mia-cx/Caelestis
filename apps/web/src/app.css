@@ -278,14 +278,16 @@
   .pixel-button {
     --caelestis-bevel-size: 3rem;
     display: inline-flex;
-    flex-shrink: 0;
     align-items: center;
     justify-content: center;
     gap: 0.5625rem;
-    block-size: var(--bevel-size);
-    padding-inline: 1.125rem;
+    max-inline-size: 100%;
+    min-block-size: var(--bevel-size);
+    padding: var(--bevel-depth) 1.125rem;
     border: 1px solid transparent;
     color: var(--text);
+    text-align: center;
+    overflow-wrap: anywhere;
     text-decoration: none;
     cursor: pointer;
     touch-action: manipulation;

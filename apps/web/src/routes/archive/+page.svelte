@@ -182,7 +182,6 @@
   .archive-cta {
     --accent: var(--archive-teal);
     --on-accent: var(--archive-teal-ink);
-    white-space: nowrap;
   }
 
   .player-shell {
