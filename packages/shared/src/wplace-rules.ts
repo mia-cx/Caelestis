@@ -21,6 +21,8 @@ export const DROPLETS_PER_LEVEL = 500
 export const DROPLETS_PER_PIXEL = 1
 /** The share of charges spent in a region that its flag gives back. */
 export const FLAG_RECOVERY = 0.1
+/** Wplace paints any template pixel at least this opaque. */
+export const WPLACE_OPAQUE_ALPHA = 16
 
 /** The fractional level `pixels` painted reach. */
 export const levelAt = (pixels: number): number =>

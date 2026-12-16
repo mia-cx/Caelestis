@@ -8,14 +8,14 @@
 
 <Seo
   title="Wplace tools · Caelestis"
-  description="Free Wplace tools that need no extension: rewind the map, make templates, download the palette, and work out finish times and levels."
+  description="Wplace tools that need no extension: rewind the map, make templates, download the palette, and work out finish times and levels."
   path="/tools/"
 />
 
 <article class="mx-auto flex max-w-[60rem] flex-col gap-12 px-4 py-12 sm:px-8">
   <div class="flex flex-col gap-6">
     <h1 class="text-xl">Tools</h1>
-    <p class="max-w-[48rem] text-muted">Everything here works in your browser, with no extension and no account.</p>
+    <p class="max-w-[48rem] text-muted">None of these need the extension. All but Aseprite run in your browser, with no account.</p>
   </div>
 
   {#each TOOL_GROUPS as group (group.heading)}

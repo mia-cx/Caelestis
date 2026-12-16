@@ -1,9 +1,15 @@
 <script lang="ts">
-  import { CHARGE_COOLDOWN_MS, FLAG_RECOVERY, pixelsPerCharge } from '@caelestis/shared'
+  import {
+    CHARGE_COOLDOWN_MS,
+    FLAG_RECOVERY,
+    pixelsPerCharge,
+    WPLACE_OPAQUE_ALPHA,
+  } from '@caelestis/shared'
   import { duration, whole } from '#lib/tools/format.js'
   import ToolPage from '#lib/tools/ToolPage.svelte'
 
-  const HOUR_MS = 3_600_000
+  const MINUTE_MS = 60_000
+  const HOUR_MS = 60 * MINUTE_MS
   /** Past this, a finish date says nothing useful. */
   const DATED_MS = 10 * 365 * 24 * HOUR_MS
   const FULL_PACE = 100
@@ -13,10 +19,14 @@
   let pace = $state(FULL_PACE)
   let flags = $state(false)
   let counted = $state<string | null>(null)
-  // The finish date is the visitor's, never the build's.
+  // The finish date counts from the visitor's clock, never the build's, and keeps up with it.
   let now = $state<number | null>(null)
   $effect(() => {
     now = Date.now()
+    const clock = setInterval(() => {
+      now = Date.now()
+    }, MINUTE_MS)
+    return () => clearInterval(clock)
   })
 
   const left = $derived(Math.max(0, Math.round(pixels ?? 0)))
@@ -37,7 +47,7 @@
       : null,
   )
 
-  /** Fill in the template's pixel count: every pixel that isn't fully transparent. */
+  /** Fill in the template's pixel count: every pixel opaque enough for Wplace to paint. */
   const count = async (file: File): Promise<void> => {
     try {
       const bitmap = await createImageBitmap(file)
@@ -46,7 +56,7 @@
       context.drawImage(bitmap, 0, 0)
       const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height)
       let opaque = 0
-      for (let alpha = 3; alpha < data.length; alpha += 4) if (data[alpha] !== 0) opaque++
+      for (let alpha = 3; alpha < data.length; alpha += 4) if ((data[alpha] ?? 0) >= WPLACE_OPAQUE_ALPHA) opaque++
       pixels = opaque
       counted = `${whole(opaque)} pixels in ${file.name}`
     } catch {

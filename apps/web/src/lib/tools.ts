@@ -42,7 +42,8 @@ export const TOOL_GROUPS: readonly ToolGroup[] = [
       },
       {
         name: 'Aseprite',
-        blurb: 'Draw a template pixel by pixel. Load a Wplace palette first.',
+        blurb:
+          'A desktop pixel-art editor for drawing templates pixel by pixel. Load a Wplace palette first.',
         href: ASEPRITE_URL,
       },
       {
