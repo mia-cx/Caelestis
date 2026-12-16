@@ -56,6 +56,11 @@ pub fn name(speed: f64) -> String {
 /// Seconds of viewing whose segments are fetched ahead of the playhead, on top of how long a
 /// fetch takes: room for a slow read or two without the playhead catching up.
 const LEAD_SECONDS: f64 = 2.0;
+/// Seconds of viewing a looping span holds on its last moment before it starts over, so the
+/// art it ends on can be seen.
+pub const LOOP_HOLD: f64 = 1.5;
+/// The span a loop covers when its start isn't named.
+const DEFAULT_SPAN: f64 = 86_400_000.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Direction {
@@ -82,6 +87,11 @@ pub struct Playback {
     pub direction: Direction,
     /// Archive milliseconds per second of viewing, within [`SLOWEST`]..=[`FASTEST`].
     pub speed: f64,
+    /// The stretch of the timeline playback loops, Unix milliseconds within `start..=end`;
+    /// without one it plays the whole timeline and stops at its end.
+    pub span: Option<[f64; 2]>,
+    /// Seconds of viewing left on the loop's last moment before it starts over.
+    hold: f64,
 }
 
 impl Playback {
@@ -94,7 +104,41 @@ impl Playback {
             playing: false,
             direction: Direction::Forward,
             speed: DEFAULT_SPEED,
+            span: None,
+            hold: 0.0,
         }
+    }
+
+    /// Loop `from`..`to` (Unix milliseconds) from its start: playing past either end holds
+    /// there for [`LOOP_HOLD`] and starts over, and seeks stay inside. Without `to` it ends
+    /// at the newest moment; without `from`, a day before `to`. Both are kept within the
+    /// timeline; a span outside it, or empty, is the day at the timeline's nearest end.
+    pub fn set_span(&mut self, from: Option<f64>, to: Option<f64>) {
+        let to = to.filter(|t| t.is_finite()).unwrap_or(self.end).clamp(self.start, self.end);
+        let from = from.filter(|t| t.is_finite()).unwrap_or(to - DEFAULT_SPAN).clamp(self.start, to);
+        let span = if from < to {
+            [from, to]
+        } else if to == self.start {
+            [to, (to + DEFAULT_SPAN).min(self.end)]
+        } else {
+            [(to - DEFAULT_SPAN).max(self.start), to]
+        };
+        self.span = Some(span);
+        self.t = span[0];
+        self.hold = 0.0;
+    }
+
+    /// The timeline runs `start..=end` now, as when timelapses join or leave the chain: the
+    /// span and the playhead stay within it.
+    pub fn set_bounds(&mut self, start: f64, end: f64) {
+        (self.start, self.end) = (start, end);
+        self.span = self.span.map(|span| span.map(|t| t.clamp(start, end)));
+        self.seek(self.t);
+    }
+
+    /// Where playback may go: the span it loops, or the whole timeline.
+    pub fn bounds(&self) -> [f64; 2] {
+        self.span.unwrap_or([self.start, self.end])
     }
 
     /// Archive milliseconds per second of viewing, negative when playing backward.
@@ -112,20 +156,33 @@ impl Playback {
         }
     }
 
-    /// Move the clock on by `seconds` of viewing. Playback stops at either end.
+    /// Move the clock on by `seconds` of viewing. Playback stops at either end, or with a
+    /// span, holds there and starts over.
     pub fn advance(&mut self, seconds: f64) {
         if !self.playing {
             return;
         }
+        if self.hold > 0.0 {
+            self.hold -= seconds;
+            if self.hold <= 0.0 {
+                self.start_over();
+            }
+            return;
+        }
         self.seek(self.t + seconds * self.rate());
         if self.t == self.end_ahead() {
-            self.playing = false;
+            match self.span {
+                Some(_) => self.hold = LOOP_HOLD,
+                None => self.playing = false,
+            }
         }
     }
 
-    /// Jump to `t`, kept within the timelapse.
+    /// Jump to `t`, kept within the span, or else the timelapse.
     pub fn seek(&mut self, t: f64) {
-        self.t = t.clamp(self.start, self.end);
+        let [from, to] = self.bounds();
+        self.t = t.clamp(from, to);
+        self.hold = 0.0;
     }
 
     /// Jump by `seconds` of viewing at the current speed: backward for negative seconds,
@@ -185,14 +242,22 @@ impl Playback {
     /// Start playing; from the far end when already at the end playback heads for.
     fn start_playing(&mut self) {
         if self.t == self.end_ahead() {
-            self.t = if self.direction == Direction::Forward { self.start } else { self.end };
+            self.start_over();
         }
         self.playing = true;
     }
 
+    /// Back to the end playback heads away from.
+    fn start_over(&mut self) {
+        let [from, to] = self.bounds();
+        self.t = if self.direction == Direction::Forward { from } else { to };
+        self.hold = 0.0;
+    }
+
     /// The end playback is heading for.
     fn end_ahead(&self) -> f64 {
-        if self.direction == Direction::Forward { self.end } else { self.start }
+        let [from, to] = self.bounds();
+        if self.direction == Direction::Forward { to } else { from }
     }
 }
 
@@ -324,6 +389,45 @@ mod tests {
         assert_eq!(p.lead(0.5), Lead::Ahead(Direction::Backward, (60.0 * HOUR) as u64));
         p.toggle();
         assert_eq!(p.lead(0.5), Lead::Still);
+    }
+
+    /// Criterion: an embed loops its span, holding on the last moment before starting over,
+    /// and never plays or seeks outside it.
+    #[test]
+    fn a_span_loops_holding_on_its_last_moment_and_keeps_the_playhead_inside() {
+        let mut p = day();
+        p.set_span(Some(6.0 * HOUR), Some(12.0 * HOUR));
+        assert_eq!((p.t, p.playing), (6.0 * HOUR, false), "it opens paused on the span's start");
+        p.toggle();
+        p.advance(7.0);
+        assert_eq!((p.t, p.playing), (12.0 * HOUR, true), "the end holds, still playing");
+        p.advance(LOOP_HOLD - 0.5);
+        assert_eq!(p.t, 12.0 * HOUR);
+        p.advance(0.5);
+        assert_eq!(p.t, 6.0 * HOUR, "then it starts over");
+        p.advance(1.0);
+        assert_eq!(p.t, 7.0 * HOUR);
+        p.seek(20.0 * HOUR);
+        assert_eq!(p.t, 12.0 * HOUR);
+        p.skip(-100.0);
+        assert_eq!(p.t, 6.0 * HOUR);
+    }
+
+    #[test]
+    fn a_span_without_ends_is_the_last_day_and_one_outside_the_timeline_its_nearest_day() {
+        let mut p = Playback::new(0, 72 * HOUR as u64);
+        for (from, to, span) in [
+            (None, None, [48.0 * HOUR, 72.0 * HOUR]),
+            (None, Some(30.0 * HOUR), [6.0 * HOUR, 30.0 * HOUR]),
+            (Some(-5.0 * HOUR), Some(2.0 * HOUR), [0.0, 2.0 * HOUR]),
+            (Some(60.0 * HOUR), Some(100.0 * HOUR), [60.0 * HOUR, 72.0 * HOUR]),
+            (Some(80.0 * HOUR), Some(90.0 * HOUR), [48.0 * HOUR, 72.0 * HOUR]),
+            (Some(-9.0 * HOUR), Some(-HOUR), [0.0, 24.0 * HOUR]),
+            (Some(10.0 * HOUR), Some(5.0 * HOUR), [0.0, 5.0 * HOUR]),
+        ] {
+            p.set_span(from, to);
+            assert_eq!(p.span, Some(span), "{from:?}..{to:?}");
+        }
     }
 
     #[test]

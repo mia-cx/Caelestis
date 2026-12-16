@@ -273,8 +273,7 @@ impl PlayerApp {
         let chain = manifests(&self.parts);
         let [start, end] = chain::bounds(&chain).map(|ms| ms as f64);
         let playback = self.playback.as_mut().expect("checked above");
-        (playback.start, playback.end) = (start, end);
-        playback.seek(playback.t);
+        playback.set_bounds(start, end);
         self.drawing = chain::playing(&chain, playback.t as u64);
         self.gpu.set_palette(&chain[self.drawing].palette);
     }
@@ -412,6 +411,7 @@ impl PlayerApp {
                     }
                 }
                 Command::SetSpeed(speed) => playback.set_speed(speed),
+                Command::Loop { from, to } => playback.set_span(from, to),
                 Command::SetLayers(layers) => self.layers = layers,
                 // The chain changes before the next frame, so ask for one.
                 Command::SetArchives(shown) => {
@@ -535,6 +535,7 @@ impl PlayerApp {
             t: shown,
             newest: playback.end,
             window: [window.from, window.to],
+            span: playback.span,
             playing: playback.playing,
             speed: playback.speed,
             // Not the loader's own busyness: while playing it is always fetching ahead.

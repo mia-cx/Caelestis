@@ -65,6 +65,9 @@ pub enum Command {
     /// Play at the speed of this many archive milliseconds per second, kept within the
     /// speeds the player plays (real time to a year a second).
     SetSpeed(f64),
+    /// Loop the timeline between two times, Unix milliseconds, from the first
+    /// ([`crate::playback::Playback::set_span`] says what's missing or outside means).
+    Loop { from: Option<f64>, to: Option<f64> },
     /// Draw these layers over the timelapse.
     SetLayers(Layers),
     /// Chain the timelapses built from someone else's archive (a manifest with a `source`)
@@ -101,6 +104,8 @@ pub struct View {
     pub newest: f64,
     /// The stretch of time the timeline shows, Unix milliseconds.
     pub window: [f64; 2],
+    /// The span playback loops, Unix milliseconds, if it loops one.
+    pub span: Option<[f64; 2]>,
     pub playing: bool,
     /// Archive milliseconds per second of viewing.
     pub speed: f64,
