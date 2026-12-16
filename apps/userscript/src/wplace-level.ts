@@ -1,3 +1,4 @@
+import { levelAt, pixelsForLevel } from '@caelestis/shared'
 import { notifyListeners } from './listeners.js'
 import { onAcceptedPaint } from './paint-requests.js'
 import { chargeForecast } from './wplace-charges.js'
@@ -5,9 +6,8 @@ import { chargeForecast } from './wplace-charges.js'
 /**
  * The signed-in painter's level, and how far it is to a higher one.
  *
- * Wplace's server computes `level` from `pixelsPainted` and `/me` reports both. The formula,
- * `level = 1 + (pixelsPainted / 30) ^ 0.65`, is in no client code; it reproduces a live `/me`
- * reading to the last digit (1,080,239 pixels → level 916.5015599211556).
+ * Wplace's server computes `level` from `pixelsPainted` and `/me` reports both (the formula is
+ * `levelAt` in `@caelestis/shared`).
  *
  * Accepted paints add to the count at once, so the estimate keeps up between Wplace's reads. A
  * paint counts on top of a reading only when Wplace sent it after that reading arrived, since only
@@ -19,29 +19,12 @@ import { chargeForecast } from './wplace-charges.js'
  * painting elsewhere raised the count.
  */
 
-const LEVEL_SCALE_PIXELS = 30
-const LEVEL_EXPONENT = 0.65
-/** Absorbs floating-point error in the inverse, so a whole threshold doesn't round up a pixel. */
-const THRESHOLD_EPSILON = 1e-6
 /**
  * Readings kept to count paints against. Each read overlapping a paint is one more reading that
  * may leave it out, so this many back-to-back overlaps pass before a paint can go uncounted until
  * the next read.
  */
 const KEPT_READINGS = 8
-
-/** The fractional level `pixels` painted reach. */
-export const levelAt = (pixels: number): number =>
-  1 + (Math.max(0, pixels) / LEVEL_SCALE_PIXELS) ** LEVEL_EXPONENT
-
-/** The fewest pixels painted that reach `level`. */
-export const pixelsForLevel = (level: number): number =>
-  Math.max(
-    0,
-    Math.ceil(
-      LEVEL_SCALE_PIXELS * Math.max(0, level - 1) ** (1 / LEVEL_EXPONENT) - THRESHOLD_EPSILON,
-    ),
-  )
 
 export interface LevelEstimate {
   /** Fractional, as Wplace reports it. */

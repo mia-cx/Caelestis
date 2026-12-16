@@ -22,6 +22,7 @@
     <nav aria-label="Site" class="[&_a]:no-underline [&_a:hover]:underline">
       <ul class="flex gap-6">
         <li><a href={DOCS_PATH}>Docs</a></li>
+        <li><a href="/tools/">Tools</a></li>
         <li><a href={DASHBOARD_PATH}>Demo</a></li>
         <li><a href={GITHUB_URL}>GitHub</a></li>
       </ul>
@@ -43,6 +44,7 @@
         <ul class="flex flex-wrap gap-x-6 gap-y-2">
           <li><a href={DOCS_PATH}>Docs</a></li>
           <li><a href="/about/">About</a></li>
+          <li><a href="/tools/">Wplace tools</a></li>
           <li><a href="/compare/">Wplace overlays compared</a></li>
           <li><a href="/safe/">Safety</a></li>
           <li><a href="/legal/privacy/">Privacy</a></li>
