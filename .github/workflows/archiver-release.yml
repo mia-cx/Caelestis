@@ -5,8 +5,9 @@ name: Archiver release
 # (.github/scripts/archiver-changesets.mjs).
 #
 # Each push to main keeps the archiver release pull request up to date with the pending archiver
-# Changesets. Merging it deploys archive.caelest.is, tags the archiver image with the version, and
-# publishes a GitHub release. Re-run a failed release run to retry it; each step is idempotent.
+# Changesets. Merging it deploys archive.caelest.is, tags the archiver image with the version,
+# publishes a GitHub release, and announces it in Discord. Re-run a failed release run to retry it;
+# each step but the announcement is idempotent, and a re-run announces again.
 on:
   push:
     branches:
@@ -193,6 +194,7 @@ jobs:
 
       # Never the repository's latest release: the userscript's install links point there.
       - name: Create the GitHub release
+        id: github-release
         env:
           TAG: ${{ steps.prepare.outputs.tag }}
           VERSION: ${{ steps.prepare.outputs.version }}
@@ -200,6 +202,7 @@ jobs:
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "$TAG already exists."
+            echo "created=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           gh release create "$TAG" \
@@ -207,3 +210,20 @@ jobs:
             --title "Wplace archiver v$VERSION" \
             --notes-file "$NOTES" \
             --latest=false
+          echo "created=true" >> "$GITHUB_OUTPUT"
+
+      # Announces a release this run created, or again when a failed announcement is re-run.
+      - name: Announce timelapse release in Discord
+        if: steps.github-release.outputs.created == 'true' || github.run_attempt > 1
+        env:
+          DISCORD_RELEASE_WEBHOOK_URL: ${{ secrets.DISCORD_RELEASE_WEBHOOK_URL }}
+          NOTES: ${{ steps.prepare.outputs.notesPath }}
+          TAG: ${{ steps.prepare.outputs.tag }}
+          VERSION: ${{ steps.prepare.outputs.version }}
+        run: >-
+          node .github/scripts/post-release.mjs
+          --app timelapse
+          --version "$VERSION"
+          --tag "$TAG"
+          --notes-file "$NOTES"
+          --repository "$GITHUB_REPOSITORY"

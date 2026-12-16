@@ -38,6 +38,11 @@ const RELEASES = {
       `https://github.com/${repository}/blob/${encodeURIComponent(tag)}/apps/frontend/CHANGELOG.md`,
     link: () => ({ label: 'Open dashboard', url: 'https://caelest.is/frontend/' }),
   },
+  timelapse: {
+    notes: (repository, tag) =>
+      `https://github.com/${repository}/releases/tag/${encodeURIComponent(tag)}`,
+    link: () => ({ label: 'Open timelapse', url: 'https://archive.caelest.is/' }),
+  },
 }
 
 const commitKind = (subject) => {
