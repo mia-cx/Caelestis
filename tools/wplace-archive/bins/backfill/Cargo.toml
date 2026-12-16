@@ -7,6 +7,7 @@ rust-version.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+blake3 = "1"
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde.workspace = true
 serde_json = "1"

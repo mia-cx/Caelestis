@@ -49,6 +49,11 @@ the whole week. The public timeline only advances once the week is complete.
   with the same weekly inputs. It skips completed regions and retries the interrupted
   one. While a week is pending, the local pages span two weeks. Only the backfill
   process may publish or prune them, once the upper levels and manifest have committed.
+  At startup the converter finishes pending writes, then removes abandoned
+  `*.encode-tmp` files under the work directory lock. Each conversion attempt reads
+  the weekly database once to compute its BLAKE3 hash. If the file changed, restore
+  the original before retrying. Finish any partial week created before hashes were
+  recorded with the binary that started it.
 
 ## Running it
 

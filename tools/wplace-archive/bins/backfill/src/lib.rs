@@ -59,6 +59,7 @@ struct State {
 struct Progress {
     first: u32,
     last: u32,
+    source_hash: String,
     region: u32,
     pages: usize,
     counts: Vec<u64>,
@@ -86,7 +87,7 @@ pub fn convert(
 ) -> anyhow::Result<()> {
     let weeks = weeks(archive)?;
     // Finish any interrupted install before deciding whether the local tree is publishable.
-    let mut batch = Batch::open(work)?;
+    let mut batch = Batch::open_and_reclaim(work)?;
     let mut state = read_json::<State>(&work.join(STATE))?.unwrap_or_default();
     if state.pending.is_none() && work.join(MANIFEST).exists() {
         // Finish what an earlier run installed but didn't upload.
@@ -206,12 +207,24 @@ fn encode_week<'a>(
 
     let mut pages = 0;
     let mut skip = 0;
+    // Hours alone don't distinguish a corrected copy of the same week. Stream the
+    // immutable input once per conversion attempt, never once per region.
+    let source_hash = blake3::Hasher::new()
+        .update_reader(fs::File::open(&week.path)?)?
+        .finalize()
+        .to_hex()
+        .to_string();
     if let Some(progress) = state.pending.take() {
         ensure!(
             (week.first(), week.last()) == (progress.first, progress.last),
             "expected to resume snapshot hours {}–{}, found {}",
             progress.first,
             progress.last,
+            week.path.display()
+        );
+        ensure!(
+            progress.source_hash == source_hash,
+            "{} changed since the checkpoint; restore the original week before resuming",
             week.path.display()
         );
         skip = tiles.partition_point(|tile| region(tile) <= progress.region);
@@ -243,6 +256,7 @@ fn encode_week<'a>(
         state.pending = Some(Progress {
             first: week.first(),
             last: week.last(),
+            source_hash: source_hash.clone(),
             region: region(&group[0]),
             pages,
             counts: counts.iter().map(|n| n.load(Ordering::Relaxed)).collect(),
