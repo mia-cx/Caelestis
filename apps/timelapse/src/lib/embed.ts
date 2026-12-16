@@ -14,7 +14,7 @@ export const EMBED_SIZE = { width: 640, height: 360 }
  * the map is the frame above it. */
 const STRIP = 44
 /** The narrowest embed whose strip fits its controls in their narrow layout: play, a usable
- * scrubber, the short time and the archive icon, in CSS pixels. */
+ * scrubber, the short time and the theme button, in CSS pixels. */
 const MIN_WIDTH = 240
 /** The map in a snippet's frame, above its strip: what an embed's zoom is chosen for. */
 export const EMBED_MAP = { width: EMBED_SIZE.width, height: EMBED_SIZE.height - STRIP }
