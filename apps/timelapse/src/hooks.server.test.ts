@@ -1,5 +1,5 @@
-import type { RequestEvent } from '@sveltejs/kit'
 import { env } from 'cloudflare:workers'
+import type { RequestEvent } from '@sveltejs/kit'
 import { afterEach, describe, expect, it } from 'vitest'
 import { handle } from './hooks.server.ts'
 
