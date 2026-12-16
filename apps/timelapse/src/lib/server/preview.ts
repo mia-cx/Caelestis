@@ -19,7 +19,7 @@ const APP = 'Wplace timelapse'
 const DESCRIPTION =
   'Replay the Wplace canvas up to a few minutes ago. Fly anywhere, scrub back through time, and share a link or a clip.'
 /** Bumped when cards change look, so the Worker's cache stops answering with old ones. */
-const CARD_VERSION = 2
+const CARD_VERSION = 3
 const SECOND_MS = 1_000
 const MINUTE_MS = 60_000
 /** Views at least this deep are named for their biggest place; from `COUNTRY_ZOOM`, for its
