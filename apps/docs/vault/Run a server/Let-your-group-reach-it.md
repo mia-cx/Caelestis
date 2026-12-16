@@ -7,7 +7,7 @@ Give your server one public HTTPS address, such as `https://caelestis.example.co
 
 The address points at the frontend. The frontend serves the dashboard and forwards everything under `/backend`, including live WebSocket connections, to the backend. Painters add the plain address, and Caelestis adds `/backend` itself.
 
-<!-- capture: Diagram. A painter's browser and a second device on the left, both using https://caelestis.example.com. Arrow to an HTTPS reverse proxy (label: forwards WebSocket upgrades, long-lived connections). Arrow to the frontend container on port 3000 (label: ORIGIN=https://caelestis.example.com), which serves the dashboard pages and forwards /backend requests and WebSockets to the backend container. Mark http://localhost:3000 separately as reachable only on the server machine. A small inset for Cloudflare: painters use the backend Worker's workers.dev address, visitors use the frontend Worker's address. -->
+![Painters' devices open https://caelestis.example.com. An HTTPS proxy that forwards WebSocket upgrades passes requests to the frontend on port 3000, with ORIGIN set to the public address; the frontend forwards /backend and WebSockets to the backend. http://localhost:3000 works only on the server machine. On Cloudflare, painters add the backend Worker's workers.dev address and visitors open the frontend Worker.](images/self-hosting/reach-diagram.svg)
 
 ## What you need
 
