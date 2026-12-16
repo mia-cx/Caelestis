@@ -1,8 +1,8 @@
 <!doctype html>
 <!--
   The 1200×630 share cards: a still of caelest.is's hero (apps/web/DESIGN.md), the pixel moon in a
-  starfield on the site's night paper. The archive's card lays that night over Kyoto (kyoto.png, a
-  real frame of the canvas). Render all three after a brand change:
+  starfield on the site's night paper. The archive's card drops the stars and lays a thin night over
+  a blurred Kyoto (kyoto.png, a real frame of the canvas). Render all three after a brand change:
 
     shoot() {
       chromium --headless --hide-scrollbars --allow-file-access-from-files --window-size=1200,630 \
@@ -62,12 +62,23 @@
         image-rendering: pixelated;
       }
       .star { position: absolute; width: var(--cell); height: var(--cell); }
-      /* Kyoto stays a faint texture under the night, darkest behind the copy. */
-      .archive {
-        background:
-          linear-gradient(90deg, color-mix(in oklab, var(--paper) 94%, transparent) 40%, color-mix(in oklab, var(--paper) 84%, transparent)),
-          url('kyoto.png') 0 0 / 1200px 630px;
+      /* Kyoto, blurred so the moon and copy stay sharp, under a night that is darkest behind the copy. */
+      .archive::before {
+        content: '';
+        position: absolute;
+        /* Bleed past the edges so the blur does not fade them to the paper. */
+        inset: calc(-3 * var(--blur));
+        background: url('kyoto.png') center / cover;
+        filter: blur(var(--blur));
       }
+      .archive::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(90deg, color-mix(in oklab, var(--paper) 66%, transparent) 40%, color-mix(in oklab, var(--paper) 30%, transparent));
+      }
+      .archive { --blur: 8px; }
+      .archive .copy, .archive .moon { z-index: 1; }
       .archive h1 { text-wrap: balance; }
     </style>
   </head>
@@ -99,8 +110,9 @@
         dot: ['O'],
       }
       const COLOURS = { G: '#F6AA09', O: '#FF7F27', W: '#FFFFFF', B: '#4093E4' }
-      // Top-left cells, placed around the moon (cells 39–54 by 8–23) and clear of the copy.
-      const STARS = [
+      // Top-left cells, placed around the moon (cells 39–54 by 8–23) and clear of the copy. Kyoto
+      // already fills the archive's sky, so its card has none.
+      const STARS = card === 'archive' ? [] : [
         ['sparkle', 28, 1], ['plus', 55, 3], ['twinkle', 54, 25], ['plus', 33, 25],
         ['dot', 44, 4], ['dot', 37, 6], ['dot', 58, 14], ['dot', 36, 20], ['dot', 48, 27],
         ['dot', 6, 3], ['dot', 18, 28], ['plus', 9, 26], ['dot', 57, 21], ['dot', 41, 29],

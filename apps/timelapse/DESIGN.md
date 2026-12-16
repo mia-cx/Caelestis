@@ -262,9 +262,10 @@ the address keeps the span; playing, seeking, changing the speed or moving the v
 back into a link to the moment. A link whose moment falls before the live archive's start
 opens with the historic daily snapshots shown.
 
-The archive homepage shares a 1200×630 PNG. Its background is the Wplace canvas in Kyoto
-on 28 August 2025 at 23:00 UTC. It shares the product site's starfield, pixel moon and
-left-aligned headline. Links to a place, moment or span keep the artwork unobstructed.
+The archive homepage shares a 1200×630 PNG of the Wplace canvas in Kyoto on 28 August
+2025 at 23:00 UTC. A soft blur lets the city's colours show through while keeping the
+pixel moon and left-aligned headline distinct. Links to a place, moment or span keep
+the artwork unobstructed.
 
 ## Embed
 

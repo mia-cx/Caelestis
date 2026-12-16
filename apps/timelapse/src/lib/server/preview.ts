@@ -21,7 +21,7 @@ const APP: Preview = {
     'Replay the Wplace canvas up to a few minutes ago. Fly anywhere, scrub back through time, and share a link or a clip.',
   image: '/social.png',
   imageAlt:
-    'Caelestis — Rewind your corner of Wplace. A pixel moon and stars over Kyoto. archive.caelest.is',
+    'Caelestis — Rewind your corner of Wplace. A pixel moon over a blurred Kyoto. archive.caelest.is',
 }
 /** Bumped when cards change look, so the Worker's cache stops answering with old ones. */
 const CARD_VERSION = 3
