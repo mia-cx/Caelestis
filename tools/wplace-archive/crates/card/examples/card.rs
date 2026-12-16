@@ -71,8 +71,17 @@ fn main() -> anyhow::Result<()> {
     let image = card.render()?;
     let render = clock.elapsed();
     std::fs::write(out, &image)?;
+    // What a viewer gets: the frames the file holds, and how long they loop.
+    let mut decoder = image_webp::WebPDecoder::new(std::io::Cursor::new(&image))?;
+    let (written, loop_ms) = if decoder.is_animated() {
+        let mut buffer = vec![0; decoder.output_buffer_size().unwrap_or_default()];
+        let durations: Vec<u32> = (0..decoder.num_frames()).map(|_| decoder.read_frame(&mut buffer)).collect::<Result<_, _>>()?;
+        (durations.len(), durations.iter().sum())
+    } else {
+        (1, 0)
+    };
     println!(
-        "t {}  frames {}  cpu {:.1} ms (drawing and encoding {:.1} ms)  fetching {:.0} ms in {requests} requests, {:.1} MB  webp {:.0} KB",
+        "t {}  frames {} ({written} in the file, looping {loop_ms} ms)  cpu {:.1} ms (drawing and encoding {:.1} ms)  fetching {:.0} ms in {requests} requests, {:.1} MB  webp {:.0} KB",
         card.t(),
         card.frames(),
         (cpu + render).as_secs_f64() * 1e3,

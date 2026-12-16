@@ -118,8 +118,8 @@ from the edges.
   buttons down the right edge, so it doesn't narrow the search field on a phone, and it
   stays put in the clean view, so a second press lands where the first did. The clean view
   lasts for the tab's session, not across visits.
-- **Top right, beneath the clean view: Export.** A 40 px button (an arrow into a tray) that
-  enters the selection mode ([Export](#export)). It acts on the map, as Layers does, so it
+- **Top right, beneath the clean view: Share or download.** A 40 px button (an arrow into a
+  tray) that enters the selection mode ([Export](#export)). It acts on the map, as Layers does, so it
   joins that column rather than taking a corner of its own, as a web map stacks its tools;
   the clean view hides it with the rest.
 - **Top right, last in the column: loading.** While pages load, the throbber
@@ -179,7 +179,7 @@ from the edges.
 - **The map menu** opens at the pointer on right-click, a one-finger long press (never a
   pinch or a two-finger drag), or Shift+F10 / the
   Menu key on the focused map (then at the map's centre): Open in Wplace, Copy link to this
-  place, Copy coordinates, Export this area…. A copy confirms in place ("Link copied")
+  place, Copy coordinates, Share or download this area…. A copy confirms in place ("Link copied")
   before the menu closes. Escape, Tab or a click elsewhere closes it and returns the focus
   to the map.
 
@@ -202,8 +202,9 @@ two-thirds of a second instead of every 110 ms: colours changing in place, nothi
 
 Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/export`).
 
-- **Selecting.** The Export button enters a selection mode with the middle half of the
-  view selected; "Export this area…" enters it with the tile under the pointer selected.
+- **Selecting.** The Share or download button enters a selection mode with the middle half
+  of the view selected; "Share or download this area…" enters it with the tile under the
+  pointer selected.
   The button again, the panel's close button, or Escape leaves it, cancelling an export
   under way. A drag on the map draws a new rectangle, snapped to canvas pixels; dragging
   inside it moves it and its eight handles resize it; its size in pixels sits above its top
@@ -211,17 +212,25 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
   keys move it a screen pixel's worth (Shift: ten) and Ctrl or ⌘ with them moves its right
   or bottom edge. Outside it the map dims towards `background`.
 - **The panel** is one surface beside the selection: to its right, else its left, else at
-  the window's right edge; on a phone a sheet along the bottom. Its groups are divided by
-  rules: what (Image or Animation, then PNG or WebP, APNG or GIF), when (the time, or From,
-  To, Timing as Length in seconds or Speed as times real time, and Frame rate), how large
-  (Resolution as `1:2ⁿ` with each level's size, Scale 1–8×), and what is burned in
-  (Timestamp, Street map, both off). The footer shows the output's size, its frame count,
-  and a rough file size, then "Export PNG" (the format named); while it runs, a progress
-  bar, "Frame n of m" and Cancel. Under it, Copy link and Copy iframe share the export
-  instead of downloading it: the selection framed whole, and the animation's range and pace
-  as a span ([Links](#links)), or an image's moment (the iframe loops the day up to it).
-  Each confirms in place ("Link copied"). Copying a link also asks for its preview image,
-  so it's rendered before a site fetches it.
+  the window's right edge; on a phone a sheet along the bottom. Taller than the map leaves
+  room for, it scrolls. It heads with Share or Download as a segmented control, Share
+  picked, beside its close button; both modes keep the same selection and time, so
+  switching loses nothing. Its groups are divided by rules.
+- **Share** asks only what a link needs: Moment or Replay, then the time, or From, To and
+  the pace (Timing as Length in seconds or Speed as times real time). Copy link (the main
+  action) and Copy iframe give the selection framed whole, and the replay's range and pace
+  as a span ([Links](#links)), or the moment (the iframe loops the day up to it). Each
+  confirms in place ("Link copied"). Copying a link also asks for its preview image, so
+  it's rendered before a site fetches it. Share shows no file settings and never plans a
+  file.
+- **Download** makes a file: Image or Animation, then PNG or WebP, APNG or GIF; the same
+  time and pace, and Frame rate; how large (Resolution as `1:2ⁿ` with each level's size,
+  Scale 1–8×); and what is burned in (Timestamp, Street map, both off). The footer shows
+  the output's size, its frame count, and a rough file size, then "Download PNG" (the
+  format named); while it runs, a progress bar, "Frame n of m" and Cancel, and Share is
+  unavailable until it ends.
+- **A pace** below 0.1 seconds or 1× real time, or one that isn't a number, isn't taken:
+  the field shows the last usable one again.
 - **Defaults** follow what the player shows: the playhead's moment, the timeline's visible
   window as the range, the level the player draws at that zoom; 10 seconds at 30 fps.
 - **Choices left open by #1292:** the frame rates are 10, 15, 24, 30 and 50 fps, each a
@@ -252,6 +261,12 @@ at `t`, at its speed; embeds and link previews play it. While the viewer leaves 
 the address keeps the span; playing, seeking, changing the speed or moving the view turns it
 back into a link to the moment. A link whose moment falls before the live archive's start
 opens with the historic daily snapshots shown.
+
+The archive homepage shares a 1200×630 PNG of the Wplace canvas in Kyoto on 28 August
+2025 at 23:00 UTC. A soft blur lets the city's colours show through while keeping the
+pixel moon and left-aligned headline distinct. Links to a place, moment or span keep
+the artwork unobstructed. The preview renders a 1920×1080 map at the link's zoom.
+Larger displays can show more of the canvas around the edges.
 
 ## Embed
 

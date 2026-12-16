@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { discordEmbedScript } from '@caelestis/social/discord'
   import type { socialMetadata } from '#lib/server/social.js'
 
   let { metadata }: { metadata: Awaited<ReturnType<typeof socialMetadata>> } = $props()
@@ -24,8 +25,5 @@
   <meta name="twitter:description" content={metadata.description} />
   <meta name="twitter:image" content={metadata.image} />
   <meta name="twitter:image:alt" content={metadata.imageAlt} />
-  {#if metadata.discordEmbed !== null}
-    <!-- discordComponentEmbed escapes `<`, so the payload cannot close this element. -->
-    {@html `<script id="discord:component-embed" type="application/vnd.discord.component-embed+json">${metadata.discordEmbed}</script>`}
-  {/if}
+  {@html discordEmbedScript(metadata.discordEmbed)}
 </svelte:head>

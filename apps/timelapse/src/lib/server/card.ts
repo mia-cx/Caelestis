@@ -79,14 +79,15 @@ export function renderCard(
   chain: [Timelapse] | [Timelapse, Timelapse],
   view: CardView,
 ): Promise<Uint8Array<ArrayBuffer>> {
-  return oneAtATime(() => draw(chain, view, AbortSignal.timeout(FETCH_TIMEOUT_MS)))
+  return oneAtATime(() => draw(chain, view))
 }
 
 async function draw(
   chain: [Timelapse] | [Timelapse, Timelapse],
   view: CardView,
-  signal: AbortSignal,
 ): Promise<Uint8Array<ArrayBuffer>> {
+  const failed = new AbortController()
+  const signal = AbortSignal.any([failed.signal, AbortSignal.timeout(FETCH_TIMEOUT_MS)])
   const card = new WebAssembly.Instance(wasm, {}).exports as unknown as Exports
   const output = () => new Uint8Array(card.memory.buffer, card.output_ptr(), card.output_len())
   const failure = () => new Error(new TextDecoder().decode(output()))
@@ -132,20 +133,25 @@ async function draw(
     if (numbers.length === 0) break
     const ranges = []
     for (let i = 0; i < numbers.length; i += 4) ranges.push(numbers.slice(i, i + 4))
-    const fetched = await Promise.all(
-      ranges.map(async ([source, pack, offset, length]) => ({
-        source,
-        pack,
-        offset,
-        bytes: await packRange(chain[source].base, pack, offset, length, signal),
-      })),
+    // Let each response go as soon as wasm has its bytes. A full HD view can
+    // otherwise keep tens of megabytes of duplicate segment data until rendering.
+    // Cancel siblings on the first failure and drain them before releasing the
+    // drawing slot. A response already in flight must never feed a failed card.
+    await Promise.allSettled(
+      ranges.map(async ([source, pack, offset, length]) => {
+        try {
+          const bytes = await packRange(chain[source].base, pack, offset, length, signal)
+          if (signal.aborted) return
+          const fed = withInputs([bytes], (data, length) =>
+            card.card_feed(handle, source, pack, offset, data, length),
+          )
+          if (fed !== OK) throw failure()
+        } catch (error) {
+          failed.abort(error)
+        }
+      }),
     )
-    for (const { source, pack, offset, bytes } of fetched) {
-      const fed = withInputs([bytes], (data, length) =>
-        card.card_feed(handle, source, pack, offset, data, length),
-      )
-      if (fed !== OK) throw failure()
-    }
+    signal.throwIfAborted()
   }
   if (withInputs([], () => card.card_render(handle)) !== OK) throw failure()
   return output().slice()

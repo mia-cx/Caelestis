@@ -21,19 +21,21 @@ const BLUE: [u8; 3] = [0, 0, 255];
 const PAGE_AT: [u16; 2] = [1100, 671];
 const SAMPLE: usize = 500 * PAGE as usize + 500;
 
-/// A timelapse of one page, published to the bucket's destination `name`: `fill`, but for
-/// the sample at (500, 500), `[before, after]` (palette indices) from its first capture at
-/// `times[0]` and from an event at `times[1]`; it ends at `times[2]`.
-fn publish(root: &Path, name: &str, times: [u64; 3], fill: u8, [before, after]: [u8; 2]) -> Vec<u8> {
+/// A page of `fill` (palette indices), but for the sample at (500, 500), `marked`.
+fn marked(fill: u8, marked: u8) -> Vec<u8> {
+    let mut samples = vec![fill; PAGE_SAMPLES];
+    samples[SAMPLE] = marked;
+    samples
+}
+
+/// A timelapse of one page, published to the bucket's destination `name`: the page `before`
+/// from its first capture at `times[0]`, and `after` from an event at `times[1]`; it ends at
+/// `times[2]`.
+fn publish(root: &Path, name: &str, times: [u64; 3], [before, after]: [&[u8]; 2]) -> Vec<u8> {
     let encoded = root.join(format!("encoded-{name}"));
     let page = PageId::new(0, PAGE_AT[0], PAGE_AT[1]);
-    let state = |marked: u8| {
-        let mut samples = vec![fill; PAGE_SAMPLES];
-        samples[SAMPLE] = marked;
-        samples
-    };
-    let mut writer = SegmentWriter::new(times[0], &state(before), &PALETTE).unwrap();
-    writer.push(times[1], &state(after)).unwrap();
+    let mut writer = SegmentWriter::new(times[0], before, &PALETTE).unwrap();
+    writer.push(times[1], after).unwrap();
     let path = encoded.join(segment_path(page, 0));
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, writer.encode().unwrap()).unwrap();
@@ -63,12 +65,12 @@ fn publish(root: &Path, name: &str, times: [u64; 3], fill: u8, [before, after]: 
 /// The live timelapse: red, but for the marked sample, green at its first capture (1,000 ms),
 /// blue from an event at 1,500 ms; it ends at 2,000 ms.
 fn live(root: &Path) -> Vec<u8> {
-    publish(root, "live", [1_000, 1_500, 2_000], 1, [2, 3])
+    publish(root, "live", [1_000, 1_500, 2_000], [&marked(1, 2), &marked(1, 3)])
 }
 
-/// The card's frames, read from the bucket's destinations `names` (the chain, oldest first) as
-/// the Worker reads its ranges: each as RGB with its duration in milliseconds (0 for a still).
-fn render(root: &Path, names: &[&str], manifests: &[&[u8]], place: Option<Place>, shown: Shown) -> Vec<(Vec<u8>, u32)> {
+/// The card's WebP file, read from the bucket's destinations `names` (the chain, oldest first)
+/// as the Worker reads its ranges.
+fn draw(root: &Path, names: &[&str], manifests: &[&[u8]], place: Option<Place>, shown: Shown) -> Vec<u8> {
     let mut card = Card::new(manifests, place, shown).unwrap();
     loop {
         let wants = card.wants();
@@ -81,7 +83,12 @@ fn render(root: &Path, names: &[&str], manifests: &[&[u8]], place: Option<Place>
             card.feed(want.source, at.pack, at.offset, &pack[at.offset as usize..(at.offset + at.len) as usize]).unwrap();
         }
     }
-    let file = card.render().unwrap();
+    card.render().unwrap()
+}
+
+/// The frames of `file`, a card's: each as RGB with its duration in milliseconds (0 for a
+/// still).
+fn decode(file: Vec<u8>) -> Vec<(Vec<u8>, u32)> {
     let mut decoder = WebPDecoder::new(std::io::Cursor::new(file)).unwrap();
     assert_eq!(decoder.dimensions(), (SIZE[0], SIZE[1]));
     let channels = decoder.output_buffer_size().unwrap() / (SIZE[0] * SIZE[1]) as usize;
@@ -122,7 +129,7 @@ fn a_card_shows_the_view_at_the_moment() {
     let root = tempfile::tempdir().unwrap();
     let manifest = live(root.path());
     for (t, marked) in [(1_200, GREEN), (1_500, BLUE), (0, GREEN)] {
-        let frames = render(root.path(), &["live"], &[&manifest], Some(marked_place()), Shown::At(Some(t)));
+        let frames = decode(draw(root.path(), &["live"], &[&manifest], Some(marked_place()), Shown::At(Some(t))));
         assert_eq!(frames.len(), 1, "a still");
         assert_eq!(pixel(&frames[0].0, MIDDLE), marked, "at {t} ms");
         assert_eq!(pixel(&frames[0].0, BESIDE), RED, "at {t} ms");
@@ -136,11 +143,11 @@ fn a_card_shows_the_view_at_the_moment() {
 fn before_the_live_timelapse_a_card_shows_the_older_history() {
     let root = tempfile::tempdir().unwrap();
     // Blue, the marked sample red from 100 ms and green from 300 ms; it ends at 500 ms.
-    let older = publish(root.path(), "older", [100, 300, 500], 3, [1, 2]);
+    let older = publish(root.path(), "older", [100, 300, 500], [&marked(3, 1), &marked(3, 2)]);
     let live = live(root.path());
     for (t, marked, beside) in [(200, RED, BLUE), (400, GREEN, BLUE), (700, GREEN, BLUE), (1_200, GREEN, RED)] {
         let shown = Shown::At(Some(t));
-        let frames = render(root.path(), &["older", "live"], &[&older, &live], Some(marked_place()), shown);
+        let frames = decode(draw(root.path(), &["older", "live"], &[&older, &live], Some(marked_place()), shown));
         assert_eq!(pixel(&frames[0].0, MIDDLE), marked, "at {t} ms");
         assert_eq!(pixel(&frames[0].0, BESIDE), beside, "at {t} ms");
     }
@@ -155,12 +162,43 @@ fn a_span_loops_its_moments() {
     let root = tempfile::tempdir().unwrap();
     let manifest = live(root.path());
     let shown = Shown::Span { start: 1_000, end: 2_000, speed: 1_000.0 };
-    let frames = render(root.path(), &["live"], &[&manifest], Some(marked_place()), shown);
+    let frames = decode(draw(root.path(), &["live"], &[&manifest], Some(marked_place()), shown));
     let colours: Vec<[u8; 3]> = frames.iter().map(|(rgb, _)| pixel(rgb, MIDDLE)).collect();
     assert_eq!(colours, [GREEN, BLUE], "the event at 1,500 ms is the only change");
     // 13 frames 83⅓ ms apart: green for the six before 1,500 ms, blue for the seven from it.
     let durations: Vec<u32> = frames.iter().map(|&(_, ms)| ms).collect();
     assert_eq!(durations, [500, 583]);
-    let end = render(root.path(), &["live"], &[&manifest], Some(marked_place()), Shown::At(Some(2_000)));
+    let end = decode(draw(root.path(), &["live"], &[&manifest], Some(marked_place()), Shown::At(Some(2_000))));
     assert!(frames.last().unwrap().0 == end[0].0, "the last frame is the end's still");
+}
+
+/// Criterion: a frame costs what changed in it, not the area its changes span. Two samples at
+/// opposite corners of a detailed view change at once; the animation's frame of them adds a
+/// small part of a still's bytes, and still shows the view exactly as at that moment.
+#[test]
+fn changes_far_apart_cost_what_changed() {
+    let root = tempfile::tempdir().unwrap();
+    // Every sample one of the three colours, at random, as busy art is.
+    let mut seed = 1u32;
+    let before: Vec<u8> = (0..PAGE_SAMPLES)
+        .map(|_| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 24) as u8 % 3 + 1
+        })
+        .collect();
+    // Near the card's top left and bottom right corners.
+    let corners = [466 * PAGE as usize + 430, 534 * PAGE as usize + 570];
+    let mut after = before.clone();
+    for at in corners {
+        after[at] = after[at] % 3 + 1;
+    }
+    let manifest = publish(root.path(), "live", [1_000, 1_500, 2_000], [&before, &after]);
+    let draw = |shown| draw(root.path(), &["live"], &[&manifest], Some(marked_place()), shown);
+    let file = draw(Shown::Span { start: 1_000, end: 2_000, speed: 1_000.0 });
+    let [start, end] = [1_000, 2_000].map(|t| draw(Shown::At(Some(t))));
+    assert!(file.len() < start.len() + start.len() / 20, "{} bytes, a still {}", file.len(), start.len());
+    let frames = decode(file);
+    assert_eq!(frames.len(), 2);
+    assert!(frames[0].0 == decode(start)[0].0, "the first frame is the start's still");
+    assert!(frames[1].0 == decode(end)[0].0, "the last frame is the end's still");
 }

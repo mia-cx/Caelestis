@@ -8,6 +8,12 @@ export const SITE_NAME = 'Caelestis'
 
 export const DOCS_PATH = '/docs/'
 export const DASHBOARD_PATH = '/frontend/'
+export const ARCHIVE_PATH = '/archive/'
+/** Keep the live demo on the same release channel as the site. */
+export const ARCHIVE_URL =
+  SITE_URL === 'https://staging.caelest.is'
+    ? 'https://staging.archive.caelest.is/'
+    : 'https://archive.caelest.is/'
 
 export const STORES = {
   chrome: 'https://chromewebstore.google.com/detail/caelestis/jmbohgmekgjlfdkoffmlmmcmbibhcdfb',

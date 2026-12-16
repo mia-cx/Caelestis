@@ -40,6 +40,7 @@
   let settled = $state(false)
   let timer: ReturnType<typeof setTimeout> | undefined
   let pending: AbortController | undefined
+  let input: HTMLInputElement
 
   /** Coordinates in the field, offered first as "Go to". */
   const spot = $derived(parseSpot(query))
@@ -61,11 +62,6 @@
     timer = setTimeout(run, DEBOUNCE_MS)
   }
 
-  function goTo(spot: Spot) {
-    open = false
-    onSpot(spot)
-  }
-
   async function run() {
     const controller = new AbortController()
     pending = controller
@@ -81,9 +77,16 @@
     }
   }
 
-  function pick(place: Place) {
-    query = place.name
+  /** Takes the viewer to the list's `row`. A click or tap ends the search: the field gives
+   * up the focus before its text changes, so the browser takes down its caret, selection and
+   * keyboard while the field still holds what was typed. From the keyboard the field keeps
+   * the focus, to search again. */
+  function accept(row: number, { pointer }: { pointer: boolean }) {
+    if (pointer) input.blur()
     open = false
+    if (spot && row === 0) return onSpot(spot)
+    const place = places[row - (spot ? 1 : 0)]
+    query = place.name
     onSelect(place)
   }
 
@@ -100,8 +103,7 @@
       active = (active + step + rows) % rows
     } else if (event.key === 'Enter') {
       event.preventDefault()
-      if (spot && active === 0) goTo(spot)
-      else pick(places[active - (spot ? 1 : 0)])
+      accept(active, { pointer: false })
     }
   }
 
@@ -129,7 +131,10 @@
     aria-controls={listId}
     aria-activedescendant={activeId()}
     autocomplete="off"
+    autocapitalize="off"
+    autocorrect="off"
     spellcheck="false"
+    bind:this={input}
     bind:value={query}
     oninput={onInput}
     onkeydown={onKeydown}
@@ -144,7 +149,11 @@
           (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>)
         </p>
       {/if}
-      <ul id={listId} role="listbox" aria-label="Places">
+      <!-- A press in the list keeps the focus in the field, so the list is still there for the
+           click that picks. mousedown is what moves the focus, for a mouse and for the mouse
+           events a tap ends with, in every browser; cancelling pointerdown doesn't stop it
+           everywhere. -->
+      <ul id={listId} role="listbox" aria-label="Places" onmousedown={(event) => event.preventDefault()}>
         {#if spot}
           <!-- svelte-ignore a11y_click_events_have_key_events -->
           <li
@@ -152,8 +161,7 @@
             role="option"
             aria-selected={active === 0}
             class:active={active === 0}
-            onpointerdown={(event) => event.preventDefault()}
-            onclick={() => goTo(spot)}
+            onclick={() => accept(0, { pointer: true })}
             onpointermove={() => (active = 0)}
           >
             <span class="name">Go to {spot.lat}, {spot.lng}</span>
@@ -168,8 +176,7 @@
             role="option"
             aria-selected={row === active}
             class:active={row === active}
-            onpointerdown={(event) => event.preventDefault()}
-            onclick={() => pick(place)}
+            onclick={() => accept(row, { pointer: true })}
             onpointermove={() => (active = row)}
           >
             <span class="name">

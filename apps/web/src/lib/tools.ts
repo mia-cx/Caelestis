@@ -3,6 +3,8 @@
  * `/tools/` lists them; the ones on this site are also in the sitemap.
  */
 
+import { ARCHIVE_URL } from './site.js'
+
 export interface Tool {
   readonly name: string
   /** What it does, in one line. */
@@ -16,7 +18,6 @@ export interface ToolGroup {
   readonly tools: readonly Tool[]
 }
 
-export const ARCHIVE_URL = 'https://archive.caelest.is/'
 export const DITHERETTE_URL = 'https://ditherette.mia.cx/'
 export const ASEPRITE_URL = 'https://www.aseprite.org/'
 

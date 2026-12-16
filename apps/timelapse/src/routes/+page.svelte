@@ -10,15 +10,24 @@
   } from '../lib/basemap.ts'
   import { canvasAt, type Rect, screenRect, spanning } from '../lib/export.ts'
   import ExportPanel from '../lib/ExportPanel.svelte'
-  import { type Bounds, framing, type Spot, spotAt, tileAt, TILE_PIXELS, wplaceLink } from '../lib/geo.ts'
+  import {
+    type Bounds,
+    framing,
+    type Place,
+    type Spot,
+    spotAt,
+    tileAt,
+    TILE_PIXELS,
+    wplaceLink,
+  } from '../lib/geo.ts'
   import LayersMenu from '../lib/LayersMenu.svelte'
   import Legend from '../lib/Legend.svelte'
   import MapMenu, { type MenuItem } from '../lib/MapMenu.svelte'
   import ModeSwitcher, { MODES } from '../lib/ModeSwitcher.svelte'
   import { formatPermalink, formatSpan, parsePermalink, type Span } from '../lib/permalink.ts'
   import PlaceSearch from '../lib/PlaceSearch.svelte'
-  import type { Place, PlaceKind } from '../lib/places/search.ts'
-  import { type Layers, loadPlayer, type Player, startError, type View } from '../lib/player.ts'
+  import type { PlaceKind } from '../lib/places/search.ts'
+  import { enableMapTabbing, type Layers, loadPlayer, type Player, startError, type View } from '../lib/player.ts'
   import Selection from '../lib/Selection.svelte'
   import { CDN, showsHistory, sources, warmUp } from '../lib/startup.ts'
   import '../lib/tokens.css'
@@ -92,6 +101,8 @@
   const mapSize = $derived({ width: innerWidth, height: innerHeight - bar })
   /** The art's opacity remembered from an earlier visit, until the player takes it. */
   let storedArt: number | undefined
+  /** Where the viewer searched for while the player was still loading. */
+  let destination: Place | undefined
 
   onMount(() => {
     themeChoice = storedTheme()
@@ -124,7 +135,7 @@
     // A link opens on its view and moment, paused, without a flight; otherwise the visitor's
     // country, or the whole map.
     opened = link.span && { span: link.span }
-    const place = link.place ?? (home && framing(home,mapSize.width, mapSize.height))
+    const place = destination ?? link.place ?? (home && framing(home, mapSize.width, mapSize.height))
     if (place) loaded.flyTo(place.lat, place.lng, place.zoom, false)
     if (t !== undefined) loaded.seek(t)
     if (speed !== undefined) loaded.setSpeed(speed)
@@ -132,6 +143,7 @@
     loaded.onView(onView)
     player = loaded
     await loaded.start(canvas, ...sources(archives), (message) => (error = message))
+    enableMapTabbing(canvas)
   }
 
   /** The visitor's country from the Worker's `/start`, or null when it can't tell. */
@@ -276,12 +288,14 @@
     return matchMedia('(prefers-reduced-motion: reduce)').matches
   }
 
-  function flyToPlace(place: Place) {
-    player?.flyTo(place.lat, place.lng, ZOOM[place.kind], !still())
-  }
-
-  function flyToSpot(spot: Spot) {
-    player?.flyTo(spot.lat, spot.lng, spot.zoom ?? SPOT_ZOOM, !still())
+  /** Takes the viewer to a place they searched for. Before the player is ready, the map opens
+   * there instead. */
+  function flyTo(to: Place) {
+    // A click or tap on a result ends the search and leaves the focus nowhere, so the map
+    // takes it; a pick from the keyboard leaves it in the field.
+    if (document.activeElement === document.body) canvas.focus()
+    if (player) player.flyTo(to.lat, to.lng, to.zoom, !still())
+    else destination = to
   }
 
   /** Whether `target` is the map: the canvas, or eframe's element in front of it, which takes
@@ -372,7 +386,7 @@
       { label: 'Open in Wplace', href: wplaceLink({ ...spot, zoom: Math.max(shown.zoom, WPLACE_MIN_ZOOM) }) },
       { label: 'Copy link to this place', run: () => navigator.clipboard.writeText(link), done: 'Link copied' },
       { label: 'Copy coordinates', run: () => navigator.clipboard.writeText(coordinates), done: 'Coordinates copied' },
-      { label: 'Export this area…', run: () => selectTile(spot) },
+      { label: 'Share or download this area…', run: () => selectTile(spot) },
     ]
   }
 
@@ -416,7 +430,11 @@
 <canvas bind:this={canvas}></canvas>
 <!-- Hidden rather than removed in the clean view, so a search typed keeps its place. -->
 <div class="hud" class:hidden={clean}>
-  <PlaceSearch index={`${CDN}/places/`} onSelect={flyToPlace} onSpot={flyToSpot} />
+  <PlaceSearch
+    index={`${CDN}/places/`}
+    onSelect={(place) => flyTo({ ...place, zoom: ZOOM[place.kind] })}
+    onSpot={(spot) => flyTo({ ...spot, zoom: spot.zoom ?? SPOT_ZOOM })}
+  />
 </div>
 
 {#if view && layers}
@@ -452,7 +470,13 @@
       />
     </div>
     <!-- Third in the tools' column, beneath the clean view's toggle. -->
-    <button class="export" aria-label="Export" title="Export an area (Esc to stop)" aria-pressed={!!selection} onclick={toggleSelecting}>
+    <button
+      class="export"
+      aria-label="Share or download"
+      title="Share or download an area (Esc to stop)"
+      aria-pressed={!!selection}
+      onclick={toggleSelecting}
+    >
       <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
         <path d="M10 3v9m-3.5-3.5L10 12l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
         <path d="M3.5 12.5v3a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
