@@ -15,7 +15,7 @@
 
 <Seo title="{title} · Caelestis" {description} {path} />
 
-<article class="mx-auto flex max-w-[48rem] flex-col gap-6 px-4 py-12 sm:px-8">
+<article class="container mx-auto px-4 sm:px-8 flex flex-col gap-6 py-12">
   <a href="/tools/" class="self-start text-muted">All tools</a>
   <h1 class="text-xl">{title}</h1>
   <p class="text-muted">{lede}</p>

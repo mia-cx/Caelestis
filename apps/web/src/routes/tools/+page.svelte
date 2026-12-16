@@ -12,7 +12,7 @@
   path="/tools/"
 />
 
-<article class="mx-auto flex max-w-[60rem] flex-col gap-12 px-4 py-12 sm:px-8">
+<article class="container mx-auto px-4 sm:px-8 flex flex-col gap-12 py-12">
   <div class="flex flex-col gap-6">
     <h1 class="text-xl">Tools</h1>
     <p class="max-w-[48rem] text-muted">None of these need the extension. All but Aseprite run in your browser, with no account.</p>

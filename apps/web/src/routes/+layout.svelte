@@ -11,14 +11,11 @@
 <!-- Header and footer keep the page gutter; main runs edge to edge so the story canvas can. -->
 <div class="relative flex min-h-dvh flex-col">
   <header
-    class="mx-auto flex min-h-18 w-full max-w-[90rem] flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3 sm:px-8 {overlay
+    class="container mx-auto px-4 sm:px-8 flex min-h-18 flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3 {overlay
       ? 'absolute inset-x-0 top-0 z-10'
       : ''}"
   >
-    <a href="/" class="flex items-center gap-3 text-lg no-underline sm:text-xl">
-      <img src="/logo.png" alt="" width="26" height="32" class="[image-rendering:pixelated]" />
-      Caelestis
-    </a>
+    <a href="/" class="text-lg no-underline sm:text-xl">Caelestis</a>
     <nav aria-label="Site" class="[&_a]:no-underline [&_a:hover]:underline">
       <ul class="flex flex-wrap gap-x-6 gap-y-2">
         <li><a href={ARCHIVE_PATH}>Archive</a></li>
@@ -35,7 +32,7 @@
   </main>
 
   <footer
-    class="mx-auto mt-24 flex w-full max-w-[90rem] flex-col gap-6 px-4 sm:px-8"
+    class="container mx-auto px-4 sm:px-8 mt-24 flex flex-col gap-6"
   >
     <div
       class="flex flex-col gap-6 border-t-[length:var(--ui-px)] border-rule py-8 text-muted sm:flex-row sm:items-start sm:justify-between"

@@ -53,7 +53,7 @@
 </svelte:head>
 
 <div class="archive-page">
-  <section class="container hero-band">
+  <section class="container mx-auto px-4 sm:px-8 hero-band">
     <div class="hero-head">
       <div class="hero-copy">
         <h1 class="text-hero lg:text-hero-lg">Rewind your corner of Wplace</h1>
@@ -85,7 +85,7 @@
     </div>
   </section>
 
-  <section class="container tasks-band" aria-label="What you can do in the archive">
+  <section class="container mx-auto px-4 sm:px-8 tasks-band" aria-label="What you can do in the archive">
     <div class="task-col">
       <h2 class="text-lg lg:text-xl">Find a painting that’s gone</h2>
       <p>
@@ -105,7 +105,7 @@
     </div>
   </section>
 
-  <section class="container close-band">
+  <section class="container mx-auto px-4 sm:px-8 close-band">
     <h2 class="text-lg lg:text-xl">Watch the map for free</h2>
     <p class="close-copy">
       You can replay and export without an account or extension. To follow
@@ -137,19 +137,6 @@
     .archive-page {
       gap: 4.5rem;
       padding-top: 2rem;
-    }
-  }
-
-  .container {
-    width: 100%;
-    max-width: 90rem;
-    margin-inline: auto;
-    padding-inline: 1rem;
-  }
-
-  @media (min-width: 40rem) {
-    .container {
-      padding-inline: 2rem;
     }
   }
 
