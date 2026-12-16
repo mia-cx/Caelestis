@@ -4,7 +4,7 @@
  * wasm does the export itself (`exportArea` in player.ts).
  */
 
-import { CANVAS_PIXELS, cssPerPixel, fromCanvas, type Place, toCanvas } from './geo.ts'
+import { CANVAS_PIXELS, cssPerPixel, fromCanvas, linkCentre, type Place, toCanvas } from './geo.ts'
 
 /** A rectangle of canvas pixels: columns `x[0]` to `x[1]` and rows `y[0]` to `y[1]`, ends
  * excluded. */
@@ -65,14 +65,16 @@ export function screenRect(place: Place, rect: Rect, size: MapSize) {
   }
 }
 
-/** The view of a map of `size` that `rect` fills, centred on it, as large as fits. */
-export function framingRect(rect: Rect, size: MapSize): Place {
-  const { lat, lng } = fromCanvas((rect.x[0] + rect.x[1]) / 2, (rect.y[0] + rect.y[1]) / 2)
+/** Fit the selection in the destination map. Measure to the farther edge from the centre
+ * the URL retains, then round zoom down so writing the link never clips the selection. */
+export function framingRect({ x, y }: Rect, size: MapSize): Place {
+  const centre = linkCentre(fromCanvas((x[0] + x[1]) / 2, (y[0] + y[1]) / 2))
+  const [cx, cy] = toCanvas(centre.lat, centre.lng)
   const scale = Math.min(
-    size.width / (rect.x[1] - rect.x[0]),
-    size.height / (rect.y[1] - rect.y[0]),
+    size.width / 2 / Math.max(cx - x[0], x[1] - cx),
+    size.height / 2 / Math.max(cy - y[0], y[1] - cy),
   )
-  return { lat, lng, zoom: Math.log2(scale / cssPerPixel(0)) }
+  return { ...centre, zoom: Math.floor(Math.log2(scale / cssPerPixel(0)) * 100) / 100 }
 }
 
 /** The canvas position (not rounded) under CSS pixel `sx`, `sy` of a map of `size` showing

@@ -8,11 +8,10 @@
 import { discordComponentEmbed, discordEmbedScript } from '@caelestis/social/discord'
 import { CANVAS_PIXELS, cssPerPixel, type Place, placeQuery, toCanvas } from '../geo.ts'
 import { formatTime, type Permalink, type Span, formatSpan as spanQuery } from '../permalink.ts'
+import { CARD_SIZE } from '../preview.ts'
 import { COUNTRIES, TOWNS } from './towns.ts'
 
-/** The card's size in pixels, as wpa-card draws it (`wpa_card::SIZE`). */
-export const CARD_SIZE = [1920, 1080] as const
-const SOCIAL_SIZE = [1200, 630] as const
+const SOCIAL_SIZE = { width: 1200, height: 630 } as const
 /** Keep place names centred on the shared spot even when neighbouring countries
  * appear at the edges of the full HD map. */
 const NAME_AREA = [1200, 630] as const
@@ -201,7 +200,7 @@ const attribute = (text: string) =>
 /** `preview`'s tags for the page at `url`, as HTML. */
 export function metaTags(preview: Preview, url: URL): string {
   const image = new URL(preview.image, url).href
-  const [width, height] = preview.image === APP.image ? SOCIAL_SIZE : CARD_SIZE
+  const { width, height } = preview.image === APP.image ? SOCIAL_SIZE : CARD_SIZE
   const tags: [string, string, string][] = [
     ['property', 'og:site_name', SITE],
     ['property', 'og:type', 'website'],

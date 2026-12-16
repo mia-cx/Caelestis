@@ -23,7 +23,7 @@
   import { dayBefore, EMBED_MAP, embedCode } from './embed.ts'
   import { placeQuery } from './geo.ts'
   import { formatSpan, formatTime, loopSpeed, type Span } from './permalink.ts'
-  import { warmPreview } from './preview.ts'
+  import { CARD_SIZE, warmPreview } from './preview.ts'
   import type { Credit, Player, View } from './player.ts'
 
   type Props = {
@@ -175,7 +175,7 @@
   })
   /** The link to the selection: its span, or the image's moment. */
   const linkQuery = $derived.by(() => {
-    const place = framingRect(rect, size)
+    const place = framingRect(rect, CARD_SIZE)
     return span ? formatSpan(place, span) : `${placeQuery(place)}&t=${formatTime('at' in time ? time.at : time.from)}`
   })
   /** The embed of the selection: its span, or the day up to the image's moment. */
