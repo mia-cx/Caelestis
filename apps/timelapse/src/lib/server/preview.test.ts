@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { parsePermalink } from '../permalink.ts'
-import { cardKey, type Link, metaTags, preview, resolve, viewName } from './preview.ts'
+import { cardKey, metaTags, preview, resolve, viewName } from './preview.ts'
 
 /** The archive's newest moment: 2026-12-16 08:07:31.407 UTC. */
 const END = Date.UTC(2026, 11, 16, 8, 7, 31, 407)
 const HOUR = 3_600_000
-const link = (query: string): Link => parsePermalink(new URLSearchParams(query))
+const link = (query: string) => parsePermalink(new URLSearchParams(query))
 
 describe('link previews', () => {
   it('name a view for its biggest place in view, its country further out, else its coordinates', () => {
@@ -60,7 +60,7 @@ describe('link previews', () => {
     })
     const shown = preview({ span: { start, end: start + 24 * HOUR, speed: 6 * HOUR } }, END)
     expect(shown.title).toBe('Wplace timelapse · 2026-12-15 08:00 – 12-16 08:00 UTC')
-    expect(shown.image).toBe('/card.webp?t=2026-12-15T08:00Z&end=2026-12-16T08:00Z&speed=21600s')
+    expect(shown.image).toBe('/card.webp?t=2026-12-15T08:00Z&span=1d')
   })
 
   it('cache one card for every link to the same view and moment', () => {

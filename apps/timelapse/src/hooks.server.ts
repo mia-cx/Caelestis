@@ -2,7 +2,7 @@ import { env } from 'cloudflare:workers'
 import type { Handle } from '@sveltejs/kit/hooks'
 import { parsePermalink } from './lib/permalink.ts'
 import { LIVE, timelapse } from './lib/server/archive.ts'
-import { type Link, linkView, metaTags, preview } from './lib/server/preview.ts'
+import { linkView, metaTags, preview } from './lib/server/preview.ts'
 import { CDN } from './lib/startup.ts'
 
 /** How long the page waits for the archive's manifest to pin a link's preview to its newest
@@ -18,7 +18,7 @@ const MANIFEST_WAIT_MS = 1_000
  */
 export const handle: Handle = async ({ event, resolve }) => {
   const app = event.route.id === '/'
-  const link: Link = parsePermalink(event.url.searchParams)
+  const link = parsePermalink(event.url.searchParams)
   // Only a link without its own moment needs the newest; fetched while the page renders.
   const end =
     app && !linkView(link)

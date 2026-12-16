@@ -23,6 +23,7 @@
   import { dayBefore, EMBED_MAP, embedCode } from './embed.ts'
   import { placeQuery } from './geo.ts'
   import { formatSpan, formatTime, loopSpeed, type Span } from './permalink.ts'
+  import { warmPreview } from './preview.ts'
   import type { Credit, Player, View } from './player.ts'
 
   type Props = {
@@ -160,8 +161,7 @@
       error = `Couldn't copy the ${what}: ${reason instanceof Error ? reason.message : reason}`
       return
     }
-    // Renders the link's preview now, so it's ready before a site asks for it.
-    if (what === 'link') fetch(`/card.webp?${linkQuery}`).catch(() => {})
+    if (what === 'link') warmPreview(linkQuery)
     copied = what
     clearTimeout(copiedTimer)
     copiedTimer = setTimeout(() => (copied = undefined), COPIED_MS)

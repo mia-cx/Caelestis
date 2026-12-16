@@ -2,15 +2,7 @@ import { waitUntil } from 'cloudflare:workers'
 import { parsePermalink } from '../../lib/permalink.ts'
 import { HISTORY, LIVE, type Timelapse, timelapse } from '../../lib/server/archive.ts'
 import { renderCard } from '../../lib/server/card.ts'
-import {
-  band,
-  cardKey,
-  cardPath,
-  earliest,
-  type Link,
-  linkView,
-  resolve,
-} from '../../lib/server/preview.ts'
+import { band, cardKey, cardPath, earliest, linkView, resolve } from '../../lib/server/preview.ts'
 import type { RequestHandler } from './$types'
 
 /** A drawn card never changes: its view and moments are fixed and published. */
@@ -29,7 +21,7 @@ const PINNED = 'public, max-age=60'
  * crawler asks (`warmPreview` in src/lib/preview.ts).
  */
 export const GET: RequestHandler = async ({ url }) => {
-  const link: Link = parsePermalink(url.searchParams)
+  const link = parsePermalink(url.searchParams)
   const cache = caches.default
   try {
     const asked = linkView(link)

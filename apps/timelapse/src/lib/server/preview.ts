@@ -5,8 +5,8 @@
  * time, an animation looping it.
  */
 
-import { CANVAS_PIXELS, cssPerPixel, type Place, toCanvas } from '../geo.ts'
-import type { Permalink } from '../permalink.ts'
+import { CANVAS_PIXELS, cssPerPixel, type Place, placeQuery, toCanvas } from '../geo.ts'
+import { formatTime, type Permalink, type Span, formatSpan as spanQuery } from '../permalink.ts'
 import { COUNTRIES, TOWNS } from './towns.ts'
 
 /** The card's size in pixels, as wpa-card draws it (`wpa_card::SIZE`). */
@@ -30,11 +30,6 @@ const NEARBY_METRES = 15_000
 /** Metres along a canvas pixel at the equator. */
 const EQUATOR_METRES_PER_PIXEL = 40_075_016.686 / CANVAS_PIXELS
 
-/** A span of time a link loops: Unix milliseconds, played at `speed` archive milliseconds a
- * second. */
-export type Span = { start: number; end: number; speed: number }
-/** A link as the card reads it: a permalink, and the span it loops, if any. */
-export type Link = Permalink & { span?: Span }
 /** What a card shows: a place (the whole canvas without one), at a moment or over a span. */
 export type CardView = { place?: Place } & ({ t: number } | { span: Span })
 
@@ -66,16 +61,9 @@ export function formatSpan(start: number, end: number): string {
   return `${from} – ${to.slice(shared)}`
 }
 
-/** `t` as links write it: `2026-12-10T14:30Z`, with seconds only when it has some. */
-function linkMoment(t: number): string {
-  const iso = new Date(t).toISOString()
-  const seconds = iso.slice(17, 19)
-  return `${iso.slice(0, 16)}${seconds === '00' ? '' : `:${seconds}`}Z`
-}
-
 /** The view a link shows on its card, taken as it stands, or `undefined` for one without a
  * moment (it shows the newest). */
-export function linkView(link: Link): CardView | undefined {
+export function linkView(link: Permalink): CardView | undefined {
   if (link.span) return { place: link.place, span: link.span }
   return link.t === undefined ? undefined : { place: link.place, t: link.t }
 }
@@ -86,7 +74,7 @@ export function linkView(link: Link): CardView | undefined {
  * newest ends there, to the second as links write it, so the card never changes once drawn.
  * `pinned` tells whether that changed the link's own view.
  */
-export function resolve(link: Link, endMs: number): { view: CardView; pinned: boolean } {
+export function resolve(link: Permalink, endMs: number): { view: CardView; pinned: boolean } {
   const newest = Math.floor(endMs / SECOND_MS) * SECOND_MS
   if (link.span) {
     const end = Math.min(link.span.end, newest)
@@ -100,27 +88,25 @@ export function resolve(link: Link, endMs: number): { view: CardView; pinned: bo
   return { view: { place: link.place, t }, pinned: t !== link.t }
 }
 
-/** The place's part of a query. */
-const placeQuery = (place: Place | undefined) =>
-  place ? `lat=${place.lat}&lng=${place.lng}&zoom=${place.zoom}&` : ''
-
-/** The card's path for `view`, in the app's link vocabulary: a span starts at `t`. */
+/** The card's path for `view`, its query written as the app writes links (permalink.ts), so a
+ * copied link's card and its page's `og:image` are the same card. */
 export function cardPath(view: CardView): string {
-  const when =
-    't' in view
-      ? `t=${linkMoment(view.t)}`
-      : `t=${linkMoment(view.span.start)}&end=${linkMoment(view.span.end)}&speed=${view.span.speed / 1000}s`
-  return `/card.webp?${placeQuery(view.place)}${when}`
+  if ('span' in view) return `/card.webp?${spanQuery(view.place, view.span)}`
+  const place = view.place ? `${placeQuery(view.place)}&` : ''
+  return `/card.webp?${place}t=${formatTime(view.t, SECOND_MS)}`
 }
 
-/** What the Worker caches `view`'s card under: its exact numbers, so every link to the same
- * view shares a card and no two views do. */
+/** What the Worker caches `view`'s card under: its numbers, so every link to the same view
+ * shares a card and no two views do. A pace is keyed to the archive millisecond a second, as
+ * one written in other words (`span` or `end`, `speed` or `duration`) may differ past that. */
 export function cardKey(view: CardView): string {
+  const { lat, lng, zoom } = view.place ?? {}
+  const place = view.place ? `lat=${lat}&lng=${lng}&zoom=${zoom}&` : ''
   const when =
     't' in view
       ? `t=${view.t}`
-      : `t=${view.span.start}&end=${view.span.end}&speed=${view.span.speed}`
-  return `/card.webp?v=${CARD_VERSION}&${placeQuery(view.place)}${when}`
+      : `t=${view.span.start}&end=${view.span.end}&speed=${Math.round(view.span.speed)}`
+  return `/card.webp?v=${CARD_VERSION}&${place}${when}`
 }
 
 /**
@@ -159,7 +145,7 @@ const when = (view: CardView) =>
  * manifest couldn't be read: then the image's link is the link's own, and the card route
  * pins it.
  */
-export function preview(link: Link, endMs: number | undefined): Preview {
+export function preview(link: Permalink, endMs: number | undefined): Preview {
   const view = endMs === undefined ? linkView(link) : resolve(link, endMs).view
   const name = link.place ? viewName(link.place) : undefined
   // The title names the link's own moment; a link to the newest opens on a later one later.
@@ -169,7 +155,7 @@ export function preview(link: Link, endMs: number | undefined): Preview {
   return {
     title,
     description: DESCRIPTION,
-    image: view ? cardPath(view) : `/card.webp?${placeQuery(link.place).slice(0, -1)}`,
+    image: view ? cardPath(view) : `/card.webp?${link.place ? placeQuery(link.place) : ''}`,
     imageAlt: view ? `${shown}${'t' in view ? ' at ' : ', '}${when(view)}` : shown,
   }
 }
