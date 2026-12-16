@@ -106,10 +106,11 @@
   let height = $state(0)
 
   const format = $derived(formats[kind])
+  // The playhead stops between milliseconds after a scrub, and the player only plans whole ones.
   const time = $derived<Time>(
     kind === 'still'
-      ? { at }
-      : { from, to, fps, timing: timing === 'seconds' ? { seconds } : { speed } },
+      ? { at: Math.round(at) }
+      : { from: Math.round(from), to: Math.round(to), fps, timing: timing === 'seconds' ? { seconds } : { speed } },
   )
   /** The archive this export shows moments of, to credit. */
   const archive = $derived.by(() => {
@@ -241,7 +242,38 @@
   })
 
   const number = (n: number) => n.toLocaleString('en')
+
+  const fields: Record<string, HTMLInputElement> = {}
+  /** Sets a time field to the moment at the playhead. Writes the field as well: one cleared by
+   * hand still holds its last time, which may be that same moment, so the state alone wouldn't
+   * fill it again. */
+  function setToPlayhead(id: string, set: (t: number) => void) {
+    set(view.t)
+    fields[id].value = toUtcInput(view.t)
+  }
 </script>
+
+{#snippet timeField(id: string, label: string, value: number, set: (t: number) => void)}
+  <label for={id}>{label}</label>
+  <span class="when">
+    <input
+      {id}
+      bind:this={fields[id]}
+      type="datetime-local"
+      value={toUtcInput(value)}
+      onchange={(event) => {
+        const t = fromUtcInput(event.currentTarget.value)
+        if (Number.isFinite(t)) set(t)
+      }}
+    />
+    <button
+      class="secondary now"
+      aria-label="Now for {label}"
+      title="Set to the time at the playhead"
+      onclick={() => setToPlayhead(id, set)}>Now</button
+    >
+  </span>
+{/snippet}
 
 <section
   class="panel"
@@ -285,37 +317,10 @@
 
   <fieldset class="group settings" disabled={!!progress}>
     {#if kind === 'still'}
-      <label for="export-at">Time (UTC)</label>
-      <input
-        id="export-at"
-        type="datetime-local"
-        value={toUtcInput(at)}
-        onchange={(event) => {
-          const t = fromUtcInput(event.currentTarget.value)
-          if (Number.isFinite(t)) at = t
-        }}
-      />
+      {@render timeField('export-at', 'Time (UTC)', at, (t) => (at = t))}
     {:else}
-      <label for="export-from">From (UTC)</label>
-      <input
-        id="export-from"
-        type="datetime-local"
-        value={toUtcInput(from)}
-        onchange={(event) => {
-          const t = fromUtcInput(event.currentTarget.value)
-          if (Number.isFinite(t)) from = t
-        }}
-      />
-      <label for="export-to">To (UTC)</label>
-      <input
-        id="export-to"
-        type="datetime-local"
-        value={toUtcInput(to)}
-        onchange={(event) => {
-          const t = fromUtcInput(event.currentTarget.value)
-          if (Number.isFinite(t)) to = t
-        }}
-      />
+      {@render timeField('export-from', 'From (UTC)', from, (t) => (from = t))}
+      {@render timeField('export-to', 'To (UTC)', to, (t) => (to = t))}
       <span class="label" id="export-timing">Timing</span>
       <div class="segments" role="radiogroup" aria-labelledby="export-timing">
         <label><input type="radio" name="export-timing" bind:group={timing} value="seconds" />Length</label>
@@ -493,6 +498,23 @@
   input[type='number'] {
     width: 72px;
   }
+  /* A time field takes the panel's width under its label, so its whole date and time shows
+   * beside its Now button. */
+  .settings > label:has(+ .when),
+  .when {
+    grid-column: 1 / -1;
+  }
+  /* Nearer its own field than the one above. */
+  .settings > label:has(+ .when) {
+    margin-bottom: -4px;
+  }
+  .when {
+    display: flex;
+    gap: 6px;
+  }
+  .when input {
+    flex: 1;
+  }
   .amount {
     display: flex;
     align-items: center;
@@ -635,6 +657,12 @@
   }
   button.secondary:hover {
     background: var(--hover);
+  }
+  /* As tall as the field beside it. */
+  button.now {
+    height: 30px;
+    padding: 0 10px;
+    font-size: 13px;
   }
   button:focus-visible,
   input:focus-visible,

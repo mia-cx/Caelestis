@@ -229,6 +229,10 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
   the output's size, its frame count, and a rough file size, then "Download PNG" (the
   format named); while it runs, a progress bar, "Frame n of m" and Cancel, and Share is
   unavailable until it ends.
+- **Times** are in UTC. Each field sits under its label with a Now button beside it.
+  Now copies the moment at the playhead into that field alone. Scrubbing leaves the
+  chosen times in place. Links play a reversed range forward. Download requires the
+  end to come after the start.
 - **A pace** below 0.1 seconds or 1× real time, or one that isn't a number, isn't taken:
   the field shows the last usable one again.
 - **Defaults** follow what the player shows: the playhead's moment, the timeline's visible
