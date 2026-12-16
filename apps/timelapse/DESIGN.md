@@ -230,7 +230,8 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
   format named); while it runs, a progress bar, "Frame n of m" and Cancel, and Share is
   unavailable until it ends.
 - **Times** are in UTC. Each field sits under its label with a Now button beside it.
-  Now copies the moment at the playhead into that field alone. Scrubbing leaves the
+  Now copies the second shown at the playhead into that field alone. Links, embeds and
+  downloads keep that second at both ends of a replay. Scrubbing leaves the
   chosen times in place. Links play a reversed range forward. Download requires the
   end to come after the start.
 - **A pace** below 0.1 seconds or 1× real time, or one that isn't a number, isn't taken:
@@ -246,7 +247,8 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
   `wplace-48.8566N-2.3522E-2026-12-10T1430Z.png`.
 - **The stamp** uses a white 14 px pixel font on `background` at 75%, flush with the
   bottom left. Snapshot and street map credits sit in a narrow banner below the stamp,
-  in `muted` on `surface-glass`. They wrap to fit the export width.
+  in `muted` on `surface-glass`. They wrap to fit the export width. In tight spaces
+  the stamp drops padding first, then uses the 7 px font at its native size.
 
 ## Links
 
