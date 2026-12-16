@@ -37,7 +37,7 @@ Every server records which Wplace accounts connect from which browser and networ
    - **Same machine info** only means the same browser version, platform and language, which many people share.
 4. To see every browser and network one account used, search **Accounts** by name or Wplace ID.
 
-<!-- capture: The dashboard's Linked accounts page on a demonstration server, with one group under Shared by several accounts marked Same browser and the Accounts search below. Demonstration names and IDs only. -->
+![The Linked accounts page: Wren and Juniper under Same browser, four accounts under Same machine info, and the Accounts list with its Name or ID search.](images/dashboard/linked-accounts.png)
 
 Treat a match as a lead, not proof. Each browser reports its own Wplace ID, so confirm before you ban.
 
