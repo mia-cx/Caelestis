@@ -71,11 +71,13 @@ describe('permalinks', () => {
 
   const START = Date.UTC(2026, 11, 10, 12)
   const DAY = 24 * HOUR_PER_SECOND
+  /** The default pace: six hours a second. */
+  const SIX_HOURS = 6 * HOUR_PER_SECOND
 
   it.each([
-    ['start and end', 'start=2026-12-10T12:00Z&end=2026-12-11T12:00Z', DAY / 15],
-    ['start and a span', 'start=2026-12-10T12:00Z&span=24h', DAY / 15],
-    ['an end and a span', 'end=2026-12-11T12:00Z&span=1d', DAY / 15],
+    ['start and end', 'start=2026-12-10T12:00Z&end=2026-12-11T12:00Z', SIX_HOURS],
+    ['start and a span', 'start=2026-12-10T12:00Z&span=24h', SIX_HOURS],
+    ['an end and a span', 'end=2026-12-11T12:00Z&span=1d', SIX_HOURS],
     ['a duration, which sets the pace', 'start=2026-12-10T12:00Z&span=1d&duration=6s', DAY / 6],
     [
       'a speed, which wins over a duration',
@@ -94,26 +96,42 @@ describe('permalinks', () => {
     expect(parsePermalink(query(text)).span).toBeUndefined()
   })
 
-  it('play a span in about 15 seconds, within the speeds the player plays', () => {
-    expect(loopSpeed(DAY)).toBe(DAY / 15)
-    expect(loopSpeed(10_000)).toBe(1_000)
-    expect(loopSpeed(1_000 * 365 * DAY)).toBe(365 * DAY)
+  it.each([
+    ['a day plays at six hours a second, in 4 s', DAY, SIX_HOURS],
+    ['7.5 days, 30 s at six hours a second, still does', 7.5 * DAY, SIX_HOURS],
+    ['30 days speeds up to fit in 30 s: a day a second', 30 * DAY, DAY],
+    ['a thousand years stops at a year a second, the fastest', 1_000 * 365 * DAY, 365 * DAY],
+  ])(
+    'play a span without a pace at six hours a second, in 30 s at most: %s',
+    (_, length, speed) => {
+      expect(loopSpeed(length)).toBe(speed)
+    },
+  )
+
+  it('play a span in its duration, within the speeds the player plays', () => {
+    expect(loopSpeed(DAY, 6_000)).toBe(DAY / 6)
+    expect(loopSpeed(10_000, 60_000)).toBe(1_000)
   })
 
   it.each([
     [
       'a day at the default pace',
-      { start: START, end: START + DAY, speed: DAY / 15 },
+      { start: START, end: START + DAY, speed: SIX_HOURS },
       'start=2026-12-10T12:00Z&span=1d',
     ],
     [
+      '30 days at the pace that fits it in 30 s',
+      { start: START, end: START + 30 * DAY, speed: DAY },
+      'start=2026-12-10T12:00Z&span=30d',
+    ],
+    [
       '90 minutes',
-      { start: START, end: START + 90 * 60_000, speed: 6 * 60_000 },
+      { start: START, end: START + 90 * 60_000, speed: SIX_HOURS },
       'start=2026-12-10T12:00Z&span=90m',
     ],
     [
       'a length only minutes name',
-      { start: START, end: START + DAY + 60_000, speed: (DAY + 60_000) / 15 },
+      { start: START, end: START + DAY + 60_000, speed: SIX_HOURS },
       'start=2026-12-10T12:00Z&span=1441m',
     ],
     [

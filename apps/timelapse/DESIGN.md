@@ -243,7 +243,9 @@ A link opens paused, on its view and moment, without a flight.
 
 A link may name a span instead of a moment: any two of `start`, `end` (times, as `t`) and
 `span` (a length: `24h`, `3d`, `90m`), and its pace as `speed` or as `duration`, how long the
-span plays (`15s`); with neither, about 15 seconds. Links are written in the shortest form:
+span plays (`15s`); with neither, six hours a second, sped up to fit in 30 seconds when the
+span is longer than that takes (a day plays in 4 s, a month in 30). Links are written in the
+shortest form:
 `start` and `span`, and the pace only when it isn't the default. The app opens a span at its
 start, at its speed; embeds and link previews play it.
 

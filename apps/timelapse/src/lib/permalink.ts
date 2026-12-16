@@ -10,7 +10,7 @@
  * A link may name a span of time to play instead of a moment, as embeds, exports' links and
  * link previews do: any two of `start` and `end` (times, as `t`) and `span` (a length such as
  * `24h`, `3d` or `90m`), and the pace as `speed` or as `duration`, how long the span plays
- * (`15s`); with neither it plays in about `LOOP_SECONDS`.
+ * (`15s`); with neither it plays at `SPAN_SPEED`, or faster to fit in `MAX_SPAN_PLAY`.
  *
  * Playing, the layers and any selection stay out: a link always opens paused.
  */
@@ -28,8 +28,10 @@ const SLOWEST = UNITS.s
 const FASTEST = 365 * UNITS.d
 /** The player's speed when a link names none. */
 const DEFAULT_SPEED = UNITS.h
-/** Seconds of viewing a span plays in when its link names no speed or duration. */
-export const LOOP_SECONDS = 15
+/** A span's speed when its link names no speed or duration: six hours a second... */
+const SPAN_SPEED = 6 * UNITS.h
+/** ...unless that takes longer than this many milliseconds of viewing; then it plays in this. */
+const MAX_SPAN_PLAY = 30_000
 const LENGTH = /^(\d+(?:\.\d+)?)([dhms])$/
 /** The zoom a link with a place but no zoom opens at, as on Wplace. */
 const DEFAULT_ZOOM = 14.5
@@ -94,9 +96,14 @@ export function parsePermalink(query: URLSearchParams): Permalink {
 }
 
 /** The speed that plays `length` milliseconds of archive in `duration` milliseconds of
- * viewing (about `LOOP_SECONDS` without one), within the speeds the player plays. */
-export function loopSpeed(length: number, duration = LOOP_SECONDS * 1000): number {
-  return Math.min(FASTEST, Math.max(SLOWEST, length / (duration / 1000)))
+ * viewing, within the speeds the player plays. Without a duration, `SPAN_SPEED`, or faster
+ * to play it in `MAX_SPAN_PLAY`. */
+export function loopSpeed(length: number, duration?: number): number {
+  const speed =
+    duration === undefined
+      ? Math.max(SPAN_SPEED, length / (MAX_SPAN_PLAY / 1000))
+      : length / (duration / 1000)
+  return Math.min(FASTEST, Math.max(SLOWEST, speed))
 }
 
 /** The moment `text` names as links write it (`2026-12-10T14:30Z`), in Unix milliseconds. */
