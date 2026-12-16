@@ -906,6 +906,16 @@ test('announcements preserve release identity and bound content without triggeri
   assert.deepEqual(payload.allowed_mentions, { parse: [] })
   assert.match(payload.embeds[0].description, /Preserve template placement/)
   assert.match(payload.embeds[0].url, /owner\/project\/releases\/tag\/userscript-v1.2.3$/)
+  const [timelapse] = releaseAnnouncementPayloads({
+    app: 'timelapse',
+    version: '0.1.0',
+    tag: 'timelapse-v0.1.0',
+    notes,
+    repository: 'owner/project',
+  })
+  assert.equal(timelapse.embeds[0].title, 'Caelestis timelapse v0.1.0')
+  assert.match(timelapse.embeds[0].url, /owner\/project\/releases\/tag\/timelapse-v0.1.0$/)
+  assert.equal(timelapse.components[0].components[0].url, 'https://archive.caelest.is/')
   const huge = `### Patch Changes\n\n${Array.from({ length: 50 }, (_, i) => `- ${i}: ${'A'.repeat(250)}.`).join('\n')}`
   const [bounded] = releaseAnnouncementPayloads({
     app: 'frontend',
