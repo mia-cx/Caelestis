@@ -13,7 +13,7 @@ Keep griefers off your server: ban a painter, and check whether one person paint
 
 You can also right-click a painter's [viewport](Glossary#viewport) on the map. The menu lists every painter whose viewport or draft is under the pointer. Point at one for **Fly to** and **Ban from server**. Right-dragging still rotates the map.
 
-<!-- capture: The right-click painter menu on the map over a demonstration painter's viewport, showing their name with Fly to and Ban from server. Then the Painters drawer's Banned list with one painter and Unban. Demonstration server and names only. -->
+![The right-click menu over a painter's viewport, listing Juniper and Kestrel, with Juniper's Fly to and Ban from server.](images/collaboration/painter-menu.png) ![The Painters drawer with Kestrel under Banned and Unban beside the name.](images/collaboration/banned-list.png)
 
 A ban blocks the painter's Wplace account and the browser it connected from, so their other accounts in that browser are blocked too. Their connections to your server end at once. While banned, they see no one's viewport or draft, and they stop getting your server's template updates. The ban covers every season on that server.
 
