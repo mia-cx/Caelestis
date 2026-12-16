@@ -1,4 +1,4 @@
-//! **wpa-card**: a link's preview image. A [`Card`] draws exactly what the player shows for a
+//! **wpa-card**: a link's preview image. A [`Card`] draws the player's view for a
 //! [`Place`] in a [`SIZE`] window (the player's camera, levels and shader, on the CPU; see
 //! [`draw`]), at a moment as a lossless WebP still, or over a span of time as a looping
 //! lossless WebP animation. The art fills the card; the link's tags say the rest.
@@ -39,8 +39,10 @@ use wpa_view::frame::Frame;
 
 use draw::{Art, Blocks, Look};
 
-/// A card's size in pixels: what link previews show large (Open Graph, X's large summary card).
-pub const SIZE: [u32; 2] = [1200, 630];
+/// Draw the shared zoom in a full HD player viewport.
+pub const SIZE: [u32; 2] = [1920, 1080];
+/// Leave the rest of the Worker's 128 MiB for compressed segments, events, WebP and JS.
+const PAGE_BUDGET: usize = 40 << 20;
 /// An animation's frames per second of playback, at most.
 pub const FPS: f64 = 12.0;
 /// The most frames an animation steps through: 30 seconds at [`FPS`], the longest playback a
@@ -131,7 +133,16 @@ impl Card {
                 Camera::fit([edge(tiles.x[0]), edge(tiles.y[0])], [edge(tiles.x[1] + 1), edge(tiles.y[1] + 1)], size)
             }
         };
-        let frame = Frame::new(&camera, size);
+        let mut frame = Frame::new(&camera, size);
+        // A wide view can hold over 100 MiB of decoded pages alone. Keep the camera
+        // and viewport fixed, but sample one level if blending both would exceed budget.
+        if let [fine, coarse] = &frame.grids[..] {
+            let bytes = |grid: &wpa_view::frame::Grid| grid.cells() * PAGE_SAMPLES * sample_bytes(grid.level);
+            if bytes(fine) + bytes(coarse) > PAGE_BUDGET {
+                let keep_fine = frame.lod.fract() <= 0.5 && bytes(fine) <= PAGE_BUDGET;
+                frame.grids.remove(usize::from(keep_fine));
+            }
+        }
         let [first, last] = chain::bounds(&chain);
         let clamp = |t: u64| t.clamp(first, last);
         let (times, frame_ms) = match shown {
@@ -256,39 +267,31 @@ impl Card {
         self.paint(&looks, &playing, None, &mut art);
         let frames = self.times.len();
         if frames == 1 {
+            drop(playing);
             return webp::still(&art, SIZE);
         }
         let mut animation = webp::Animation::new(SIZE);
-        // The frame on screen (`previous`), not yet written: when it ends, in milliseconds
-        // from the start. Ends are rounded only when written, so durations never drift.
-        let mut pending = self.frame_ms;
-        let mut previous = art.clone();
-        let (mut written_ms, mut written) = (0, 0usize);
+        animation.push(&art, 0)?;
+        let mut changed = false;
         for k in 1..frames {
             let runs = self.advance(&mut playing, self.times[k])?;
-            let until = (k + 1) as f64 * self.frame_ms;
-            if !self.paint(&looks, &playing, runs.as_deref(), &mut art) || art == previous {
-                pending = until;
+            if !self.paint(&looks, &playing, runs.as_deref(), &mut art) || art == animation.canvas {
                 continue;
             }
-            let end = pending.round() as u32;
-            animation.push(&previous, end - written_ms)?;
-            (written_ms, written) = (end, written + 1);
+            changed = true;
+            // Round absolute times so the loop never accumulates rounding drift.
+            animation.push(&art, (k as f64 * self.frame_ms).round() as u32)?;
             if animation.len() > MAX_BYTES {
+                drop(animation);
                 return self.end_still(&looks, &mut playing, &mut art);
             }
-            pending = until;
-            previous.clone_from(&art);
         }
-        // A span where nothing in view changed is a still.
-        if written == 0 {
-            return webp::still(&previous, SIZE);
+        if !changed {
+            drop(animation);
+            drop(playing);
+            return webp::still(&art, SIZE);
         }
-        animation.push(&previous, (frames as f64 * self.frame_ms).round() as u32 - written_ms)?;
-        if animation.len() > MAX_BYTES {
-            return self.end_still(&looks, &mut playing, &mut art);
-        }
-        Ok(animation.finish())
+        Ok(animation.finish((frames as f64 * self.frame_ms).round() as u32))
     }
 
     /// Move every page to `t`, in the timelapse the chain plays then: a segment's decoder seeks

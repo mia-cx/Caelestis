@@ -11,7 +11,11 @@ import { formatTime, type Permalink, type Span, formatSpan as spanQuery } from '
 import { COUNTRIES, TOWNS } from './towns.ts'
 
 /** The card's size in pixels, as wpa-card draws it (`wpa_card::SIZE`). */
-export const CARD_SIZE = [1200, 630] as const
+export const CARD_SIZE = [1920, 1080] as const
+const SOCIAL_SIZE = [1200, 630] as const
+/** Keep place names centred on the shared spot even when neighbouring countries
+ * appear at the edges of the full HD map. */
+const NAME_AREA = [1200, 630] as const
 /** Whose site it is, above every preview's title. */
 const SITE = 'Caelestis'
 /** The app's title and description (app.html) with the static Kyoto share card. */
@@ -24,7 +28,7 @@ const APP: Preview = {
     'Caelestis — Rewind your corner of Wplace. A pixel moon over a blurred Kyoto. archive.caelest.is',
 }
 /** Bumped when cards change look, so the Worker's cache stops answering with old ones. */
-const CARD_VERSION = 3
+const CARD_VERSION = 4
 const SECOND_MS = 1_000
 const MINUTE_MS = 60_000
 /** Views at least this deep are named for their biggest place; from `COUNTRY_ZOOM`, for its
@@ -134,7 +138,7 @@ export function viewName(place: Place): string {
     const [x, y] = toCanvas(place.lat, place.lng)
     const nearby =
       NEARBY_METRES / (EQUATOR_METRES_PER_PIXEL * Math.cos((place.lat * Math.PI) / 180))
-    const half = CARD_SIZE.map((side) => Math.max(side / 2 / cssPerPixel(place.zoom), nearby))
+    const half = NAME_AREA.map((side) => Math.max(side / 2 / cssPerPixel(place.zoom), nearby))
     const inView = TOWNS.find(([, , lat, lng]) => {
       const [tx, ty] = toCanvas(lat, lng)
       // Across the antimeridian, the nearer copy of the world.
@@ -186,6 +190,7 @@ const attribute = (text: string) =>
 /** `preview`'s tags for the page at `url`, as HTML. */
 export function metaTags(preview: Preview, url: URL): string {
   const image = new URL(preview.image, url).href
+  const [width, height] = preview.image === APP.image ? SOCIAL_SIZE : CARD_SIZE
   const tags: [string, string, string][] = [
     ['property', 'og:site_name', SITE],
     ['property', 'og:type', 'website'],
@@ -194,8 +199,8 @@ export function metaTags(preview: Preview, url: URL): string {
     ['property', 'og:description', preview.description],
     ['property', 'og:image', image],
     ['property', 'og:image:type', preview.image.endsWith('.png') ? 'image/png' : 'image/webp'],
-    ['property', 'og:image:width', String(CARD_SIZE[0])],
-    ['property', 'og:image:height', String(CARD_SIZE[1])],
+    ['property', 'og:image:width', String(width)],
+    ['property', 'og:image:height', String(height)],
     ['property', 'og:image:alt', preview.imageAlt],
     ['name', 'twitter:card', 'summary_large_image'],
     ['name', 'twitter:title', preview.title],

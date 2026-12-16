@@ -18,8 +18,8 @@ const PINNED = 'public, max-age=60'
  * that can't be drawn is the fixed fallback card, the Caelestis moon, and the reason is logged.
  * The fallback is brand/logo/caelestis-16.png at 16× on the card's background:
  *
- *   ffmpeg -f lavfi -i color=0x141518:s=1200x630 -i brand/logo/caelestis-16.png \
- *     -filter_complex '[1]scale=256:256:flags=neighbor[m];[0][m]overlay=472:187' \
+ *   ffmpeg -f lavfi -i color=0x141518:s=1920x1080 -i brand/logo/caelestis-16.png \
+ *     -filter_complex '[1]scale=256:256:flags=neighbor[m];[0][m]overlay=(W-w)/2:(H-h)/2' \
  *     -frames:v 1 -c:v libwebp -lossless 1 apps/timelapse/static/card-fallback.webp
  *
  * `HEAD` draws and caches the card without sending it, to warm a link's preview before a

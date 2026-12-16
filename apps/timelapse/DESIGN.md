@@ -265,7 +265,8 @@ opens with the historic daily snapshots shown.
 The archive homepage shares a 1200×630 PNG of the Wplace canvas in Kyoto on 28 August
 2025 at 23:00 UTC. A soft blur lets the city's colours show through while keeping the
 pixel moon and left-aligned headline distinct. Links to a place, moment or span keep
-the artwork unobstructed.
+the artwork unobstructed. The preview renders a 1920×1080 map at the link's zoom.
+Larger displays can show more of the canvas around the edges.
 
 ## Embed
 
