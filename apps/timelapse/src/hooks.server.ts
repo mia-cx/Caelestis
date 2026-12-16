@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:workers'
 import type { Handle } from '@sveltejs/kit/hooks'
+import { building } from '$app/environment'
 import { parsePermalink } from './lib/permalink.ts'
 import { LIVE, timelapse } from './lib/server/archive.ts'
 import { linkView, metaTags, preview } from './lib/server/preview.ts'
@@ -17,11 +18,11 @@ const MANIFEST_WAIT_MS = 1_000
  * `X-Robots-Tag`; static files get theirs from `_headers`.
  */
 export const handle: Handle = async ({ event, resolve }) => {
-  const app = event.route.id === '/'
-  const link = parsePermalink(event.url.searchParams)
+  // Only the app page has a link to preview; prerendered pages (/embed) have no query to read.
+  const link = event.route.id === '/' ? parsePermalink(event.url.searchParams) : undefined
   // Only a link without its own moment needs the newest; fetched while the page renders.
   const end =
-    app && !linkView(link)
+    link && !linkView(link)
       ? Promise.race([
           timelapse(LIVE).then((live) => live.end),
           new Promise<undefined>((done) => setTimeout(done, MANIFEST_WAIT_MS)),
@@ -29,14 +30,15 @@ export const handle: Handle = async ({ event, resolve }) => {
       : Promise.resolve(undefined)
   const response = await resolve(event, {
     transformPageChunk: async ({ html }) => {
-      const meta = app ? metaTags(preview(link, await end), event.url) : ''
+      const meta = link ? metaTags(preview(link, await end), event.url) : ''
       return html
         .replaceAll('%player%', __PLAYER__)
         .replaceAll('%cdn%', CDN)
         .replace('%meta%', meta)
     },
   })
-  if (!env.ROBOTS) return response
+  // A prerendered page has no Worker env; it's a static file, which `_headers` covers.
+  if (building || !env.ROBOTS) return response
   // A cached response's headers can't change; a copy's can.
   const tagged = new Response(response.body, response)
   tagged.headers.set('X-Robots-Tag', env.ROBOTS)
