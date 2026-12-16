@@ -43,19 +43,24 @@
     --pixel-edge: 3px;
     box-shadow: inset -3px -3px 0 var(--caelestis-border), var(--caelestis-shadow);
   }
-  :global(:host([data-caelestis-style='pixel']) :is(.caelestis-field, select.caelestis-select)) {
+  /* Fields, like the checkbox and slider, also take pixel chrome in a page's own DOM under a
+     `data-caelestis-style="pixel"` ancestor: the product site's forms. */
+  :global(:host([data-caelestis-style='pixel']) :is(.caelestis-field, select.caelestis-select)),
+  :global([data-caelestis-style='pixel'] :is(.caelestis-field, select.caelestis-select)) {
     border: 2px solid var(--caelestis-pixel-ink);
     border-radius: 0;
     background-color: var(--caelestis-surface);
     box-shadow: inset 3px 3px 0 var(--caelestis-pixel-field-shade);
   }
-  :global(:host([data-caelestis-style='pixel']) :is(.caelestis-field:focus-within, .caelestis-field:focus, select.caelestis-select:focus)) {
+  :global(:host([data-caelestis-style='pixel']) :is(.caelestis-field:focus-within, .caelestis-field:focus, select.caelestis-select:focus)),
+  :global([data-caelestis-style='pixel'] :is(.caelestis-field:focus-within, .caelestis-field:focus, select.caelestis-select:focus)) {
     border-color: var(--caelestis-primary);
     outline: 2px solid var(--caelestis-primary);
     outline-offset: 2px;
   }
   :global(:host([data-caelestis-style='pixel']) .caelestis-field)::placeholder,
-  :global(:host([data-caelestis-style='pixel']) .caelestis-field ::placeholder) {
+  :global(:host([data-caelestis-style='pixel']) .caelestis-field ::placeholder),
+  :global([data-caelestis-style='pixel'] .caelestis-field)::placeholder {
     color: var(--caelestis-muted-text);
   }
   :global(:host([data-caelestis-style='pixel']) .caelestis-badge) {
@@ -67,6 +72,7 @@
   @media (forced-colors: active) {
     :global(:host([data-caelestis-style='pixel']) :is(.caelestis-surface, .caelestis-panel-surface, .caelestis-menu, .caelestis-field, .caelestis-badge)),
     :global(:host([data-caelestis-style='pixel']) select.caelestis-select),
+    :global([data-caelestis-style='pixel'] :is(.caelestis-field, select.caelestis-select)),
     :global(:host([data-caelestis-style='pixel']) select.caelestis-select::picker(select)) {
       border-color: CanvasText;
       background: Canvas;

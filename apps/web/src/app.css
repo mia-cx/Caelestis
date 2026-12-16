@@ -47,9 +47,10 @@
 /*
  * The extension's own elements (@caelestis/ui) in Wplace's pixel style, on the site's palette:
  * the theme contract the userscript's bridge (apps/userscript/src/ui/theme.ts) fills from Wplace.
- * The page's buttons share the same tokens. Set them directly on the hosts and links.
+ * The page's buttons and pixel-style regions (the tools' forms, under data-caelestis-style) share
+ * the same tokens. Set them directly on the hosts, links and regions.
  */
-:where(.pixel-button, caelestis-overlay-controls, caelestis-rail-control, caelestis-pixel-preset, caelestis-studio-panels) {
+:where(.pixel-button, [data-caelestis-style='pixel'], caelestis-overlay-controls, caelestis-rail-control, caelestis-pixel-preset, caelestis-studio-panels) {
   --caelestis-surface: var(--surface);
   --caelestis-raised-surface: var(--paper);
   --caelestis-text: var(--text);
@@ -80,6 +81,8 @@
   --caelestis-pixel-well: var(--well);
   --caelestis-pixel-well-shade: var(--well-shade);
   --caelestis-pixel-thumb: var(--thumb);
+  /* The ink frame sinks into the night paper, so an empty checkbox is framed in muted text. */
+  --caelestis-checkbox-frame: var(--muted);
 }
 
 .pixel-button-primary {
@@ -296,16 +299,6 @@
 
   .pixel-button:active {
     translate: 0 0.5px;
-  }
-
-  /* A typed value on the tools pages: a square well, like the site's other controls. */
-  .field {
-    min-height: 2.75rem;
-    padding-inline: 0.75rem;
-    background: var(--paper);
-    color: var(--text);
-    box-shadow: inset 0 0 0 var(--ui-px) var(--rule);
-    font-variant-numeric: tabular-nums;
   }
 
   /*
