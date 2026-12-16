@@ -43,7 +43,7 @@ You can check the server's published artwork without opening Wplace. The dashboa
 
 ![A folder timelapse paused on 31 October, with the progress and pace chart's playhead at the same date.](images/alliances/timelapse.webp)
 
-Progress comes from what Caelestis sees on the canvas, so if someone paints without Caelestis their pixels still count. Paint reports tell you who placed which pixels. Grief warnings tell you when correct pixels start disappearing, and when an administrator marks a template **Finished**, its timelapse freezes too. See [Dashboard](/docs/use-caelestis/dashboard/).
+Progress comes from what Caelestis sees on the canvas, so if someone paints without Caelestis their pixels still count. Paint reports tell you who placed which pixels. Grief warnings tell you when correct pixels start disappearing, and when an administrator marks a template **Finished**, its timelapse freezes too. See [Dashboard](/docs/use-caelestis/dashboard/). For timelapses of the public Wplace canvas without running a server, see [the Wplace archive](/archive/).
 
 ## Hand out access with tokens and invite links
 

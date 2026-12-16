@@ -43,3 +43,10 @@ caelest.is answers one question for a Wplace painter who already uses an overlay
 ## Copy
 
 Gemini 4 Neon wrote the homepage copy from a brief listing only true claims, with the rule that nothing every overlay does earns a line.
+
+## Archive page (`/archive/`)
+
+The archive page uses the standalone player on the same channel as `CAELESTIS_SITE_URL`. Staging opens `staging.archive.caelest.is` and production opens `archive.caelest.is`.
+
+- **Composition.** The page scrolls normally. A painter can search, scrub and export inside a single live player, starting in Kyoto in August 2025. The two columns below explain how to find painted-over art and turn a week of painting into a GIF.
+- **Colour and geometry.** Pairs the site's dark violet map paper (`--paper`) with the archive player's darkroom canvas (`#141518`) and live timeline teal (`#5fb3a8` with `#10201e` ink) for the primary archive CTA and active player focus ring. The iframe reserves fixed responsive height (`clamp(32rem, 74dvh, 40rem)` on narrow screens, `clamp(34rem, 72dvh, 48rem)` from `40rem`) so nothing shifts while the player boots.
