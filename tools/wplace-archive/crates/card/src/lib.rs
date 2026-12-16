@@ -259,40 +259,32 @@ impl Card {
             return webp::still(&art, SIZE);
         }
         let mut animation = webp::Animation::new(SIZE);
-        // The frame on screen, not yet written: where it changed, and when it ends, in
-        // milliseconds from the start. Ends are rounded only when written, so durations never
-        // drift.
-        let mut pending = ([0, 0, SIZE[0], SIZE[1]], self.frame_ms);
+        // The frame on screen (`previous`), not yet written: when it ends, in milliseconds
+        // from the start. Ends are rounded only when written, so durations never drift.
+        let mut pending = self.frame_ms;
         let mut previous = art.clone();
-        let (mut written_ms, mut first_bytes, mut written) = (0, None, 0usize);
+        let (mut written_ms, mut written) = (0, 0usize);
         for k in 1..frames {
-            let t = self.times[k];
-            let runs = self.advance(&mut playing, t)?;
+            let runs = self.advance(&mut playing, self.times[k])?;
             let until = (k + 1) as f64 * self.frame_ms;
-            let painted = self.paint(&looks, &playing, runs.as_deref(), &mut art);
-            let Some(rect) = painted.then(|| changed(&previous, &art)).flatten() else {
-                pending.1 = until;
+            if !self.paint(&looks, &playing, runs.as_deref(), &mut art) || art == previous {
+                pending = until;
                 continue;
-            };
-            let end = pending.1.round() as u32;
-            animation.push(&previous, pending.0, end - written_ms)?;
+            }
+            let end = pending.round() as u32;
+            animation.push(&previous, end - written_ms)?;
             (written_ms, written) = (end, written + 1);
-            // Busy views at coarse levels change nearly every pixel every frame, which lossless
-            // frames can't make small: once an eighth of the loop is in, stop if the frames so
-            // far, carried on at the same rate, would pass the cap.
-            let first = *first_bytes.get_or_insert(animation.len());
-            let projected = first + (animation.len() - first) * (frames - 1) / k;
-            if animation.len() > MAX_BYTES || (k >= frames / 8 && projected > MAX_BYTES) {
+            if animation.len() > MAX_BYTES {
                 return self.end_still(&looks, &mut playing, &mut art);
             }
-            pending = (rect, until);
+            pending = until;
             previous.clone_from(&art);
         }
         // A span where nothing in view changed is a still.
         if written == 0 {
             return webp::still(&previous, SIZE);
         }
-        animation.push(&previous, pending.0, (frames as f64 * self.frame_ms).round() as u32 - written_ms)?;
+        animation.push(&previous, (frames as f64 * self.frame_ms).round() as u32 - written_ms)?;
         if animation.len() > MAX_BYTES {
             return self.end_still(&looks, &mut playing, &mut art);
         }
@@ -368,20 +360,6 @@ type Runs = Vec<(PageId, Range<u32>)>;
 struct Playing {
     source: Option<usize>,
     decoders: BTreeMap<PageId, (usize, Decoder)>,
-}
-
-/// The rectangle `[x, y, width, height]` where `b` differs from `a` (RGB rows of a [`SIZE`]
-/// image), its corner moved to even coordinates as an animation's frames need; `None` where
-/// nothing does.
-fn changed(a: &[u8], b: &[u8]) -> Option<[u32; 4]> {
-    let row = (SIZE[0] * 3) as usize;
-    let rows: Vec<usize> = (0..SIZE[1] as usize).filter(|&y| a[y * row..(y + 1) * row] != b[y * row..(y + 1) * row]).collect();
-    let (&top, &bottom) = (rows.first()?, rows.last()?);
-    let column_differs = |x: usize| (top..=bottom).any(|y| a[y * row + x * 3..y * row + x * 3 + 3] != b[y * row + x * 3..y * row + x * 3 + 3]);
-    let left = (0..SIZE[0] as usize).find(|&x| column_differs(x))?;
-    let right = (0..SIZE[0] as usize).rev().find(|&x| column_differs(x))?;
-    let [x, y] = [left as u32 & !1, top as u32 & !1];
-    Some([x, y, right as u32 + 1 - x, bottom as u32 + 1 - y])
 }
 
 /// What `page` waits for once its chunk is in: the segments holding the frames' `times`, or
