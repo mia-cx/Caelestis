@@ -42,8 +42,9 @@ use draw::{Art, Blocks, Look};
 pub const SIZE: [u32; 2] = [1200, 630];
 /// An animation's frames per second of playback, at most.
 pub const FPS: f64 = 12.0;
-/// The most frames an animation steps through: a longer playback holds each frame longer.
-pub const MAX_FRAMES: usize = 96;
+/// The most frames an animation steps through: 30 seconds at [`FPS`], the longest playback a
+/// link gets by default; a longer one holds each frame longer.
+pub const MAX_FRAMES: usize = 360;
 /// The most bytes an animation takes, X's limit on a card's image
 /// (<https://developer.x.com/en/docs/x-for-websites/cards/overview/summary-card-with-large-image>);
 /// past it a card is a still of its span's end.
@@ -237,7 +238,7 @@ impl Card {
         // drift.
         let mut pending = ([0, 0, SIZE[0], SIZE[1]], self.frame_ms);
         let mut previous = shown.clone();
-        let (mut written_ms, mut first_bytes, mut written) = (0, None, 0);
+        let (mut written_ms, mut first_bytes, mut written) = (0, None, 0usize);
         for (k, &t) in self.times.iter().enumerate().skip(1) {
             let runs = self.advance(&mut decoders, t)?;
             let until = (k + 1) as f64 * self.frame_ms;
@@ -250,10 +251,11 @@ impl Card {
             animation.push(&previous, pending.0, end - written_ms)?;
             (written_ms, written) = (end, written + 1);
             // Busy views at coarse levels change nearly every pixel every frame, which lossless
-            // frames can't make small: stop as soon as the frames so far project past the cap.
+            // frames can't make small: once an eighth of the loop is in, stop if the frames so
+            // far, carried on at the same rate, would pass the cap.
             let first = *first_bytes.get_or_insert(animation.len());
-            let per_frame = (animation.len() - first) / (written - 1).max(1);
-            if animation.len() + per_frame * (frames - k) > MAX_BYTES {
+            let projected = first + (animation.len() - first) * (frames - 1) / k;
+            if animation.len() > MAX_BYTES || (k >= frames / 8 && projected > MAX_BYTES) {
                 return self.end_still(&look, &mut decoders, &mut art, &mut shown, band);
             }
             pending = (rect, until);
