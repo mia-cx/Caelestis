@@ -9,7 +9,7 @@
 
 import { delay, packRange, type Timelapse } from './archive.ts'
 import wasm from './card/card.wasm'
-import type { Band, CardView } from './preview.ts'
+import type { CardView } from './preview.ts'
 
 /** wpa-card's exports (its `wasm` module). */
 type Exports = {
@@ -41,13 +41,7 @@ type Exports = {
     data: number,
     length: number,
   ): number
-  card_render(
-    card: number,
-    title: number,
-    titleLength: number,
-    line: number,
-    lineLength: number,
-  ): number
+  card_render(card: number): number
 }
 
 const OK = 0
@@ -79,20 +73,18 @@ export async function oneAtATime<T>(job: () => Promise<T>): Promise<T> {
   return result
 }
 
-/** `view`'s card under `band`, as a WebP file, from `chain`: the live archive, after its older
- * history when the view needs it. */
+/** `view`'s card, as a WebP file, from `chain`: the live archive, after its older history when
+ * the view needs it. */
 export function renderCard(
   chain: [Timelapse] | [Timelapse, Timelapse],
   view: CardView,
-  band: Band,
 ): Promise<Uint8Array<ArrayBuffer>> {
-  return oneAtATime(() => draw(chain, view, band, AbortSignal.timeout(FETCH_TIMEOUT_MS)))
+  return oneAtATime(() => draw(chain, view, AbortSignal.timeout(FETCH_TIMEOUT_MS)))
 }
 
 async function draw(
   chain: [Timelapse] | [Timelapse, Timelapse],
   view: CardView,
-  band: Band,
   signal: AbortSignal,
 ): Promise<Uint8Array<ArrayBuffer>> {
   const card = new WebAssembly.Instance(wasm, {}).exports as unknown as Exports
@@ -155,10 +147,6 @@ async function draw(
       if (fed !== OK) throw failure()
     }
   }
-  const text = new TextEncoder()
-  const rendered = withInputs([text.encode(band.title), text.encode(band.line)], (...texts) =>
-    card.card_render(handle, ...(texts as [number, number, number, number])),
-  )
-  if (rendered !== OK) throw failure()
+  if (withInputs([], () => card.card_render(handle)) !== OK) throw failure()
   return output().slice()
 }

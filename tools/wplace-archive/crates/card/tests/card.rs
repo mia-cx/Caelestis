@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 
 use image_webp::WebPDecoder;
-use wpa_card::{Band, Card, SIZE, Shown};
+use wpa_card::{Card, SIZE, Shown};
 use wpa_codec::manifest::{Activity, FORMAT, MANIFEST, Manifest, PageIndex, TileBounds, index_path, segment_path};
 use wpa_codec::{PAGE_SAMPLES, SegmentWriter};
 use wpa_publish::{Bucket, Uploader};
@@ -68,7 +68,7 @@ fn live(root: &Path) -> Vec<u8> {
 
 /// The card's frames, read from the bucket's destinations `names` (the chain, oldest first) as
 /// the Worker reads its ranges: each as RGB with its duration in milliseconds (0 for a still).
-fn render(root: &Path, names: &[&str], manifests: &[&[u8]], place: Option<Place>, shown: Shown, band: Option<&Band>) -> Vec<(Vec<u8>, u32)> {
+fn render(root: &Path, names: &[&str], manifests: &[&[u8]], place: Option<Place>, shown: Shown) -> Vec<(Vec<u8>, u32)> {
     let mut card = Card::new(manifests, place, shown).unwrap();
     loop {
         let wants = card.wants();
@@ -81,7 +81,7 @@ fn render(root: &Path, names: &[&str], manifests: &[&[u8]], place: Option<Place>
             card.feed(want.source, at.pack, at.offset, &pack[at.offset as usize..(at.offset + at.len) as usize]).unwrap();
         }
     }
-    let file = card.render(band).unwrap();
+    let file = card.render().unwrap();
     let mut decoder = WebPDecoder::new(std::io::Cursor::new(file)).unwrap();
     assert_eq!(decoder.dimensions(), (SIZE[0], SIZE[1]));
     let channels = decoder.output_buffer_size().unwrap() / (SIZE[0] * SIZE[1]) as usize;
@@ -122,7 +122,7 @@ fn a_card_shows_the_view_at_the_moment() {
     let root = tempfile::tempdir().unwrap();
     let manifest = live(root.path());
     for (t, marked) in [(1_200, GREEN), (1_500, BLUE), (0, GREEN)] {
-        let frames = render(root.path(), &["live"], &[&manifest], Some(marked_place()), Shown::At(Some(t)), None);
+        let frames = render(root.path(), &["live"], &[&manifest], Some(marked_place()), Shown::At(Some(t)));
         assert_eq!(frames.len(), 1, "a still");
         assert_eq!(pixel(&frames[0].0, MIDDLE), marked, "at {t} ms");
         assert_eq!(pixel(&frames[0].0, BESIDE), RED, "at {t} ms");
@@ -140,29 +140,10 @@ fn before_the_live_timelapse_a_card_shows_the_older_history() {
     let live = live(root.path());
     for (t, marked, beside) in [(200, RED, BLUE), (400, GREEN, BLUE), (700, GREEN, BLUE), (1_200, GREEN, RED)] {
         let shown = Shown::At(Some(t));
-        let frames = render(root.path(), &["older", "live"], &[&older, &live], Some(marked_place()), shown, None);
+        let frames = render(root.path(), &["older", "live"], &[&older, &live], Some(marked_place()), shown);
         assert_eq!(pixel(&frames[0].0, MIDDLE), marked, "at {t} ms");
         assert_eq!(pixel(&frames[0].0, BESIDE), beside, "at {t} ms");
     }
-}
-
-/// Criterion: the band lays over the art at the bottom left and never moves or rescales it:
-/// every pixel outside the band's chip is the same with or without it.
-#[test]
-fn the_band_covers_only_its_corner() {
-    let root = tempfile::tempdir().unwrap();
-    let manifest = live(root.path());
-    let place = Place::of(&Camera { center: [1_100_500.5, 671_500.5], zoom: 8.0 }, 1.0);
-    let still = |band| render(root.path(), &["live"], &[&manifest], Some(place), Shown::At(None), band).remove(0).0;
-    let bare = still(None);
-    let band = Band { title: "Berlin, Germany", line: "2026-12-10 14:30 UTC · archive.caelest.is" };
-    let banded = still(Some(&band));
-    let changed: Vec<[u32; 2]> = (0..SIZE[1])
-        .flat_map(|y| (0..SIZE[0]).map(move |x| [x, y]))
-        .filter(|&at| pixel(&bare, at) != pixel(&banded, at))
-        .collect();
-    assert!(!changed.is_empty(), "the band shows");
-    assert!(changed.iter().all(|&[x, y]| x < SIZE[0] - 200 && y > SIZE[1] * 2 / 3), "the band stays in the bottom left");
 }
 
 /// Criterion: a span plays as a looping animation of the view: each frame the moment it
@@ -174,12 +155,12 @@ fn a_span_loops_its_moments() {
     let root = tempfile::tempdir().unwrap();
     let manifest = live(root.path());
     let shown = Shown::Span { start: 1_000, end: 2_000, speed: 1_000.0 };
-    let frames = render(root.path(), &["live"], &[&manifest], Some(marked_place()), shown, None);
+    let frames = render(root.path(), &["live"], &[&manifest], Some(marked_place()), shown);
     let colours: Vec<[u8; 3]> = frames.iter().map(|(rgb, _)| pixel(rgb, MIDDLE)).collect();
     assert_eq!(colours, [GREEN, BLUE], "the event at 1,500 ms is the only change");
     // 13 frames 83⅓ ms apart: green for the six before 1,500 ms, blue for the seven from it.
     let durations: Vec<u32> = frames.iter().map(|&(_, ms)| ms).collect();
     assert_eq!(durations, [500, 583]);
-    let end = render(root.path(), &["live"], &[&manifest], Some(marked_place()), Shown::At(Some(2_000)), None);
+    let end = render(root.path(), &["live"], &[&manifest], Some(marked_place()), Shown::At(Some(2_000)));
     assert!(frames.last().unwrap().0 == end[0].0, "the last frame is the end's still");
 }
