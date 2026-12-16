@@ -332,7 +332,7 @@ fn a_converted_archive_plays_back_every_snapshot_with_its_credit() {
 #[test]
 fn a_run_cut_short_resumes_after_the_last_finished_region() {
     let mut source = Archive::new();
-    // Put C in another region so its write fails after A and B have committed.
+    // Put C in another region so its missing bytes fail after A and B have committed.
     for (_, _, tiles) in &mut source.weeks {
         for (tile, _) in tiles {
             if *tile == (5, 3) {
@@ -354,32 +354,23 @@ fn a_run_cut_short_resumes_after_the_last_finished_region() {
     let resumed = tempfile::tempdir().unwrap();
     let (archive, work) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     source.write(archive.path());
-    let block_index = |x, y| {
-        let index = index_path(PageId::of_tile(TileId::new(x, y)));
-        let path = work.path().join(format!("{index}.encode-tmp"));
-        fs::create_dir(&path).unwrap();
-        path
-    };
-    let mut blocked = None;
+    let db = archive.path().join("w03_436/w03_436.db");
+    let original = fs::read(&db).unwrap();
+    Connection::open(&db)
+        .unwrap()
+        .execute("UPDATE tiles SET data = x'00' WHERE z=11 AND x=260", [])
+        .unwrap();
     let mut finished = Vec::new();
     let failed = convert(
         archive.path(),
         work.path(),
         &uploader(work.path(), resumed.path()),
-        |week| {
-            finished.push(week.path.clone());
-            if finished.len() == 2 {
-                blocked = Some(block_index(260, 3));
-            }
-        },
+        |week| finished.push(week.path.clone()),
     );
-    assert!(failed.is_err(), "the blocked write fails its week");
+    assert!(failed.is_err(), "the incomplete tile fails its week");
     assert_eq!(finished.len(), 2);
-    fs::remove_dir(blocked.unwrap()).unwrap();
 
     let published_before = files(resumed.path());
-    let db = archive.path().join("w03_436/w03_436.db");
-    let original = fs::read(&db).unwrap();
     fs::remove_file(&db).unwrap();
     let missing = convert(
         archive.path(),
@@ -417,7 +408,8 @@ fn a_run_cut_short_resumes_after_the_last_finished_region() {
 
     fs::write(&db, original).unwrap();
     // A second write to A would fail. Its checkpoint must be sufficient.
-    block_index(0, 0);
+    let index = index_path(PageId::of_tile(TileId::new(0, 0)));
+    fs::create_dir(work.path().join(format!("{index}.encode-tmp"))).unwrap();
     let mut finished = Vec::new();
     convert(
         archive.path(),

@@ -23,6 +23,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use anyhow::{Context, ensure};
 use serde::{Deserialize, Serialize};
 use wpa_codec::manifest::{Activity, FORMAT, MANIFEST, Manifest, Provenance, TileBounds};
+use wpa_contracts::TileId;
 use wpa_encode::{Batch, PALETTE, Pyramid, read_json};
 use wpa_publish::{Sent, Uploader, build_above_regions};
 use wpa_pyramid::{PageId, SHARD_LEVEL, TOP};
@@ -176,6 +177,16 @@ fn region((page, _): &(PageId, u32)) -> u32 {
     page.ancestor(SHARD_LEVEL + 1).morton()
 }
 
+/// Bind each compressed history to its tile and the sequence number used by the encoder.
+fn tile_hash(page: PageId, seq: u32, history: &[u8]) -> [u8; 32] {
+    *blake3::Hasher::new()
+        .update(&page.morton().to_le_bytes())
+        .update(&seq.to_le_bytes())
+        .update(history)
+        .finalize()
+        .as_bytes()
+}
+
 /// Install the week, then commit its upper levels, completion marker and manifest together.
 fn encode_week<'a>(
     week: &Week,
@@ -207,13 +218,9 @@ fn encode_week<'a>(
 
     let mut pages = 0;
     let mut skip = 0;
-    // Hours alone don't distinguish a corrected copy of the same week. Stream the
-    // immutable input once per conversion attempt, never once per region.
-    let source_hash = blake3::Hasher::new()
-        .update_reader(fs::File::open(&week.path)?)?
-        .finalize()
-        .to_hex()
-        .to_string();
+    // Only installed regions must match. A download can finish an unreadable
+    // region between attempts without invalidating the work already on disk.
+    let mut source = blake3::Hasher::new();
     if let Some(progress) = state.pending.take() {
         ensure!(
             (week.first(), week.last()) == (progress.first, progress.last),
@@ -222,12 +229,16 @@ fn encode_week<'a>(
             progress.last,
             week.path.display()
         );
+        skip = tiles.partition_point(|tile| region(tile) <= progress.region);
+        for &(page, seq) in &tiles[..skip] {
+            let history = week.history(TileId::new(page.x, page.y))?;
+            source.update(&tile_hash(page, seq, &history));
+        }
         ensure!(
-            progress.source_hash == source_hash,
-            "{} changed since the checkpoint; restore the original week before resuming",
+            progress.source_hash == source.finalize().to_hex().as_str(),
+            "completed regions of {} changed since the checkpoint; restore the original week",
             week.path.display()
         );
-        skip = tiles.partition_point(|tile| region(tile) <= progress.region);
         pages = progress.pages;
         manifest.activity.counts = progress.counts;
         manifest.end_ms = progress.end_ms;
@@ -248,15 +259,15 @@ fn encode_week<'a>(
 
     let total = tiles.len();
     let mut completed = skip;
-    for group in tiles[skip..].chunk_by_mut(|a, b| region(a) == region(b)) {
+    for group in tiles[skip..].chunk_by(|a, b| region(a) == region(b)) {
         let pyramid = Pyramid::new(batch, 0..=SHARD_LEVEL, append);
-        encode_region(&pyramid, week, group, &counts, &latest, bucket)?;
+        encode_region(&pyramid, week, group, &counts, &latest, bucket, &mut source)?;
         let (staged, written) = pyramid.close()?;
         pages += written.pages;
         state.pending = Some(Progress {
             first: week.first(),
             last: week.last(),
-            source_hash: source_hash.clone(),
+            source_hash: source.finalize().to_hex().to_string(),
             region: region(&group[0]),
             pages,
             counts: counts.iter().map(|n| n.load(Ordering::Relaxed)).collect(),
@@ -265,7 +276,10 @@ fn encode_week<'a>(
         staged.stage(STATE.into(), &serde_json::to_vec(state)?)?;
         batch = staged.checkpoint()?;
         completed += group.len();
-        eprintln!("{}: checkpointed {completed}/{total} tiles", week.path.display());
+        eprintln!(
+            "{}: checkpointed {completed}/{total} tiles",
+            week.path.display()
+        );
     }
 
     manifest.end_ms = latest.into_inner();
@@ -283,18 +297,25 @@ fn encode_week<'a>(
 fn encode_region(
     pyramid: &Pyramid<'_>,
     week: &Week,
-    tiles: &mut [(PageId, u32)],
+    tiles: &[(PageId, u32)],
     counts: &[AtomicU64],
     latest: &AtomicU64,
     bucket: impl Fn(u64) -> usize + Sync,
+    source: &mut blake3::Hasher,
 ) -> anyhow::Result<()> {
+    // Workers finish out of order. Keep just this region's digests in Morton order.
+    let mut inputs: Vec<_> = tiles
+        .iter()
+        .map(|&(page, seq)| (page, seq, [0; 32]))
+        .collect();
     pyramid.build(
-        tiles,
-        |(page, _)| *page,
+        &mut inputs,
+        |(page, _, _)| *page,
         |pyramid, id, items| {
             let seq = items[0].1;
             let mut leaf = pyramid.leaf(id)?;
-            let history = week.history(wpa_contracts::TileId::new(id.x, id.y))?;
+            let history = week.history(TileId::new(id.x, id.y))?;
+            items[0].2 = tile_hash(id, seq, &history);
             replay(&history, |hour, pixels| {
                 let at_ms = hour_ms(hour);
                 let first = leaf.state().is_none();
@@ -316,7 +337,11 @@ fn encode_region(
             })?;
             leaf.finish(pyramid)
         },
-    )
+    )?;
+    for (_, _, hash) in inputs {
+        source.update(&hash);
+    }
+    Ok(())
 }
 
 /// A timelapse starting at `start_ms` with nothing in it yet, credited to Eralyon. Its tile

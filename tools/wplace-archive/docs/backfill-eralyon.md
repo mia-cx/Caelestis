@@ -50,10 +50,11 @@ the whole week. The public timeline only advances once the week is complete.
   one. While a week is pending, the local pages span two weeks. Only the backfill
   process may publish or prune them, once the upper levels and manifest have committed.
   At startup the converter finishes pending writes, then removes abandoned
-  `*.encode-tmp` files under the work directory lock. Each conversion attempt reads
-  the weekly database once to compute its BLAKE3 hash. If the file changed, restore
-  the original before retrying. Finish any partial week created before hashes were
-  recorded with the binary that started it.
+  `*.encode-tmp` files under the work directory lock. A retry verifies the BLAKE3
+  hash of completed regions by reading their compressed tiles without decoding
+  them. A repaired tile in an unfinished region can be retried. If a completed
+  region changed, restore the original week. Finish any partial week created
+  before hashes were recorded with the binary that started it.
 
 ## Running it
 
@@ -66,6 +67,8 @@ R2_ACCESS_KEY_ID=… R2_SECRET_ACCESS_KEY=… \
 ```
 
 - `/archive` holds the week folders (or the `.db` files themselves), read-only.
+  Download to a temporary name outside the scanned folders and rename to the
+  final path once complete. SQLite assumes files stay unchanged while open.
 - `/work` is the converter's own timelapse directory; keep it between runs to resume.
 - A `file:///some/dir` endpoint writes to `/some/dir/<bucket>/<prefix>/` instead, needing
   no keys.
