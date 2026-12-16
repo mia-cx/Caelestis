@@ -48,6 +48,8 @@ export type CardView = { place?: Place } & ({ t: number } | { span: Span })
 export type Preview = {
   title: string
   description: string
+  /** Includes the place when Discord uses the archive name as its heading. */
+  discordDescription?: string
   /** The image path, including the query for a rendered card. */
   image: string
   imageAlt: string
@@ -171,10 +173,13 @@ export function preview(link: Permalink, endMs: number | undefined): Preview {
   if (!hasView(link)) return APP
   const view = endMs === undefined ? linkView(link) : resolve(link, endMs).view
   const name = link.place && viewName(link.place)
+  const title = name ?? 'The whole canvas'
+  const time = view ? when(view) : 'as it is now'
   const shown = name ? `The Wplace canvas around ${name}` : 'The whole Wplace canvas'
   return {
-    title: name ?? 'The whole canvas',
-    description: view ? `Wplace ${when(view)}.` : 'Wplace as it is now.',
+    title,
+    description: `Wplace ${time}.`,
+    discordDescription: `${title} ${time}.`,
     image: view ? cardPath(view) : `/card.webp?${link.place ? placeQuery(link.place) : ''}`,
     imageAlt: view ? `${shown} ${when(view)}` : shown,
   }
@@ -211,7 +216,16 @@ export function metaTags(preview: Preview, url: URL): string {
   const html = tags.map(
     ([key, name, content]) => `<meta ${key}="${name}" content="${attribute(content)}" />`,
   )
-  const embed = discordComponentEmbed({ ...preview, image, url: url.href }, 'Open the archive')
+  const embed = discordComponentEmbed(
+    {
+      title: `${SITE} · Wplace timelapse archive`,
+      description: preview.discordDescription ?? preview.description,
+      image,
+      imageAlt: preview.imageAlt,
+      url: url.href,
+    },
+    'Open the archive',
+  )
   html.push(discordEmbedScript(embed))
   return html.join('\n    ')
 }

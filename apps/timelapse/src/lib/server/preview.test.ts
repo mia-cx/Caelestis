@@ -74,7 +74,12 @@ describe('link previews', () => {
       component: {
         type: 17,
         components: [
-          { type: 10, content: expect.stringContaining('08:07:31 UTC') },
+          {
+            type: 10,
+            content: expect.stringMatching(
+              /^## Caelestis · Wplace timelapse archive\nBerlin, Germany .*08:07:31 UTC/,
+            ),
+          },
           { type: 12, items: [{ media: { url: image } }] },
           { type: 1, components: [{ type: 2, style: 5, url: page.href }] },
         ],
