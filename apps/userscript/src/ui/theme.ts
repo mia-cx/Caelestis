@@ -6,6 +6,11 @@ type CaelestisStyle = 'pixel' | 'classic'
 
 const MUTED_TEXT = 'color-mix(in oklch, var(--color-base-content, currentColor) 62%, transparent)'
 
+/**
+ * Wplace's palette for every token but the primary blue, which comes from the library's
+ * ThemeDefaults: Wplace's dark theme turns `--color-primary` blurple for its Paint button alone,
+ * while its own toggled buttons stay blue.
+ */
 const SHARED = {
   borderWidth: 'var(--border, 1px)',
   depth: 'var(--depth, 1)',
@@ -13,9 +18,6 @@ const SHARED = {
   raisedSurface: 'var(--color-base-200, oklch(0.32 0.025 264))',
   text: 'var(--color-base-content, oklch(0.91 0.015 264))',
   border: 'var(--color-base-300, rgb(255 255 255 / 0.14))',
-  focus: 'var(--color-primary, oklch(0.74 0.14 244))',
-  primary: 'var(--color-primary, oklch(0.68 0.15 244))',
-  primaryContent: 'var(--color-primary-content, white)',
   warning: 'var(--color-warning, oklch(0.76 0.15 75))',
   warningContent: 'var(--color-warning-content, black)',
   success: 'var(--color-success, oklch(0.75 0.14 154))',
@@ -28,10 +30,6 @@ const SHARED = {
   pixelButtonLight: 'var(--pixel-button-light, var(--color-base-100, #fff))',
   pixelButtonShade:
     'var(--pixel-button-shade, color-mix(in oklab, var(--color-base-300, #e3e9f4) 75%, black))',
-  pixelPrimaryLight:
-    'var(--pixel-primary-light, color-mix(in oklab, var(--color-primary, #0069ff) 65%, white))',
-  pixelPrimaryShade:
-    'var(--pixel-primary-shade, color-mix(in oklab, var(--color-primary, #0069ff) 60%, black))',
   pixelFieldShade: 'var(--pixel-field-shade, var(--color-base-200, #f2f7fe))',
   pixelWell: 'var(--pixel-well, var(--color-base-200, #e3e9f4))',
   pixelWellShade: 'var(--pixel-well-shade, var(--color-base-300, #c5cfdf))',

@@ -5,8 +5,13 @@
   per Wplace style, the frontend sets its own radius). The motion scale is the transitions.dev
   one, prefixed so Tailwind's own --ease-* never shadows it.
 
-  Defaulted here: geometry (radii, border width, depth, touch target), fonts, motion, and the classic shadows.
-  Every host sets the colour tokens of `CaelestisThemeTokens` itself; none has a default.
+  Defaulted here: geometry (radii, border width, depth, touch target), fonts, motion, the classic
+  shadows, and the primary blue. Every host sets the other colour tokens of
+  `CaelestisThemeTokens` itself.
+
+  The primary is Wplace's toggled-button blue (`--toggle-button-bg`), the same in every Wplace
+  theme, so Caelestis's buttons, the extension's and the site's alike, match Wplace's own rail.
+  Wplace's dark theme turns its `--color-primary` blurple, but only its Paint button wears that.
 
   Optional hooks a host may set, each read with its own fallback by one component:
   `--caelestis-track-pattern` (ProgressMeter's track background), `--caelestis-meter-size` and
@@ -41,5 +46,11 @@
     --caelestis-scale-small: 0.98;
     --caelestis-scale-tiny: 0.99;
     --caelestis-blur-small: 2px;
+    /* Wplace's toggled-button blue, with the bevel faces Wplace's pixel UI gives it. */
+    --caelestis-primary: #0069ff;
+    --caelestis-primary-content: #fff;
+    --caelestis-focus: #0069ff;
+    --caelestis-pixel-primary-light: #5a9dff;
+    --caelestis-pixel-primary-shade: #003f9e;
   }
 </style>
