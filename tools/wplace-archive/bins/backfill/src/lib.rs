@@ -230,7 +230,7 @@ fn encode_week<'a>(
         }
         ensure!(
             progress.source_hash == source.finalize().to_hex().as_str(),
-            "completed regions of {} changed since the checkpoint; restore the original week",
+            "checkpoint hash mismatch for completed regions of {}. Resume with the binary that wrote the checkpoint and the original weekly database.",
             week.path.display()
         );
         pages = progress.pages;
