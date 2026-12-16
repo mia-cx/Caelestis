@@ -30,6 +30,8 @@ Choose **Export** and draw a box around your art. Pick **Animation**, then **GIF
 
 ## Review criteria
 
+Only pages with a working live archive player qualify. A screenshot can document the real interface. A mock player, a simulated export or a made-up estimate disqualifies a draft.
+
 Score each implementation from 1 to 5 on each of the following. A 5 means the page demonstrates the claim or the check passes in the rendered experience. A 3 means the visitor can finish the task with friction. A 1 means the page misleads or blocks them.
 
 | Criterion | What to check |
