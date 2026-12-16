@@ -181,7 +181,14 @@
     position: absolute;
     top: calc(100% + 4px);
     right: 0;
+    box-sizing: border-box;
     min-width: 200px;
+    /* Leave the button, its 4px gap and both 12px margins. Keep the two appearance
+       rows reachable even when the stacked playback bar takes up most of the view. */
+    max-height: max(96px, 100dvh - var(--bar) - 100% - 28px);
+    overflow-y: auto;
+    scroll-padding-block: 12px;
+    scrollbar-width: thin;
     padding: 4px 0;
   }
   .row,
