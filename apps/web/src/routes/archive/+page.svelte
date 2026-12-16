@@ -3,8 +3,9 @@
   import { ARCHIVE_PATH, ARCHIVE_URL, DASHBOARD_PATH, DOCS_PATH, SITE_URL } from '#lib/site.js'
   import kyoto from './kyoto.png'
 
-  // The share card is the archive's render of this opening view.
-  const kyotoReplay = 'lat=35.0116&lng=135.7681&zoom=12&t=2025-08-28T23:00Z&span=7d&duration=10s'
+  // The share card is the archive's render of this opening view. The loop runs to the end of the
+  // Eralyon history, one frame a day, so it plays about thirteen days a second.
+  const kyotoReplay = 'lat=35.0116&lng=135.7681&zoom=12&t=2025-08-28T23:00Z&end=2026-05-19T23:00Z&duration=20s'
 
   const title = 'Wplace archive and timelapse maker · Caelestis'
   const description =
@@ -63,7 +64,7 @@
         </p>
       </div>
       <div class="hero-actions">
-        <a class="pixel-button pixel-button-primary archive-cta" href={ARCHIVE_URL} target="_blank" rel="noopener">
+        <a class="pixel-button pixel-button-primary" href={ARCHIVE_URL} target="_blank" rel="noopener">
           Open the archive
         </a>
       </div>
@@ -73,7 +74,7 @@
       <div class="player-frame">
         <iframe
           src={`${ARCHIVE_URL}embed?${kyotoReplay}`}
-          title="Wplace timelapse of Kyoto starting on 28 August 2025"
+          title="Wplace timelapse of Kyoto from August 2025 to May 2026"
           loading="eager"
           class="player-iframe"
         ></iframe>
@@ -112,7 +113,7 @@
       <a href={DASHBOARD_PATH}>try the demo dashboard</a>.
     </p>
     <div class="close-actions">
-      <a class="pixel-button pixel-button-primary archive-cta" href={ARCHIVE_URL} target="_blank" rel="noopener">
+      <a class="pixel-button pixel-button-primary" href={ARCHIVE_URL} target="_blank" rel="noopener">
         Open the archive
       </a>
       <a class="secondary-link" href="/">Get the Caelestis extension</a>
@@ -123,8 +124,6 @@
 
 <style>
   .archive-page {
-    --archive-teal: #5fb3a8;
-    --archive-teal-ink: #10201e;
     --archive-canvas: #141518;
     display: flex;
     flex-direction: column;
@@ -177,12 +176,6 @@
     flex-shrink: 0;
   }
 
-  /* The primary pixel button, in the player's teal: its fill, faces and focus ring follow the accent. */
-  .archive-cta {
-    --accent: var(--archive-teal);
-    --on-accent: var(--archive-teal-ink);
-  }
-
   .player-shell {
     display: flex;
     flex-direction: column;
@@ -197,7 +190,7 @@
   }
 
   .player-frame:focus-within {
-    border-color: var(--archive-teal);
+    border-color: var(--accent);
   }
 
   @media (min-width: 40rem) {
