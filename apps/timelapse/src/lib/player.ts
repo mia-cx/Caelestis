@@ -145,8 +145,8 @@ export type Player = {
   /**
    * Exports the selection: resolves to the file, or rejects with why not (also when
    * cancelled). `basemap` is the street map under the selection as RGBA, a pixel an output
-   * sample before upscaling; `credit` an RGBA image `creditWidth` wide laid at the bottom
-   * right. `onProgress` hears the frame times written and how many there are.
+   * sample before upscaling. The RGBA credit banner is `creditWidth` pixels wide and sits
+   * below the timestamp. `onProgress` hears the frame times written and how many there are.
    */
   exportArea: (
     settings: ExportSettings,

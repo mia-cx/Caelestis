@@ -209,7 +209,7 @@
         ...(archive ? [`Snapshots: ${archive.name} by ${archive.maintainer}`] : []),
         ...(streetMap ? [BASEMAP_CREDIT_TEXT] : []),
       ]
-      const credit = credits.length ? creditImage(credits) : undefined
+      const credit = credits.length ? creditImage(credits, plan.width) : undefined
       const basemap = streetMap && look ? await renderStreetMap(plan.samples, chosenLevel, look) : undefined
       const file = await player.exportArea(settings, basemap, credit?.rgba, credit?.width ?? 0, (frame, of) => {
         progress = { frame, of }
