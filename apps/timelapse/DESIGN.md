@@ -254,7 +254,8 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
 
 The address bar follows the view, as a link to it: `?lat=…&lng=…&zoom=…&t=…`, with `t` left
 out at the newest moment and `speed` only when it isn't the default (`src/lib/permalink.ts`).
-A link opens paused, on its view and moment, without a flight.
+A link opens paused, on its view and moment, without a flight. The address keeps the
+second shown at the playhead, so refreshing or copying it preserves that moment.
 
 A link may name a span instead of a moment: `t` starts it, and either `end` (a time, as `t`)
 or `span` (a length added to `t`: `24h`, `3d`, `90m`) ends it; given both, `end` wins.

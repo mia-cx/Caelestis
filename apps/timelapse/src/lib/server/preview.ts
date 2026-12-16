@@ -120,7 +120,7 @@ export function cardPath(view: CardView): string {
   const version = `&v=${CARD_VERSION}`
   if ('span' in view) return `/card.webp?${spanQuery(view.place, view.span)}${version}`
   const place = view.place ? `${placeQuery(view.place)}&` : ''
-  return `/card.webp?${place}t=${formatTime(view.t, SECOND_MS)}${version}`
+  return `/card.webp?${place}t=${formatTime(view.t)}${version}`
 }
 
 /** What the Worker caches `view`'s card under: its numbers, so every link to the same view

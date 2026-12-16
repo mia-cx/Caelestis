@@ -3,7 +3,7 @@
  * `?lat=52.53627&lng=13.44727&zoom=12&t=2026-12-10T14:30Z` (decided in Caelestis #1293).
  *
  * - `lat`, `lng` and `zoom` name the view; a link without them opens on the whole archive.
- * - `t` names the moment shown, to the minute; without it a link opens at the newest moment
+ * - `t` names the moment shown, to the second; without it a link opens at the newest moment
  *   published.
  * - `speed` appears only when playback runs at another speed than the default.
  *
@@ -122,17 +122,16 @@ function moment(t: number): number | undefined {
   return Math.abs(t) <= LATEST ? t : undefined
 }
 
-/** `t` (Unix milliseconds) to the nearest minute, as links write it: `2026-12-10T14:30Z`; or
- * to the second, `2026-12-10T14:30:20Z`, its seconds left out when they're 0. */
-export function formatTime(t: number, step = MINUTE_MS): string {
-  const rounded = roundTo(t, step)
-  const iso = new Date(rounded).toISOString()
-  return `${rounded % MINUTE_MS ? iso.slice(0, 19) : iso.slice(0, 16)}Z`
+/** The second shown at the playhead, in Unix milliseconds. */
+export function displayedSecond(t: number): number {
+  return Math.floor(t / SECOND_MS) * SECOND_MS
 }
 
-/** `t` to the nearest multiple of `step`. */
-function roundTo(t: number, step: number): number {
-  return Math.round(t / step) * step
+/** The UTC second shown at `t`, omitting zero seconds for whole minutes. */
+export function formatTime(t: number): string {
+  const second = displayedSecond(t)
+  const iso = new Date(second).toISOString()
+  return `${second % MINUTE_MS ? iso.slice(0, 19) : iso.slice(0, 16)}Z`
 }
 
 /** The length `text` names as a number and a unit (`90m`, `1.5h`), in milliseconds. */
@@ -156,11 +155,13 @@ export function formatPermalink(shown: Shown): string {
  * and `duration` names it exactly in fewer characters. */
 export function formatSpan(place: Place | undefined, { start, end, speed }: Span): string {
   const length = end - start
-  const named = exactName(roundTo(end, SECOND_MS) - roundTo(start, SECOND_MS))
+  // A fractional span in an incoming URL can end between seconds. Keep its nearest endpoint.
+  const until = Math.round(end / SECOND_MS) * SECOND_MS
+  const named = exactName(until - displayedSecond(start))
   const parts = [
     ...(place ? [placeQuery(place)] : []),
-    `t=${formatTime(start, SECOND_MS)}`,
-    named ? `span=${named}` : `end=${formatTime(end, SECOND_MS)}`,
+    `t=${formatTime(start)}`,
+    named ? `span=${named}` : `end=${formatTime(until)}`,
   ]
   if (!near(speed, loopSpeed(length))) {
     const paces = Object.entries({ speed, duration: (length / speed) * 1000 }).flatMap(

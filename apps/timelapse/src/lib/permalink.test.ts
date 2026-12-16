@@ -37,17 +37,17 @@ describe('permalinks', () => {
     expect(parsePermalink(query(text))).toEqual({ place: { lat: 1, lng: 2, zoom: 3 } })
   })
 
-  it('name the moment to the nearest minute', () => {
-    const t = Date.UTC(2026, 11, 10, 14, 30, 40)
+  it('keep the displayed second when the address is copied or refreshed', () => {
+    const t = Date.UTC(2026, 11, 10, 14, 30, 31)
     const text = formatPermalink({
       lat: 0,
       lng: 0,
       zoom: 2,
-      t,
+      t: t + 999.8,
       newest: NEWEST,
       speed: HOUR_PER_SECOND,
     })
-    expect(text).toContain('t=2026-12-10T14:31Z')
+    expect(parsePermalink(query(text)).t).toBe(t)
   })
 
   it.each([

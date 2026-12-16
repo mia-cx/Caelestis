@@ -22,7 +22,7 @@
   } from './export.ts'
   import { dayBefore, EMBED_MAP, embedCode } from './embed.ts'
   import { placeQuery } from './geo.ts'
-  import { formatSpan, formatTime, loopSpeed, type Span } from './permalink.ts'
+  import { displayedSecond, formatSpan, formatTime, loopSpeed, type Span } from './permalink.ts'
   import { CARD_SIZE, warmPreview } from './preview.ts'
   import type { Credit, Player, View } from './player.ts'
 
@@ -80,10 +80,6 @@
   const TOP_CLEAR = 64
   /** How long a copy button says it copied. */
   const COPIED_MS = 1500
-  const SECOND_MS = 1000
-
-  // Match the second the timeline displays, even after a scrub between milliseconds.
-  const second = (ms: number) => Math.floor(ms / SECOND_MS) * SECOND_MS
 
   // Starts on Share, from what the player shows: its moment, the timeline's window, its level.
   // Both modes share the selection's time, so switching keeps it.
@@ -91,9 +87,9 @@
   let mode = $state<Mode>('share')
   let kind = $state<Kind>('still')
   let formats = $state({ still: 'png' as Format, animation: 'apng' as Format })
-  let at = $state(second(shown.t))
-  let from = $state(second(shown.window[0]))
-  let to = $state(second(shown.window[1]))
+  let at = $state(displayedSecond(shown.t))
+  let from = $state(displayedSecond(shown.window[0]))
+  let to = $state(displayedSecond(shown.window[1]))
   let timing = $state<'seconds' | 'speed'>('seconds')
   let seconds = $state(10)
   let speed = $state(3600)
@@ -172,7 +168,7 @@
   /** The link to the selection: its span, or the image's moment. */
   const linkQuery = $derived.by(() => {
     const place = framingRect(rect, CARD_SIZE)
-    return span ? formatSpan(place, span) : `${placeQuery(place)}&t=${formatTime('at' in time ? time.at : time.from, SECOND_MS)}`
+    return span ? formatSpan(place, span) : `${placeQuery(place)}&t=${formatTime('at' in time ? time.at : time.from)}`
   })
   /** The embed of the selection: its span, or the day up to the image's moment. */
   const embedQuery = $derived(
@@ -244,7 +240,7 @@
    * hand still holds its last time, which may be that same moment, so the state alone wouldn't
    * fill it again. */
   function setToPlayhead(id: string, set: (t: number) => void) {
-    const t = second(view.t)
+    const t = displayedSecond(view.t)
     set(t)
     fields[id].value = toUtcInput(t)
   }
