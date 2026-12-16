@@ -78,13 +78,15 @@ export function linkView(link: Permalink): CardView | undefined {
 /**
  * The view `link`'s card shows, from an archive whose newest moment is `endMs`: a link
  * without a moment shows the newest to the minute, and a moment or span reaching past the
- * newest ends there, to the second as links write it, so the card never changes once drawn.
- * `pinned` tells whether that changed the link's own view.
+ * newest ends there, to the second as links write it, so the card never changes once drawn;
+ * a span starting at or after the newest is a still of it. `pinned` tells whether that changed
+ * the link's own view.
  */
 export function resolve(link: Permalink, endMs: number): { view: CardView; pinned: boolean } {
   const newest = Math.floor(endMs / SECOND_MS) * SECOND_MS
   if (link.span) {
     const end = Math.min(link.span.end, newest)
+    if (end <= link.span.start) return { view: { place: link.place, t: end }, pinned: true }
     return {
       view: { place: link.place, span: { ...link.span, end } },
       pinned: end !== link.span.end,

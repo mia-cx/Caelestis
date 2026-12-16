@@ -77,6 +77,10 @@ describe('link previews', () => {
     // A span past the newest moment says where its card ends.
     const past = preview({ span }, END)
     expect(past.description).toBe('Wplace from 15 Dec 2026 08:00 to 16 Dec 2026 08:07:31 UTC.')
+    // One starting after it is a still of the newest moment.
+    const ahead = preview(link('t=2026-12-16T09:00Z&span=1h'), END)
+    expect(ahead.description).toBe('Wplace on 16 Dec 2026 at 08:07:31 UTC.')
+    expect(ahead.image).toBe('/card.webp?t=2026-12-16T08:07:31Z&v=2')
   })
 
   it('cache one card for every link to the same view and moment', () => {
