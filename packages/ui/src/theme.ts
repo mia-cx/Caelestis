@@ -64,6 +64,20 @@ export interface CaelestisThemeTokens {
 
 export type CaelestisThemeToken = keyof CaelestisThemeTokens
 
+/**
+ * Caelestis's primary blue: Wplace's toggled-button blue (`--toggle-button-bg`) with the bevel
+ * faces Wplace's pixel UI gives it, the same in every Wplace theme. Wplace's dark theme turns its
+ * `--color-primary` blurple, but only its Paint button wears that. ThemeDefaults sets these on
+ * every element; a host theming the page's own DOM applies them itself.
+ */
+export const PRIMARY_BLUE = {
+  primary: '#0069ff',
+  primaryContent: '#fff',
+  focus: '#0069ff',
+  pixelPrimaryLight: '#5a9dff',
+  pixelPrimaryShade: '#003f9e',
+} as const satisfies Partial<CaelestisThemeTokens>
+
 const PROPERTIES: Record<CaelestisThemeToken, `--caelestis-${string}`> = {
   surface: '--caelestis-surface',
   raisedSurface: '--caelestis-raised-surface',

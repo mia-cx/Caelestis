@@ -1,5 +1,5 @@
 import { useIconSet } from '@caelestis/ui/elements'
-import { applyThemeTokens, type CaelestisThemeTokens } from '@caelestis/ui/theme'
+import { applyThemeTokens, type CaelestisThemeTokens, PRIMARY_BLUE } from '@caelestis/ui/theme'
 import { SURFACE_RADIUS } from './metrics.js'
 
 type CaelestisStyle = 'pixel' | 'classic'
@@ -7,11 +7,12 @@ type CaelestisStyle = 'pixel' | 'classic'
 const MUTED_TEXT = 'color-mix(in oklch, var(--color-base-content, currentColor) 62%, transparent)'
 
 /**
- * Wplace's palette for every token but the primary blue, which comes from the library's
- * ThemeDefaults: Wplace's dark theme turns `--color-primary` blurple for its Paint button alone,
- * while its own toggled buttons stay blue.
+ * Wplace's palette for every token but the primary blue, which is the library's: Wplace's dark
+ * theme turns `--color-primary` blurple for its Paint button alone, while its own toggled buttons
+ * stay blue. It is set here too, so light-DOM widgets (the level calculator) read it.
  */
 const SHARED = {
+  ...PRIMARY_BLUE,
   borderWidth: 'var(--border, 1px)',
   depth: 'var(--depth, 1)',
   surface: 'var(--color-base-100, oklch(0.27 0.025 264))',

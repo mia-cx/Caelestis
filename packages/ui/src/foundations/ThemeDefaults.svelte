@@ -46,7 +46,8 @@
     --caelestis-scale-small: 0.98;
     --caelestis-scale-tiny: 0.99;
     --caelestis-blur-small: 2px;
-    /* Wplace's toggled-button blue, with the bevel faces Wplace's pixel UI gives it. */
+    /* Wplace's toggled-button blue, with the bevel faces Wplace's pixel UI gives it: the same
+       values as PRIMARY_BLUE in theme.ts. */
     --caelestis-primary: #0069ff;
     --caelestis-primary-content: #fff;
     --caelestis-focus: #0069ff;
