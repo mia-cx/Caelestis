@@ -5326,6 +5326,7 @@ name = "wpa-backfill"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "blake3",
  "rusqlite",
  "serde",
  "serde_json",

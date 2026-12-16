@@ -34,17 +34,27 @@ snapshot, and pushes those states into the encoder's pyramid at the snapshot hou
 snapshot equal to the one before adds no event. Levels 1–11 are built from level 0 as for
 the live timelapse, unsharded. A tile missing from a week keeps its last state.
 
-Each week is installed together, manifest last, then uploaded, and the uploaded segments are
-deleted but each page's last. So:
+The converter installs one 128×128-tile region at a time through level 6. It then builds
+levels 7–11 from that week's lossless level-6 changes, commits the manifest and uploads
+the whole week. The public timeline only advances once the week is complete.
 
 - **Memory** holds a few pages per encoder thread and the week's tile list, whatever the
   archive's size. `RAYON_NUM_THREADS` caps the threads.
-- **Disk** holds each page's last segment (at most about twice its keyframe), the indexes,
-  and while a week installs, a second copy of the pages it changed. That is the same bound
-  as a shard's hot volume, and it doesn't grow with the number of weeks.
-- **Resuming:** `.backfill.json` in the work directory names the last week installed, and
-  is installed with that week. A run that stops part-way through a week starts that week
-  again from the pages the week before left, then uploads anything installed but not sent.
+- **Disk** holds each page's latest segment, the indexes, and any segments closed since
+  the last upload. Only the current region needs temporary copies of changed pages.
+  After the regions finish, the upper levels use their own batch. The uploader removes
+  older segments after each successful upload.
+- **Resuming** uses `.backfill.json` in the work directory. Each region commits its
+  progress and activity counts with its pages. If the run stops, restart the same binary
+  with the same weekly inputs. It skips completed regions and retries the interrupted
+  one. While a week is pending, the local pages span two weeks. Only the backfill
+  process may publish or prune them, once the upper levels and manifest have committed.
+  At startup the converter finishes pending writes, then removes abandoned
+  `*.encode-tmp` files under the work directory lock. A retry verifies the BLAKE3
+  hash of completed regions by reading their compressed tiles without decoding
+  them. A repaired tile in an unfinished region can be retried. If a completed
+  region changed, restore the original week. Finish any partial week created
+  before hashes were recorded with the binary that started it.
 
 ## Running it
 
@@ -57,6 +67,8 @@ R2_ACCESS_KEY_ID=… R2_SECRET_ACCESS_KEY=… \
 ```
 
 - `/archive` holds the week folders (or the `.db` files themselves), read-only.
+  Download to a temporary name outside the scanned folders and rename to the
+  final path once complete. SQLite assumes files stay unchanged while open.
 - `/work` is the converter's own timelapse directory; keep it between runs to resume.
 - A `file:///some/dir` endpoint writes to `/some/dir/<bucket>/<prefix>/` instead, needing
   no keys.

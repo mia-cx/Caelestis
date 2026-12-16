@@ -73,6 +73,36 @@ pub(crate) fn build(
     Ok(changes)
 }
 
+/// Build levels above the independently installed regions of one backfill week. Only the
+/// level-6 changes in this week feed their parents. Older segments may already be pruned.
+pub fn build_above_regions(
+    pyramid: &Pyramid<'_>,
+    first_ms: u64,
+    last_ms: u64,
+) -> anyhow::Result<()> {
+    let root = pyramid.batch().root();
+    let mut pages = level_pages(root, SHARD_LEVEL)?;
+    pyramid.build(
+        &mut pages,
+        |page| *page,
+        |_, page, _| {
+            let index = read_json::<PageIndex>(&root.join(index_path(page)))?
+                .context("missing backfill region index")?;
+            let mut cursor = Cursor::of_page(root, page, &index, None, last_ms)
+                .context("empty backfill region index")?;
+            // Skip entire old segments without opening them. The first surviving segment
+            // can start before this week, in which case seek past its earlier events.
+            cursor
+                .queued
+                .retain(|(n, _)| index.segments[*n][1] >= first_ms);
+            while cursor.peek()?.is_some_and(|at| at < first_ms) {
+                cursor.step();
+            }
+            Ok(Box::new(cursor))
+        },
+    )
+}
+
 /// The pages at `level` with an index in `dir`, in pack order.
 fn level_pages(dir: &Path, level: u8) -> anyhow::Result<Vec<PageId>> {
     let mut pages = local_pages(dir, |at| at == level)?;

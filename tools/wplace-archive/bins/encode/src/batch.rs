@@ -12,6 +12,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 const PENDING: &str = ".encode-pending.json";
+const TEMP_EXTENSION: &str = "encode-tmp";
 /// The file a timelapse directory's writer holds locked while it runs.
 pub const LOCK: &str = ".encode-lock";
 
@@ -86,6 +87,15 @@ impl<'a> Batch<'a> {
         })
     }
 
+    /// Recover the pending install, then reclaim staging space under the same lock.
+    /// Backfills can afford a tree walk at startup. Live encoders open a batch every tick.
+    pub fn open_and_reclaim(root: &'a Path) -> anyhow::Result<Self> {
+        let batch = Self::open(root)?;
+        remove_abandoned(root)
+            .with_context(|| format!("reclaiming staged files under {}", root.display()))?;
+        Ok(batch)
+    }
+
     /// The directory this batch writes into.
     pub fn root(&self) -> &'a Path {
         self.root
@@ -126,7 +136,13 @@ impl<'a> Batch<'a> {
     }
 
     /// Install the staged files in parallel, then commit with the last file staged.
-    pub fn publish(mut self) -> anyhow::Result<()> {
+    pub fn publish(self) -> anyhow::Result<()> {
+        self.checkpoint().map(drop)
+    }
+
+    /// Install this batch and start the next without releasing the directory lock.
+    /// On failure only a fresh open may recover the pending install.
+    pub fn checkpoint(mut self) -> anyhow::Result<Self> {
         let staged = self.staged.get_mut().expect("staged paths poisoned");
         // Move the map's copies of the paths into the list. Drop still needs the
         // originals if writing or committing the list fails.
@@ -160,7 +176,9 @@ impl<'a> Batch<'a> {
         // Recovery owns the files from the rename on, even if the directory sync fails.
         staged.order.clear();
         sync_dir(self.root)?;
-        finish(self.root, &pending, flush)
+        finish(self.root, &pending, flush)?;
+        self.staged = Mutex::default();
+        Ok(self)
     }
 }
 
@@ -176,12 +194,31 @@ impl Drop for Batch<'_> {
     }
 }
 
+fn remove_abandoned(dir: &Path) -> io::Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            remove_abandoned(&entry.path())?;
+        } else if kind.is_file()
+            && entry
+                .path()
+                .extension()
+                .is_some_and(|ext| ext == TEMP_EXTENSION)
+        {
+            fs::remove_file(entry.path())?;
+        }
+    }
+    Ok(())
+}
+
 fn temp_path(path: &Path) -> PathBuf {
     let mut name = path
         .file_name()
         .expect("an output file has a name")
         .to_os_string();
-    name.push(".encode-tmp");
+    name.push(".");
+    name.push(TEMP_EXTENSION);
     path.with_file_name(name)
 }
 

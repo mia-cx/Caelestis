@@ -34,13 +34,7 @@ type WeekFile = (&'static str, Vec<u32>, Vec<((u16, u16), Snapshots)>);
 
 /// A week's file as Eralyon writes it: `<dir>/<name>/<name>.db`, each tile's first snapshot
 /// whole and every later one as a delta, [`UNCHANGED`] where a pixel stayed.
-fn write_week(
-    dir: &Path,
-    name: &str,
-    versions: &[u32],
-    tiles: &[((u16, u16), Snapshots)],
-    cut_short: bool,
-) {
+fn write_week(dir: &Path, name: &str, versions: &[u32], tiles: &[((u16, u16), Snapshots)]) {
     let folder = dir.join(name);
     fs::create_dir_all(&folder).unwrap();
     let path = folder.join(format!("{name}.db"));
@@ -55,7 +49,7 @@ fn write_week(
         db.execute("INSERT INTO versions VALUES (?1, 'snapshot.zip')", [hour])
             .unwrap();
     }
-    for (n, ((x, y), snapshots)) in tiles.iter().enumerate() {
+    for ((x, y), snapshots) in tiles {
         let mut blob = Vec::new();
         let mut previous: Option<&[u8]> = None;
         for (hour, state) in snapshots {
@@ -73,9 +67,6 @@ fn write_week(
             blob.extend((frame.len() as u32).to_le_bytes());
             blob.extend(frame);
             previous = Some(state);
-        }
-        if cut_short && n == tiles.len() - 1 {
-            blob.pop();
         }
         db.execute("INSERT INTO tiles VALUES (11, ?1, ?2, ?3)", (x, y, blob))
             .unwrap();
@@ -101,7 +92,6 @@ fn replay_reports_the_first_invalid_colour_before_emitting_the_snapshot() {
             "w01_100",
             &[100, 124],
             &[((0, 0), snapshots)],
-            false,
         );
         let week = Week::open(&archive.path().join("w01_100/w01_100.db")).unwrap();
         let history = week.history(TileId::new(0, 0)).unwrap();
@@ -167,9 +157,9 @@ impl Archive {
         }
     }
 
-    fn write(&self, dir: &Path, weeks: usize, cut_last_short: bool) {
-        for (n, (name, versions, tiles)) in self.weeks.iter().take(weeks).enumerate() {
-            write_week(dir, name, versions, tiles, cut_last_short && n + 1 == weeks);
+    fn write(&self, dir: &Path) {
+        for (name, versions, tiles) in &self.weeks {
+            write_week(dir, name, versions, tiles);
         }
     }
 
@@ -284,7 +274,7 @@ fn a_converted_archive_plays_back_every_snapshot_with_its_credit() {
         tempfile::tempdir().unwrap(),
     );
     let source = Archive::new();
-    source.write(archive.path(), 3, false);
+    source.write(archive.path());
     convert(
         archive.path(),
         work.path(),
@@ -337,15 +327,26 @@ fn a_converted_archive_plays_back_every_snapshot_with_its_credit() {
     assert_eq!((manifest.tiles.x, manifest.tiles.y), ([0, 5], [0, 3]));
 }
 
-/// A run that fails part-way through a week leaves the weeks before it published, and the
-/// next run finishes the job: the bucket ends up exactly as one clean run leaves it, so no
-/// snapshot was encoded twice.
+/// A failed region leaves the last full week published. A retry skips the region already
+/// installed and produces the same activity, coarse views and tiles as a clean run.
 #[test]
-fn a_run_cut_short_resumes_after_the_last_finished_week() {
-    let source = Archive::new();
+fn a_run_cut_short_resumes_after_the_last_finished_region() {
+    let mut source = Archive::new();
+    // Put C in another region so its missing bytes fail after A and B have committed.
+    for (_, _, tiles) in &mut source.weeks {
+        for (tile, _) in tiles {
+            if *tile == (5, 3) {
+                *tile = (260, 3);
+            }
+        }
+    }
+    // D belongs to a later region but sorts before B in the SQLite index.
+    // It arrives with the repair and must not invalidate B's checkpoint.
+    let d = paint(&vec![0; PIXELS], 0..10, 0..10, 8);
+    source.weeks[2].2.push(((0, 130), vec![(436, d)]));
     let clean = tempfile::tempdir().unwrap();
     let (archive, work) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    source.write(archive.path(), 3, false);
+    source.write(archive.path());
     convert(
         archive.path(),
         work.path(),
@@ -356,7 +357,16 @@ fn a_run_cut_short_resumes_after_the_last_finished_week() {
 
     let resumed = tempfile::tempdir().unwrap();
     let (archive, work) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    source.write(archive.path(), 3, true);
+    source.write(archive.path());
+    let db = archive.path().join("w03_436/w03_436.db");
+    let original = fs::read(&db).unwrap();
+    Connection::open(&db)
+        .unwrap()
+        .execute_batch(
+            "DELETE FROM tiles WHERE x=0 AND y=130;
+             UPDATE tiles SET data = x'00' WHERE z=11 AND x=260;",
+        )
+        .unwrap();
     let mut finished = Vec::new();
     let failed = convert(
         archive.path(),
@@ -364,10 +374,49 @@ fn a_run_cut_short_resumes_after_the_last_finished_week() {
         &uploader(work.path(), resumed.path()),
         |week| finished.push(week.path.clone()),
     );
-    assert!(failed.is_err(), "the cut-short tile fails its week");
+    assert!(failed.is_err(), "the incomplete tile fails its week");
     assert_eq!(finished.len(), 2);
 
-    source.write(archive.path(), 3, false);
+    let published_before = files(resumed.path());
+    fs::remove_file(&db).unwrap();
+    let missing = convert(
+        archive.path(),
+        work.path(),
+        &uploader(work.path(), resumed.path()),
+        |_| {},
+    );
+    assert!(missing.is_err());
+    assert!(
+        files(resumed.path()) == published_before,
+        "no partial upload on restart"
+    );
+
+    // Same hours, different pixels in an already installed region.
+    fs::write(&db, &original).unwrap();
+    Connection::open(&db)
+        .unwrap()
+        .execute(
+            "UPDATE tiles SET data = (SELECT data FROM tiles WHERE z=11 AND x=1 AND y=0)
+             WHERE z=11 AND x=0 AND y=0",
+            [],
+        )
+        .unwrap();
+    let changed = convert(
+        archive.path(),
+        work.path(),
+        &uploader(work.path(), resumed.path()),
+        |_| {},
+    );
+    assert!(
+        changed.is_err(),
+        "must not combine two revisions of one week"
+    );
+    assert!(files(resumed.path()) == published_before);
+
+    fs::write(&db, original).unwrap();
+    // A second write to A would fail. Its checkpoint must be sufficient.
+    let index = index_path(PageId::of_tile(TileId::new(0, 0)));
+    fs::create_dir(work.path().join(format!("{index}.encode-tmp"))).unwrap();
     let mut finished = Vec::new();
     convert(
         archive.path(),
@@ -380,6 +429,32 @@ fn a_run_cut_short_resumes_after_the_last_finished_week() {
     assert!(files(published(resumed.path()).path()) == files(published(clean.path()).path()));
 }
 
+#[test]
+fn restart_installs_pending_files_and_reclaims_abandoned_staging() {
+    let archive = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let bucket = tempfile::tempdir().unwrap();
+    let root = work.path();
+    fs::write(root.join(".encode-pending.json"), br#"[".backfill.json"]"#).unwrap();
+    fs::write(
+        root.join(".backfill.json.encode-tmp"),
+        br#"{"through":124}"#,
+    )
+    .unwrap();
+    let page = root.join("pages/0/100/800");
+    fs::create_dir_all(&page).unwrap();
+    fs::write(page.join("0.seg.encode-tmp"), b"abandoned").unwrap();
+    fs::write(page.join("0.seg"), b"installed").unwrap();
+
+    convert(archive.path(), root, &uploader(root, bucket.path()), |_| {}).unwrap();
+    assert_eq!(
+        fs::read(root.join(".backfill.json")).unwrap(),
+        br#"{"through":124}"#
+    );
+    assert!(!page.join("0.seg.encode-tmp").exists());
+    assert_eq!(fs::read(page.join("0.seg")).unwrap(), b"installed");
+}
+
 /// A week still downloading (preallocated, full of zeros) ends the run before it rather than
 /// failing it, and a later run picks it up once it's whole: the bucket ends up as one clean
 /// run leaves it.
@@ -388,7 +463,7 @@ fn a_week_still_downloading_waits_for_a_later_run() {
     let source = Archive::new();
     let clean = tempfile::tempdir().unwrap();
     let (archive, work) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    source.write(archive.path(), 3, false);
+    source.write(archive.path());
     convert(
         archive.path(),
         work.path(),
@@ -399,7 +474,7 @@ fn a_week_still_downloading_waits_for_a_later_run() {
 
     let resumed = tempfile::tempdir().unwrap();
     let (archive, work) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    source.write(archive.path(), 3, false);
+    source.write(archive.path());
     let last = archive.path().join("w03_436");
     let downloading = std::fs::read(last.join("w03_436.db")).unwrap().len();
     std::fs::remove_dir_all(&last).unwrap();
@@ -415,7 +490,7 @@ fn a_week_still_downloading_waits_for_a_later_run() {
     assert_eq!(finished, ["w01_100.db", "w02_268.db"]);
 
     std::fs::remove_file(archive.path().join("w03_436.db")).unwrap();
-    source.write(archive.path(), 3, false);
+    source.write(archive.path());
     let mut finished = Vec::new();
     convert(
         archive.path(),
