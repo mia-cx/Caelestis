@@ -5,9 +5,8 @@
  *   node scripts/build-towns.ts
  */
 import { writeFileSync } from 'node:fs'
+import { naturalEarth } from './natural-earth.ts'
 
-const SOURCE =
-  'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_populated_places_simple.geojson'
 const OUT = new URL('../src/lib/server/towns.ts', import.meta.url)
 
 type Feature = {
@@ -20,7 +19,7 @@ type Feature = {
   }
 }
 
-const { features }: { features: Feature[] } = await (await fetch(SOURCE)).json()
+const features = await naturalEarth<Feature>('ne_10m_populated_places_simple')
 const places = features
   .map(({ properties: p }) => p)
   .filter((p) => p.pop_max > 0)
