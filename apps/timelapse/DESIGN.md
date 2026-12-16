@@ -274,14 +274,16 @@ Larger displays can show more of the canvas around the edges.
 (`frame-ancestors *`): a link's span, the day up to a lone moment, or without either the last
 day published, with the historic snapshots shown when it starts before the live archive.
 `/oembed` zooms out as far as a site narrows the frame, so the same area stays in it. The map
-fills the frame
-above a 44 px strip: play or pause, the span as a slim scrubber filling with `accent` up to
-the playhead, the time at it, and "Open in the archive" (the app at the same view and
-moment, in a new tab), which drops its words below 440 px. It plays while a quarter of it
-is on screen and pauses off it; with reduced motion it starts paused. A tap on the map or
-Space plays or pauses; the map pans and zooms, and a Reset view button then appears at the
-top right. At each end of the span it holds for 1.5 s before starting over. `/oembed`
-answers app and embed links with that iframe, so a CMS embeds a pasted link.
+fills the frame above a 44 px strip with play or pause, a scrubber filled to the playhead
+in `accent`, the time (`MM-DD HH:MM` below 440 px) and a theme switch. The switch shows a
+sun by day and a moon at night and saves the choice in the app's theme preference.
+
+The view stays where the author framed it. An inert wrapper keeps focus and gestures off
+the canvas so wheel and touch scrolling pass through to the host page. The credits stay
+on the map. A tap on the map or Space plays or pauses. Playback pauses when less than a
+quarter of the frame is visible and starts paused with reduced motion. At the end of the
+span it holds for 1.5 s before starting over. `/oembed` answers app and embed links with
+that iframe, so a CMS embeds a pasted link.
 
 Without a view in the link, the map opens on the visitor's country, framed whole, so the art
 is visible from the first frame. The Worker's `/start` answers the country's area from

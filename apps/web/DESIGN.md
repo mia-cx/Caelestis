@@ -49,7 +49,7 @@ Gemini 4 Neon wrote the homepage copy from a brief listing only true claims, wit
 
 ## Archive page (`/archive/`)
 
-The archive page uses the standalone player on the same channel as `CAELESTIS_SITE_URL`. Staging opens `staging.archive.caelest.is` and production opens `archive.caelest.is`.
+The archive page uses the archive’s `/embed` player on the same channel as `CAELESTIS_SITE_URL`. Staging opens `staging.archive.caelest.is` and production opens `archive.caelest.is`.
 
-- **Composition.** The page scrolls normally. A painter can search, scrub and export inside a single live player, starting in Kyoto in August 2025. The two columns below explain how to find painted-over art and turn a week of painting into a GIF.
+- **Composition.** The live player loops a week in Kyoto from 28 August 2025 in ten seconds, matching the GIF example below. Viewers can play, pause, scrub and switch themes. The map stays fixed so the page scrolls normally. The link underneath opens the same week in the full archive for search, map navigation and export.
 - **Colour and geometry.** Pairs the site's dark violet map paper (`--paper`) with the archive player's darkroom canvas (`#141518`) and live timeline teal (`#5fb3a8` with `#10201e` ink) for the primary archive CTA and active player focus ring. The iframe reserves fixed responsive height (`clamp(32rem, 74dvh, 40rem)` on narrow screens, `clamp(34rem, 72dvh, 48rem)` from `40rem`) so nothing shifts while the player boots.

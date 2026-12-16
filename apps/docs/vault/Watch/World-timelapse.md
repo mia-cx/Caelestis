@@ -65,7 +65,9 @@ Open **Layers** to switch:
 1. Click **Share or download**, the download arrow at the top right. A selection appears in the middle of the view. Or right-click the map and choose **Share or download this area…** to select one whole tile.
 2. Drag the selection to move it, and drag its edges to resize it. The arrow keys move it, and `Ctrl` or `⌘` with the arrow keys resizes it.
 3. In **Share**, choose **Moment** for a single time or **Replay** for a range. For a replay, set **From (UTC)** and **To (UTC)**, then choose **Length** or **Speed**.
-4. Click **Copy link** to share the view or **Copy iframe** to put the player on a website. An iframe for a moment loops the day leading up to it.
+4. Click **Copy link** to open the view in the full archive or **Copy iframe** to put a replay on a website.
+
+The embedded player keeps the map fixed on your selection. Viewers can switch themes, play, pause and scrub through the time range you chose. An iframe for a moment loops the day leading up to it.
 
 To save a file, switch to **Download**. Your selection and times stay in place.
 

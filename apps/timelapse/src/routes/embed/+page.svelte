@@ -1,32 +1,27 @@
 <!--
   The timelapse for an iframe on another site: one view looping one span of time
-  (src/lib/embed.ts), with a slim strip beneath it to play, pause and scrub, and a link into
-  the full app. It plays while at least a quarter of it is on screen, unless the viewer
-  paused it or asks for less motion.
+  (src/lib/embed.ts), with a slim strip beneath it to play, pause, scrub and switch theme.
+  The view is fixed: the player draws behind an inert wrapper, so no pointer, touch, wheel or
+  key reaches it, and a gesture over the map scrolls the host page instead. It plays while
+  at least a quarter of it is on screen, unless the viewer paused it or asks for less motion.
 -->
 <script lang="ts">
   import { onMount } from 'svelte'
   import { BASEMAP_CREDIT, type Basemap, createBasemap } from '../../lib/basemap.ts'
-  import { cssPerPixel, type Place, toCanvas } from '../../lib/geo.ts'
   import { embedSpan } from '../../lib/embed.ts'
-  import { formatPermalink, loopSpeed, parsePermalink } from '../../lib/permalink.ts'
-  import { enableMapTabbing, loadPlayer, type Player, startError, type View } from '../../lib/player.ts'
+  import { loopSpeed, parsePermalink } from '../../lib/permalink.ts'
+  import { loadPlayer, type Player, startError, type View } from '../../lib/player.ts'
   import { showsHistory, sources, warmUp } from '../../lib/startup.ts'
-  import { storedTheme, type Theme } from '../../lib/theme.ts'
+  import { storedTheme, storeTheme, type Theme } from '../../lib/theme.ts'
   import Throbber from '../../lib/Throbber.svelte'
   import '../../lib/tokens.css'
 
   /** The share of the embed on screen from which it plays. */
   const ON_SCREEN = 0.25
-  /** Narrower than this, the time drops its year and zone, and the link its words. */
+  /** Narrower than this, the time drops its year and zone. */
   const NARROW = 440
-  /** A press on the map that moves less than this many CSS pixels, and lifts within
-   * `TAP_MS`, plays or pauses; anything more pans. */
+  /** Allow a little movement during a tap, in CSS pixels. */
   const TAP_SLOP = 6
-  const TAP_MS = 400
-  /** The view counts as moved from the embedded one past this many CSS pixels or zoom levels. */
-  const MOVED_PX = 4
-  const MOVED_ZOOM = 0.05
 
   const link = parsePermalink(new URLSearchParams(location.search))
 
@@ -37,16 +32,15 @@
   let error = $state<string>()
   let systemDark = $state(true)
   let innerWidth = $state(0)
-  const choice = storedTheme()
+  let choice = $state(storedTheme())
   const theme: Theme = $derived(choice === 'auto' ? (systemDark ? 'night' : 'day') : choice)
-  /** The view the embed opened on, which Reset view returns to. */
-  let home = $state.raw<Place>()
+  /** Whether the player shows the embedded place and span yet. */
+  let ready = $state(false)
   /** Whether to play when on screen: until the viewer pauses, unless they ask for less motion. */
   let resume = !still()
   let onScreen = false
 
   const span = $derived(view?.span)
-  const moved = $derived(!!view && !!home && apart(view, home))
   const narrow = $derived(innerWidth < NARROW)
 
   onMount(() => {
@@ -78,15 +72,14 @@
     loaded.onView(onView)
     player = loaded
     await loaded.start(canvas, ...sources(archives), (message) => (error = message))
-    enableMapTabbing(canvas)
   }
 
   function onView(next: View) {
     basemap?.follow(next)
     view = next
     // The first view already shows the embedded place and span.
-    if (home || !next.span || !player) return
-    home = { lat: next.lat, lng: next.lng, zoom: next.zoom }
+    if (ready || !next.span || !player) return
+    ready = true
     if (!embedSpan(link) && link.speed === undefined) {
       player.setSpeed(loopSpeed(next.span[1] - next.span[0], link.duration))
     }
@@ -97,7 +90,7 @@
   function showing(now: boolean) {
     if (now === onScreen) return
     onScreen = now
-    if (!player || !home) return
+    if (!player || !ready) return
     if (!now) resume = !!view?.playing
     if (!now || resume) player.setPlaying(now)
   }
@@ -108,8 +101,17 @@
     player?.setPlaying(resume)
   }
 
-  function resetView() {
-    if (home) player?.flyTo(home.lat, home.lng, home.zoom, !still())
+  // Browsers also fire click after a mouse drag that ends on the map.
+  let press: PointerEvent | undefined
+  function tap(event: MouseEvent) {
+    if (press && Math.hypot(event.clientX - press.clientX, event.clientY - press.clientY) < TAP_SLOP) toggle()
+    press = undefined
+  }
+
+  /** Switches between day and night, remembered as the app remembers its theme. */
+  function flipTheme() {
+    choice = theme === 'night' ? 'day' : 'night'
+    storeTheme(choice)
   }
 
   $effect(() => {
@@ -123,6 +125,13 @@
     return () => scheme.removeEventListener('change', follow)
   })
 
+  // The page's tokens follow `color-scheme`: both looks under Auto, one when picked.
+  $effect(() => {
+    const root = document.documentElement
+    if (choice === 'auto') delete root.dataset.theme
+    else root.dataset.theme = choice
+  })
+
   $effect(() => {
     player?.setTheme(theme, 0)
     basemap?.setLook({ theme, greyscale: false }, 0)
@@ -132,68 +141,34 @@
     return matchMedia('(prefers-reduced-motion: reduce)').matches
   }
 
-  /** Whether `a` and `b` show visibly different views. */
-  function apart(a: Place, b: Place): boolean {
-    const [ax, ay] = toCanvas(a.lat, a.lng)
-    const [bx, by] = toCanvas(b.lat, b.lng)
-    const px = Math.hypot(ax - bx, ay - by) * cssPerPixel(a.zoom)
-    return px > MOVED_PX || Math.abs(a.zoom - b.zoom) > MOVED_ZOOM
-  }
-
   /** `t` as `2026-12-10 14:30 UTC`, or `12-10 14:30` where narrow. */
   function timeText(t: number, short: boolean): string {
     const iso = new Date(t).toISOString()
     return short ? `${iso.slice(5, 10)} ${iso.slice(11, 16)}` : `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`
   }
 
-  // eframe stops the canvas's events from bubbling, so a tap is told apart from a drag as
-  // they capture.
-  let press: { id: number; x: number; y: number; at: number } | undefined
-
-  function onPointerDown(event: PointerEvent) {
-    const map = event.target === canvas || !!canvas.previousElementSibling?.contains(event.target as Node)
-    press = map && event.isPrimary ? { id: event.pointerId, x: event.clientX, y: event.clientY, at: event.timeStamp } : undefined
-  }
-
-  function onPointerUp(event: PointerEvent) {
-    if (event.pointerId !== press?.id) return
-    const still = Math.hypot(event.clientX - press.x, event.clientY - press.y) < TAP_SLOP
-    if (still && event.timeStamp - press.at < TAP_MS) toggle()
-    press = undefined
-  }
-
-  /** Space on the map is the player's own; elsewhere but a control, it plays or pauses. */
+  /** Space plays or pauses, except on a control, which has its own use for it. */
   function onKeydown(event: KeyboardEvent) {
-    const focused = document.activeElement
-    if (event.key !== ' ' || focused === canvas || focused?.closest('button, a, input')) return
+    if (event.key !== ' ' || document.activeElement?.closest('button, a, input')) return
     event.preventDefault()
     toggle()
   }
 </script>
 
-<svelte:window
-  bind:innerWidth
-  onpointerdowncapture={onPointerDown}
-  onpointerupcapture={onPointerUp}
-  onpointercancelcapture={() => (press = undefined)}
-  onkeydown={onKeydown}
-/>
+<svelte:window bind:innerWidth onkeydown={onKeydown} />
 
-<canvas bind:this={canvas}></canvas>
+<!-- A click on the map plays or pauses; the strip's Play and Space do so from the keyboard.
+     The player and the elements eframe adds beside its canvas sit in the inert wrapper, so
+     clicks land here. -->
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<div class="map" onpointerdown={(event) => (press = event.isPrimary ? event : undefined)} onclick={tap}>
+  <div class="player" inert><canvas bind:this={canvas}></canvas></div>
+</div>
 
-<div class="starting"><Throbber active={!home && !error} label="Loading the player" scale={3} /></div>
+<div class="starting"><Throbber active={!ready && !error} label="Loading the player" scale={3} /></div>
 
-{#if view && span && home}
+{#if view && span && ready}
   <div class="loading"><Throbber active={view.loading} label="Loading the map" chip /></div>
-  {#if moved}
-    <button class="reset" aria-label="Reset view" title="Reset view" onclick={resetView}>
-      <!-- A crosshair: back to the spot. -->
-      <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
-        <circle cx="10" cy="10" r="5" fill="none" stroke="currentColor" stroke-width="1.5" />
-        <path d="M10 2v4M10 14v4M2 10h4M14 10h4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-      </svg>
-    </button>
-  {/if}
   <div class="corner">
     {#if view.credit}
       <p class="credit" title={view.credit.note}>
@@ -232,20 +207,23 @@
       oninput={(event) => player?.seek(Number(event.currentTarget.value))}
     />
     <span class="time">{timeText(view.t, narrow)}</span>
-    <a class="open" href={`${location.origin}/?${formatPermalink(view)}`} target="_blank" rel="noopener" title="Open in the archive">
-      <span class:hidden={narrow}>Open in the archive</span>
-      <!-- An arrow out of a box: it opens in a new tab. -->
-      <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
-        <path
-          d="M11 4h5v5M16 4l-7 7M14 12v3a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h3"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.5"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        />
+    <button class="theme" aria-label="Dark theme" aria-pressed={theme === 'night'} title="Dark theme" onclick={flipTheme}>
+      <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+        {#if theme === 'night'}
+          <!-- A crescent moon. -->
+          <path d="M15.5 12.5A6 6 0 0 1 7.5 4.5a6 6 0 1 0 8 8z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+        {:else}
+          <!-- A sun. -->
+          <circle cx="10" cy="10" r="3.25" fill="none" stroke="currentColor" stroke-width="1.5" />
+          <path
+            d="M10 2.5v1.5M10 16v1.5M2.5 10H4M16 10h1.5M4.7 4.7l1.06 1.06M14.24 14.24l1.06 1.06M4.7 15.3l1.06-1.06M14.24 5.76l1.06-1.06"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+          />
+        {/if}
       </svg>
-    </a>
+    </button>
   </div>
 {/if}
 
@@ -266,11 +244,19 @@
     font: 14px/1.4 system-ui, sans-serif;
     color: var(--text);
   }
+  .map {
+    position: fixed;
+    inset: 0 0 var(--strip);
+    cursor: pointer;
+    user-select: none;
+    /* Swipes scroll the host page and pinches zoom it; a double tap doesn't wait to zoom. */
+    touch-action: manipulation;
+  }
+  .player,
   canvas {
     display: block;
     width: 100%;
-    height: calc(100% - var(--strip));
-    outline: none;
+    height: 100%;
   }
   .starting {
     position: fixed;
@@ -283,24 +269,6 @@
     position: fixed;
     top: 8px;
     left: 8px;
-  }
-  .reset {
-    position: fixed;
-    top: 8px;
-    right: 8px;
-    display: grid;
-    place-items: center;
-    width: 36px;
-    height: 36px;
-    padding: 0;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--surface-glass);
-    color: var(--text);
-    cursor: pointer;
-  }
-  .reset:hover {
-    background: var(--hover);
   }
   .corner {
     position: fixed;
@@ -336,7 +304,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 0 10px 0 6px;
+    padding: 0 6px;
     border-top: 1px solid var(--border);
     background: var(--surface);
   }
@@ -397,29 +365,25 @@
     color: var(--muted);
     font: 12px/1 ui-monospace, monospace;
   }
-  .open {
+  .theme {
     flex: none;
-    display: flex;
-    align-items: center;
-    gap: 6px;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .theme:hover {
+    background: var(--hover);
     color: var(--text);
-    font-size: 13px;
-    text-decoration: none;
-  }
-  .open:hover span {
-    text-decoration: underline;
-  }
-  .hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
   .play:focus-visible,
-  .reset:focus-visible,
-  .open:focus-visible,
+  .theme:focus-visible,
   input:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;

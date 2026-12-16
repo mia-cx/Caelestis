@@ -4,7 +4,7 @@
   import kyoto from './kyoto.png'
 
   // The share card is the archive's render of this opening view.
-  const playerUrl = `${ARCHIVE_URL}?lat=35.0116&lng=135.7681&zoom=12&t=2025-08-28T23:00Z&speed=7d`
+  const kyotoReplay = 'lat=35.0116&lng=135.7681&zoom=12&t=2025-08-28T23:00Z&span=7d&duration=10s'
 
   const title = 'Wplace archive and timelapse maker · Caelestis'
   const description =
@@ -72,15 +72,14 @@
     <div class="player-shell">
       <div class="player-frame">
         <iframe
-          src={playerUrl}
+          src={`${ARCHIVE_URL}embed?${kyotoReplay}`}
           title="Wplace timelapse of Kyoto starting on 28 August 2025"
           loading="eager"
-          allow="fullscreen; clipboard-write"
           class="player-iframe"
         ></iframe>
       </div>
       <p class="player-note">
-        <a href={playerUrl} target="_blank" rel="noopener">Open Kyoto in the archive</a>
+        <a href={`${ARCHIVE_URL}?${kyotoReplay}`} target="_blank" rel="noopener">Open Kyoto in the archive</a>
       </p>
     </div>
   </section>
