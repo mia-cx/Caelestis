@@ -8,6 +8,8 @@ export const SITE_NAME = 'Caelestis'
 
 export const DOCS_PATH = '/docs/'
 export const DASHBOARD_PATH = '/frontend/'
+export const ARCHIVE_PATH = '/archive/'
+export const ARCHIVE_URL = 'https://archive.caelest.is/'
 
 export const STORES = {
   chrome: 'https://chromewebstore.google.com/detail/caelestis/jmbohgmekgjlfdkoffmlmmcmbibhcdfb',

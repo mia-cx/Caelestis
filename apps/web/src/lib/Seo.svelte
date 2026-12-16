@@ -5,10 +5,22 @@
   import card from '../../static/social.png'
 
   /** One page's search and share metadata. `path` is the page's own canonical path. */
-  let { title, description, path }: { title: string; description: string; path: string } = $props()
+  let {
+    title,
+    description,
+    path,
+    image: customImage,
+    imageAlt,
+  }: {
+    title: string
+    description: string
+    path: string
+    image?: string
+    imageAlt?: string
+  } = $props()
 
   const url = $derived(`${SITE_URL}${path}`)
-  const image = `${SITE_URL}${card}`
+  const image = $derived(`${SITE_URL}${customImage ?? card}`)
 </script>
 
 <svelte:head>
@@ -23,5 +35,9 @@
   <meta property="og:image" content={image} />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
+  {#if imageAlt}
+    <meta property="og:image:alt" content={imageAlt} />
+    <meta name="twitter:image:alt" content={imageAlt} />
+  {/if}
   <meta name="twitter:card" content="summary_large_image" />
 </svelte:head>

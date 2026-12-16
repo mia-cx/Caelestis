@@ -43,3 +43,11 @@ caelest.is answers one question for a Wplace painter who already uses an overlay
 ## Copy
 
 Gemini 4 Neon wrote the homepage copy from a brief listing only true claims, with the rule that nothing every overlay does earns a line.
+
+## Archive page (`/archive/`)
+
+The `/archive/` landing page introduces the standalone Wplace timelapse player at `https://archive.caelest.is/`, which runs in any browser without installing the Caelestis extension or signing in.
+
+- **Composition.** Uses normal vertical scrolling (no `[data-slide]` snap deck) inside the shared site header and footer, preserving the Caelestis pixel moon logo (`/logo.png`), FalseType typography, and stair-stepped corners. A full-bleed world canvas silhouette (`/archive/frames/world.webp`) sits behind the hero beside an interactive Kyoto timelapse stage (`src/lib/archive/TimelapseStage.svelte`), followed by three interactive capability sections: map modes and Day/Night preview (`ModeExplorer.svelte`), a coordinate and map-link launcher (`SpotLauncher.svelte`), and an export and embed preview (`ExportShowcase.svelte`), plus keyboard shortcuts and archive source notes.
+- **Colour and assets.** Pairs the site's dark violet map paper (`--paper`) with the archive player's darkroom surfaces (`#141518`, `#1b1c20`), live timeline teal (`#5fb3a8`), and historic snapshot violet (`#a896e0`). All sample frames (`static/archive/frames/kyoto-01.webp` through `kyoto-06.webp` and `world.webp`) and mode previews (`static/archive/modes/*.webp`) are local static assets captured from the real archive, with no runtime dependency on staging.
+- **Motion and accessibility.** Auto-playback pauses off-screen via `IntersectionObserver` and starts paused under `prefers-reduced-motion: reduce`. Every stage, mode, launcher, and export control is keyboard operable with stable geometry across state changes.
