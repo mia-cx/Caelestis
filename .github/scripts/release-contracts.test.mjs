@@ -339,6 +339,25 @@ test('a release ships its apps in order, skips unchanged apps, and only a failed
   }
 })
 
+test('only the product site waits for a working archive embed before deployment', (t) => {
+  const deploy = readFileSync(new URL('../workflows/deploy.yml', import.meta.url), 'utf8')
+  const beforeDeploy = deploy.split('- name: Deploy the app')[0]
+  const guard = beforeDeploy.match(
+    /- name: Check the archive player\n +if: inputs.app == 'web'\n +run: \|\n([\s\S]*?)(?=\n\n|$)/,
+  )?.[1]
+  assert.ok(guard, 'the web deploy must check its player before publishing')
+  const directory = mkdtempSync(join(tmpdir(), 'caelestis-embed-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  writeFileSync(join(directory, 'curl'), '#!/bin/sh\necho "$RESPONSE"\n', { mode: 0o755 })
+  const run = (response) =>
+    spawnSync('/bin/bash', ['-e', '-c', guard], {
+      env: { PATH: directory, RESPONSE: response },
+    }).status
+  assert.equal(run('404 text/html'), 1)
+  assert.equal(run('200 application/json'), 1)
+  assert.equal(run('200 text/html; charset=utf-8'), 0)
+})
+
 test('a backend-only release selects only the backend', (t) => {
   const app = readFileSync(new URL('../workflows/app-release.yml', import.meta.url), 'utf8')
   const released = app
