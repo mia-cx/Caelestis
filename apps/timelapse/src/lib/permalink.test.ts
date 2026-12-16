@@ -154,9 +154,9 @@ describe('permalinks', () => {
     expect(parsePermalink(query(text)).span).toEqual(span)
   })
 
-  it('write a span to the minute, as times are, keeping its duration', () => {
+  it('write the seconds of ends between minutes, keeping the duration', () => {
     const span = { start: START + 20_000, end: START + DAY + 40_000, speed: (DAY + 20_000) / 7 }
-    expect(formatSpan(undefined, span)).toBe('t=2026-12-10T12:00Z&span=1441m&duration=7s')
+    expect(formatSpan(undefined, span)).toBe('t=2026-12-10T12:00:20Z&span=86420s&duration=7s')
   })
 
   it('write back the view, span and pace a link opened with, as the address keeps them', () => {
@@ -179,7 +179,8 @@ describe('permalinks', () => {
       '90 seconds from a half minute, which minutes would stretch',
       't=2026-12-10T12:00:30Z&span=90s',
     ],
-  ])('write a short span to the second: %s', (_, text) => {
+    ['a minute from 29 seconds past, which minutes would move', 't=2026-12-10T12:00:29Z&span=1m'],
+  ])('write a span whose ends fall between minutes to the second: %s', (_, text) => {
     const { span } = parsePermalink(query(text))
     expect(span && formatSpan(undefined, span)).toBe(text)
   })

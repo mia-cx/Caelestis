@@ -38,9 +38,6 @@ const LENGTH = /^(\d+(?:\.\d+)?)([dhms])$/
 const DEFAULT_ZOOM = 14.5
 const MINUTE_MS = 60_000
 const SECOND_MS = 1_000
-/** How far rounding a span's ends to the minute may change its length, as a share of it,
- * before its link writes seconds instead. */
-const ROUNDING_SLACK = 0.01
 /** The furthest a date reaches from 1970 either way, in milliseconds. */
 const LATEST = 8.64e15
 /** `2026-12-10T14:30Z`, optionally with seconds. */
@@ -154,20 +151,16 @@ export function formatPermalink(shown: Shown): string {
 }
 
 /** The query (without `?`) linking to `place`, if any, playing `span`, in its shortest form:
- * `t` and `span`, its ends to the minute as links write times, or to the second where the
- * minute would collapse or stretch it by more than `ROUNDING_SLACK`; and the pace only when
- * it isn't the default, as whichever of `speed` and `duration` names it exactly in fewer
- * characters. */
+ * `t` and `span`, its ends to the second (a whole minute written as one, so rounding never
+ * moves either end); and the pace only when it isn't the default, as whichever of `speed`
+ * and `duration` names it exactly in fewer characters. */
 export function formatSpan(place: Place | undefined, { start, end, speed }: Span): string {
   const length = end - start
-  const minutes = roundTo(end, MINUTE_MS) - roundTo(start, MINUTE_MS)
-  const step =
-    minutes > 0 && Math.abs(minutes - length) <= ROUNDING_SLACK * length ? MINUTE_MS : SECOND_MS
-  const named = exactName(roundTo(end, step) - roundTo(start, step))
+  const named = exactName(roundTo(end, SECOND_MS) - roundTo(start, SECOND_MS))
   const parts = [
     ...(place ? [placeQuery(place)] : []),
-    `t=${formatTime(start, step)}`,
-    named ? `span=${named}` : `end=${formatTime(end, step)}`,
+    `t=${formatTime(start, SECOND_MS)}`,
+    named ? `span=${named}` : `end=${formatTime(end, SECOND_MS)}`,
   ]
   if (!near(speed, loopSpeed(length))) {
     const paces = Object.entries({ speed, duration: (length / speed) * 1000 }).flatMap(
