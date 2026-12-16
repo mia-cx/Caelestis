@@ -10,14 +10,23 @@
   } from '../lib/basemap.ts'
   import { canvasAt, type Rect, screenRect, spanning } from '../lib/export.ts'
   import ExportPanel from '../lib/ExportPanel.svelte'
-  import { type Bounds, framing, type Spot, spotAt, tileAt, TILE_PIXELS, wplaceLink } from '../lib/geo.ts'
+  import {
+    type Bounds,
+    framing,
+    type Place,
+    type Spot,
+    spotAt,
+    tileAt,
+    TILE_PIXELS,
+    wplaceLink,
+  } from '../lib/geo.ts'
   import LayersMenu from '../lib/LayersMenu.svelte'
   import Legend from '../lib/Legend.svelte'
   import MapMenu, { type MenuItem } from '../lib/MapMenu.svelte'
   import ModeSwitcher, { MODES } from '../lib/ModeSwitcher.svelte'
   import { formatPermalink, formatSpan, parsePermalink, type Span } from '../lib/permalink.ts'
   import PlaceSearch from '../lib/PlaceSearch.svelte'
-  import type { Place, PlaceKind } from '../lib/places/search.ts'
+  import type { PlaceKind } from '../lib/places/search.ts'
   import { type Layers, loadPlayer, type Player, startError, type View } from '../lib/player.ts'
   import Selection from '../lib/Selection.svelte'
   import { CDN, showsHistory, sources, warmUp } from '../lib/startup.ts'
@@ -92,6 +101,8 @@
   const mapSize = $derived({ width: innerWidth, height: innerHeight - bar })
   /** The art's opacity remembered from an earlier visit, until the player takes it. */
   let storedArt: number | undefined
+  /** Where the viewer searched for while the player was still loading. */
+  let destination: Place | undefined
 
   onMount(() => {
     themeChoice = storedTheme()
@@ -124,7 +135,7 @@
     // A link opens on its view and moment, paused, without a flight; otherwise the visitor's
     // country, or the whole map.
     opened = link.span && { span: link.span }
-    const place = link.place ?? (home && framing(home,mapSize.width, mapSize.height))
+    const place = destination ?? link.place ?? (home && framing(home, mapSize.width, mapSize.height))
     if (place) loaded.flyTo(place.lat, place.lng, place.zoom, false)
     if (t !== undefined) loaded.seek(t)
     if (speed !== undefined) loaded.setSpeed(speed)
@@ -276,12 +287,14 @@
     return matchMedia('(prefers-reduced-motion: reduce)').matches
   }
 
-  function flyToPlace(place: Place) {
-    player?.flyTo(place.lat, place.lng, ZOOM[place.kind], !still())
-  }
-
-  function flyToSpot(spot: Spot) {
-    player?.flyTo(spot.lat, spot.lng, spot.zoom ?? SPOT_ZOOM, !still())
+  /** Takes the viewer to a place they searched for. Before the player is ready, the map opens
+   * there instead. */
+  function flyTo(to: Place) {
+    // A click or tap on a result ends the search and leaves the focus nowhere, so the map
+    // takes it; a pick from the keyboard leaves it in the field.
+    if (document.activeElement === document.body) canvas.focus()
+    if (player) player.flyTo(to.lat, to.lng, to.zoom, !still())
+    else destination = to
   }
 
   /** Whether `target` is the map: the canvas, or eframe's element in front of it, which takes
@@ -416,7 +429,11 @@
 <canvas bind:this={canvas}></canvas>
 <!-- Hidden rather than removed in the clean view, so a search typed keeps its place. -->
 <div class="hud" class:hidden={clean}>
-  <PlaceSearch index={`${CDN}/places/`} onSelect={flyToPlace} onSpot={flyToSpot} />
+  <PlaceSearch
+    index={`${CDN}/places/`}
+    onSelect={(place) => flyTo({ ...place, zoom: ZOOM[place.kind] })}
+    onSpot={(spot) => flyTo({ ...spot, zoom: spot.zoom ?? SPOT_ZOOM })}
+  />
 </div>
 
 {#if view && layers}
