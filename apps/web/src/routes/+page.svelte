@@ -116,7 +116,7 @@
 <section
   id="install"
   data-slide
-  class="mx-auto flex min-h-dvh max-w-[90rem] flex-col items-start justify-center gap-6 px-4 sm:px-8"
+  class="container mx-auto flex min-h-dvh flex-col items-start justify-center gap-6 px-4 sm:px-8"
 >
   <h2 class="text-xl">Install Caelestis before your charges refill</h2>
   <p class="max-w-[36rem]">
