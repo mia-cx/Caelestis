@@ -1,0 +1,71 @@
+<!doctype html>
+<!--
+  The archive's 1200×630 share card, for a link that names no place or time: Kyoto as the archive
+  plays it (kyoto.png, a real frame of the canvas) with a night panel holding the pixel moon and
+  the line. The panel sits right, so the city's purple grid and its banner stay in view. Render
+  after a brand change or a new background:
+
+    chromium --headless --hide-scrollbars --allow-file-access-from-files --window-size=1200,630 \
+      --virtual-time-budget=2000 --screenshot=apps/timelapse/static/social.png \
+      "file://$PWD/brand/social/archive.html"
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      @font-face {
+        font-family: 'FalseType';
+        src: url('../../packages/ui/src/fonts/FalseType.woff2') format('woff2');
+      }
+      :root {
+        /* apps/timelapse/DESIGN.md, night. */
+        --background: #141518;
+        --text: #e4e4e7;
+        --accent: #5fb3a8;
+      }
+      * { margin: 0; box-sizing: border-box; }
+      body {
+        width: 1200px;
+        height: 630px;
+        overflow: hidden;
+        position: relative;
+        background: var(--background) url('kyoto.png') 0 0 / 1200px 630px;
+        image-rendering: pixelated;
+        color: var(--text);
+        font-family: 'FalseType', sans-serif;
+      }
+      .panel {
+        position: absolute;
+        right: 48px;
+        top: 48px;
+        bottom: 48px;
+        width: 492px;
+        padding: 54px 54px 48px;
+        display: flex;
+        flex-direction: column;
+        background: var(--background);
+        /* Each 6px step matches one pixel of the 72px FalseType headline. */
+        clip-path: polygon(
+          18px 0, calc(100% - 18px) 0, calc(100% - 18px) 6px, calc(100% - 12px) 6px,
+          calc(100% - 12px) 12px, calc(100% - 6px) 12px, calc(100% - 6px) 18px, 100% 18px,
+          100% calc(100% - 18px), calc(100% - 6px) calc(100% - 18px), calc(100% - 6px) calc(100% - 12px),
+          calc(100% - 12px) calc(100% - 12px), calc(100% - 12px) calc(100% - 6px),
+          calc(100% - 18px) calc(100% - 6px), calc(100% - 18px) 100%, 18px 100%, 18px calc(100% - 6px),
+          12px calc(100% - 6px), 12px calc(100% - 12px), 6px calc(100% - 12px), 6px calc(100% - 18px),
+          0 calc(100% - 18px), 0 18px, 6px 18px, 6px 12px, 12px 12px, 12px 6px, 18px 6px
+        );
+      }
+      .brand { display: flex; align-items: center; gap: 24px; font-size: 48px; line-height: 64px; }
+      .brand img { width: 64px; height: 64px; }
+      h1 { margin-top: auto; font-size: 72px; line-height: 84px; font-weight: normal; }
+      .host { margin-top: 36px; font-size: 36px; line-height: 42px; color: var(--accent); }
+    </style>
+  </head>
+  <body>
+    <div class="panel">
+      <p class="brand"><img src="../logo/caelestis-16.png" alt="" />Caelestis</p>
+      <h1>Rewind your corner of Wplace</h1>
+      <p class="host">archive.caelest.is</p>
+    </div>
+  </body>
+</html>

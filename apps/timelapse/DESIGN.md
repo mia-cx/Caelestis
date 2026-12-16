@@ -253,6 +253,10 @@ the address keeps the span; playing, seeking, changing the speed or moving the v
 back into a link to the moment. A link whose moment falls before the live archive's start
 opens with the historic daily snapshots shown.
 
+The archive homepage shares a 1200×630 PNG. Its background is the Wplace canvas in Kyoto
+on 28 August 2025 at 23:00 UTC. The Caelestis moon and headline identify the archive at
+chat size. Links to a place, moment or span keep the artwork unobstructed.
+
 ## Embed
 
 `/embed` takes the same links and loops the span at that view, in an iframe on any site

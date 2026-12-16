@@ -13,13 +13,14 @@ import { COUNTRIES, TOWNS } from './towns.ts'
 export const CARD_SIZE = [1200, 630] as const
 /** Whose site it is, above every preview's title. */
 const SITE = 'Caelestis'
-/** The app's title and description (app.html) with the archive landing page's opening view. */
+/** The app's title and description (app.html) with the static Kyoto share card. */
 const APP: Preview = {
   title: 'Wplace timelapse',
   description:
     'Replay the Wplace canvas up to a few minutes ago. Fly anywhere, scrub back through time, and share a link or a clip.',
   image: '/social.png',
-  imageAlt: 'The Wplace canvas around Kyoto, Japan on 28 August 2025 at 23:00 UTC',
+  imageAlt:
+    'Caelestis — Rewind your corner of Wplace. The pixel moon beside Kyoto’s pixel art, 28 August 2025. archive.caelest.is',
 }
 /** Bumped when cards change look, so the Worker's cache stops answering with old ones. */
 const CARD_VERSION = 2
