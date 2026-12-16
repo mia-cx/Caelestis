@@ -1,0 +1,88 @@
+import { describe, expect, it } from 'vitest'
+import { parsePermalink } from '../permalink.ts'
+import { cardKey, metaTags, preview, resolve, viewName } from './preview.ts'
+
+/** The archive's newest moment: 2026-12-16 08:07:31.407 UTC. */
+const END = Date.UTC(2026, 11, 16, 8, 7, 31, 407)
+const HOUR = 3_600_000
+const link = (query: string) => parsePermalink(new URLSearchParams(query))
+
+describe('link previews', () => {
+  it('name a view for its biggest place in view, its country further out, else its coordinates', () => {
+    expect(viewName({ lat: 52.53627, lng: 13.44727, zoom: 12 })).toBe('Berlin, Germany')
+    // A street in Paris, the city's own point 1 km out of view.
+    expect(viewName({ lat: 48.8566, lng: 2.3522, zoom: 14 })).toBe('Paris, France')
+    expect(viewName({ lat: 50.1, lng: 10.2, zoom: 6 })).toBe('Germany')
+    expect(viewName({ lat: 50.1, lng: 10.2, zoom: 3 })).toBe('50.100° N, 10.200° E')
+    // Mid-Atlantic: nothing in view.
+    expect(viewName({ lat: -30, lng: -20, zoom: 12 })).toBe('30.000° S, 20.000° W')
+  })
+
+  it('show a link to a moment at that moment, named', () => {
+    const shown = preview(link('lat=52.53627&lng=13.44727&zoom=12&t=2026-12-10T14:30Z'), END)
+    expect(shown.title).toBe('Berlin, Germany · 2026-12-10 14:30 UTC')
+    expect(shown.image).toBe('/card.webp?lat=52.53627&lng=13.44727&zoom=12&t=2026-12-10T14:30Z')
+    expect(shown.imageAlt).toBe('The Wplace canvas around Berlin, Germany at 2026-12-10 14:30 UTC')
+  })
+
+  it('pin a link without a moment to the newest minute published, so its card never changes', () => {
+    const shown = preview(link('lat=52.53627&lng=13.44727&zoom=12'), END)
+    expect(shown.title).toBe('Berlin, Germany')
+    expect(shown.image).toBe('/card.webp?lat=52.53627&lng=13.44727&zoom=12&t=2026-12-16T08:07Z')
+    // Without the manifest, the card route pins it.
+    expect(preview(link('lat=52.53627&lng=13.44727&zoom=12'), undefined).image).toBe(
+      '/card.webp?lat=52.53627&lng=13.44727&zoom=12',
+    )
+  })
+
+  it('keep a moment the link names to the second, ending one past the newest there', () => {
+    const exact = resolve(link('t=2026-12-16T08:07:20Z'), END)
+    expect(exact).toEqual({ view: { t: Date.UTC(2026, 11, 16, 8, 7, 20) }, pinned: false })
+    const late = resolve(link('t=2026-12-16T08:07:50Z'), END)
+    expect(late).toEqual({ view: { t: Date.UTC(2026, 11, 16, 8, 7, 31) }, pinned: true })
+  })
+
+  it('show the whole canvas for a link without a place', () => {
+    const shown = preview(link(''), END)
+    expect(shown.title).toBe('Wplace timelapse')
+    expect(shown.image).toBe('/card.webp?t=2026-12-16T08:07Z')
+    expect(shown.imageAlt).toBe('The whole Wplace canvas at 2026-12-16 08:07 UTC')
+  })
+
+  it('loop a span, ending one that reaches past the newest moment there', () => {
+    const start = Date.UTC(2026, 11, 15, 8)
+    const span = { start, end: start + 2 * 24 * HOUR, speed: 6 * HOUR }
+    const { view, pinned } = resolve({ place: { lat: 1, lng: 2, zoom: 12 }, span }, END)
+    expect(pinned).toBe(true)
+    expect(view).toEqual({
+      place: { lat: 1, lng: 2, zoom: 12 },
+      span: { ...span, end: Date.UTC(2026, 11, 16, 8, 7, 31) },
+    })
+    const shown = preview({ span: { start, end: start + 24 * HOUR, speed: 6 * HOUR } }, END)
+    expect(shown.title).toBe('Wplace timelapse · 2026-12-15 08:00 – 12-16 08:00 UTC')
+    expect(shown.image).toBe('/card.webp?t=2026-12-15T08:00Z&span=1d')
+  })
+
+  it('cache one card for every link to the same view and moment', () => {
+    const a = resolve(link('lat=52.5&lng=13.4&zoom=12&t=2026-12-10T14:30Z&speed=1d'), END).view
+    const b = resolve(link('zoom=12.00&lng=13.40&lat=52.50&t=2026-12-10T14:30:00Z'), END).view
+    expect(cardKey(a)).toBe(cardKey(b))
+    const c = resolve(link('lat=52.5&lng=13.4&zoom=12.01&t=2026-12-10T14:30Z'), END).view
+    expect(cardKey(c)).not.toBe(cardKey(a))
+  })
+
+  it('write their tags for the page, its card a WebP at its full address', () => {
+    const page = new URL(
+      'https://archive.caelest.is/?lat=52.53627&lng=13.44727&zoom=12&t=2026-12-10T14:30Z',
+    )
+    const tags = metaTags(preview(link(page.search), END), page)
+    expect(tags).toContain(
+      '<meta property="og:image" content="https://archive.caelest.is/card.webp?lat=52.53627&amp;lng=13.44727&amp;zoom=12&amp;t=2026-12-10T14:30Z" />',
+    )
+    expect(tags).toContain('<meta property="og:image:type" content="image/webp" />')
+    expect(tags).toContain('<meta name="twitter:card" content="summary_large_image" />')
+    expect(tags).toContain(
+      '<meta property="og:title" content="Berlin, Germany · 2026-12-10 14:30 UTC" />',
+    )
+  })
+})

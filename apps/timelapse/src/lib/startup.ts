@@ -7,9 +7,11 @@
 
 import type { Player } from './player.ts'
 
-/** The R2 bucket the archive publishes to, behind Cloudflare's cache; in dev, the dev
- * server's proxy to it (vite.config.ts). */
-export const CDN = import.meta.env.DEV ? '/cdn' : 'https://cdn.caelest.is'
+/** The R2 bucket the archive publishes to, behind Cloudflare's cache. */
+export const ARCHIVE = 'https://cdn.caelest.is'
+/** Where the page reads the archive: in dev, through the dev server's proxy to it
+ * (vite.config.ts). */
+export const CDN = import.meta.env.DEV ? '/cdn' : ARCHIVE
 /**
  * The canvas before the archive started, built from Wplace Daily Archives by
  * `wpa-backfill`: played before the archive's own (`CDN`) as one timeline while shown, and
@@ -29,6 +31,7 @@ export function showsHistory(opening: number | undefined, liveStart: number | un
 export function sources(archives: boolean): [string[], string[]] {
   return archives ? [[HISTORY, CDN], []] : [[CDN], [HISTORY]]
 }
+
 /** The finest level fetched ahead. From here up each level is one index chunk, about 130 KB
  * in all; finer ones depend on the view. */
 const WARM_LEVEL = 5

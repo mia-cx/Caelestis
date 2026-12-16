@@ -29,6 +29,7 @@ web-time = "1.1"
 wgpu = { version = "30.0.2", default-features = false, features = ["std", "parking_lot", "wgsl", "webgpu", "vulkan", "metal", "dx12"] }
 wpa-codec = { path = "../../crates/codec" }
 wpa-pyramid = { path = "../../crates/pyramid" }
+wpa-view = { path = "../../crates/view" }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 eframe = { version = "0.38", default-features = false, features = ["x11"] }

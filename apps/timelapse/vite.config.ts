@@ -1,4 +1,5 @@
 import { existsSync, readdirSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import adapter from '@sveltejs/adapter-cloudflare'
 import { sveltekit } from '@sveltejs/kit/vite'
 import { defineConfig } from 'vite'
@@ -10,6 +11,16 @@ const [build = ''] = existsSync(PLAYER) ? readdirSync(PLAYER) : []
 export default defineConfig({
   plugins: [sveltekit({ adapter: adapter() })],
   define: { __PLAYER__: JSON.stringify(`/player/${build}`) },
+  // Tests run outside workerd, so they get a stub with no bindings.
+  resolve: process.env.VITEST
+    ? {
+        alias: {
+          'cloudflare:workers': fileURLToPath(
+            new URL('./src/cloudflare-workers.stub.ts', import.meta.url),
+          ),
+        },
+      }
+    : undefined,
   // Dev reads the CDN through this proxy, so any host the dev server is opened on works
   // without a CORS rule for it.
   server: {

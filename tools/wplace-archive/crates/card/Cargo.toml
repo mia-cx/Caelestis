@@ -1,0 +1,28 @@
+[package]
+name = "wpa-card"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+# The Worker loads the cdylib (apps/timelapse/scripts/build-card.sh); tests and the example
+# link the rlib.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+anyhow.workspace = true
+image-webp = "0.2.5"
+serde.workspace = true
+serde_json = "1"
+wpa-codec = { path = "../codec" }
+wpa-pyramid = { path = "../pyramid" }
+wpa-view = { path = "../view" }
+
+[dev-dependencies]
+tempfile = "3"
+# The example fetches a view from the live CDN, timing the CPU work apart from the network.
+ureq = "3"
+wpa-codec = { path = "../codec", features = ["write"] }
+# The tests render a timelapse as the publisher packs it.
+wpa-publish = { path = "../publish" }

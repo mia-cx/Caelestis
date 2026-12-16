@@ -11,9 +11,8 @@
  * territories, takes the largest.
  */
 import { writeFileSync } from 'node:fs'
+import { naturalEarth } from './natural-earth.ts'
 
-const SOURCE =
-  'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_50m_admin_0_countries.geojson'
 const OUT = new URL('../src/lib/server/countries.ts', import.meta.url)
 const MIN_SHARE = 0.05
 const MAX_KM = 1500
@@ -55,7 +54,7 @@ function box(points: Point[]): number[] {
   return [Math.min(...lngs), Math.min(...lats), Math.max(...lngs), Math.max(...lats)]
 }
 
-const { features }: { features: Feature[] } = await (await fetch(SOURCE)).json()
+const features = await naturalEarth<Feature>('ne_50m_admin_0_countries')
 const countries = new Map<string, { total: number; bounds: number[] }>()
 for (const { properties, geometry } of features) {
   const code = properties.ISO_A2_EH
