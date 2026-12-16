@@ -8,9 +8,10 @@
   import { onMount } from 'svelte'
   import { BASEMAP_CREDIT, type Basemap, createBasemap } from '../../lib/basemap.ts'
   import { cssPerPixel, type Place, toCanvas } from '../../lib/geo.ts'
+  import { embedSpan } from '../../lib/embed.ts'
   import { formatPermalink, loopSpeed, parsePermalink } from '../../lib/permalink.ts'
   import { loadPlayer, type Player, startError, type View } from '../../lib/player.ts'
-  import { sources, warmUp } from '../../lib/startup.ts'
+  import { showsHistory, sources, warmUp } from '../../lib/startup.ts'
   import { storedTheme, type Theme } from '../../lib/theme.ts'
   import Throbber from '../../lib/Throbber.svelte'
   import '../../lib/tokens.css'
@@ -62,13 +63,14 @@
     const [loaded, warm] = await Promise.all([loadPlayer(), warmUp()])
     warm.prime(loaded)
     // A span reaching back before the archive began plays the older history too.
-    const { place, span } = link
-    const archives = !!span && warm.start !== undefined && span.start < warm.start
+    const { place } = link
+    const span = embedSpan(link)
+    const archives = showsHistory(span?.start, warm.start)
     loaded.setTheme(theme, 0)
     loaded.setBar(false)
     basemap = createBasemap({ theme, greyscale: false })
     if (place) loaded.flyTo(place.lat, place.lng, place.zoom, false)
-    // Without a span, the last day published, its pace set once the player knows it.
+    // Without a span or a moment, the last day published, its pace set once the player knows it.
     loaded.loopSpan(span?.start, span?.end)
     const speed = span?.speed ?? link.speed
     if (speed !== undefined) loaded.setSpeed(speed)
@@ -84,7 +86,7 @@
     // The first view already shows the embedded place and span.
     if (home || !next.span || !player) return
     home = { lat: next.lat, lng: next.lng, zoom: next.zoom }
-    if (!link.span && link.speed === undefined) {
+    if (!embedSpan(link) && link.speed === undefined) {
       player.setSpeed(loopSpeed(next.span[1] - next.span[0], link.duration))
     }
     if (onScreen && resume) player.setPlaying(true)

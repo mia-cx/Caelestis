@@ -17,6 +17,13 @@ export const CDN = import.meta.env.DEV ? '/cdn' : 'https://cdn.caelest.is'
  */
 const HISTORY = `${CDN}/eralyon`
 
+/** Whether a page opening at the moment `opening` (Unix milliseconds) shows the older
+ * history: when it falls before the live archive's start, `liveStart`, as far as both are
+ * known. */
+export function showsHistory(opening: number | undefined, liveStart: number | undefined): boolean {
+  return opening !== undefined && liveStart !== undefined && opening < liveStart
+}
+
 /** The player's `start` sources and `later` ones: the older history in the timeline while
  * `archives` shows it, otherwise fetched only once shown. */
 export function sources(archives: boolean): [string[], string[]] {

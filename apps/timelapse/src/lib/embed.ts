@@ -1,11 +1,12 @@
 /**
  * Embeds: the timelapse looping a span of time at one view, in an iframe on another site, as
- * in `/embed?lat=48.8566&lng=2.3522&zoom=13&start=2026-12-10T12:00Z&span=24h`. It takes the
- * app's links (`permalink.ts`); without a span it loops the last day published.
+ * in `/embed?lat=48.8566&lng=2.3522&zoom=13&t=2026-12-10T12:00Z&span=24h`. It takes the app's
+ * links (`permalink.ts`): a span, or the day up to a lone moment, or without either the last
+ * day published.
  */
 
 import { placeQuery } from './geo.ts'
-import { formatSpan, loopSpeed, parsePermalink, type Span } from './permalink.ts'
+import { formatSpan, loopSpeed, type Permalink, parsePermalink, type Span } from './permalink.ts'
 
 /** The snippet's size in CSS pixels, a 16:9 frame. */
 export const EMBED_SIZE = { width: 640, height: 360 }
@@ -28,6 +29,12 @@ export function embedCode(src: string, { width, height } = EMBED_SIZE): string {
 /** The span an embed of the moment `t` loops: the day up to it, at the default pace. */
 export function dayBefore(t: number): Span {
   return { start: t - DAY_MS, end: t, speed: loopSpeed(DAY_MS) }
+}
+
+/** The span an embed of `link` loops: its span, or the day up to its moment; none for a link
+ * without either, which loops the last day published. */
+export function embedSpan(link: Permalink): Span | undefined {
+  return link.span ?? (link.t !== undefined ? dayBefore(link.t) : undefined)
 }
 
 /** Pages whose links embed: the app and its embeds. */
@@ -83,7 +90,7 @@ function embedQuery(link: URL, zoomBy: number): string {
     if (fitted) query.set('zoom', String(Number(fitted.zoom.toFixed(2))))
     return query.toString()
   }
-  const played = span ?? (t !== undefined ? dayBefore(t) : undefined)
+  const played = embedSpan({ t, span })
   if (played) return formatSpan(fitted, played)
   return fitted ? placeQuery(fitted) : ''
 }

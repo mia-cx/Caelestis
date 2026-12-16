@@ -7,10 +7,11 @@
  *   published.
  * - `speed` appears only when playback runs at another speed than the default.
  *
- * A link may name a span of time to play instead of a moment, as embeds, exports' links and
- * link previews do: any two of `start` and `end` (times, as `t`) and `span` (a length such as
- * `24h`, `3d` or `90m`), and the pace as `speed` or as `duration`, how long the span plays
- * (`15s`); with neither it plays at `SPAN_SPEED`, or faster to fit in `MAX_SPAN_PLAY`.
+ * A link may name a span of time to play, as embeds, exports' links and link previews do: `t`
+ * starts it, and either `end` (a time, as `t`) or `span` (a length added to `t`, such as
+ * `24h`, `3d` or `90m`) ends it; given both, `end` wins. Without `t` there is no span, and a
+ * link with only `t` names a moment. Its pace is `speed` or `duration`, how long the span
+ * plays (`15s`); with neither it plays at `SPAN_SPEED`, or faster to fit in `MAX_SPAN_PLAY`.
  *
  * Playing, the layers and any selection stay out: a link always opens paused.
  */
@@ -88,17 +89,12 @@ export function parsePermalink(query: URLSearchParams): Permalink {
   if (speed !== undefined && speed >= SLOWEST && speed <= FASTEST) link.speed = speed
   const duration = parseLength(query.get('duration'))
   if (duration !== undefined) link.duration = duration
-  const [start, end, length] = [
-    parseTime(query.get('start')),
-    parseTime(query.get('end')),
-    parseLength(query.get('span')),
-  ]
-  const from =
-    start ?? (end !== undefined && length !== undefined ? moment(end - length) : undefined)
+  // `t` starts a span when an `end` or a `span` follows it, `end` first; alone it's a moment.
+  const [end, length] = [parseTime(query.get('end')), parseLength(query.get('span'))]
   const to =
-    end ?? (start !== undefined && length !== undefined ? moment(start + length) : undefined)
-  if (from !== undefined && to !== undefined && from < to) {
-    link.span = { start: from, end: to, speed: link.speed ?? loopSpeed(to - from, duration) }
+    t === undefined ? undefined : (end ?? (length !== undefined ? moment(t + length) : undefined))
+  if (t !== undefined && to !== undefined && t < to) {
+    link.span = { start: t, end: to, speed: link.speed ?? loopSpeed(to - t, duration) }
   }
   return link
 }
@@ -158,7 +154,7 @@ export function formatPermalink(shown: Shown): string {
 }
 
 /** The query (without `?`) linking to `place`, if any, playing `span`, in its shortest form:
- * `start` and `span`, its ends to the minute as links write times, or to the second where the
+ * `t` and `span`, its ends to the minute as links write times, or to the second where the
  * minute would collapse or stretch it by more than `ROUNDING_SLACK`; and the pace only when
  * it isn't the default, as whichever of `speed` and `duration` names it exactly in fewer
  * characters. */
@@ -170,7 +166,7 @@ export function formatSpan(place: Place | undefined, { start, end, speed }: Span
   const named = exactName(roundTo(end, step) - roundTo(start, step))
   const parts = [
     ...(place ? [placeQuery(place)] : []),
-    `start=${formatTime(start, step)}`,
+    `t=${formatTime(start, step)}`,
     named ? `span=${named}` : `end=${formatTime(end, step)}`,
   ]
   if (!near(speed, loopSpeed(length))) {

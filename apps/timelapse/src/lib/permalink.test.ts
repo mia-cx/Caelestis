@@ -75,23 +75,28 @@ describe('permalinks', () => {
   const SIX_HOURS = 6 * HOUR_PER_SECOND
 
   it.each([
-    ['start and end', 'start=2026-12-10T12:00Z&end=2026-12-11T12:00Z', SIX_HOURS],
-    ['start and a span', 'start=2026-12-10T12:00Z&span=24h', SIX_HOURS],
-    ['an end and a span', 'end=2026-12-11T12:00Z&span=1d', SIX_HOURS],
-    ['a duration, which sets the pace', 'start=2026-12-10T12:00Z&span=1d&duration=6s', DAY / 6],
+    ['t and an end', 't=2026-12-10T12:00Z&end=2026-12-11T12:00Z', SIX_HOURS],
+    ['t and a length', 't=2026-12-10T12:00Z&span=24h', SIX_HOURS],
+    [
+      't, an end and a length, where the end wins',
+      't=2026-12-10T12:00Z&end=2026-12-11T12:00Z&span=3d',
+      SIX_HOURS,
+    ],
+    ['a duration, which sets the pace', 't=2026-12-10T12:00Z&span=1d&duration=6s', DAY / 6],
     [
       'a speed, which wins over a duration',
-      'start=2026-12-10T12:00Z&span=1d&speed=2h&duration=6s',
+      't=2026-12-10T12:00Z&span=1d&speed=2h&duration=6s',
       2 * HOUR_PER_SECOND,
     ],
-  ])('name a span by any two of its ends and length: %s', (_, text, speed) => {
+  ])('name a span from t to an end or for a length: %s', (_, text, speed) => {
     expect(parsePermalink(query(text)).span).toEqual({ start: START, end: START + DAY, speed })
   })
 
   it.each([
-    ['only a start', 'start=2026-12-10T12:00Z'],
+    ['only t, which stays a moment', 't=2026-12-10T12:00Z'],
     ['only a length', 'span=3d'],
-    ['an end before the start', 'start=2026-12-10T12:00Z&end=2026-12-09T12:00Z'],
+    ['an end and a length without t', 'end=2026-12-11T12:00Z&span=1d'],
+    ['an end before t', 't=2026-12-10T12:00Z&end=2026-12-09T12:00Z'],
   ])('name no span with %s', (_, text) => {
     expect(parsePermalink(query(text)).span).toBeUndefined()
   })
@@ -117,32 +122,32 @@ describe('permalinks', () => {
     [
       'a day at the default pace',
       { start: START, end: START + DAY, speed: SIX_HOURS },
-      'start=2026-12-10T12:00Z&span=1d',
+      't=2026-12-10T12:00Z&span=1d',
     ],
     [
       '30 days at the pace that fits it in 30 s',
       { start: START, end: START + 30 * DAY, speed: DAY },
-      'start=2026-12-10T12:00Z&span=30d',
+      't=2026-12-10T12:00Z&span=30d',
     ],
     [
       '90 minutes',
       { start: START, end: START + 90 * 60_000, speed: SIX_HOURS },
-      'start=2026-12-10T12:00Z&span=90m',
+      't=2026-12-10T12:00Z&span=90m',
     ],
     [
       'a length only minutes name',
       { start: START, end: START + DAY + 60_000, speed: SIX_HOURS },
-      'start=2026-12-10T12:00Z&span=1441m',
+      't=2026-12-10T12:00Z&span=1441m',
     ],
     [
       'a pace a duration names',
       { start: START, end: START + DAY, speed: DAY / 7 },
-      'start=2026-12-10T12:00Z&span=1d&duration=7s',
+      't=2026-12-10T12:00Z&span=1d&duration=7s',
     ],
     [
       'a pace a speed names',
       { start: START, end: START + DAY, speed: 2 * HOUR_PER_SECOND },
-      'start=2026-12-10T12:00Z&span=1d&speed=2h',
+      't=2026-12-10T12:00Z&span=1d&speed=2h',
     ],
   ])('write a span in its shortest form, which reads back: %s', (_, span, text) => {
     expect(formatSpan(undefined, span)).toBe(text)
@@ -151,12 +156,12 @@ describe('permalinks', () => {
 
   it('write a span to the minute, as times are, keeping its duration', () => {
     const span = { start: START + 20_000, end: START + DAY + 40_000, speed: (DAY + 20_000) / 7 }
-    expect(formatSpan(undefined, span)).toBe('start=2026-12-10T12:00Z&span=1441m&duration=7s')
+    expect(formatSpan(undefined, span)).toBe('t=2026-12-10T12:00Z&span=1441m&duration=7s')
   })
 
   it('write back the view, span and pace a link opened with, as the address keeps them', () => {
     const opened = parsePermalink(
-      query('lat=48.8566&lng=2.3522&zoom=13&start=2026-12-10T12:00Z&span=3d&duration=10s'),
+      query('lat=48.8566&lng=2.3522&zoom=13&t=2026-12-10T12:00Z&span=3d&duration=10s'),
     )
     const address = opened.span && formatSpan(opened.place, opened.span)
     const { place, span } = parsePermalink(query(address ?? ''))
@@ -169,21 +174,19 @@ describe('permalinks', () => {
   })
 
   it.each([
-    ['20 seconds, which minutes would collapse', 'start=2026-12-10T12:00Z&span=20s'],
+    ['20 seconds, which minutes would collapse', 't=2026-12-10T12:00Z&span=20s'],
     [
       '90 seconds from a half minute, which minutes would stretch',
-      'start=2026-12-10T12:00:30Z&span=90s',
+      't=2026-12-10T12:00:30Z&span=90s',
     ],
   ])('write a short span to the second: %s', (_, text) => {
     const { span } = parsePermalink(query(text))
     expect(span && formatSpan(undefined, span)).toBe(text)
   })
 
-  it.each([
-    ['before', 'end=2026-12-10T12:00Z&span=999999999999d'],
-    ['after', 'start=2026-12-10T12:00Z&span=999999999999d'],
-  ])('name no span whose far end lies %s any date', (_, text) => {
-    expect(parsePermalink(query(text)).span).toBeUndefined()
+  it('name no span whose end lies past any date, keeping its moment', () => {
+    const link = parsePermalink(query('t=2026-12-10T12:00Z&span=999999999999d'))
+    expect(link).toEqual({ t: START })
   })
 
   it.each([

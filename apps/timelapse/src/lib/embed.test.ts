@@ -39,21 +39,23 @@ describe('oEmbed', () => {
     expect(Math.max(on.width / map.width, on.height / map.height)).toBeCloseTo(1, 1)
   })
 
-  it('answers a link whose span runs past any date with its view alone', () => {
-    const answer = ask(`${ORIGIN}/?lat=1&lng=2&zoom=3&end=2026-12-10T12:00Z&span=999999999999d`)
-    expect(answer?.html).toContain('/embed?lat=1&amp;lng=2&amp;zoom=3"')
+  it('answers a link whose span runs past any date as its moment alone', () => {
+    const answer = ask(`${ORIGIN}/?lat=1&lng=2&zoom=3&t=2026-12-10T12:00Z&span=999999999999d`)
+    expect(answer?.html).toContain(
+      '/embed?lat=1&amp;lng=2&amp;zoom=3&amp;t=2026-12-09T12:00Z&amp;span=1d"',
+    )
   })
 
   it('answers an app link with an iframe looping the day up to its moment', () => {
     const answer = ask(`${ORIGIN}/?lat=48.8566&lng=2.3522&zoom=13&t=2026-12-10T14:30Z`)
     expect(answer).toMatchObject({ version: '1.0', type: 'rich', width: 640, height: 360 })
     expect(answer?.html).toBe(
-      `<iframe src="${ORIGIN}/embed?lat=48.8566&amp;lng=2.3522&amp;zoom=13&amp;start=2026-12-09T14:30Z&amp;span=1d" width="640" height="360" title="Wplace timelapse" loading="lazy" allow="fullscreen" style="border: 0"></iframe>`,
+      `<iframe src="${ORIGIN}/embed?lat=48.8566&amp;lng=2.3522&amp;zoom=13&amp;t=2026-12-09T14:30Z&amp;span=1d" width="640" height="360" title="Wplace timelapse" loading="lazy" allow="fullscreen" style="border: 0"></iframe>`,
     )
   })
 
   it("keeps an app link's view, span and pace", () => {
-    const link = '?lat=1&lng=2&zoom=3&start=2026-12-10T12:00Z&end=2026-12-13T12:00Z&duration=10s'
+    const link = '?lat=1&lng=2&zoom=3&t=2026-12-10T12:00Z&end=2026-12-13T12:00Z&duration=10s'
     const html = ask(`${ORIGIN}/${link}`)?.html ?? ''
     const src = /src="([^"]+)"/.exec(html)?.[1].replaceAll('&amp;', '&') ?? ''
     const { place, span } = parsePermalink(new URLSearchParams(link))

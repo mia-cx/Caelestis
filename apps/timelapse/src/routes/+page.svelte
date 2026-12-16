@@ -20,7 +20,7 @@
   import type { Place, PlaceKind } from '../lib/places/search.ts'
   import { type Layers, loadPlayer, type Player, startError, type View } from '../lib/player.ts'
   import Selection from '../lib/Selection.svelte'
-  import { CDN, sources, warmUp } from '../lib/startup.ts'
+  import { CDN, showsHistory, sources, warmUp } from '../lib/startup.ts'
   import '../lib/tokens.css'
   import { storedTheme, storeTheme, THEME_FADE_MS, type Theme, type ThemeChoice } from '../lib/theme.ts'
   import Throbber from '../lib/Throbber.svelte'
@@ -111,11 +111,11 @@
     const link = parsePermalink(new URLSearchParams(location.search))
     const [loaded, home, warm] = await Promise.all([loadPlayer(), link.place ? null : homeArea(), warmUp()])
     warm.prime(loaded)
-    // A link with a span opens at its start, at its speed.
-    const t = link.span?.start ?? link.t
+    // A link opens at `t`, which starts its span if it has one, at the span's speed.
+    const { t } = link
     const speed = link.span?.speed ?? link.speed
     // A link into the older history shows it, for this visit.
-    if (t !== undefined && warm.start !== undefined && t < warm.start) archives = true
+    if (showsHistory(t, warm.start)) archives = true
     // Set before it starts, so its first frame is already in the page's look.
     loaded.setTheme(theme, 0)
     loaded.setBar(!clean)
