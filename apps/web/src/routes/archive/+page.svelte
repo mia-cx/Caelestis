@@ -98,9 +98,9 @@
     <div class="task-col">
       <h2 class="text-lg lg:text-xl">Turn a week of painting into a GIF</h2>
       <p>
-        Choose <strong>Export</strong> and draw a box around your art. Pick <strong>Animation</strong>,
-        then <strong>GIF</strong>. Set the dates a week apart, leave <strong>Length</strong> at ten
-        seconds and choose <strong>Export GIF</strong>.
+        Choose <strong>Share or download</strong> and draw a box around your art.
+        Switch to <strong>Download</strong>, then pick <strong>Animation</strong> and <strong>GIF</strong>.
+        Set the dates a week apart, leave <strong>Length</strong> at ten seconds and choose <strong>Download GIF</strong>.
       </p>
     </div>
   </section>

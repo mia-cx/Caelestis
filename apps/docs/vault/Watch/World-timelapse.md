@@ -12,7 +12,7 @@ Watch any part of the Wplace map change over time, and save a picture or an anim
 
 To go back to the same place later, right-click the map and choose **Copy link to this place**. The link opens paused at the moment you were watching. **Open in Wplace** opens the same spot on Wplace.
 
-![The world timelapse zoomed into Amsterdam's Starry Night and Girl with a Pearl Earring, with Search places, Layers, Export and the map mode button, and the timeline at the bottom.](images/timelapse/archive-overview.png)
+![The world timelapse zoomed into Amsterdam's Starry Night and Girl with a Pearl Earring, with Search places, Layers, Share or download and the map mode button, and the timeline at the bottom.](images/timelapse/archive-overview.png)
 
 ## Play and scrub
 
