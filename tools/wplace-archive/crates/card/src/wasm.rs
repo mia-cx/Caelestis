@@ -4,7 +4,8 @@
 //! the output buffer at [`output_ptr`] and [`output_len`]; a call returning
 //! [`FAILED`] left the error's message there. A panic traps, leaving its message there too.
 //!
-//! An instance serves one card and is then dropped, so nothing here frees memory for reuse.
+//! An instance serves one card and is then dropped. Inputs go back through [`free`] once used,
+//! so a card's peak memory holds no copies of what was already read.
 
 use std::cell::RefCell;
 
@@ -48,10 +49,20 @@ unsafe fn text<'a>(ptr: *const u8, len: usize) -> &'a str {
     std::str::from_utf8(unsafe { bytes(ptr, len) }).unwrap_or("")
 }
 
-/// Room for `len` bytes the caller fills.
+/// Room for `len` bytes the caller fills, until it hands them to [`free`].
 #[unsafe(no_mangle)]
 pub extern "C" fn alloc(len: usize) -> *mut u8 {
-    std::mem::ManuallyDrop::new(Vec::<u8>::with_capacity(len)).as_mut_ptr()
+    Box::into_raw(vec![0u8; len].into_boxed_slice()).cast()
+}
+
+/// Give back `len` bytes at `ptr` from [`alloc`].
+///
+/// # Safety
+/// `ptr` and `len` are an [`alloc`]'s, not yet freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn free(ptr: *mut u8, len: usize) {
+    // SAFETY: as the caller promises, a boxed slice `alloc` made.
+    drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)) });
 }
 
 #[unsafe(no_mangle)]
@@ -144,8 +155,8 @@ pub unsafe extern "C" fn card_feed(card: *mut Card, source: u32, pack: f64, offs
 /// # Safety
 /// `card` is from [`card_new`]; the texts are from [`alloc`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn card_render(card: *const Card, title: *const u8, title_len: usize, line: *const u8, line_len: usize) -> i32 {
+pub unsafe extern "C" fn card_render(card: *mut Card, title: *const u8, title_len: usize, line: *const u8, line_len: usize) -> i32 {
     // SAFETY: as the caller promises.
-    let (card, title, line) = unsafe { (&*card, text(title, title_len), text(line, line_len)) };
+    let (card, title, line) = unsafe { (&mut *card, text(title, title_len), text(line, line_len)) };
     finish(card.render(Some(&Band { title, line })))
 }

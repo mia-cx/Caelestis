@@ -249,8 +249,9 @@ impl Card {
 
     /// The card as a WebP file, its art under `band`: a still for one moment, else a looping
     /// animation, unless nothing in view changes (a still), or the animation would take more
-    /// than [`MAX_BYTES`] (a still of the span's end). Every page must be in.
-    pub fn render(&self, band: Option<&Band>) -> anyhow::Result<Vec<u8>> {
+    /// than [`MAX_BYTES`] (a still of the span's end). Every page must be in. Rendering lets go
+    /// of each segment's bytes once decoded.
+    pub fn render(&mut self, band: Option<&Band>) -> anyhow::Result<Vec<u8>> {
         ensure!(self.wants().is_empty(), "the card's pages aren't all in");
         let looks: Vec<Look> = self.manifests.iter().map(|m| Look::new(&m.palette, BACKGROUND)).collect();
         let pixels = (SIZE[0] * SIZE[1] * 3) as usize;
@@ -269,7 +270,8 @@ impl Card {
         let mut pending = ([0, 0, SIZE[0], SIZE[1]], self.frame_ms);
         let mut previous = shown.clone();
         let (mut written_ms, mut first_bytes, mut written) = (0, None, 0usize);
-        for (k, &t) in self.times.iter().enumerate().skip(1) {
+        for k in 1..frames {
+            let t = self.times[k];
             let runs = self.advance(&mut playing, t)?;
             let until = (k + 1) as f64 * self.frame_ms;
             let painted = self.compose(&looks, &playing, runs.as_deref(), &mut art, &mut shown, band);
@@ -303,10 +305,11 @@ impl Card {
     }
 
     /// Move every page to `t`, in the timelapse the chain plays then: a segment's decoder seeks
-    /// within it, and a page entering a new segment decodes it. Returns the sample runs that
+    /// within it, and a page entering a new segment decodes it, letting go of its bytes. Returns
+    /// the sample runs that
     /// changed in each page, or `None` when the chain moved on to another timelapse, which
     /// changes everything.
-    fn advance(&self, playing: &mut Playing, t: u64) -> anyhow::Result<Option<Runs>> {
+    fn advance(&mut self, playing: &mut Playing, t: u64) -> anyhow::Result<Option<Runs>> {
         let source = chain::playing(&self.chain(), t);
         let switched = playing.source != Some(source);
         if switched {
@@ -314,7 +317,7 @@ impl Card {
         }
         let palette = &self.manifests[source].palette;
         let mut runs = Vec::new();
-        for (&(_, id), page) in self.pages.range((source, PageId::new(0, 0, 0))..).take_while(|((s, _), _)| *s == source) {
+        for (&(_, id), page) in self.pages.range_mut((source, PageId::new(0, 0, 0))..).take_while(|((s, _), _)| *s == source) {
             let Page::History(index, segments) = page else { continue };
             let n = index.segment_at(t).unwrap_or(0);
             match playing.decoders.get_mut(&id) {
@@ -323,10 +326,11 @@ impl Card {
                     runs.extend(decoder.seek(t).into_iter().map(|r| (id, r.start / bytes..r.end / bytes)));
                 }
                 _ => {
-                    let Some(Segment::Bytes(segment)) = segments.get(&n) else {
+                    // Moments only move on, so a page never returns to a segment it left.
+                    let Some(Segment::Bytes(segment)) = segments.remove(&n) else {
                         unreachable!("every frame's segment is in")
                     };
-                    let mut decoder = Decoder::new(segment, palette).with_context(|| format!("decoding {id:?}"))?;
+                    let mut decoder = Decoder::new(&segment, palette).with_context(|| format!("decoding {id:?}"))?;
                     decoder.seek(t);
                     playing.decoders.insert(id, (n, decoder));
                     runs.push((id, 0..PAGE_SAMPLES as u32));
@@ -365,7 +369,7 @@ impl Card {
     }
 
     /// A still of the span's last moment.
-    fn end_still(&self, looks: &[Look], playing: &mut Playing, art: &mut [u8], shown: &mut [u8], band: Option<&Band>) -> anyhow::Result<Vec<u8>> {
+    fn end_still(&mut self, looks: &[Look], playing: &mut Playing, art: &mut [u8], shown: &mut [u8], band: Option<&Band>) -> anyhow::Result<Vec<u8>> {
         self.advance(playing, self.times[self.times.len() - 1])?;
         self.compose(looks, playing, None, art, shown, band);
         webp::still(shown, SIZE)

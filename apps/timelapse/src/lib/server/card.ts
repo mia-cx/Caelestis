@@ -12,6 +12,7 @@ import type { Band, CardView } from './preview.ts'
 type Exports = {
   memory: WebAssembly.Memory
   alloc(length: number): number
+  free(at: number, length: number): void
   output_ptr(): number
   output_len(): number
   card_new(
@@ -59,25 +60,30 @@ export async function renderCard(
   const card = new WebAssembly.Instance(wasm, {}).exports as unknown as Exports
   const output = () => new Uint8Array(card.memory.buffer, card.output_ptr(), card.output_len())
   const failure = () => new Error(new TextDecoder().decode(output()))
-  const copyIn = (bytes: Uint8Array): [number, number] => {
-    const at = card.alloc(bytes.length)
-    new Uint8Array(card.memory.buffer, at, bytes.length).set(bytes)
-    return [at, bytes.length]
-  }
-  // A panic traps, leaving its message as the output.
-  const call = <T>(f: () => T): T => {
+  /** Calls `f` with each of `inputs` copied in as a pointer and a length, and frees them
+   * after. A panic traps, leaving its message as the output. */
+  const withInputs = (inputs: Uint8Array[], f: (...args: number[]) => number): number => {
+    const args = inputs.flatMap((bytes) => {
+      const at = card.alloc(bytes.length)
+      new Uint8Array(card.memory.buffer, at, bytes.length).set(bytes)
+      return [at, bytes.length]
+    })
+    let result: number
     try {
-      return f()
+      result = f(...args)
     } catch (error) {
       throw error instanceof WebAssembly.RuntimeError ? failure() : error
     }
+    for (let i = 0; i < args.length; i += 2) card.free(args[i], args[i + 1])
+    return result
   }
   const { place } = view
   const span = 'span' in view ? view.span : undefined
-  const handle = call(() =>
+  // Without the older history, an empty manifest stands for it.
+  const older = chain.length === 2 ? chain[0].bytes : new Uint8Array()
+  const handle = withInputs([older, chain[chain.length - 1].bytes], (...manifests) =>
     card.card_new(
-      ...(chain.length === 2 ? copyIn(chain[0].bytes) : ([0, 0] as [number, number])),
-      ...copyIn(chain[chain.length - 1].bytes),
+      ...(manifests as [number, number, number, number]),
       place ? 1 : 0,
       place?.lat ?? 0,
       place?.lng ?? 0,
@@ -90,7 +96,7 @@ export async function renderCard(
   )
   if (handle === 0) throw failure()
   for (;;) {
-    if (call(() => card.card_wants(handle)) !== OK) throw failure()
+    if (withInputs([], () => card.card_wants(handle)) !== OK) throw failure()
     // Each wanted range as its timelapse's place in the chain, pack, offset and length.
     const numbers = new Float64Array(output().slice().buffer)
     if (numbers.length === 0) break
@@ -105,13 +111,15 @@ export async function renderCard(
       })),
     )
     for (const { source, pack, offset, bytes } of fetched) {
-      if (call(() => card.card_feed(handle, source, pack, offset, ...copyIn(bytes))) !== OK)
-        throw failure()
+      const fed = withInputs([bytes], (data, length) =>
+        card.card_feed(handle, source, pack, offset, data, length),
+      )
+      if (fed !== OK) throw failure()
     }
   }
   const text = new TextEncoder()
-  const rendered = call(() =>
-    card.card_render(handle, ...copyIn(text.encode(band.title)), ...copyIn(text.encode(band.line))),
+  const rendered = withInputs([text.encode(band.title), text.encode(band.line)], (...texts) =>
+    card.card_render(handle, ...(texts as [number, number, number, number])),
   )
   if (rendered !== OK) throw failure()
   return output().slice()
