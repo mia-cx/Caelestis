@@ -93,33 +93,39 @@ const tenthsPerPixel = (flag: boolean): number =>
  * The charges one painter waits for while painting `pixels` more, from `painted` already painted.
  * They start with no droplets or saved charges, spend droplets by `spend` as soon as they can
  * afford the next buy, and paint bought charges at once, so those only shorten the wait. Painted
- * where they own the flag, or where they buy it, a pixel takes 0.9 of a charge. A plan that
- * spends steps through every level up, so it takes about a millisecond per 10,000 levels.
+ * where they own the flag, or where they buy it, a pixel takes 0.9 of a charge. `maxCharges` is
+ * what they hold now, by default what their level gives with none bought. A plan that spends
+ * steps through every level up, so it takes about a millisecond per 10,000 levels.
  */
-export const chargesToWait = (
-  pixels: number,
-  { painted, flag, spend }: { painted: number; flag: boolean; spend: DropletSpend },
-): number => {
-  if (spend === 'none') return (pixels * tenthsPerPixel(flag)) / TENTHS
+export const chargesToWait = (pixels: number, start: Start & { spend: DropletSpend }): number => {
+  if (start.spend === 'none') return (pixels * tenthsPerPixel(start.flag)) / TENTHS
   const tenths =
-    spend === 'optimal'
-      ? Math.min(
-          wait(pixels, painted, flag, PLANS.charges),
-          wait(pixels, painted, flag, FLAG_FIRST),
-        )
-      : wait(pixels, painted, flag, PLANS[spend])
+    start.spend === 'optimal'
+      ? Math.min(wait(pixels, start, PLANS.charges), wait(pixels, start, FLAG_FIRST))
+      : wait(pixels, start, PLANS[start.spend])
   return tenths / TENTHS
 }
 
+/** The max charges a level gives an account that has bought none. */
+export const maxChargesAt = (level: number): number =>
+  STARTING_MAX_CHARGES + MAX_CHARGES_PER_LEVEL * (Math.floor(level) - 1)
+
+interface Start {
+  readonly painted: number
+  readonly flag: boolean
+  readonly maxCharges?: number | undefined
+}
+
 /** The wait, in tenths of a charge. */
-const wait = (pixels: number, painted: number, ownsFlag: boolean, plan: Plan): number => {
+const wait = (pixels: number, start: Start, plan: Plan): number => {
   const packTenths = PAINT_CHARGES_PACK.charges * TENTHS
+  const { painted } = start
   const end = painted + pixels
   let total = painted
   let level = Math.floor(levelAt(painted))
   let nextLevel = pixelsForLevel(level + 1)
-  let maxCharges = STARTING_MAX_CHARGES + MAX_CHARGES_PER_LEVEL * (level - 1)
-  let flag = ownsFlag
+  let maxCharges = start.maxCharges ?? maxChargesAt(level)
+  let flag = start.flag
   let droplets = 0
   let spent = 0
   let bought = 0
