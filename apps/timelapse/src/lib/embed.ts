@@ -1,6 +1,6 @@
 /**
  * Embeds: the timelapse looping a span of time at one view, in an iframe on another site, as
- * in `/embed?lat=48.8566&lng=2.3522&zoom=13&t=2026-12-10T12:00Z&span=24h`. It takes the app's
+ * in `/embed?lat=48.8566&lng=2.3522&zoom=13&t=2026-12-10T12:00Z&end=2026-12-11T12:00Z`. It takes the app's
  * links (`permalink.ts`): a span, or the day up to a lone moment, or without either the last
  * day published.
  */

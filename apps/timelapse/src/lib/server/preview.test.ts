@@ -69,7 +69,9 @@ describe('link previews', () => {
     const tags = metaTags(preview(link(page.search), END), page)
     const json = tags.match(/<script id="discord:component-embed"[^>]*>(.*?)<\/script>/)?.[1]
     const image = tags.match(/property="og:image" content="([^"]+)"/)?.[1]?.replaceAll('&amp;', '&')
-    expect(image).toContain('/card.webp?lat=52.5&lng=13.4&zoom=12&t=2026-12-16T08:00Z&span=451s')
+    expect(image).toContain(
+      '/card.webp?lat=52.5&lng=13.4&zoom=12&t=2026-12-16T08:00Z&end=2026-12-16T08:07:31Z',
+    )
     expect(JSON.parse(json ?? '')).toMatchObject({
       component: {
         type: 17,
@@ -118,7 +120,7 @@ describe('link previews', () => {
     })
     const shown = preview({ span: { start, end: start + 24 * HOUR, speed: 6 * HOUR } }, END)
     expect(shown.description).toBe('Wplace from 15 Dec 2026 08:00 to 16 Dec 2026 08:00 UTC.')
-    expect(shown.image).toBe('/card.webp?t=2026-12-15T08:00Z&span=1d&v=5')
+    expect(shown.image).toBe('/card.webp?t=2026-12-15T08:00Z&end=2026-12-16T08:00Z&v=5')
     const hours = preview({ span: { start, end: start + 6 * HOUR, speed: HOUR } }, END)
     expect(hours.description).toBe('Wplace on 15 Dec 2026 from 08:00 to 14:00 UTC.')
     // A span past the newest moment says where its card ends.

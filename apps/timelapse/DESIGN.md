@@ -291,9 +291,9 @@ A link may name a span instead of a moment: `t` starts it, and either `end` (a t
 or `span` (a length added to `t`: `24h`, `3d`, `90m`) ends it; given both, `end` wins.
 Without `t` there is no span. Its pace is `speed` or `duration`, how long the span plays
 (`15s`); with neither, six hours a second, sped up to fit in 30 seconds when the span is
-longer than that takes (a day plays in 4 s, a month in 30). Links are written in the
-shortest form: `t` and `span`, to the minute, or to the second where an end falls between
-minutes, and the pace only when it isn't the default. The app opens a span
+longer than that takes (a day plays in 4 s, a month in 30). New replay links show both
+UTC dates as `t` and `end`, including seconds when needed. They include the pace only
+when it differs from the default. The app opens a span
 at `t`, at its speed; embeds and link previews play it. While the viewer leaves it untouched,
 the address keeps the span; playing, seeking, changing the speed or moving the view turns it
 back into a link to the moment. A link whose moment falls before the live archive's start

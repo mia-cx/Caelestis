@@ -149,19 +149,15 @@ export function formatPermalink(shown: Shown): string {
   return parts.join('&')
 }
 
-/** The query (without `?`) linking to `place`, if any, playing `span`, in its shortest form:
- * `t` and `span`, its ends to the second (a whole minute written as one, so rounding never
- * moves either end); and the pace only when it isn't the default, as whichever of `speed`
- * and `duration` names it exactly in fewer characters. */
+/** Write both UTC endpoints so readers can check the dates at a glance. Include a
+ * non-default pace as whichever of `speed` and `duration` names it exactly in fewer characters. */
 export function formatSpan(place: Place | undefined, { start, end, speed }: Span): string {
   const length = end - start
-  // A fractional span in an incoming URL can end between seconds. Keep its nearest endpoint.
-  const until = Math.round(end / SECOND_MS) * SECOND_MS
-  const named = exactName(until - displayedSecond(start))
   const parts = [
     ...(place ? [placeQuery(place)] : []),
     `t=${formatTime(start)}`,
-    named ? `span=${named}` : `end=${formatTime(until)}`,
+    // Keep legacy fractional seconds that the UTC timestamp format can't express.
+    end % SECOND_MS ? `span=${length / SECOND_MS}s` : `end=${formatTime(end)}`,
   ]
   if (!near(speed, loopSpeed(length))) {
     const paces = Object.entries({ speed, duration: (length / speed) * 1000 }).flatMap(
