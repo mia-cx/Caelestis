@@ -66,7 +66,9 @@
       ? `Pixels painted goes up to ${whole(MOST_PIXELS_PAINTED)}, past a century of painting.`
       : (goal ?? 0) > MAX_GOAL
         ? `Goal level goes up to ${whole(MAX_GOAL)}, past a century of painting.`
-        : null,
+        : spend === 'realistic' && maxCharges !== null && maxCharges < levelMaxCharges
+          ? `Level ${whole(reached)} holds at least ${whole(levelMaxCharges)} max charges.`
+          : null,
   )
 </script>
 
