@@ -175,7 +175,8 @@
     z-index: 1;
     left: 12px;
     /* Above the button back to Wplace. */
-    bottom: calc(var(--bar) + 12px + 40px + 8px);
+    --offset: calc(var(--bar) + 12px + 40px + 8px);
+    bottom: var(--offset);
     display: flex;
     align-items: flex-end;
     gap: 8px;
@@ -225,6 +226,9 @@
   .panel {
     display: flex;
     align-items: stretch;
+    box-sizing: border-box;
+    max-height: calc(100dvh - var(--offset) - 12px);
+    overflow-y: auto;
     padding: 8px;
   }
   .modes {

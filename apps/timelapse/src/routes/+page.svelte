@@ -521,7 +521,7 @@
     <div class="loading"><Throbber active={view.loading} label="Loading the map" chip /></div>
     <a
       class="switch-map caelestis-bevel"
-      href={`https://wplace.live/${page.url.search}`}
+      href={`https://wplace.live/${(page.shallow?.url ?? page.url).search}`}
       aria-label="Open in Wplace"
       title="Open in Wplace"
     >
@@ -660,7 +660,8 @@
   }
   .switch-map {
     bottom: calc(var(--bar) + 12px);
-    left: 12px;
+    /* Centre under the 64px mode tile, as on Wplace above Settings. */
+    left: 24px;
   }
   .clean-toggle,
   .export {
