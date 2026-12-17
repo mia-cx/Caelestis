@@ -268,8 +268,9 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
   the field shows the last usable one again.
 - **Defaults** follow what the player shows. The selection starts at the playhead's moment
   with the timeline's visible range, the current zoom's level and the player's Street map
-  setting. An animation starts at 10 seconds and 30 fps. A download too large for the
-  street map disables the switch for that size and keeps the choice for Share.
+  setting. An animation starts at 10 seconds and 30 fps. Download disables Street map
+  when the map is too large to draw, a credit would be clipped or the banner would cover
+  more than half the image. Share keeps the choice, as does a download at a size that fits.
 - **Choices left open by #1292:** the frame rates are 10, 15, 24, 30 and 50 fps, each a
   GIF frame of at least 2 hundredths, the shortest browsers play as written. The timing
   modes are #1292's ("this long" or "this many times faster"); a count of frames is the

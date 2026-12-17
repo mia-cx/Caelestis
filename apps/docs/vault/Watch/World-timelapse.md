@@ -77,6 +77,7 @@ To save a file, switch to **Download**. Your selection, times and **Street map**
 
 1. Choose **Image** for a PNG or WebP, or **Animation** for an APNG or GIF. For an animation, choose the **Frame rate**.
 2. Choose the **Resolution** and **Scale**, and whether to add a **Timestamp** or the **Street map**.
+   If the file is too small to fit the map credit, increase **Scale** to enable **Street map**.
 3. Check the dimensions and estimated file size, then click the download button for your format. **Cancel** stops an export partway.
 
 ![The Download panel beside a selection on the map, with Animation and APNG chosen and the estimated size above Download APNG.](images/timelapse/archive-export.png)

@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte'
   import {
-    creditImage,
     type Look,
     MAX_STREET_MAP,
+    planCredit,
     renderStreetMap,
   } from './basemap.ts'
   import {
@@ -131,9 +131,8 @@
   const settings = $derived<ExportSettings>({ ...base, level: chosenLevel, scale: chosenScale })
   const plan = $derived(player.exportPlan(settings))
   const sampleSize = $derived(offered.levels.find((l) => l.level === chosenLevel) ?? offered.levels[0])
-  const streetMapFits = $derived(Math.max(sampleSize.width, sampleSize.height) <= MAX_STREET_MAP)
-  /** Whether a download draws the street map under the timelapse. */
-  const drawStreet = $derived(streetMap && !!look && streetMapFits)
+  const tooLarge = $derived(Math.max(sampleSize.width, sampleSize.height) > MAX_STREET_MAP)
+  const drawCredit = $derived(look && !tooLarge ? planCredit(plan.width, plan.height) : undefined)
   const formatName = $derived(FORMATS[kind].find((f) => f.value === format)?.name ?? '')
 
   const placement = $derived.by(() => {
@@ -203,8 +202,8 @@
     progress = { frame: 0, of: plan.frames }
     try {
       // Only the street map's credit goes into the file, and only with the map.
-      const credit = drawStreet ? creditImage(plan.width) : undefined
-      const basemap = drawStreet && look ? await renderStreetMap(plan.samples, chosenLevel, look) : undefined
+      const credit = streetMap ? drawCredit?.() : undefined
+      const basemap = credit && look ? await renderStreetMap(plan.samples, chosenLevel, look) : undefined
       const file = await player.exportArea(settings, basemap, credit?.rgba, credit?.width ?? 0, (frame, of) => {
         progress = { frame, of }
       })
@@ -366,11 +365,14 @@
     <!-- A link or iframe shows the street map wherever it opens; a download draws it only
          where this browser can. -->
     {#if mode === 'share' || look}
-      {@const fits = mode === 'share' || streetMapFits}
-      <label class="switch" title={fits ? undefined : 'Too large to draw the street map under'}>
+      {@const fits = mode === 'share' || !!drawCredit}
+      <label
+        class="switch"
+        title={fits ? undefined : tooLarge ? 'Too large to draw the street map under' : 'Too small to fit the street map credit'}
+      >
         <span>Street map</span>
         <Switch
-          checked={mode === 'share' ? streetMap : drawStreet}
+          checked={fits && streetMap}
           disabled={!fits}
           onchange={(event) => (streetMap = event.currentTarget.checked)}
         />
