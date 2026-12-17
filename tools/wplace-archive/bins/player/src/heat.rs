@@ -33,9 +33,7 @@ pub struct Layers {
     pub heat: Option<Heat>,
     /// The time the heatmap counts, ending at the playback time.
     pub window: Window,
-    /// How strongly the heatmap covers the timelapse, 0 to 1: at 0 the timelapse shows as
-    /// without it, at 1 it is dimmed by the theme's [`crate::theme::Palette::dim`] under
-    /// the full ramp.
+    /// How strongly the heat ramp covers the timelapse, from 0 to 1.
     pub opacity: f32,
     /// Lines on tile boundaries, when zoomed in far enough to tell tiles apart.
     pub grid: bool,
