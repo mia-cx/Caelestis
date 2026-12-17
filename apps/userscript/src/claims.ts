@@ -42,8 +42,7 @@ import { showToast } from './ui/notification-host.js'
 
 /** Whether the claim tool can open, and if not, what the painter has to do first. */
 export type ClaimAvailability =
-  | { readonly ready: true }
-  | { readonly ready: false; readonly reason: string }
+  { readonly ready: true } | { readonly ready: false; readonly reason: string }
 
 const unavailable = (reason: string): ClaimAvailability => ({ ready: false, reason })
 

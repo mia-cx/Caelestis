@@ -191,8 +191,7 @@ export const isSameServerPlacement = (
 
 /** Whether a refresh's manifest became the tree and canvas authority, and why not. */
 export type ServerSnapshotResult =
-  | ManifestAdmission
-  | { readonly status: 'failed'; readonly message: string }
+  ManifestAdmission | { readonly status: 'failed'; readonly message: string }
 
 /** Every world manifest admission or refusal, whichever read or event caused it. */
 export const onServerSnapshot = (

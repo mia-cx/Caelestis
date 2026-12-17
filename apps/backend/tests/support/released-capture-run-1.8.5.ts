@@ -339,11 +339,7 @@ export type PaintRequestStatus = number | 'no-response' | 'failed'
  * pressed), `unsubmitted` (Paint was not ready) or `no-request` (Wplace sent none in time).
  */
 export type CapturePaintStatus =
-  | PaintRequestStatus
-  | 'missed'
-  | 'nothing-drafted'
-  | 'unsubmitted'
-  | 'no-request'
+  PaintRequestStatus | 'missed' | 'nothing-drafted' | 'unsubmitted' | 'no-request'
 
 /** The longest duration a slot or latency report carries; clients clamp longer ones to it. */
 export const MAX_CAPTURE_TIMING_MS = 60_000
