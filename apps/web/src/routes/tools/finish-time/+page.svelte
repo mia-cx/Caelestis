@@ -1,8 +1,12 @@
 <script lang="ts">
   import {
     CHARGE_COOLDOWN_MS,
+    chargesToWait,
+    DROPLETS_PER_LEVEL,
+    DROPLETS_PER_PIXEL,
     FLAG_RECOVERY,
-    pixelsPerCharge,
+    PAINT_CHARGES_PACK,
+    pixelsForLevel,
     WPLACE_OPAQUE_ALPHA,
   } from '@caelestis/shared'
   import { Checkbox } from '@caelestis/ui'
@@ -14,11 +18,19 @@
   /** Past this, a finish date says nothing useful. */
   const DATED_MS = 10 * 365 * 24 * HOUR_MS
   const FULL_PACE = 100
+  /** Where an established painter stands. */
+  const TYPICAL_LEVEL = 500
+  /** Larger than any template, and few enough levels for spending droplets to work through. */
+  const MAX_PIXELS = 1_000_000_000
+  /** Past any painter, and where pixel counts stay exact whole numbers. */
+  const MAX_LEVEL = 100_000
 
   let pixels = $state<number | null>(10_000)
   let painters = $state<number | null>(10)
   let pace = $state(FULL_PACE)
   let flags = $state(false)
+  let droplets = $state(false)
+  let level = $state<number | null>(TYPICAL_LEVEL)
   let counted = $state<string | null>(null)
   // The finish date counts from the visitor's clock, never the build's, and keeps up with it.
   let now = $state<number | null>(null)
@@ -30,12 +42,28 @@
     return () => clearInterval(clock)
   })
 
-  const left = $derived(Math.max(0, Math.round(pixels ?? 0)))
-  const perHour = $derived(
-    (Math.max(0, Math.floor(painters ?? 0)) * (pace / FULL_PACE) * pixelsPerCharge(flags) * HOUR_MS) /
-      CHARGE_COOLDOWN_MS,
+  /** The limit a field breaks, shown in place of the estimate. */
+  const limit = $derived(
+    (pixels ?? 0) > MAX_PIXELS
+      ? `Pixels left to paint goes up to ${whole(MAX_PIXELS)}.`
+      : droplets && (level ?? 0) > MAX_LEVEL
+        ? `Painters’ level goes up to ${whole(MAX_LEVEL)}.`
+        : null,
   )
-  const ms = $derived(left === 0 ? 0 : perHour > 0 ? (left / perHour) * HOUR_MS : Infinity)
+  const left = $derived(Math.min(MAX_PIXELS, Math.max(0, Math.round(pixels ?? 0))))
+  const team = $derived(Math.max(0, Math.floor(painters ?? 0)))
+  // Painters split the template evenly, so the finish is the wait of one painter's share.
+  const ms = $derived.by(() => {
+    if (left === 0) return 0
+    if (team === 0 || pace === 0) return Infinity
+    const charges = chargesToWait(Math.ceil(left / team), {
+      painted: pixelsForLevel(Math.min(MAX_LEVEL, Math.max(1, Math.floor(level ?? 1)))),
+      flag: flags,
+      spend: droplets ? 'charges' : 'none',
+    })
+    return (charges * CHARGE_COOLDOWN_MS) / (pace / FULL_PACE)
+  })
+  const perHour = $derived(Number.isFinite(ms) && ms > 0 ? (left / ms) * HOUR_MS : 0)
   const finish = $derived(
     now !== null && ms > 0 && ms < DATED_MS
       ? new Date(now + ms).toLocaleString(undefined, {
@@ -69,14 +97,14 @@
 <ToolPage
   title="Template finish time"
   lede="How long a group of painters takes to finish a template, from how many paint and how often."
-  description="Work out how long a Wplace template takes to finish: enter its pixels, your painters and how often they paint, with or without flags."
+  description="Work out how long a Wplace template takes to finish: enter its pixels, your painters and how often they paint, with or without flags, and spending droplets or not."
   path="/tools/finish-time/"
 >
   <form class="flex flex-col gap-6" onsubmit={(event) => event.preventDefault()}>
     <div class="grid gap-6 sm:grid-cols-2">
       <label class="flex flex-col gap-2">
         Pixels left to paint
-        <input class="caelestis-field min-h-11 px-3 text-text tabular-nums" type="number" inputmode="numeric" min="0" step="1" bind:value={pixels} />
+        <input class="caelestis-field min-h-11 px-3 text-text tabular-nums" type="number" inputmode="numeric" min="0" max={MAX_PIXELS} step="1" bind:value={pixels} />
       </label>
       <label class="flex flex-col gap-2">
         Painters
@@ -127,22 +155,46 @@
         </span>
       </span>
     </label>
+
+    <label class="flex items-start gap-3">
+      <span class="mt-1 flex"><Checkbox checked={droplets} onChange={(checked) => (droplets = checked)} /></span>
+      <span class="flex flex-col gap-1">
+        Everyone spends their droplets on paint charges
+        <span class="text-muted">
+          Each pixel earns {DROPLETS_PER_PIXEL} droplet and each level {DROPLETS_PER_LEVEL}, and
+          {PAINT_CHARGES_PACK.droplets} droplets buy {PAINT_CHARGES_PACK.charges} charges.
+        </span>
+      </span>
+    </label>
+
+    {#if droplets}
+      <div class="grid gap-6 sm:grid-cols-2">
+        <label class="flex flex-col gap-2">
+          Painters’ level
+          <input class="caelestis-field min-h-11 px-3 text-text tabular-nums" type="number" inputmode="numeric" min="1" max={MAX_LEVEL} step="1" bind:value={level} />
+        </label>
+      </div>
+    {/if}
   </form>
 
   <output class="panel flex flex-col gap-3 p-6" aria-live="polite">
-    <span class="text-muted">{left === 0 ? 'Done' : 'Finished in'}</span>
-    <span class="text-xl">{left === 0 ? 'Nothing left to paint' : duration(ms)}</span>
-    {#if left > 0 && perHour === 0}
-      <span class="text-muted">Nobody is painting.</span>
-    {:else if left > 0}
-      {#if finish}<span>Around {finish}</span>{/if}
-      <span class="text-muted">The group paints {whole(perHour)} pixels an hour.</span>
+    {#if limit}
+      <span>{limit}</span>
+    {:else}
+      <span class="text-muted">{left === 0 ? 'Done' : 'Finished in'}</span>
+      <span class="text-xl">{left === 0 ? 'Nothing left to paint' : duration(ms)}</span>
+      {#if left > 0 && perHour === 0}
+        <span class="text-muted">Nobody is painting.</span>
+      {:else if left > 0}
+        {#if finish}<span>Around {finish}</span>{/if}
+        <span class="text-muted">The group paints {whole(perHour)} pixels an hour.</span>
+      {/if}
     {/if}
   </output>
 
   <p class="text-muted">
     Each painter gets a charge back every {CHARGE_COOLDOWN_MS / 1000} seconds, so painting every charge
     as soon as it’s back is {whole(HOUR_MS / CHARGE_COOLDOWN_MS)} pixels an hour. The time leaves out
-    charges painters have already saved up.
+    charges and droplets painters have already saved up.
   </p>
 </ToolPage>
