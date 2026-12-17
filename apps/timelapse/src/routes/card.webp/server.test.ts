@@ -51,7 +51,7 @@ describe('a link to a span', () => {
     const span = { start, end: start + 24 * HOUR, speed: 6 * HOUR }
     const image = ogImage(query)
     expect(image).toBe(
-      `${SITE}/card.webp?lat=48.8566&lng=2.3522&zoom=14&t=2026-12-10T14:30Z&span=1d&v=5`,
+      `${SITE}/card.webp?lat=48.8566&lng=2.3522&zoom=14&t=2026-12-10T14:30Z&end=2026-12-11T14:30Z&v=5`,
     )
     const response = await card(image)
     expect(response.headers.get('content-type')).toBe('image/webp')
@@ -60,7 +60,8 @@ describe('a link to a span', () => {
 
   it("warms, on Copy link, the card its page's og:image names", async () => {
     // As the exporter copies it: `formatSpan` with a pace of its own.
-    const query = 'lat=48.8566&lng=2.3522&zoom=14&t=2026-12-10T14:30Z&span=1d&duration=8s'
+    const query =
+      'lat=48.8566&lng=2.3522&zoom=14&t=2026-12-10T14:30Z&end=2026-12-11T14:30Z&duration=8s'
     await card(`/card.webp?${query}`)
     const crawled = await card(ogImage(query))
     expect(crawled.headers.get('content-type')).toBe('image/webp')
