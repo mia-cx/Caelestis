@@ -60,7 +60,7 @@
     (pixels ?? 0) > MAP_PIXELS
       ? `Pixels left to paint goes up to ${whole(MAP_PIXELS)}, the whole map.`
       : fewestPainters > 1 && team < fewestPainters
-        ? `This template takes at least ${whole(fewestPainters)} painters, a century of painting each.`
+        ? `This template takes at least ${whole(fewestPainters)} painters.`
         : droplets && (level ?? 0) > MAX_LEVEL
           ? `Painters’ level goes up to ${whole(MAX_LEVEL)}, past a century of painting.`
           : null,
