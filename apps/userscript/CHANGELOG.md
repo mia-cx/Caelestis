@@ -1,5 +1,32 @@
 # @caelestis/userscript
 
+## 1.18.0
+
+### Minor Changes
+
+- abe9316: Back up Local or a server to one file from its menu, and restore it in another browser or send it to another painter.
+- 54c8cf5: Export a folder, Local, or a server from its menu as one ZIP of `.wplace` or `.png` files, with subfolders as directories.
+- 98574ad: A Finish calendar control opens a month calendar of when each server template finishes at its pace, or finished, and picking one flies to it.
+- 6a2bda0: A Friends control opens a list of Wplace players you saved, each with a note and tags.
+  
+  - Wplace's pixel card shows a friend's tags and note, with Add friend or Edit friend.
+  - Friends in your alliance who share their last pixel get a button that flies the map there.
+  - The list imports and exports Friends book CSV files, and the extension syncs it through your browser account.
+- ac35855: Snapshot from canvas exports a selected area of the map to PNG in one step, without adding a template.
+- 8a9d51a: Template rows show only their main buttons, with a menu button for everything else, and Capture and Snapshot get icons that say what they do.
+
+### Patch Changes
+
+- 08c566b: Enter confirms a confirmation, such as Delete, and Escape still cancels.
+- a37901b: Friends stay removed on every device, edits to one friend on two devices both keep, and friends kept only on this device show Not synced.
+- 6ac30c5: Progress graphs and the finish calendar read a folder again when the server could only send part of its history.
+- 0819da0: Other painters has its own map pin icon, and Friends uses the group icon it had.
+- 9287c31: Templates imported into a server no longer show up briefly in Wplace's own template list.
+- a4a8df4: Templates imported into a server no longer show up in Local while they upload.
+- 93a6097: The **Report my activity** and **Share tiles** hints say they share whole map tiles, which can include pixels outside a server's templates.
+- e3d7aef: In Wplace's dark theme, Caelestis's pressed and primary buttons are Wplace's blue again, not the blurple of Wplace's Paint button.
+- c8d670b: Open the Wplace archive at the spot you’re looking at with the arrows above Settings.
+
 ## 1.17.1
 
 ### Patch Changes
