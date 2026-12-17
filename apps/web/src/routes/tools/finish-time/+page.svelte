@@ -5,8 +5,12 @@
     DROPLETS_PER_LEVEL,
     DROPLETS_PER_PIXEL,
     FLAG_RECOVERY,
+    levelAt,
+    MOST_PIXELS_PAINTED,
     PAINT_CHARGES_PACK,
     pixelsForLevel,
+    TILE_SIZE,
+    WORLD_TILES,
     WPLACE_OPAQUE_ALPHA,
   } from '@caelestis/shared'
   import { Checkbox } from '@caelestis/ui'
@@ -20,10 +24,10 @@
   const FULL_PACE = 100
   /** Where an established painter stands. */
   const TYPICAL_LEVEL = 500
-  /** Larger than any template, and few enough levels for spending droplets to work through. */
-  const MAX_PIXELS = 1_000_000_000
-  /** Past any painter, and where pixel counts stay exact whole numbers. */
-  const MAX_LEVEL = 100_000
+  /** The whole map. */
+  const MAX_PIXELS = (WORLD_TILES * TILE_SIZE) ** 2
+  /** Past a century of painting. */
+  const MAX_LEVEL = Math.floor(levelAt(MOST_PIXELS_PAINTED))
 
   let pixels = $state<number | null>(10_000)
   let painters = $state<number | null>(10)
@@ -45,9 +49,9 @@
   /** The limit a field breaks, shown in place of the estimate. */
   const limit = $derived(
     (pixels ?? 0) > MAX_PIXELS
-      ? `Pixels left to paint goes up to ${whole(MAX_PIXELS)}.`
+      ? `Pixels left to paint goes up to ${whole(MAX_PIXELS)}, the whole map.`
       : droplets && (level ?? 0) > MAX_LEVEL
-        ? `Painters’ level goes up to ${whole(MAX_LEVEL)}.`
+        ? `Painters’ level goes up to ${whole(MAX_LEVEL)}, past a century of painting.`
         : null,
   )
   const left = $derived(Math.min(MAX_PIXELS, Math.max(0, Math.round(pixels ?? 0))))

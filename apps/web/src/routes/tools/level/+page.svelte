@@ -9,6 +9,7 @@
     FLAG_RECOVERY,
     levelAt,
     MAX_CHARGES_PER_LEVEL,
+    MOST_PIXELS_PAINTED,
     pixelsForLevel,
   } from '@caelestis/shared'
   import { Checkbox, Choices } from '@caelestis/ui'
@@ -16,10 +17,8 @@
   import ToolPage from '#lib/tools/ToolPage.svelte'
 
   const PERCENT = 100
-  /** Further than anyone plans, and spending droplets works through every level on the way. */
-  const MAX_LEVELS_AHEAD = 100_000
-  /** Past any painter, and where pixel counts stay exact whole numbers. */
-  const MAX_PAINTED = 1_000_000_000_000
+  /** The level after a century of painting, so one past anyone who has painted the most. */
+  const MAX_GOAL = Math.floor(levelAt(MOST_PIXELS_PAINTED)) + 1
   const SPENDS = [
     { id: 'none', label: 'None', detail: 'Every droplet is kept.' },
     {
@@ -35,13 +34,11 @@
   let flag = $state(false)
   let spend = $state<(typeof SPENDS)[number]['id']>('none')
 
-  const pixels = $derived(Math.min(MAX_PAINTED, Math.max(0, Math.round(painted ?? 0))))
+  const pixels = $derived(Math.min(MOST_PIXELS_PAINTED, Math.max(0, Math.round(painted ?? 0))))
   const level = $derived(levelAt(pixels))
   const reached = $derived(Math.floor(level))
   /** The goal typed, or the next level when it's empty or already reached. */
-  const target = $derived(
-    Math.min(reached + MAX_LEVELS_AHEAD, Math.max(reached + 1, Math.floor(goal ?? 0))),
-  )
+  const target = $derived(Math.min(MAX_GOAL, Math.max(reached + 1, Math.floor(goal ?? 0))))
   const toGo = $derived(pixelsForLevel(target) - pixels)
   const progress = $derived(
     Math.floor(
@@ -52,10 +49,10 @@
   const levels = $derived(target - reached)
   /** The limit a field breaks, shown in place of the answer. */
   const limit = $derived(
-    (painted ?? 0) > MAX_PAINTED
-      ? `Pixels painted goes up to ${whole(MAX_PAINTED)}.`
-      : (goal ?? 0) > reached + MAX_LEVELS_AHEAD
-        ? `Goal level goes up to ${whole(reached + MAX_LEVELS_AHEAD)}.`
+    (painted ?? 0) > MOST_PIXELS_PAINTED
+      ? `Pixels painted goes up to ${whole(MOST_PIXELS_PAINTED)}, past a century of painting.`
+      : (goal ?? 0) > MAX_GOAL
+        ? `Goal level goes up to ${whole(MAX_GOAL)}, past a century of painting.`
         : null,
   )
 </script>
@@ -70,7 +67,7 @@
     <div class="grid gap-6 sm:grid-cols-2">
       <label class="flex flex-col gap-2">
         Pixels painted
-        <input class="caelestis-field min-h-11 px-3 text-text tabular-nums" type="number" inputmode="numeric" min="0" max={MAX_PAINTED} step="1" bind:value={painted} />
+        <input class="caelestis-field min-h-11 px-3 text-text tabular-nums" type="number" inputmode="numeric" min="0" max={MOST_PIXELS_PAINTED} step="1" bind:value={painted} />
         <span class="text-muted">On your Wplace profile.</span>
       </label>
       <label class="flex flex-col gap-2">
@@ -80,7 +77,7 @@
           type="number"
           inputmode="numeric"
           min={reached + 1}
-          max={reached + MAX_LEVELS_AHEAD}
+          max={MAX_GOAL}
           step="1"
           placeholder={String(reached + 1)}
           bind:value={goal}
@@ -112,15 +109,15 @@
     {#if limit}
       <span>{limit}</span>
     {:else}
-      <span class="text-muted">Level {reached}, {progress}% of the way to {reached + 1}</span>
-      <span class="text-xl">{whole(toGo)} pixels to level {target}</span>
+      <span class="text-muted">Level {whole(reached)}, {progress}% of the way to {whole(reached + 1)}</span>
+      <span class="text-xl">{whole(toGo)} pixels to level {whole(target)}</span>
       <span>
         {duration(chargesToWait(toGo, { painted: pixels, flag, spend }) * CHARGE_COOLDOWN_MS)}
         painting every charge as soon as it’s back
       </span>
       <span class="text-muted">
         On the way: {whole(toGo * DROPLETS_PER_PIXEL + levels * DROPLETS_PER_LEVEL)} droplets and
-        {levels * MAX_CHARGES_PER_LEVEL} more max charges.
+        {whole(levels * MAX_CHARGES_PER_LEVEL)} more max charges.
       </span>
     {/if}
   </output>
