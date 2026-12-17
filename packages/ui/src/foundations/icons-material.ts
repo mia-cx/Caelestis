@@ -94,6 +94,7 @@ import warning from '@iconify-icons/material-symbols/warning'
 // Brand marks are not Material Symbols; Simple Icons is the Iconify set for those.
 import discord from '@iconify-icons/simple-icons/discord'
 import github from '@iconify-icons/simple-icons/github'
+import { swap } from './map-switch.js'
 
 /** The subset of Iconify's icon record the renderer reads. */
 export interface IconData {
@@ -188,6 +189,7 @@ export const ICONS = define({
   snowflake: acUnit,
   sort: sortByAlphaRounded,
   speed,
+  swap,
   tag: labelOutline,
   targetMarkers: target,
   taskAlt,

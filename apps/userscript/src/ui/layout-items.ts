@@ -104,7 +104,7 @@ const toggle = (
   id: string,
   label: string,
   name: Parameters<typeof panelToggle>[0],
-  feature: FeatureId,
+  feature?: FeatureId,
 ): LayoutItem => ({
   id,
   label,
@@ -115,7 +115,7 @@ const toggle = (
   box: `#${panelToggleId(name)}`,
   hideable: true,
   element: () => panelToggle(name),
-  feature,
+  ...(feature && { feature }),
 })
 
 export const LAYOUT_ITEMS: readonly LayoutItem[] = [
@@ -191,6 +191,7 @@ export const LAYOUT_ITEMS: readonly LayoutItem[] = [
     fitsRail: false,
     feature: 'level-calculator',
   },
+  toggle('c-archive', 'Open the archive', 'archive'),
   toggle('c-colour', 'Selected colour', 'colour', 'selected-colour'),
   toggle('c-markers', 'Mismatch markers', 'markers', 'mismatch-markers'),
   toggle('c-target', 'Target markers', 'target', 'target-markers'),
@@ -251,7 +252,7 @@ const MAP_DOCKS = {
   tr: [['w-profile', 'w-login', 'w-store', 'w-leaderboard', 'w-search', 'w-alliance']],
   r: [['c-measure', 'c-claims', 'c-painters', 'c-friends', 'c-finish-calendar']],
   l: [['c-colour', 'c-markers', 'c-target', 'c-overflow']],
-  bl: [['w-settings']],
+  bl: [['w-settings', 'c-archive']],
   br: [['c-menu', 'w-favourites']],
   b: [['w-paint', 'w-welcome'], ['c-countdown']],
 }

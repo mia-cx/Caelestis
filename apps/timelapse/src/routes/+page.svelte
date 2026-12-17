@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte'
-  import { PixelStyles, SliderStyles } from '@caelestis/ui/styles'
+  import { PixelStyles, pixelSwap, SliderStyles, swap } from '@caelestis/ui/styles'
   import { goto } from '$app/navigation'
   import {
     BASEMAP_CREDIT,
@@ -64,7 +64,7 @@
   }
   /** The zoom typed coordinates without one open at: a few screen pixels per Wplace pixel. */
   const SPOT_ZOOM = 15
-  /** Wplace shows no tiles below about zoom 10.6, so links into it open at least this deep. */
+  /** The context menu zooms to the clicked spot where Wplace shows tiles. The map switch keeps the current zoom. */
   const WPLACE_MIN_ZOOM = 11
   /** How often the address bar follows the view. */
   const URL_MS = 250
@@ -262,7 +262,12 @@
   let urlTimer: ReturnType<typeof setTimeout> | undefined
   /** The span the link opened with, and the view it opened on: the address keeps the span
    * until the viewer plays, seeks, changes the speed or moves the view. */
-  let opened: { span: Span; at?: View } | undefined
+  let opened = $state.raw<{ span: Span; at?: View }>()
+  // The Wplace link follows every frame. Only writes to browser history are throttled.
+  const query = $derived.by(() => {
+    if (!view) return ''
+    return opened ? formatSpan(view, opened.span, basemapOn) : formatPermalink(view, basemapOn)
+  })
 
   function onView(next: View) {
     // In this frame, so the street map moves with the canvas.
@@ -289,9 +294,7 @@
   function followAddress() {
     urlTimer ??= setTimeout(() => {
       urlTimer = undefined
-      if (!view) return
-      const query = opened ? formatSpan(view, opened.span, basemapOn) : formatPermalink(view, basemapOn)
-      goto(`?${query}`, { shallow: true, replace: true })
+      if (query) goto(`?${query}`, { shallow: true, replace: true })
     }, URL_MS)
   }
 
@@ -518,6 +521,16 @@
     </button>
     <!-- Last in the tools' column, where it never meets the search field. -->
     <div class="loading"><Throbber active={view.loading} label="Loading the map" chip /></div>
+    <a
+      class="switch-map caelestis-bevel"
+      href={`https://wplace.live/?${query}`}
+      aria-label="Open in Wplace"
+      title="Open in Wplace"
+    >
+      <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+        {@html (uiStyle === 'pixel' ? pixelSwap : swap).body}
+      </svg>
+    </a>
     <ModeSwitcher {layers} {theme} pixel={uiStyle === 'pixel'} onChange={setLayers} />
   </div>
   <button
@@ -633,10 +646,10 @@
   /* Beneath the Layers button, where it stays in the clean view, faded until wanted; Export
      beneath it. */
   .clean-toggle,
+  .switch-map,
   .export {
     position: fixed;
-    top: calc(12px + 40px + 8px);
-    right: 12px;
+    box-sizing: border-box;
     display: grid;
     place-items: center;
     width: 40px;
@@ -647,16 +660,26 @@
     transition: opacity 120ms ease-out;
     --caelestis-bevel-size: 40px;
   }
+  .switch-map {
+    bottom: calc(var(--bar) + 12px);
+    /* Centre under the 64px mode tile, as on Wplace above Settings. */
+    left: 24px;
+  }
+  .clean-toggle,
+  .export {
+    top: calc(12px + 40px + 8px);
+    right: 12px;
+  }
   .export {
     top: calc(12px + 2 * (40px + 8px));
   }
   /* Pixel draws them as Wplace's bevelled buttons (caelestis-bevel). */
-  :global([data-caelestis-style='classic']) :is(.clean-toggle, .export) {
+  :global([data-caelestis-style='classic']) :is(.clean-toggle, .export, .switch-map) {
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--surface-glass);
   }
-  :global([data-caelestis-style='classic']) :is(.clean-toggle, .export):hover {
+  :global([data-caelestis-style='classic']) :is(.clean-toggle, .export, .switch-map):hover {
     background: var(--hover);
   }
   :global([data-caelestis-style='classic']) .export[aria-pressed='true'] {
@@ -667,6 +690,7 @@
     opacity: 0.6;
   }
   .clean-toggle:focus-visible,
+  .switch-map:focus-visible,
   .export:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;

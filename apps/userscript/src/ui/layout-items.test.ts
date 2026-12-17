@@ -58,7 +58,8 @@ describe('a layout saved before the tile borders toggle', () => {
         'c-painted-art',
       ],
     ])
-    expect(loaded.map.docks.bl).toEqual([['w-settings', 'c-painters']])
+    // The new archive button follows the controls the painter already put here.
+    expect(loaded.map.docks.bl).toEqual([['w-settings', 'c-painters', 'c-archive']])
   })
 })
 

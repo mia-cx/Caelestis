@@ -89,6 +89,7 @@ import upload from '@iconify-icons/pixelarticons/upload'
 import userPlus from '@iconify-icons/pixelarticons/user-plus'
 import users from '@iconify-icons/pixelarticons/users'
 import type { IconData, IconName } from './icons-material.js'
+import { pixelSwap } from './map-switch.js'
 
 /** Pin the exported type to the local `IconData` so the declaration stays portable across packages. */
 const define = <const Icons extends Record<string, IconData>>(
@@ -176,6 +177,7 @@ export const PIXEL_ICONS: Readonly<Record<IconName, IconData>> = define({
   snowflake,
   sort: sortAlphabetic,
   speed: speedFast,
+  swap: pixelSwap,
   tag: label,
   targetMarkers: bullseye,
   taskAlt: checkboxOn,

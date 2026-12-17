@@ -14,6 +14,7 @@ import { claimAvailability, openClaimTool } from '../claims.js'
 import { log } from '../debug.js'
 import { featureOn, onFeatureChange } from '../feature-switches.js'
 import type { FeatureId } from '../features.js'
+import { getMap } from '../map-handle.js'
 import { isMeasuring, onMeasureChange, stopMeasuring, toggleMeasuring } from '../measure.js'
 import { onPresenceChange } from '../presence-client.js'
 import {
@@ -302,7 +303,35 @@ export const worldPanelButton = (): RailControl => {
   return button
 }
 
+/** Wplace leaves the original coordinates in its URL after a pan. Keep the rest of the
+ * query, including the moment or replay that brought the painter here. */
+const openArchive = (): void => {
+  const url = new URL('https://wplace.caelest.is/')
+  url.search = location.search
+  const map = getMap()
+  if (map?.getCanvas().isConnected) {
+    const { lat, lng } = map.getCenter()
+    // MapLibre lets a painter pan into a neighbouring copy of the world.
+    const wrapped = lng - 360 * Math.floor((lng + 180) / 360)
+    const view = {
+      lat: Number(lat.toFixed(7)),
+      lng: Number(wrapped.toFixed(7)),
+      zoom: Number(map.getZoom().toFixed(2)),
+    }
+    for (const [key, value] of Object.entries(view)) {
+      const current = url.searchParams.get(key)
+      if (!current || Number(current) !== value) url.searchParams.set(key, String(value))
+    }
+  }
+  location.assign(url.href)
+}
+
 const TOGGLES = {
+  archive: {
+    id: 'caelestis-archive',
+    model: (): RailControlModel => ({ icon: 'swap', label: 'Open the archive' }),
+    activate: openArchive,
+  },
   colour: {
     id: COLOUR_MODE_ID,
     model: () => colourModel(),
@@ -398,7 +427,7 @@ const TOGGLES = {
 } as const
 
 /**
- * One of the toggles the layout places: colour mode, mismatch, target and overflow markers, other
+ * One of the buttons the layout places: the archive, colour mode, mismatch, target and overflow markers, other
  * painters, claims, tile borders, art outside templates, the measure tool, the friends menu and
  * the finish calendar.
  * Always the same element, wherever the layout puts it, so it keeps its state.
