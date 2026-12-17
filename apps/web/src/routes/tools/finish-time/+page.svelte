@@ -47,17 +47,19 @@
   })
 
   const team = $derived(Math.max(0, Math.floor(painters ?? 0)))
+  const left = $derived(Math.min(MAP_PIXELS, Math.max(0, Math.round(pixels ?? 0))))
+  /** Nobody paints more than a century's pixels, so a bigger template takes more painters. */
+  const fewestPainters = $derived(Math.ceil(left / MOST_PIXELS_PAINTED))
   /** The limit a field breaks, shown in place of the estimate. */
   const limit = $derived(
     (pixels ?? 0) > MAP_PIXELS
       ? `Pixels left to paint goes up to ${whole(MAP_PIXELS)}, the whole map.`
-      : droplets && (level ?? 0) > MAX_LEVEL
-        ? `Painters’ level goes up to ${whole(MAX_LEVEL)}, past a century of painting.`
-        : null,
+      : fewestPainters > 1 && team < fewestPainters
+        ? `This template takes at least ${whole(fewestPainters)} painters, a century of painting each.`
+        : droplets && (level ?? 0) > MAX_LEVEL
+          ? `Painters’ level goes up to ${whole(MAX_LEVEL)}, past a century of painting.`
+          : null,
   )
-  const left = $derived(Math.min(MAP_PIXELS, Math.max(0, Math.round(pixels ?? 0))))
-  /** Nobody paints more than a century's pixels, so a bigger template takes more painters. */
-  const fewestPainters = $derived(Math.ceil(left / MOST_PIXELS_PAINTED))
   const enoughPainters = (): void => {
     if (fewestPainters > 1 && team < fewestPainters) painters = fewestPainters
   }
