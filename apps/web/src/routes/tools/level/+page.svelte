@@ -1,23 +1,35 @@
 <script lang="ts">
   import {
     CHARGE_COOLDOWN_MS,
+    chargesToWait,
+    DAY_OF_CHARGES,
     DROPLETS_PER_LEVEL,
     DROPLETS_PER_PIXEL,
+    type DropletSpend,
     FLAG_RECOVERY,
     levelAt,
     MAX_CHARGES_PER_LEVEL,
     pixelsForLevel,
-    pixelsPerCharge,
   } from '@caelestis/shared'
-  import { Checkbox } from '@caelestis/ui'
+  import { Checkbox, Choices } from '@caelestis/ui'
   import { duration, whole } from '#lib/tools/format.js'
   import ToolPage from '#lib/tools/ToolPage.svelte'
 
   const PERCENT = 100
+  const SPENDS = [
+    { id: 'none', label: 'None', detail: 'Every droplet is kept.' },
+    {
+      id: 'realistic',
+      label: 'Realistic',
+      detail: `A flag first if you don’t own one, then max charges up to a day’s worth (${whole(DAY_OF_CHARGES)}), then paint charges.`,
+    },
+    { id: 'optimal', label: 'Optimal', detail: 'Paint charges, after a flag if buying one first gets you there sooner.' },
+  ] as const satisfies readonly { id: DropletSpend; label: string; detail: string }[]
 
   let painted = $state<number | null>(0)
   let goal = $state<number | null>(null)
   let flag = $state(false)
+  let spend = $state<(typeof SPENDS)[number]['id']>('none')
 
   const pixels = $derived(Math.max(0, Math.round(painted ?? 0)))
   const level = $derived(levelAt(pixels))
@@ -70,14 +82,23 @@
         </span>
       </span>
     </label>
+
+    <div class="flex flex-col gap-2">
+      Droplets spent
+      <!-- The library's choices are sized for Wplace's 11px type; scaled, they meet the copy's 18px. -->
+      <div class="self-start [zoom:calc(18/11)]">
+        <Choices label="Droplets spent" options={SPENDS} active={spend} onChoose={(id) => (spend = id)} />
+      </div>
+      <span class="text-muted">{SPENDS.find((option) => option.id === spend)?.detail}</span>
+    </div>
   </form>
 
   <output class="panel flex flex-col gap-3 p-6" aria-live="polite">
     <span class="text-muted">Level {reached}, {progress}% of the way to {reached + 1}</span>
     <span class="text-xl">{whole(toGo)} pixels to level {target}</span>
     <span>
-      {duration((toGo / pixelsPerCharge(flag)) * CHARGE_COOLDOWN_MS)} painting every charge as soon
-      as it’s back
+      {duration(chargesToWait(toGo, { painted: pixels, flag, spend }) * CHARGE_COOLDOWN_MS)} painting
+      every charge as soon as it’s back
     </span>
     <span class="text-muted">
       On the way: {whole(toGo * DROPLETS_PER_PIXEL + levels * DROPLETS_PER_LEVEL)} droplets and
@@ -87,7 +108,7 @@
 
   <p class="text-muted">
     Every level adds {MAX_CHARGES_PER_LEVEL} max charges and {DROPLETS_PER_LEVEL} droplets, and every
-    pixel painted earns {DROPLETS_PER_PIXEL} droplet. The time leaves out charges you’ve already saved
-    up.
+    pixel painted earns {DROPLETS_PER_PIXEL} droplet. The time leaves out charges and droplets you’ve
+    already saved up, and max charges you’ve bought.
   </p>
 </ToolPage>

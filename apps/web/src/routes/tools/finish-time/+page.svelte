@@ -1,8 +1,12 @@
 <script lang="ts">
   import {
     CHARGE_COOLDOWN_MS,
+    chargesToWait,
+    DROPLETS_PER_LEVEL,
+    DROPLETS_PER_PIXEL,
     FLAG_RECOVERY,
-    pixelsPerCharge,
+    PAINT_CHARGES_PACK,
+    pixelsForLevel,
     WPLACE_OPAQUE_ALPHA,
   } from '@caelestis/shared'
   import { Checkbox } from '@caelestis/ui'
@@ -14,11 +18,15 @@
   /** Past this, a finish date says nothing useful. */
   const DATED_MS = 10 * 365 * 24 * HOUR_MS
   const FULL_PACE = 100
+  /** Where an established painter stands. */
+  const TYPICAL_LEVEL = 500
 
   let pixels = $state<number | null>(10_000)
   let painters = $state<number | null>(10)
   let pace = $state(FULL_PACE)
   let flags = $state(false)
+  let droplets = $state(false)
+  let level = $state<number | null>(TYPICAL_LEVEL)
   let counted = $state<string | null>(null)
   // The finish date counts from the visitor's clock, never the build's, and keeps up with it.
   let now = $state<number | null>(null)
@@ -31,11 +39,19 @@
   })
 
   const left = $derived(Math.max(0, Math.round(pixels ?? 0)))
-  const perHour = $derived(
-    (Math.max(0, Math.floor(painters ?? 0)) * (pace / FULL_PACE) * pixelsPerCharge(flags) * HOUR_MS) /
-      CHARGE_COOLDOWN_MS,
-  )
-  const ms = $derived(left === 0 ? 0 : perHour > 0 ? (left / perHour) * HOUR_MS : Infinity)
+  const team = $derived(Math.max(0, Math.floor(painters ?? 0)))
+  // Painters split the template evenly, so the finish is the wait of one painter's share.
+  const ms = $derived.by(() => {
+    if (left === 0) return 0
+    if (team === 0 || pace === 0) return Infinity
+    const charges = chargesToWait(Math.ceil(left / team), {
+      painted: pixelsForLevel(Math.max(1, Math.floor(level ?? 1))),
+      flag: flags,
+      spend: droplets ? 'charges' : 'none',
+    })
+    return (charges * CHARGE_COOLDOWN_MS) / (pace / FULL_PACE)
+  })
+  const perHour = $derived(Number.isFinite(ms) && ms > 0 ? (left / ms) * HOUR_MS : 0)
   const finish = $derived(
     now !== null && ms > 0 && ms < DATED_MS
       ? new Date(now + ms).toLocaleString(undefined, {
@@ -69,7 +85,7 @@
 <ToolPage
   title="Template finish time"
   lede="How long a group of painters takes to finish a template, from how many paint and how often."
-  description="Work out how long a Wplace template takes to finish: enter its pixels, your painters and how often they paint, with or without flags."
+  description="Work out how long a Wplace template takes to finish: enter its pixels, your painters and how often they paint, with or without flags, and spending droplets or not."
   path="/tools/finish-time/"
 >
   <form class="flex flex-col gap-6" onsubmit={(event) => event.preventDefault()}>
@@ -127,6 +143,26 @@
         </span>
       </span>
     </label>
+
+    <label class="flex items-start gap-3">
+      <span class="mt-1 flex"><Checkbox checked={droplets} onChange={(checked) => (droplets = checked)} /></span>
+      <span class="flex flex-col gap-1">
+        Everyone spends their droplets on paint charges
+        <span class="text-muted">
+          Each pixel earns {DROPLETS_PER_PIXEL} droplet and each level {DROPLETS_PER_LEVEL}, and
+          {PAINT_CHARGES_PACK.droplets} droplets buy {PAINT_CHARGES_PACK.charges} charges.
+        </span>
+      </span>
+    </label>
+
+    {#if droplets}
+      <div class="grid gap-6 sm:grid-cols-2">
+        <label class="flex flex-col gap-2">
+          Painters’ level
+          <input class="caelestis-field min-h-11 px-3 text-text tabular-nums" type="number" inputmode="numeric" min="1" step="1" bind:value={level} />
+        </label>
+      </div>
+    {/if}
   </form>
 
   <output class="panel flex flex-col gap-3 p-6" aria-live="polite">
@@ -143,6 +179,6 @@
   <p class="text-muted">
     Each painter gets a charge back every {CHARGE_COOLDOWN_MS / 1000} seconds, so painting every charge
     as soon as it’s back is {whole(HOUR_MS / CHARGE_COOLDOWN_MS)} pixels an hour. The time leaves out
-    charges painters have already saved up.
+    charges and droplets painters have already saved up.
   </p>
 </ToolPage>
