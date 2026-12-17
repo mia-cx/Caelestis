@@ -124,8 +124,10 @@ fn street_credit_sits_below_the_whole_view() {
 /// still).
 fn decode(file: Vec<u8>) -> Vec<(Vec<u8>, u32)> {
     let mut decoder = WebPDecoder::new(std::io::Cursor::new(file)).unwrap();
-    assert_eq!(decoder.dimensions(), (SIZE[0], SIZE[1]));
-    let channels = decoder.output_buffer_size().unwrap() / (SIZE[0] * SIZE[1]) as usize;
+    // Even without streets, the full HD view is followed by the canvas credit.
+    let (width, height) = decoder.dimensions();
+    assert_eq!((width, height), (1920, 1128));
+    let channels = decoder.output_buffer_size().unwrap() / (width * height) as usize;
     let mut buffer = vec![0; decoder.output_buffer_size().unwrap()];
     let rgb = |buffer: &[u8]| -> Vec<u8> { buffer.chunks(channels).flat_map(|p| [p[0], p[1], p[2]]).collect() };
     if !decoder.is_animated() {

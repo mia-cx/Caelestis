@@ -132,7 +132,7 @@
   const plan = $derived(player.exportPlan(settings))
   const sampleSize = $derived(offered.levels.find((l) => l.level === chosenLevel) ?? offered.levels[0])
   const tooLarge = $derived(Math.max(sampleSize.width, sampleSize.height) > MAX_STREET_MAP)
-  const drawCredit = $derived(look && !tooLarge ? planCredit(plan.width, plan.height) : undefined)
+  const streetCredit = $derived(look && !tooLarge ? planCredit(plan.width, plan.height, true) : undefined)
   const formatName = $derived(FORMATS[kind].find((f) => f.value === format)?.name ?? '')
 
   const placement = $derived.by(() => {
@@ -201,9 +201,9 @@
     cancelling = false
     progress = { frame: 0, of: plan.frames }
     try {
-      // Only the street map's credit goes into the file, and only with the map.
-      const credit = streetMap ? drawCredit?.() : undefined
-      const basemap = credit && look ? await renderStreetMap(plan.samples, chosenLevel, look) : undefined
+      const drawStreetCredit = streetMap && look && streetCredit
+      const credit = drawStreetCredit ? drawStreetCredit() : planCredit(plan.width, plan.height, false)?.()
+      const basemap = drawStreetCredit ? await renderStreetMap(plan.samples, chosenLevel, look) : undefined
       const file = await player.exportArea(settings, basemap, credit?.rgba, credit?.width ?? 0, (frame, of) => {
         progress = { frame, of }
       })
@@ -365,7 +365,7 @@
     <!-- A link or iframe shows the street map wherever it opens; a download draws it only
          where this browser can. -->
     {#if mode === 'share' || look}
-      {@const fits = mode === 'share' || !!drawCredit}
+      {@const fits = mode === 'share' || !!streetCredit}
       <label
         class="switch"
         title={fits ? undefined : tooLarge ? 'Too large to draw the street map under' : 'Too small to fit the street map credit'}

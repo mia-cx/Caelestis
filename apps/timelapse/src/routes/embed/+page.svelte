@@ -10,8 +10,9 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { PixelStyles, SliderStyles } from '@caelestis/ui/styles'
-  import { BASEMAP_CREDIT, type Basemap, createBasemap } from '../../lib/basemap.ts'
+  import { type Basemap, createBasemap } from '../../lib/basemap.ts'
   import { embedSpan } from '../../lib/embed.ts'
+  import MapCredits from '../../lib/MapCredits.svelte'
   import { loopSpeed, parsePermalink } from '../../lib/permalink.ts'
   import { loadPlayer, type Player, startError, type View } from '../../lib/player.ts'
   import { HISTORY_CREDIT, showsHistory, sources, warmUp } from '../../lib/startup.ts'
@@ -180,13 +181,7 @@
 
 {#if view && span && ready}
   <div class="loading"><Throbber active={view.loading} label="Loading the map" chip /></div>
-  {#if basemap}
-    <p class="credit corner">
-      {#each BASEMAP_CREDIT as credit, i (credit.url)}
-        {#if i > 0}{' '}{/if}<a href={credit.url} target="_blank" rel="noreferrer">{credit.name}</a>
-      {/each}
-    </p>
-  {/if}
+  <p class="credit corner"><MapCredits street={!!basemap} /></p>
   <div class="strip" class:historic={archives}>
     <button class="play caelestis-bevel" aria-label={view.playing ? 'Pause' : 'Play'} title={`${view.playing ? 'Pause' : 'Play'} (Space)`} onclick={toggle}>
       <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">

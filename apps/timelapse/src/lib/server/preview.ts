@@ -14,8 +14,9 @@ import type { Timelapse } from './archive.ts'
 import { COUNTRIES, TOWNS } from './towns.ts'
 
 const SOCIAL_SIZE = { width: 1200, height: 630 } as const
-/** OpenFreeMap credit below the map, in pixels (wpa-card's CREDIT_HEIGHT). */
+/** Source credits below the full HD view, in pixels (wpa-card's CREDIT_HEIGHT). */
 const CREDIT_HEIGHT = 48
+const PREVIEW_SIZE = { width: CARD_SIZE.width, height: CARD_SIZE.height + CREDIT_HEIGHT }
 /** Keep place names centred on the shared spot even when neighbouring countries
  * appear at the edges of the full HD map. */
 const NAME_AREA = [1200, 630] as const
@@ -31,7 +32,7 @@ const APP: Preview = {
     'Caelestis — Rewind your corner of Wplace. A pixel moon over a blurred Kyoto. archive.caelest.is',
 }
 /** Bumped when cards change look, so the Worker's cache stops answering with old ones. */
-const CARD_VERSION = 6
+const CARD_VERSION = 7
 const SECOND_MS = 1_000
 const MINUTE_MS = 60_000
 /** Views at least this deep are named for their biggest place; from `COUNTRY_ZOOM`, for its
@@ -210,10 +211,8 @@ const attribute = (text: string) =>
 
 /** `preview`'s tags for the page at `url`, as HTML. */
 export function metaTags(preview: Preview, url: URL): string {
-  const asset = new URL(preview.image, url)
-  const image = asset.href
-  const { width, height } = preview.image === APP.image ? SOCIAL_SIZE : CARD_SIZE
-  const credit = preview.image !== APP.image && asset.searchParams.get('street') !== 'false'
+  const image = new URL(preview.image, url).href
+  const { width, height } = preview.image === APP.image ? SOCIAL_SIZE : PREVIEW_SIZE
   const tags: [string, string, string][] = [
     ['property', 'og:site_name', SITE],
     ['property', 'og:type', 'website'],
@@ -223,7 +222,7 @@ export function metaTags(preview: Preview, url: URL): string {
     ['property', 'og:image', image],
     ['property', 'og:image:type', preview.image.endsWith('.png') ? 'image/png' : 'image/webp'],
     ['property', 'og:image:width', String(width)],
-    ['property', 'og:image:height', String(height + (credit ? CREDIT_HEIGHT : 0))],
+    ['property', 'og:image:height', String(height)],
     ['property', 'og:image:alt', preview.imageAlt],
     ['name', 'twitter:card', 'summary_large_image'],
     ['name', 'twitter:title', preview.title],

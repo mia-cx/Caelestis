@@ -3,7 +3,6 @@
   import { PixelStyles, pixelSwap, SliderStyles, swap } from '@caelestis/ui/styles'
   import { goto } from '$app/navigation'
   import {
-    BASEMAP_CREDIT,
     type Basemap,
     createBasemap,
     storedGreyscale,
@@ -11,6 +10,7 @@
   } from '../lib/basemap.ts'
   import { canvasAt, type Rect, screenRect, spanning } from '../lib/export.ts'
   import ExportPanel from '../lib/ExportPanel.svelte'
+  import MapCredits from '../lib/MapCredits.svelte'
   import {
     type Bounds,
     framing,
@@ -561,13 +561,7 @@
         by <a href={view.credit.maintainerUrl} target="_blank" rel="noreferrer">{view.credit.maintainer}</a>
       </p>
     {/if}
-    {#if basemap && basemapOn}
-      <p class="credit">
-        {#each BASEMAP_CREDIT as credit, i (credit.url)}
-          {#if i > 0}{' '}{/if}<a href={credit.url} target="_blank" rel="noreferrer">{credit.name}</a>
-        {/each}
-      </p>
-    {/if}
+    <p class="credit"><MapCredits street={!!basemap && basemapOn} /></p>
   </div>
 {/if}
 

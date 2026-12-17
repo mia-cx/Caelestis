@@ -18,6 +18,7 @@
 //! the blocks of pixels whose samples changed. Frames that change nothing lengthen the one
 //! before.
 
+mod credit;
 mod draw;
 mod street;
 #[cfg(target_arch = "wasm32")]
@@ -42,6 +43,8 @@ use draw::{Art, Blocks, Look};
 
 /// Draw the shared zoom in a full HD player viewport.
 pub const SIZE: [u32; 2] = [1920, 1080];
+/// The file includes the source strip below the viewport.
+const IMAGE_SIZE: [u32; 2] = [SIZE[0], SIZE[1] + credit::CREDIT_HEIGHT];
 /// Leave the rest of the Worker's 128 MiB for compressed segments, events, WebP and JS.
 const PAGE_BUDGET: usize = 40 << 20;
 /// An animation's frames per second of playback, at most.
@@ -189,10 +192,6 @@ impl Card {
         street.tile(data, x, y, side)
     }
 
-    fn image_size(&self) -> [u32; 2] {
-        if self.street.is_some() { [SIZE[0], SIZE[1] + street::CREDIT_HEIGHT] } else { SIZE }
-    }
-
     fn chain(&self) -> Vec<&Manifest> {
         self.manifests.iter().collect()
     }
@@ -274,12 +273,10 @@ impl Card {
     pub fn render(&mut self) -> anyhow::Result<Vec<u8>> {
         ensure!(self.wants().is_empty(), "the card's pages aren't all in");
         let looks: Vec<Look> = self.manifests.iter().map(|m| Look::new(&m.palette, BACKGROUND)).collect();
-        let size = self.image_size();
+        let size = IMAGE_SIZE;
         let mut art = vec![0; (size[0] * size[1] * 3) as usize];
         // The map paints only the first SIZE[1] rows, so this survives every repaint.
-        if let Some(street) = &self.street {
-            street.credit(&mut art);
-        }
+        credit::draw(&mut art, self.street.is_some());
         let mut playing = Playing::default();
         self.advance(&mut playing, self.times[0])?;
         self.paint(&looks, &playing, None, &mut art);
@@ -369,7 +366,7 @@ impl Card {
     fn end_still(&mut self, looks: &[Look], playing: &mut Playing, art: &mut [u8]) -> anyhow::Result<Vec<u8>> {
         self.advance(playing, self.times[self.times.len() - 1])?;
         self.paint(looks, playing, None, art);
-        webp::still(art, self.image_size())
+        webp::still(art, IMAGE_SIZE)
     }
 }
 

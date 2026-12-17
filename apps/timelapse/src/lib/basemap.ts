@@ -76,7 +76,7 @@ export const MAX_STREET_MAP = 16_384
 /** The credit OpenFreeMap asks for, as links. */
 export const BASEMAP_CREDIT = [
   { name: 'OpenFreeMap', url: 'https://openfreemap.org' },
-  { name: '© OpenMapTiles', url: 'https://www.openmaptiles.org/' },
+  { name: '©\u00a0OpenMapTiles', url: 'https://www.openmaptiles.org/' },
   { name: 'Data from OpenStreetMap', url: 'https://www.openstreetmap.org/copyright' },
 ]
 
@@ -227,11 +227,12 @@ function token(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim()
 }
 
-/** The street map's credit, as text. */
+/** Keep the file credits in sync with wpa-card's credit.rs. */
+const CANVAS_CREDIT = 'Canvas from wplace.live'
 const BASEMAP_CREDIT_TEXT = BASEMAP_CREDIT.map((credit) => credit.name).join(' ')
 
 /** Lay out the credit at the final export size. Only draw it when the download starts. */
-export function planCredit(width: number, height: number) {
+export function planCredit(width: number, height: number, street: boolean) {
   const font = '11px system-ui, sans-serif'
   const [padX, padY, lineHeight] = [6, 2, 14]
   const image = document.createElement('canvas')
@@ -239,15 +240,15 @@ export function planCredit(width: number, height: number) {
   if (!context) return undefined
   context.font = font
   const fits = (line: string) => context.measureText(line).width <= width - 2 * padX
-  const lines = wrap(BASEMAP_CREDIT_TEXT, fits)
+  const map = street ? ` · ${BASEMAP_CREDIT_TEXT}` : ''
+  const full = CANVAS_CREDIT + map
+  const text = fits(full) ? full : `wplace.live${map}`
+  const lines = wrap(text, fits)
   // Leave at least half the image clear and never crop a long source name.
   const bannerHeight = lines.length * lineHeight + 2 * padY
   if (bannerHeight > height / 2 || !lines.every(fits)) return undefined
   // The exporter repeats the right padding across any remaining width.
-  image.width = Math.min(
-    width,
-    Math.ceil(context.measureText(BASEMAP_CREDIT_TEXT).width) + 2 * padX,
-  )
+  image.width = Math.min(width, Math.ceil(context.measureText(text).width) + 2 * padX)
   image.height = bannerHeight
   return () => {
     context.font = font
