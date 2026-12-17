@@ -72,6 +72,10 @@ fn live(root: &Path) -> Vec<u8> {
 /// as the Worker reads its ranges.
 fn draw(root: &Path, names: &[&str], manifests: &[&[u8]], place: Option<Place>, shown: Shown) -> Vec<u8> {
     let mut card = Card::new(manifests, place, shown).unwrap();
+    render(root, names, &mut card)
+}
+
+fn render(root: &Path, names: &[&str], card: &mut Card) -> Vec<u8> {
     loop {
         let wants = card.wants();
         if wants.is_empty() {
@@ -84,6 +88,36 @@ fn draw(root: &Path, names: &[&str], manifests: &[&[u8]], place: Option<Place>, 
         }
     }
     card.render().unwrap()
+}
+
+/// A selection fills the map right to its bottom edge. The street credit must travel
+/// with the file without covering that edge, including on later animation frames.
+#[test]
+fn street_credit_sits_below_the_whole_view() {
+    let root = tempfile::tempdir().unwrap();
+    // The sample at the centre changes from bare land to painted blue.
+    let manifest = publish(root.path(), "live", [1_000, 1_500, 2_000], [&marked(1, 0), &marked(1, 3)]);
+    let shown = Shown::Span { start: 1_000, end: 2_000, speed: 1_000.0 };
+    let mut card = Card::new(&[&manifest], Some(marked_place()), shown).unwrap();
+    card.street_tile(&[], 0.0, 0.0, 1920.0).unwrap();
+    let file = render(root.path(), &["live"], &mut card);
+    let mut decoder = WebPDecoder::new(std::io::Cursor::new(file)).unwrap();
+    assert_eq!(decoder.dimensions(), (1920, 1128));
+    let mut pixels = vec![0; decoder.output_buffer_size().unwrap()];
+    let mut banner = Vec::new();
+    for (delay, colour) in [(1_000, [24, 21, 19]), (5_000, BLUE)] {
+        assert_eq!(decoder.read_frame(&mut pixels).unwrap(), delay);
+        let (map, credit) = pixels.split_at(1920 * 1080 * 4);
+        let centre = (540 * 1920 + 960) * 4;
+        assert_eq!(map[centre..centre + 3], colour);
+        assert_eq!(&map[map.len() - 4..], &[255, 0, 0, 255]);
+        assert!(credit.chunks_exact(4).any(|p| p != &credit[..4]));
+        if banner.is_empty() {
+            banner.extend_from_slice(credit);
+        } else {
+            assert!(banner == credit);
+        }
+    }
 }
 
 /// The frames of `file`, a card's: each as RGB with its duration in milliseconds (0 for a

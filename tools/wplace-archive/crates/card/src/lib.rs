@@ -1,7 +1,7 @@
 //! **wpa-card**: a link's preview image. A [`Card`] draws the player's view for a
 //! [`Place`] in a [`SIZE`] window (the player's camera, levels and shader, on the CPU; see
 //! [`draw`]), at a moment as a lossless WebP still, or over a span of time as a looping
-//! lossless WebP animation. The art fills the card; the link's tags say the rest.
+//! lossless WebP animation. Optional street tiles show beneath unpainted canvas.
 //!
 //! Like the player, a card plays a chain of timelapses as one timeline, oldest first
 //! ([`wpa_view::chain`]): the archive's own, and before it the older history built from
@@ -19,6 +19,7 @@
 //! before.
 
 mod draw;
+mod street;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 mod webp;
@@ -100,6 +101,7 @@ pub struct Card {
     /// The chain, oldest first.
     manifests: Vec<Manifest>,
     frame: Frame,
+    street: Option<street::Street>,
     /// Each frame's moment, and how long each lasts in milliseconds (an animation's).
     times: Vec<u64>,
     frame_ms: f64,
@@ -165,7 +167,7 @@ impl Card {
                 });
             }
         }
-        Ok(Self { manifests: parsed, frame, times, frame_ms, pages })
+        Ok(Self { manifests: parsed, frame, street: None, times, frame_ms, pages })
     }
 
     /// The first frame's moment, Unix milliseconds: a still's only one.
@@ -176,6 +178,19 @@ impl Card {
     /// How many frames the card steps through, before frames that change nothing merge.
     pub fn frames(&self) -> usize {
         self.times.len()
+    }
+
+    /// Add one OpenFreeMap tile behind the artwork. Its top left and side are in card pixels.
+    pub fn street_tile(&mut self, data: &[u8], x: f64, y: f64, side: f64) -> anyhow::Result<()> {
+        let street = self.street.get_or_insert_with(|| {
+            let world = f64::from(wpa_pyramid::CANVAS) / self.frame.scale;
+            street::Street::new((world / 512.0).log2())
+        });
+        street.tile(data, x, y, side)
+    }
+
+    fn image_size(&self) -> [u32; 2] {
+        if self.street.is_some() { [SIZE[0], SIZE[1] + street::CREDIT_HEIGHT] } else { SIZE }
     }
 
     fn chain(&self) -> Vec<&Manifest> {
@@ -259,16 +274,21 @@ impl Card {
     pub fn render(&mut self) -> anyhow::Result<Vec<u8>> {
         ensure!(self.wants().is_empty(), "the card's pages aren't all in");
         let looks: Vec<Look> = self.manifests.iter().map(|m| Look::new(&m.palette, BACKGROUND)).collect();
-        let mut art = vec![0; (SIZE[0] * SIZE[1] * 3) as usize];
+        let size = self.image_size();
+        let mut art = vec![0; (size[0] * size[1] * 3) as usize];
+        // The map paints only the first SIZE[1] rows, so this survives every repaint.
+        if let Some(street) = &self.street {
+            street.credit(&mut art);
+        }
         let mut playing = Playing::default();
         self.advance(&mut playing, self.times[0])?;
         self.paint(&looks, &playing, None, &mut art);
         let frames = self.times.len();
         if frames == 1 {
             drop(playing);
-            return webp::still(&art, SIZE);
+            return webp::still(&art, size);
         }
-        let mut animation = webp::Animation::new(SIZE);
+        let mut animation = webp::Animation::new(size);
         if !animation.push(&art, 0)? {
             return self.end_still(&looks, &mut playing, &mut art);
         }
@@ -288,7 +308,7 @@ impl Card {
         if !changed {
             drop(animation);
             drop(playing);
-            return webp::still(&art, SIZE);
+            return webp::still(&art, size);
         }
         Ok(animation.finish((frames as f64 * self.frame_ms).round() as u32))
     }
@@ -333,7 +353,7 @@ impl Card {
     /// Returns whether anything was repainted.
     fn paint(&self, looks: &[Look], playing: &Playing, runs: Option<&[(PageId, Range<u32>)]>, art: &mut [u8]) -> bool {
         let look = &looks[playing.source.unwrap_or(0)];
-        let frame_art = Art::new(look, &self.frame, |id| playing.decoders.get(&id).map(|(_, decoder)| decoder.state()));
+        let frame_art = Art::new(look, &self.frame, self.street.as_ref(), |id| playing.decoders.get(&id).map(|(_, decoder)| decoder.state()));
         let mut blocks = Blocks::new(SIZE, runs.is_none());
         for (id, samples) in runs.unwrap_or_default() {
             frame_art.touch(*id, samples.clone(), &mut blocks);
@@ -349,7 +369,7 @@ impl Card {
     fn end_still(&mut self, looks: &[Look], playing: &mut Playing, art: &mut [u8]) -> anyhow::Result<Vec<u8>> {
         self.advance(playing, self.times[self.times.len() - 1])?;
         self.paint(looks, playing, None, art);
-        webp::still(art, SIZE)
+        webp::still(art, self.image_size())
     }
 }
 

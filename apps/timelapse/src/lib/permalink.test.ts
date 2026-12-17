@@ -6,6 +6,16 @@ const HOUR_PER_SECOND = 3_600_000
 const query = (text: string) => new URLSearchParams(text)
 
 describe('permalinks', () => {
+  it('keeps the artwork-only choice in moment and replay links', () => {
+    const shown = { lat: 1, lng: 2, zoom: 3, t: NEWEST, newest: NEWEST, speed: HOUR_PER_SECOND }
+    const replay = { start: NEWEST - 60_000, end: NEWEST, speed: HOUR_PER_SECOND }
+    for (const text of [formatPermalink(shown, false), formatSpan(shown, replay, false)]) {
+      expect(parsePermalink(query(text)).street).toBe(false)
+    }
+    expect(parsePermalink(query('street=true')).street).toBe(true)
+    expect(parsePermalink(query('street=off')).street).toBeUndefined()
+  })
+
   it('read back the view and moment they were made from', () => {
     const shown = {
       lat: 52.53627,
