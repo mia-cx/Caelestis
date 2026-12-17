@@ -18,7 +18,7 @@ The event uses the time predicted when you pressed it. If you paint again before
 
 ## Charges-full notifications
 
-On iPhone and iPad, the Caelestis app can notify you instead. The app is in a private TestFlight beta for now, so this works only for beta testers.
+On iPhone and iPad, the Caelestis app can notify you instead. Install it from the [public TestFlight beta](https://testflight.apple.com/join/7fCg824A) as [Set up the TestFlight app](iPhone-and-iPad#set-up-the-testflight-app) shows.
 
 1. With the Caelestis extension enabled in Safari, open the Caelestis app.
 2. Under **Notifications**, turn on **Charges full** and allow notifications. If you declined before, tap **Allow notifications in Settings**.
