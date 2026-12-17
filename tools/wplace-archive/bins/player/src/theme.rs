@@ -2,10 +2,29 @@
 //! the same roles for the page, whose CSS holds the same values. egui's [`egui::Theme::Dark`]
 //! is the night look and [`egui::Theme::Light`] the day look; the page picks one
 //! ([`crate::commands::set_theme`]), and the native player stays night.
+//!
+//! Either look draws in one of two styles, as the page's controls do: classic, rounded, or
+//! Wplace's pixel interface ([`crate::commands::set_style`]), with FalseType, square corners,
+//! ink frames and bevelled buttons, as `@caelestis/ui`'s pixel roles draw them on the page.
 
-use eframe::egui::{self, Color32, CornerRadius, Stroke};
+use std::sync::Arc;
 
+use eframe::egui::{self, Color32, CornerRadius, FontFamily, FontId, Pos2, Rect, Stroke};
+
+use crate::commands;
 use crate::heat::Ramp;
+
+/// Wplace's toggled-button blue and the faces of its bevel, the same in both looks:
+/// `@caelestis/ui`'s primary (`ThemeDefaults`).
+pub const PRIMARY: Color32 = Color32::from_rgb(0x00, 0x69, 0xff);
+pub const PRIMARY_LIGHT: Color32 = Color32::from_rgb(0x5a, 0x9d, 0xff);
+pub const PRIMARY_SHADE: Color32 = Color32::from_rgb(0x00, 0x3f, 0x9e);
+
+/// FalseType, Mia's bitmap font (SIL OFL 1.1, assets/FalseType-OFL.txt): twelve canvas pixels
+/// to the em, so text at [`PIXEL_TEXT`] points draws every pixel whole.
+const FALSETYPE: &[u8] = include_bytes!("../assets/FalseType.ttf");
+const PIXEL_FONT: &str = "FalseType";
+pub const PIXEL_TEXT: f32 = 12.0;
 
 /// One appearance's colours, by role.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -33,6 +52,11 @@ pub struct Palette {
     /// Shade over spans of the timeline nobody watched.
     pub unwatched: Color32,
     pub playhead: Color32,
+    /// Wplace's pixel button: its ink frame, fill, and the light and shade on its edges.
+    pub ink: Color32,
+    pub button: Color32,
+    pub button_light: Color32,
+    pub button_shade: Color32,
     /// The heat ramp, low to high: sRGB colour and opacity. Low heat lets the map show
     /// through; high heat stands furthest from the background.
     pub ramp: Ramp,
@@ -55,6 +79,10 @@ pub const NIGHT: Palette = Palette {
     archived_activity: Color32::from_rgb(0xa8, 0x96, 0xe0),
     unwatched: Color32::from_rgba_premultiplied(0x60, 0x48, 0x20, 0x60),
     playhead: Color32::from_rgb(0xf2, 0xf2, 0xf2),
+    ink: Color32::from_rgb(0x05, 0x05, 0x06),
+    button: Color32::from_rgb(0x2a, 0x2c, 0x32),
+    button_light: Color32::from_rgb(0x42, 0x45, 0x4e),
+    button_shade: Color32::from_rgb(0x14, 0x15, 0x18),
     // Dark violet to pale yellow: heat brightens out of the dark.
     ramp: [
         [0x2c, 0x0b, 0x5c, 0xa0],
@@ -82,6 +110,10 @@ pub const DAY: Palette = Palette {
     archived_activity: Color32::from_rgb(0x74, 0x5d, 0xc4),
     unwatched: Color32::from_rgba_premultiplied(0x3c, 0x2a, 0x0c, 0x4d),
     playhead: Color32::from_rgb(0x1d, 0x1e, 0x22),
+    ink: Color32::from_rgb(0x1d, 0x1e, 0x22),
+    button: Color32::from_rgb(0xfb, 0xfb, 0xfc),
+    button_light: Color32::from_rgb(0xff, 0xff, 0xff),
+    button_shade: Color32::from_rgb(0xc3, 0xc6, 0xcd),
     // The night ramp's hues turned around, from saturated yellow to deep violet: heat darkens
     // out of the light, so the busiest places stand out most, as they do at night.
     ramp: [
@@ -125,6 +157,10 @@ impl Palette {
             archived_activity: c(self.archived_activity, to.archived_activity),
             unwatched: c(self.unwatched, to.unwatched),
             playhead: c(self.playhead, to.playhead),
+            ink: c(self.ink, to.ink),
+            button: c(self.button, to.button),
+            button_light: c(self.button_light, to.button_light),
+            button_shade: c(self.button_shade, to.button_shade),
             ramp: std::array::from_fn(|i| stop(self.ramp[i], to.ramp[i])),
             dim: self.dim + (to.dim - self.dim) * t,
         }
@@ -155,15 +191,22 @@ impl Fade {
     }
 }
 
-/// egui's look for `theme`, in `p`'s colours.
+/// egui's look for `theme`, in `p`'s colours and the style the page picked: menus and fields
+/// square and framed in ink, with a flat offset shadow, in the pixel style.
 pub fn visuals(theme: egui::Theme, p: &Palette) -> egui::Visuals {
+    let pixel = commands::pixel();
     let mut visuals = theme.default_visuals();
     visuals.override_text_color = Some(p.text);
     visuals.panel_fill = p.surface;
     visuals.window_fill = p.surface;
-    visuals.window_stroke = Stroke::new(1.0, p.border);
-    visuals.window_corner_radius = CornerRadius::same(8);
-    visuals.menu_corner_radius = CornerRadius::same(8);
+    visuals.window_stroke = if pixel { Stroke::new(2.0, p.ink) } else { Stroke::new(1.0, p.border) };
+    visuals.window_corner_radius = corner(8);
+    visuals.menu_corner_radius = corner(8);
+    if pixel {
+        let shadow = egui::Shadow { offset: [4, 4], blur: 0, spread: 0, color: Color32::from_black_alpha(77) };
+        visuals.popup_shadow = shadow;
+        visuals.window_shadow = shadow;
+    }
     visuals.selection.bg_fill = p.selected;
     visuals.selection.stroke = Stroke::new(1.0, p.text);
     let widgets = &mut visuals.widgets;
@@ -179,10 +222,110 @@ pub fn visuals(theme: egui::Theme, p: &Palette) -> egui::Visuals {
         state.weak_bg_fill = fill;
         state.bg_stroke = Stroke::new(1.0, p.border);
         state.fg_stroke = Stroke::new(1.0, p.text);
-        state.corner_radius = CornerRadius::same(6);
+        state.corner_radius = corner(6);
         state.expansion = 0.0;
     }
     visuals
+}
+
+/// A corner of `radius` points in the classic style; square in the pixel style.
+pub fn corner(radius: u8) -> CornerRadius {
+    if commands::pixel() { CornerRadius::ZERO } else { CornerRadius::same(radius) }
+}
+
+/// The font for text of `size` points in the classic style: FalseType at [`PIXEL_TEXT`] in the
+/// pixel style, where every size is the one its pixels draw whole at.
+pub fn font(size: f32) -> FontId {
+    if commands::pixel() { FontId::new(PIXEL_TEXT, FontFamily::Name(PIXEL_FONT.into())) } else { FontId::proportional(size) }
+}
+
+/// Adds FalseType to `ctx`'s fonts, ahead of egui's own for anything it doesn't draw.
+pub fn add_pixel_font(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    fonts.font_data.insert(PIXEL_FONT.to_owned(), Arc::new(egui::FontData::from_static(FALSETYPE)));
+    let mut family = vec![PIXEL_FONT.to_owned()];
+    family.extend(fonts.families[&FontFamily::Proportional].iter().cloned());
+    fonts.families.insert(FontFamily::Name(PIXEL_FONT.into()), family);
+    ctx.set_fonts(fonts);
+}
+
+/// Sets egui's widgets (the speed's menu and field, hints) in the style the page picked:
+/// FalseType in the pixel style, egui's own type otherwise; and both looks' visuals, the one
+/// showing in `shown`'s colours.
+pub fn restyle(ctx: &egui::Context, look: egui::Theme, shown: &Palette) {
+    let pixel = commands::pixel();
+    let defaults = egui::Style::default().text_styles;
+    ctx.all_styles_mut(|style| {
+        style.text_styles = defaults.clone();
+        if pixel {
+            for font in style.text_styles.values_mut() {
+                *font = FontId::new(PIXEL_TEXT, FontFamily::Name(PIXEL_FONT.into()));
+            }
+        }
+    });
+    for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        ctx.set_visuals_of(theme, visuals(theme, if theme == look { shown } else { palette(theme) }));
+    }
+}
+
+/// A bevelled button's colours: Wplace's button, its blue primary, or pressed in.
+#[derive(Clone, Copy)]
+pub struct Bevel {
+    pub frame: Color32,
+    pub fill: Color32,
+    pub light: Color32,
+    pub shade: Color32,
+    /// The shade on the top and left and the light on the bottom and right, as a pressed key.
+    pub pressed: bool,
+}
+
+impl Bevel {
+    /// Wplace's button in `p`'s colours.
+    pub fn button(p: &Palette) -> Self {
+        Self { frame: p.ink, fill: p.button, light: p.button_light, shade: p.button_shade, pressed: false }
+    }
+
+    /// Wplace's blue button, for the one main action.
+    pub fn primary(p: &Palette) -> Self {
+        Self { frame: p.ink, fill: PRIMARY, light: PRIMARY_LIGHT, shade: PRIMARY_SHADE, pressed: false }
+    }
+
+    /// A button that is on (`aria-pressed`): a soft blue fill pressed in under a blue frame.
+    pub fn on(p: &Palette) -> Self {
+        let blue = |share: f32| p.surface.lerp_to_gamma(PRIMARY, share);
+        Self { frame: PRIMARY, fill: blue(0.18), light: blue(0.35), shade: PRIMARY.lerp_to_gamma(Color32::BLACK, 0.2), pressed: true }
+    }
+
+    /// Lighter under the pointer; pressed in while held.
+    pub fn interact(self, response: &egui::Response) -> Self {
+        let fill = if response.hovered() && !self.pressed { self.fill.lerp_to_gamma(Color32::WHITE, 0.1) } else { self.fill };
+        Self { fill, pressed: self.pressed || response.is_pointer_button_down_on(), ..self }
+    }
+}
+
+/// Paints Wplace's bevelled button over `rect`, as `@caelestis/ui`'s BevelStyles draws it on
+/// the page: a frame with its corners left open, the light face along the top and left edges
+/// and the shade along the bottom and right, swapped while pressed.
+pub fn bevel(painter: &egui::Painter, rect: Rect, b: Bevel) {
+    let size = rect.height();
+    let frame = (size / 8.0 - 3.0).clamp(2.0, 3.0);
+    let face = (size / 8.0).clamp(3.0, 7.0) - frame;
+    let fill = |r: Rect, colour| painter.rect_filled(r, CornerRadius::ZERO, colour);
+    let (l, t, r, b_) = (rect.left(), rect.top(), rect.right(), rect.bottom());
+    let at = |x0, y0, x1, y1| Rect::from_min_max(Pos2::new(x0, y0), Pos2::new(x1, y1));
+    // The fill, all but the frame's open corners.
+    fill(at(l + frame, t, r - frame, b_), b.fill);
+    fill(at(l, t + frame, r, b_ - frame), b.fill);
+    let inner = rect.shrink(frame);
+    let (top, bottom) = if b.pressed { (b.shade, b.light) } else { (b.light, b.shade) };
+    fill(at(inner.left(), inner.bottom() - face, inner.right(), inner.bottom()), bottom);
+    fill(at(inner.right() - face, inner.top(), inner.right(), inner.bottom()), bottom);
+    fill(at(inner.left(), inner.top(), inner.right(), inner.top() + face), top);
+    fill(at(inner.left(), inner.top(), inner.left() + face, inner.bottom()), top);
+    fill(at(l + frame, t, r - frame, t + frame), b.frame);
+    fill(at(l + frame, b_ - frame, r - frame, b_), b.frame);
+    fill(at(l, t + frame, l + frame, b_ - frame), b.frame);
+    fill(at(r - frame, t + frame, r, b_ - frame), b.frame);
 }
 
 #[cfg(test)]

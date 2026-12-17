@@ -86,7 +86,7 @@
 
 <!-- svelte-ignore a11y_interactive_supports_focus -->
 <div
-  class="menu"
+  class="menu caelestis-menu"
   role="menu"
   aria-label="This place"
   bind:this={menu}
@@ -113,10 +113,13 @@
     flex-direction: column;
     min-width: 200px;
     padding: 4px 0;
+    font: var(--size) / 1.4 var(--font);
+  }
+  /* Pixel frames it in ink (caelestis-menu). */
+  :global([data-caelestis-style='classic']) .menu {
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--surface);
-    font: 14px/1.4 system-ui, sans-serif;
   }
   [role='menuitem'] {
     padding: 7px 12px;

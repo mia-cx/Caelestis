@@ -13,7 +13,7 @@
   const since = $derived(legend.since === null ? undefined : new Date(legend.since).toISOString().slice(0, 10))
 </script>
 
-<figure class="legend">
+<figure class="legend caelestis-surface">
   <figcaption>{legend.title}</figcaption>
   <!-- Blended in linear light, as the player blends the ramp over the map. -->
   <div class="ramp" style:background={`linear-gradient(in srgb-linear to right, ${ramp.join(', ')})`}></div>
@@ -26,12 +26,15 @@
     width: 180px;
     margin: 0;
     padding: 8px 10px;
+  }
+  /* Pixel frames it in ink (caelestis-surface). */
+  :global([data-caelestis-style='classic']) .legend {
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--surface-glass);
   }
   figcaption {
-    font-size: 12px;
+    font-size: var(--size-small);
     color: var(--text);
   }
   .ramp {
@@ -44,7 +47,7 @@
   }
   .ends,
   p {
-    font-size: 11px;
+    font-size: var(--size-tiny);
     color: var(--muted);
     font-variant-numeric: tabular-nums;
   }

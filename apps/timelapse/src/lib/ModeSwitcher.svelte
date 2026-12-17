@@ -41,10 +41,12 @@
     layers: Layers
     /** Which look the previews show. */
     theme: Theme
+    /** Whether the controls are in Wplace's pixel style, which draws the slider as Wplace's. */
+    pixel: boolean
     onChange: (layers: Layers) => void
   }
 
-  let { layers, theme, onChange }: Props = $props()
+  let { layers, theme, pixel, onChange }: Props = $props()
 
   /** How long the pointer may leave before the tiles fold away. */
   const LEAVE_MS = 300
@@ -114,7 +116,7 @@
 
   {#if open}
     <div
-      class="panel"
+      class="panel caelestis-surface"
       id="map-modes"
       onfocusin={() => (focused = true)}
       onfocusout={(event) => (focused = root.contains(event.relatedTarget as Node | null) && event.relatedTarget !== trigger)}
@@ -150,10 +152,12 @@
           <div class="opacity">
             <input
               id="heat-opacity"
+              class={{ 'caelestis-slider': pixel }}
               type="range"
               min="0"
               max="100"
               value={Math.round(layers.opacity * 100)}
+              style:--fill={`${Math.round(layers.opacity * 100)}%`}
               oninput={(event) => onChange({ ...layers, opacity: event.currentTarget.valueAsNumber / 100 })}
             />
             <output for="heat-opacity">{Math.round(layers.opacity * 100)}%</output>
@@ -174,7 +178,7 @@
     display: flex;
     align-items: flex-end;
     gap: 8px;
-    font: 12px/1.3 system-ui, sans-serif;
+    font: var(--size-small) / 1.3 var(--font);
     color: var(--text);
   }
   .tile {
@@ -205,7 +209,7 @@
     inset: auto 0 0;
     padding: 12px 4px 4px;
     background: linear-gradient(transparent, color-mix(in srgb, var(--surface) 85%, transparent));
-    font-size: 11px;
+    font-size: var(--size-tiny);
     font-weight: 500;
     text-align: center;
   }
@@ -221,9 +225,6 @@
     display: flex;
     align-items: stretch;
     padding: 8px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--surface-glass);
   }
   .modes {
     display: flex;
@@ -231,6 +232,19 @@
   }
   .modes [aria-checked='true'] {
     border: 2px solid var(--text);
+  }
+  /* Pixel frames each preview in ink, the picked one in Wplace's blue, and the panel in ink
+     (caelestis-surface). */
+  :global([data-caelestis-style='pixel']) .tile {
+    border: 2px solid var(--caelestis-pixel-ink);
+  }
+  :global([data-caelestis-style='pixel']) .modes [aria-checked='true'] {
+    border: 3px solid var(--caelestis-primary);
+  }
+  :global([data-caelestis-style='classic']) .panel {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface-glass);
   }
   .settings {
     display: grid;

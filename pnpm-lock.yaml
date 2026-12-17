@@ -354,6 +354,9 @@ importers:
       '@caelestis/social':
         specifier: workspace:*
         version: link:../../packages/social
+      '@caelestis/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
       '@cloudflare/workers-types':
         specifier: ^5.20261129.1
         version: 5.20261202.1

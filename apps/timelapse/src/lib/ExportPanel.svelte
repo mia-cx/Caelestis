@@ -25,6 +25,8 @@
   import { displayedSecond, formatSpan, formatTime, loopSpeed, type Span } from './permalink.ts'
   import { CARD_SIZE, warmPreview } from './preview.ts'
   import type { Credit, Player, View } from './player.ts'
+  import Segments from './Segments.svelte'
+  import Switch from './Switch.svelte'
 
   type Props = {
     player: Player
@@ -68,6 +70,14 @@
       { value: 'animation', name: 'Animation' },
     ],
   }
+  const MODES: { value: Mode; name: string }[] = [
+    { value: 'share', name: 'Share' },
+    { value: 'download', name: 'Download' },
+  ]
+  const TIMINGS: { value: 'seconds' | 'speed'; name: string }[] = [
+    { value: 'seconds', name: 'Length' },
+    { value: 'speed', name: 'Speed' },
+  ]
   /** The smallest length in seconds and speed in times real time an animation takes. */
   const MIN_AMOUNT = { seconds: 0.1, speed: 1 }
   const MIME: Record<Format, string> = { png: 'image/png', webp: 'image/webp', apng: 'image/apng', gif: 'image/gif' }
@@ -252,6 +262,7 @@
     <input
       {id}
       bind:this={fields[id]}
+      class="caelestis-field"
       type="datetime-local"
       step="1"
       value={toUtcInput(value)}
@@ -261,7 +272,7 @@
       }}
     />
     <button
-      class="secondary now"
+      class="secondary now caelestis-bevel"
       aria-label="Now for {label}"
       title="Set to the time at the playhead"
       onclick={() => setToPlayhead(id, set)}>Now</button
@@ -270,7 +281,7 @@
 {/snippet}
 
 <section
-  class="panel"
+  class="panel caelestis-panel-surface"
   class:sheet={!placement}
   aria-label="Share or download"
   bind:clientHeight={height}
@@ -279,15 +290,19 @@
   style:max-height={placement && `${placement.maxHeight}px`}
 >
   <header>
-    <div class="segments mode" role="radiogroup" aria-label="Share or download">
-      <label>
-        <input type="radio" name="export-mode" bind:group={mode} value="share" disabled={!!progress} onchange={() => (error = undefined)} />Share
-      </label>
-      <label>
-        <input type="radio" name="export-mode" bind:group={mode} value="download" disabled={!!progress} onchange={() => (error = undefined)} />Download
-      </label>
+    <div class="mode">
+      <Segments
+        options={MODES}
+        value={mode}
+        label="Share or download"
+        disabled={!!progress}
+        onChange={(picked) => {
+          mode = picked
+          error = undefined
+        }}
+      />
     </div>
-    <button class="close" aria-label="Close" title="Close (Esc)" onclick={onClose}>
+    <button class="close caelestis-bevel" aria-label="Close" title="Close (Esc)" onclick={onClose}>
       <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
         <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
       </svg>
@@ -295,17 +310,14 @@
   </header>
 
   <fieldset class="group" disabled={!!progress}>
-    <div class="segments" role="radiogroup" aria-label={mode === 'share' ? 'What to share' : 'Kind'}>
-      {#each KINDS[mode] as option (option.value)}
-        <label><input type="radio" name="export-kind" bind:group={kind} value={option.value} />{option.name}</label>
-      {/each}
-    </div>
+    <Segments
+      options={KINDS[mode]}
+      value={kind}
+      label={mode === 'share' ? 'What to share' : 'Kind'}
+      onChange={(picked) => (kind = picked)}
+    />
     {#if mode === 'download'}
-      <div class="segments" role="radiogroup" aria-label="Format">
-        {#each FORMATS[kind] as option (option.value)}
-          <label><input type="radio" name="export-format" bind:group={formats[kind]} value={option.value} />{option.name}</label>
-        {/each}
-      </div>
+      <Segments options={FORMATS[kind]} value={format} label="Format" onChange={(picked) => (formats[kind] = picked)} />
     {/if}
   </fieldset>
 
@@ -316,14 +328,12 @@
       {@render timeField('export-from', 'From (UTC)', from, (t) => (from = t))}
       {@render timeField('export-to', 'To (UTC)', to, (t) => (to = t))}
       <span class="label" id="export-timing">Timing</span>
-      <div class="segments" role="radiogroup" aria-labelledby="export-timing">
-        <label><input type="radio" name="export-timing" bind:group={timing} value="seconds" />Length</label>
-        <label><input type="radio" name="export-timing" bind:group={timing} value="speed" />Speed</label>
-      </div>
+      <Segments options={TIMINGS} value={timing} labelledby="export-timing" onChange={(picked) => (timing = picked)} />
       <label for="export-amount">{timing === 'seconds' ? 'Length' : 'Speed'}</label>
       <span class="amount">
         <input
           id="export-amount"
+          class="caelestis-field"
           type="number"
           min={MIN_AMOUNT[timing]}
           step="any"
@@ -333,7 +343,7 @@
       </span>
       {#if mode === 'download'}
         <label for="export-fps">Frame rate</label>
-        <select id="export-fps" bind:value={fps}>
+        <select id="export-fps" class="caelestis-field" bind:value={fps}>
           {#each plan.fps as rate (rate)}<option value={rate}>{rate} fps</option>{/each}
         </select>
       {/if}
@@ -344,8 +354,10 @@
     <footer class="group">
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="copies" aria-live="polite">
-        <button class="primary" onclick={() => copy('link')}>{copied === 'link' ? 'Link copied' : 'Copy link'}</button>
-        <button class="secondary" onclick={() => copy('iframe')}>
+        <button class="primary caelestis-bevel" onclick={() => copy('link')}>
+          {copied === 'link' ? 'Link copied' : 'Copy link'}
+        </button>
+        <button class="secondary caelestis-bevel" onclick={() => copy('iframe')}>
           {copied === 'iframe' ? 'Iframe copied' : 'Copy iframe'}
         </button>
       </div>
@@ -353,13 +365,13 @@
   {:else}
     <fieldset class="group settings" disabled={!!progress}>
       <label for="export-level">Resolution</label>
-      <select id="export-level" value={chosenLevel} onchange={(event) => (level = Number(event.currentTarget.value))}>
+      <select id="export-level" class="caelestis-field" value={chosenLevel} onchange={(event) => (level = Number(event.currentTarget.value))}>
         {#each offered.levels as option (option.level)}
           <option value={option.level}>1:{2 ** option.level} · {number(option.width)} × {number(option.height)}</option>
         {/each}
       </select>
       <label for="export-scale">Scale</label>
-      <select id="export-scale" value={chosenScale} onchange={(event) => (scale = Number(event.currentTarget.value))}>
+      <select id="export-scale" class="caelestis-field" value={chosenScale} onchange={(event) => (scale = Number(event.currentTarget.value))}>
         {#each atLevel.scales as option (option)}<option value={option}>{option}×</option>{/each}
       </select>
     </fieldset>
@@ -367,12 +379,12 @@
     <fieldset class="group" disabled={!!progress}>
       <label class="switch">
         <span>Timestamp</span>
-        <input type="checkbox" role="switch" bind:checked={timestamp} />
+        <Switch bind:checked={timestamp} />
       </label>
       {#if look}
         <label class="switch" title={streetMapFits ? undefined : 'Too large to draw the street map under'}>
           <span>Street map</span>
-          <input type="checkbox" role="switch" bind:checked={streetMap} disabled={!streetMapFits} />
+          <Switch bind:checked={streetMap} disabled={!streetMapFits} />
         </label>
       {/if}
     </fieldset>
@@ -384,7 +396,7 @@
           <span class="label" aria-live="polite">
             {progress.frame === 0 ? 'Loading…' : `Frame ${number(progress.frame)} of ${number(progress.of)}`}
           </span>
-          <button class="secondary" onclick={cancel}>Cancel</button>
+          <button class="secondary caelestis-bevel" onclick={cancel}>Cancel</button>
         </div>
       {:else}
         <p class="label">
@@ -393,7 +405,7 @@
           · {formatBytes(plan.bytes)}
         </p>
         {#if error || plan.error}<p class="error" role="alert">{error ?? plan.error}</p>{/if}
-        <button class="primary" disabled={!!plan.error} onclick={run}>Download {formatName}</button>
+        <button class="primary caelestis-bevel" disabled={!!plan.error} onclick={run}>Download {formatName}</button>
       {/if}
     </footer>
   {/if}
@@ -405,13 +417,17 @@
     z-index: 2;
     box-sizing: border-box;
     width: 296px;
+    color: var(--text);
+    font: var(--size) / 1.4 var(--font);
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  /* Pixel draws the panel as Wplace's (caelestis-panel-surface), its fields and buttons as
+     Wplace's (caelestis-field, caelestis-bevel); classic keeps its own chrome here. */
+  :global([data-caelestis-style='classic']) .panel {
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--surface-glass);
-    color: var(--text);
-    font: 14px/1.4 system-ui, sans-serif;
-    overflow-y: auto;
-    scrollbar-width: thin;
   }
   /* On a phone: along the bottom, above the control bar. */
   .sheet {
@@ -431,8 +447,8 @@
   .mode {
     flex: 1;
   }
-  .segments.mode label {
-    font-size: 14px;
+  .mode :global(button) {
+    font-size: var(--size);
     font-weight: 500;
   }
   .close {
@@ -441,13 +457,17 @@
     width: 28px;
     height: 28px;
     padding: 0;
+    color: var(--text);
+    cursor: pointer;
+    --caelestis-bevel-size: 28px;
+  }
+  :global([data-caelestis-style='classic']) .close {
     border: 0;
     border-radius: 6px;
     background: none;
     color: var(--muted);
-    cursor: pointer;
   }
-  .close:hover {
+  :global([data-caelestis-style='classic']) .close:hover {
     background: var(--hover);
     color: var(--text);
   }
@@ -471,23 +491,24 @@
   .settings > label,
   .label {
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--size-small);
   }
   .label {
     margin: 0;
   }
-  input[type='datetime-local'],
-  input[type='number'],
-  select {
+  .caelestis-field {
     box-sizing: border-box;
     min-width: 0;
     height: 30px;
     padding: 0 8px;
+    color: var(--text);
+    font: var(--size) var(--font);
+  }
+  :global([data-caelestis-style='classic']) .caelestis-field {
     border: 1px solid var(--border);
     border-radius: 6px;
     background: var(--raised);
-    color: var(--text);
-    font: 13px system-ui, sans-serif;
+    font: 13px var(--font);
   }
   input[type='number'] {
     width: 72px;
@@ -514,40 +535,7 @@
     align-items: center;
     gap: 6px;
     color: var(--muted);
-    font-size: 12px;
-  }
-  /* Segmented controls: native radios, styled as one track with the picked segment raised. */
-  .segments {
-    display: flex;
-    padding: 2px;
-    border-radius: 6px;
-    background: var(--raised);
-  }
-  .segments label {
-    position: relative;
-    flex: 1;
-    padding: 4px 8px;
-    border-radius: 4px;
-    color: var(--muted);
-    font-size: 13px;
-    text-align: center;
-    cursor: pointer;
-  }
-  .segments label:hover {
-    color: var(--text);
-  }
-  .segments label:has(:checked) {
-    background: var(--selected);
-    color: var(--text);
-  }
-  .segments input {
-    position: absolute;
-    opacity: 0;
-    pointer-events: none;
-  }
-  .segments label:has(:focus-visible) {
-    outline: 2px solid var(--accent);
-    outline-offset: 1px;
+    font-size: var(--size-small);
   }
   .switch {
     display: flex;
@@ -555,46 +543,10 @@
     justify-content: space-between;
     cursor: pointer;
   }
-  /* A switch, as in the Layers menu: a track with a knob that slides right when on. */
-  input[role='switch'] {
-    appearance: none;
-    position: relative;
-    width: 32px;
-    height: 18px;
-    margin: 0;
-    border-radius: 9px;
-    background: var(--raised);
-    box-shadow: inset 0 0 0 1px var(--border);
-    cursor: pointer;
-    transition: background 120ms ease-out;
-  }
-  input[role='switch']::before {
-    content: '';
-    position: absolute;
-    top: 3px;
-    left: 3px;
-    width: 12px;
-    height: 12px;
-    border-radius: 50%;
-    background: var(--muted);
-    transition: transform 120ms ease-out;
-  }
-  input[role='switch']:checked {
-    background: var(--accent);
-    box-shadow: none;
-  }
-  input[role='switch']:checked::before {
-    background: var(--background);
-    transform: translateX(14px);
-  }
-  input[role='switch']:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
-  }
   .error {
     margin: 0;
     color: var(--text);
-    font-size: 12px;
+    font-size: var(--size-small);
   }
   /* Two equal halves, so neither shifts as its label changes. */
   .copies {
@@ -627,35 +579,67 @@
     border-radius: 2px;
     background: var(--accent);
   }
+  /* Wplace's progress: an ink-framed well filling in blue (--accent in pixel). */
+  :global([data-caelestis-style='pixel']) progress {
+    box-sizing: border-box;
+    height: 10px;
+    border: 2px solid var(--caelestis-pixel-ink);
+    border-radius: 0;
+    background: var(--caelestis-pixel-well-shade);
+  }
+  :global([data-caelestis-style='pixel']) progress::-webkit-progress-bar {
+    border-radius: 0;
+    background: var(--caelestis-pixel-well-shade);
+  }
+  :global([data-caelestis-style='pixel']) progress::-webkit-progress-value {
+    border-radius: 0;
+  }
+  :global([data-caelestis-style='pixel']) progress::-moz-progress-bar {
+    border-radius: 0;
+  }
   button.primary,
   button.secondary {
     height: 32px;
     padding: 0 14px;
-    border-radius: 6px;
-    font: 500 14px system-ui, sans-serif;
+    color: var(--text);
+    font: 500 var(--size) var(--font);
     cursor: pointer;
+    --caelestis-bevel-size: 32px;
   }
+  /* Pixel's primary button is Wplace's blue one. */
   button.primary {
+    --caelestis-pixel-button: var(--caelestis-primary);
+    --caelestis-pixel-button-light: var(--caelestis-pixel-primary-light);
+    --caelestis-pixel-button-shade: var(--caelestis-pixel-primary-shade);
+    color: var(--caelestis-primary-content);
+  }
+  :global([data-caelestis-style='classic']) :is(button.primary, button.secondary) {
+    border-radius: 6px;
+  }
+  :global([data-caelestis-style='classic']) button.primary {
     border: 0;
     background: var(--accent);
     color: var(--background);
   }
-  button.primary:disabled {
+  :global([data-caelestis-style='classic']) button.primary:disabled {
     opacity: 0.4;
     cursor: not-allowed;
   }
-  button.secondary {
+  :global([data-caelestis-style='classic']) button.secondary {
     border: 1px solid var(--border);
     background: var(--raised);
-    color: var(--text);
   }
-  button.secondary:hover {
+  :global([data-caelestis-style='classic']) button.secondary:hover {
     background: var(--hover);
   }
   /* As tall as the field beside it. */
   button.now {
     height: 30px;
     padding: 0 10px;
+    font-size: var(--size-small);
+    --caelestis-bevel-size: 30px;
+  }
+  :global([data-caelestis-style='classic']) button.now {
     font-size: 13px;
   }
   button:focus-visible,
@@ -666,11 +650,5 @@
   }
   fieldset:disabled {
     opacity: 0.6;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    input[role='switch'],
-    input[role='switch']::before {
-      transition: none;
-    }
   }
 </style>

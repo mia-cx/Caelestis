@@ -197,10 +197,10 @@
     bottom: calc(100% + 4px);
     left: -1px;
     padding: 1px 6px;
-    border-radius: 4px;
+    border-radius: min(4px, var(--radius));
     background: var(--surface-glass);
     color: var(--text);
-    font: 12px/1.4 ui-monospace, monospace;
+    font: var(--size-small) / 1.4 var(--mono);
     white-space: nowrap;
   }
   .size.inside {

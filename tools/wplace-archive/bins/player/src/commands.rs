@@ -2,7 +2,7 @@
 //! ([`crate::web`]): the page [sends](send) commands, which the app takes each frame once
 //! playback has started; the app [reports](report) the [`View`] to the page's
 //! [watcher](watch); and the page may put a [`Basemap`] under the map, [set the
-//! theme](set_theme) and [hide the control bar](set_bar). The page draws the interface around the canvas from the view: layer
+//! theme](set_theme) and [style](set_style) and [hide the control bar](set_bar). The page draws the interface around the canvas from the view: layer
 //! controls, the legend, credits.
 
 use std::cell::{Cell, RefCell};
@@ -109,6 +109,7 @@ thread_local! {
     static THEME: Cell<egui::Theme> = const { Cell::new(egui::Theme::Dark) };
     static FADE: Cell<f64> = const { Cell::new(0.0) };
     static BAR: Cell<bool> = const { Cell::new(true) };
+    static PIXEL: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Ask the player for `command`; commands run in the order sent.
@@ -210,4 +211,16 @@ pub fn set_bar(shown: bool) {
 /// Whether the control bar shows; it does until the page hides it.
 pub(crate) fn bar() -> bool {
     BAR.get()
+}
+
+/// Draw the control bar in Wplace's pixel style, as the page draws its controls, or the
+/// classic one ([`crate::theme`]). Like the theme, it applies before playback starts too.
+pub fn set_style(pixel: bool) {
+    PIXEL.set(pixel);
+    wake();
+}
+
+/// Whether the control bar is in the pixel style; classic until the page picks it.
+pub(crate) fn pixel() -> bool {
+    PIXEL.get()
 }

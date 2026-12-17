@@ -7,12 +7,13 @@
 -->
 <script lang="ts">
   import { onMount } from 'svelte'
+  import { PixelStyles, SliderStyles } from '@caelestis/ui/styles'
   import { BASEMAP_CREDIT, type Basemap, createBasemap } from '../../lib/basemap.ts'
   import { embedSpan } from '../../lib/embed.ts'
   import { loopSpeed, parsePermalink } from '../../lib/permalink.ts'
   import { loadPlayer, type Player, startError, type View } from '../../lib/player.ts'
   import { showsHistory, sources, warmUp } from '../../lib/startup.ts'
-  import { storedTheme, storeTheme, type Theme } from '../../lib/theme.ts'
+  import { storedStyle, storedTheme, storeTheme, type Theme } from '../../lib/theme.ts'
   import Throbber from '../../lib/Throbber.svelte'
   import '../../lib/tokens.css'
 
@@ -34,6 +35,8 @@
   let innerWidth = $state(0)
   let choice = $state(storedTheme())
   const theme: Theme = $derived(choice === 'auto' ? (systemDark ? 'night' : 'day') : choice)
+  /** The style the app remembers; app.html set it on the root before the first paint. */
+  const pixel = storedStyle() === 'pixel'
   /** Whether the player shows the embedded place and span yet. */
   let ready = $state(false)
   /** Whether to play when on screen: until the viewer pauses, unless they ask for less motion. */
@@ -157,6 +160,10 @@
 
 <svelte:window bind:innerWidth onkeydown={onKeydown} />
 
+<!-- @caelestis/ui's pixel roles and slider, for the strip under the root's style. -->
+<PixelStyles />
+<SliderStyles />
+
 <!-- A click on the map plays or pauses; the strip's Play and Space do so from the keyboard.
      The player and the elements eframe adds beside its canvas sit in the inert wrapper, so
      clicks land here. -->
@@ -185,7 +192,7 @@
     {/if}
   </div>
   <div class="strip">
-    <button class="play" aria-label={view.playing ? 'Pause' : 'Play'} title={`${view.playing ? 'Pause' : 'Play'} (Space)`} onclick={toggle}>
+    <button class="play caelestis-bevel" aria-label={view.playing ? 'Pause' : 'Play'} title={`${view.playing ? 'Pause' : 'Play'} (Space)`} onclick={toggle}>
       <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
         {#if view.playing}
           <rect x="5.5" y="4.5" width="3" height="11" rx="1" fill="currentColor" />
@@ -196,6 +203,7 @@
       </svg>
     </button>
     <input
+      class={{ 'caelestis-slider': pixel }}
       type="range"
       aria-label="Time"
       aria-valuetext={timeText(view.t, false)}
@@ -203,11 +211,11 @@
       max={span[1]}
       step="any"
       value={view.clock}
-      style:--played={`${((view.clock - span[0]) / (span[1] - span[0] || 1)) * 100}%`}
+      style:--fill={`${((view.clock - span[0]) / (span[1] - span[0] || 1)) * 100}%`}
       oninput={(event) => player?.seek(Number(event.currentTarget.value))}
     />
     <span class="time">{timeText(view.t, narrow)}</span>
-    <button class="theme" aria-label="Dark theme" aria-pressed={theme === 'night'} title="Dark theme" onclick={flipTheme}>
+    <button class="theme caelestis-bevel" aria-label="Dark theme" aria-pressed={theme === 'night'} title="Dark theme" onclick={flipTheme}>
       <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
         {#if theme === 'night'}
           <!-- A crescent moon. -->
@@ -241,7 +249,7 @@
     height: 100%;
     overflow: hidden;
     background: var(--background);
-    font: 14px/1.4 system-ui, sans-serif;
+    font: var(--size) / 1.4 var(--font);
     color: var(--text);
   }
   .map {
@@ -279,12 +287,12 @@
     align-items: flex-end;
     gap: 4px;
     max-width: calc(100vw - 16px);
-    font: 11px/1.4 system-ui, sans-serif;
+    font: var(--size-tiny) / 1.4 var(--font);
   }
   .credit {
     margin: 0;
     padding: 2px 6px;
-    border-radius: 4px;
+    border-radius: min(4px, var(--radius));
     background: var(--surface-glass);
     color: var(--muted);
     text-align: right;
@@ -308,21 +316,49 @@
     border-top: 1px solid var(--border);
     background: var(--surface);
   }
-  .play {
+  /* Pixel edges the strip in ink, draws its buttons as Wplace's (caelestis-bevel), Play the
+     blue one, and the scrubber as Wplace's slider (caelestis-slider). */
+  :global([data-caelestis-style='pixel']) .strip {
+    border-top: 2px solid var(--caelestis-pixel-ink);
+  }
+  .play,
+  .theme {
     flex: none;
     display: grid;
     place-items: center;
     width: 32px;
     height: 32px;
     padding: 0;
+    cursor: pointer;
+    --caelestis-bevel-size: 32px;
+  }
+  .play {
+    --caelestis-pixel-button: var(--caelestis-primary);
+    --caelestis-pixel-button-light: var(--caelestis-pixel-primary-light);
+    --caelestis-pixel-button-shade: var(--caelestis-pixel-primary-shade);
+    color: var(--caelestis-primary-content);
+  }
+  .theme {
+    color: var(--text);
+  }
+  :global([data-caelestis-style='classic']) .play {
     border: 0;
     border-radius: 50%;
     background: var(--text);
     color: var(--surface);
-    cursor: pointer;
   }
-  .play:hover {
+  :global([data-caelestis-style='classic']) .play:hover {
     background: color-mix(in srgb, var(--text) 80%, var(--muted));
+  }
+  :global([data-caelestis-style='classic']) .theme {
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--muted);
+  }
+  :global([data-caelestis-style='classic']) .theme:hover {
+    background: var(--hover);
+    color: var(--text);
   }
   input {
     flex: 1;
@@ -334,17 +370,17 @@
     appearance: none;
   }
   /* The track fills with `accent` up to the playhead, as the timeline's activity does. */
-  input::-webkit-slider-runnable-track {
+  :global([data-caelestis-style='classic']) input::-webkit-slider-runnable-track {
     height: 4px;
     border-radius: 2px;
-    background: linear-gradient(to right, var(--accent) var(--played), var(--raised) var(--played));
+    background: linear-gradient(to right, var(--accent) var(--fill), var(--raised) var(--fill));
   }
-  input::-moz-range-track {
+  :global([data-caelestis-style='classic']) input::-moz-range-track {
     height: 4px;
     border-radius: 2px;
-    background: linear-gradient(to right, var(--accent) var(--played), var(--raised) var(--played));
+    background: linear-gradient(to right, var(--accent) var(--fill), var(--raised) var(--fill));
   }
-  input::-webkit-slider-thumb {
+  :global([data-caelestis-style='classic']) input::-webkit-slider-thumb {
     width: 12px;
     height: 12px;
     margin-top: -4px;
@@ -353,7 +389,7 @@
     background: var(--text);
     appearance: none;
   }
-  input::-moz-range-thumb {
+  :global([data-caelestis-style='classic']) input::-moz-range-thumb {
     width: 12px;
     height: 12px;
     border: 0;
@@ -363,34 +399,16 @@
   .time {
     flex: none;
     color: var(--muted);
-    font: 12px/1 ui-monospace, monospace;
-  }
-  .theme {
-    flex: none;
-    display: grid;
-    place-items: center;
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    border: 0;
-    border-radius: 6px;
-    background: none;
-    color: var(--muted);
-    cursor: pointer;
-  }
-  .theme:hover {
-    background: var(--hover);
-    color: var(--text);
+    font: var(--size-small) / 1 var(--mono);
   }
   .play:focus-visible,
   .theme:focus-visible,
   input:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
-    border-radius: 6px;
   }
-  .play:focus-visible {
-    border-radius: 50%;
+  :global([data-caelestis-style='classic']) :is(.theme, input):focus-visible {
+    border-radius: 6px;
   }
   .error {
     position: fixed;

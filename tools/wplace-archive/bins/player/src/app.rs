@@ -14,7 +14,7 @@
 //! and the heatmap's legend, and may put a basemap under the map, which shows through
 //! unpainted canvas.
 
-use eframe::egui::{self, CornerRadius, Id, Key, LayerId, Order, Pos2, Rect, Sense, Stroke, UiBuilder, Vec2};
+use eframe::egui::{self, Color32, CornerRadius, Id, Key, LayerId, Order, Pos2, Rect, Sense, Stroke, UiBuilder, Vec2};
 use wpa_codec::manifest::{Manifest, TileBounds};
 use wpa_pyramid::TILE;
 
@@ -130,6 +130,8 @@ pub struct PlayerApp {
     /// The colours drawn in: the theme's, or partway to it while a change fades.
     shown: Palette,
     fade: Option<Fade>,
+    /// Whether egui's widgets are in the pixel style ([`theme::restyle`]).
+    pixel: bool,
 }
 
 impl PlayerApp {
@@ -152,9 +154,8 @@ impl PlayerApp {
             #[cfg(not(target_arch = "wasm32"))]
             None => panic!("the player draws with wgpu"),
         };
-        for look in [egui::Theme::Dark, egui::Theme::Light] {
-            cc.egui_ctx.set_visuals_of(look, theme::visuals(look, theme::palette(look)));
-        }
+        theme::add_pixel_font(&cc.egui_ctx);
+        theme::restyle(&cc.egui_ctx, commands::theme(), palette);
         // The page's theme, not the system's: night until the page sets one.
         cc.egui_ctx.set_theme(commands::theme());
         commands::attach(&cc.egui_ctx);
@@ -179,6 +180,7 @@ impl PlayerApp {
             export: None,
             shown: *theme::palette(commands::theme()),
             fade: None,
+            pixel: commands::pixel(),
         }
     }
 
@@ -388,7 +390,7 @@ impl PlayerApp {
         let Some(playback) = &mut self.playback else {
             // While it loads the page shows its throbber here.
             if let Some(text) = &self.error {
-                ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(14.0), palette.muted);
+                ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, theme::font(14.0), palette.muted);
             }
             return;
         };
@@ -578,6 +580,11 @@ impl eframe::App for PlayerApp {
             // egui's widgets take the new visuals from the next pass.
             ui.ctx().request_repaint();
         }
+        if commands::pixel() != self.pixel {
+            self.pixel = commands::pixel();
+            theme::restyle(ui.ctx(), look, &self.shown);
+            ui.ctx().request_repaint();
+        }
         let palette = self.shown;
         self.take_fetched();
         if let Some(shown) = self.asked_archives.take() {
@@ -592,10 +599,15 @@ impl eframe::App for PlayerApp {
             // Decided once from the window, as the page decides it, for both the panel's
             // height and its layout: inside its margin the bar is narrower.
             let stacked = ui.available_width() < STACKED_BELOW;
-            egui::Panel::bottom("controls")
+            let bar = egui::Panel::bottom("controls")
                 .exact_size(if stacked { STACKED_BAR_HEIGHT } else { BAR_HEIGHT })
                 .frame(egui::Frame::NONE.fill(palette.surface).inner_margin(egui::Margin::symmetric(10, 8)))
                 .show(ui, |ui| self.controls(ui, &palette, stacked));
+            // In the pixel style an ink edge parts the bar from the map, as the embed's strip.
+            if self.pixel {
+                let edge = Rect::from_min_size(bar.response.rect.min, Vec2::new(bar.response.rect.width(), PIXEL_EDGE));
+                ui.painter().rect_filled(edge, CornerRadius::ZERO, palette.ink);
+            }
         }
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(palette.background))
@@ -635,13 +647,17 @@ enum Icon {
 
 /// The side of the bar's buttons in points: the page's icon buttons' size.
 const BUTTON: f32 = 40.0;
+/// The ink edges of the pixel style, in points: Wplace's 2 px frames.
+pub const PIXEL_EDGE: f32 = 2.0;
 /// The width of [`transport`]: its three buttons, 4 points apart, and 4 more before the speed.
 const TRANSPORT: f32 = 3.0 * BUTTON + 12.0;
 
-/// Rings a focused control in the accent, as the page rings its own.
+/// Rings a focused control as the page rings its own: in the accent, or square in Wplace's
+/// blue in the pixel style.
 fn focus_ring(ui: &egui::Ui, palette: &Palette, response: &egui::Response, corner: CornerRadius) {
     if response.has_focus() {
-        ui.painter().rect_stroke(response.rect.expand(2.0), corner, Stroke::new(2.0, palette.accent), egui::StrokeKind::Outside);
+        let (corner, colour) = if commands::pixel() { (CornerRadius::ZERO, theme::PRIMARY) } else { (corner, palette.accent) };
+        ui.painter().rect_stroke(response.rect.expand(2.0), corner, Stroke::new(2.0, colour), egui::StrokeKind::Outside);
     }
 }
 
@@ -677,7 +693,9 @@ enum Weight {
 
 /// The time at the playhead.
 fn time_label(ui: &mut egui::Ui, palette: &Palette, time: &str) {
-    ui.label(egui::RichText::new(time).monospace().size(12.0).color(palette.muted));
+    let text = egui::RichText::new(time).color(palette.muted);
+    // FalseType's digits are all one width, so the time doesn't jitter as it runs.
+    ui.label(if commands::pixel() { text.font(theme::font(12.0)) } else { text.monospace().size(12.0) });
 }
 
 /// A round button showing `icon`, resting as `weight` says; true when clicked.
@@ -691,17 +709,29 @@ fn transport_button(ui: &mut egui::Ui, palette: &Palette, icon: Icon, weight: We
     let painter = ui.painter();
     let c = rect.center();
     let hovered = response.hovered();
-    let (fill, ink) = match weight {
-        Weight::Primary if hovered => (Some(palette.text.lerp_to_gamma(palette.muted, 0.2)), palette.surface),
-        Weight::Primary => (Some(palette.text), palette.surface),
-        Weight::Toggle(on) => {
-            let fill = if hovered { Some(palette.hover) } else { on.then_some(palette.raised) };
-            (fill, if on { palette.accent } else { palette.text })
+    let ink = if commands::pixel() {
+        // Wplace's buttons: Play its blue one, Reverse pressed in while on.
+        let (bevel, ink) = match weight {
+            Weight::Primary => (theme::Bevel::primary(palette), Color32::WHITE),
+            Weight::Toggle(true) => (theme::Bevel::on(palette), palette.text),
+            Weight::Toggle(false) => (theme::Bevel::button(palette), palette.text),
+        };
+        theme::bevel(painter, rect, bevel.interact(&response));
+        ink
+    } else {
+        let (fill, ink) = match weight {
+            Weight::Primary if hovered => (Some(palette.text.lerp_to_gamma(palette.muted, 0.2)), palette.surface),
+            Weight::Primary => (Some(palette.text), palette.surface),
+            Weight::Toggle(on) => {
+                let fill = if hovered { Some(palette.hover) } else { on.then_some(palette.raised) };
+                (fill, if on { palette.accent } else { palette.text })
+            }
+        };
+        if let Some(fill) = fill {
+            painter.circle_filled(c, BUTTON / 2.0, fill);
         }
+        ink
     };
-    if let Some(fill) = fill {
-        painter.circle_filled(c, BUTTON / 2.0, fill);
-    }
     focus_ring(ui, palette, &response, CornerRadius::same(u8::MAX));
     // A triangle's weight sits towards its base, so it is nudged towards its tip to look centred.
     let triangle = |tip: f32| {
@@ -719,7 +749,7 @@ fn transport_button(ui: &mut egui::Ui, palette: &Palette, icon: Icon, weight: We
         Icon::Pause => {
             for x in [c.x - 5.0, c.x + 1.5] {
                 let bar = Rect::from_min_size(Pos2::new(x, c.y - 7.0), Vec2::new(3.5, 14.0));
-                painter.rect_filled(bar, CornerRadius::same(1), ink);
+                painter.rect_filled(bar, theme::corner(1), ink);
             }
         }
         // Two arrows passing each other: right above, left below.
@@ -743,12 +773,16 @@ fn speed_button(ui: &mut egui::Ui, palette: &Palette, speed: &mut f64) {
     let label = format!("Playback speed: {}", playback::name(*speed));
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
     let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
-    let fill = if open || response.hovered() { palette.hover } else { palette.raised };
     let corner = CornerRadius::same(6);
-    ui.painter().rect_filled(rect, corner, fill);
+    if commands::pixel() {
+        theme::bevel(ui.painter(), rect, theme::Bevel::button(palette).interact(&response));
+    } else {
+        let fill = if open || response.hovered() { palette.hover } else { palette.raised };
+        ui.painter().rect_filled(rect, corner, fill);
+    }
     focus_ring(ui, palette, &response, corner);
     let short = playback::short_name(*speed);
-    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, short, egui::FontId::proportional(13.0), palette.text);
+    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, short, theme::font(13.0), palette.text);
     let response = if open { response } else { response.on_hover_text(format!("{label} ([ and ])")) };
     // What's typed in the field, and whether Enter found no speed in it.
     let typed = response.id.with("typed");

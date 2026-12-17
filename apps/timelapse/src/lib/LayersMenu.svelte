@@ -6,7 +6,8 @@
 <script lang="ts">
   import type { Credit } from './player.ts'
   import Segments from './Segments.svelte'
-  import type { ThemeChoice } from './theme.ts'
+  import Switch from './Switch.svelte'
+  import type { ThemeChoice, UiStyle } from './theme.ts'
 
   type Props = {
     overlays: Overlay[]
@@ -24,10 +25,25 @@
     /** The look picked, and where a new pick goes. */
     theme: ThemeChoice
     onTheme: (theme: ThemeChoice) => void
+    /** How the controls are drawn, and where a new pick goes. */
+    uiStyle: UiStyle
+    onStyle: (style: UiStyle) => void
   }
 
-  let { overlays, greyscale, onGreyscale, archives, archive, onArchives, art, onArt, theme, onTheme }: Props =
-    $props()
+  let {
+    overlays,
+    greyscale,
+    onGreyscale,
+    archives,
+    archive,
+    onArchives,
+    art,
+    onArt,
+    theme,
+    onTheme,
+    uiStyle,
+    onStyle,
+  }: Props = $props()
   const percent = $derived(Math.round(art * 100))
 
   // Without a street map (onGreyscale unset) the titles don't mention one.
@@ -36,6 +52,10 @@
     { value: 'night', name: 'Night', title: onGreyscale ? 'Dark, with a dark street map' : 'Dark' },
     { value: 'auto', name: 'Auto', title: "Follow this device's light or dark setting" },
   ])
+  const STYLES: { value: UiStyle; name: string; title: string }[] = [
+    { value: 'pixel', name: 'Pixel', title: "Wplace's pixel controls" },
+    { value: 'classic', name: 'Classic', title: 'Rounded controls' },
+  ]
 
   let open = $state(false)
   let root: HTMLElement
@@ -56,7 +76,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="layers" bind:this={root} onkeydown={(event) => event.key === 'Escape' && open && close()}>
   <button
-    class="toggle"
+    class="toggle caelestis-bevel"
     bind:this={button}
     aria-label="Layers"
     title="Layers"
@@ -71,29 +91,24 @@
     </svg>
   </button>
   {#if open}
-    <div class="panel" id="layers-panel">
+    <div class="panel caelestis-surface" id="layers-panel">
       {#each overlays as overlay (overlay.name)}
         <label class="row" title={`${overlay.on ? 'Hide' : 'Show'} the ${overlay.name.toLowerCase()} (${overlay.key})`}>
           <span class="name">{overlay.name}</span>
           <kbd>{overlay.key}</kbd>
-          <input type="checkbox" role="switch" checked={overlay.on} onchange={overlay.onToggle} />
+          <Switch checked={overlay.on} onchange={overlay.onToggle} />
         </label>
       {/each}
       {#if onGreyscale}
         <label class="row" title="Draw the street map in greys, so only the art has colour">
           <span class="name">Greyscale map</span>
-          <input
-            type="checkbox"
-            role="switch"
-            checked={greyscale}
-            onchange={(event) => onGreyscale?.(event.currentTarget.checked)}
-          />
+          <Switch checked={greyscale} onchange={(event) => onGreyscale?.(event.currentTarget.checked)} />
         </label>
       {/if}
       <div class="archives">
         <label class="row" title="Play daily snapshots from before this archive began, Aug 2025 to Nov 2026">
           <span class="name">Historic daily snapshots from Eralyon</span>
-          <input type="checkbox" role="switch" checked={archives} onchange={(event) => onArchives(event.currentTarget.checked)} />
+          <Switch checked={archives} onchange={(event) => onArchives(event.currentTarget.checked)} />
         </label>
         <p class="source">
           <a href={archive.url} target="_blank" rel="noreferrer">{archive.name}</a>
@@ -104,17 +119,22 @@
         <label class="name" for="layers-art">Art opacity</label>
         <input
           id="layers-art"
+          class={{ 'caelestis-slider': uiStyle === 'pixel' }}
           type="range"
           min="0"
           max="100"
           value={percent}
+          style:--fill={`${percent}%`}
           oninput={(event) => onArt(event.currentTarget.valueAsNumber / 100)}
         />
         <output for="layers-art">{percent}%</output>
       </div>
-      <div class="theme">
+      <!-- Apart from the overlays, beneath a divider: they change how everything looks. -->
+      <div class="looks">
         <span class="name" id="layers-theme">Theme</span>
         <Segments options={THEMES} value={theme} labelledby="layers-theme" onChange={onTheme} />
+        <span class="name" id="layers-style">Style</span>
+        <Segments options={STYLES} value={uiStyle} labelledby="layers-style" onChange={onStyle} />
       </div>
     </div>
   {/if}
@@ -123,7 +143,7 @@
 <style>
   .layers {
     position: relative;
-    font: 14px/1.4 system-ui, sans-serif;
+    font: var(--size) / 1.4 var(--font);
     color: var(--text);
   }
   .toggle {
@@ -132,15 +152,24 @@
     width: 40px;
     height: 40px;
     padding: 0;
+    color: inherit;
+    cursor: pointer;
+    --caelestis-bevel-size: 40px;
+  }
+  /* Pixel draws the button bevelled (caelestis-bevel) and the panel framed in ink
+     (caelestis-surface). */
+  :global([data-caelestis-style='classic']) .toggle {
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--surface-glass);
-    color: inherit;
-    cursor: pointer;
   }
-  .toggle:hover,
-  .toggle[aria-expanded='true'] {
+  :global([data-caelestis-style='classic']) .toggle:is(:hover, [aria-expanded='true']) {
     background: var(--hover);
+  }
+  :global([data-caelestis-style='classic']) .panel {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface-glass);
   }
   .toggle:focus-visible,
   input:focus-visible {
@@ -152,11 +181,15 @@
     position: absolute;
     top: calc(100% + 4px);
     right: 0;
+    box-sizing: border-box;
     min-width: 200px;
+    /* Leave the button, its 4px gap and both 12px margins. Keep the two appearance
+       rows reachable even when the stacked playback bar takes up most of the view. */
+    max-height: max(96px, 100dvh - var(--bar) - 100% - 28px);
+    overflow-y: auto;
+    scroll-padding-block: 12px;
+    scrollbar-width: thin;
     padding: 4px 0;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--surface-glass);
   }
   .row,
   .art {
@@ -181,7 +214,7 @@
     margin: -6px 0 0;
     padding: 0 12px 8px;
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--size-small);
   }
   /* A name never breaks, not even at Hugi-R's hyphen. */
   .source a {
@@ -201,11 +234,12 @@
     text-align: right;
     font-variant-numeric: tabular-nums;
   }
-  /* Apart from the overlays, beneath a divider: it changes how everything looks. */
-  .theme {
-    display: flex;
+  /* Theme and style, each named beside its choices. */
+  .looks {
+    display: grid;
+    grid-template-columns: auto auto;
     align-items: center;
-    gap: 12px;
+    gap: 8px 12px;
     margin-top: 4px;
     padding: 8px 12px 4px;
     border-top: 1px solid var(--border);
@@ -214,47 +248,9 @@
     min-width: 1.5em;
     padding: 0 4px;
     border: 1px solid var(--border);
-    border-radius: 4px;
+    border-radius: min(4px, var(--radius));
     color: var(--muted);
-    font: 11px/18px ui-monospace, monospace;
+    font: var(--size-tiny) / 18px var(--mono);
     text-align: center;
-  }
-  /* A switch: a track with a knob that slides right when on. */
-  input[role='switch'] {
-    appearance: none;
-    position: relative;
-    width: 32px;
-    height: 18px;
-    margin: 0;
-    border-radius: 9px;
-    background: var(--raised);
-    box-shadow: inset 0 0 0 1px var(--border);
-    cursor: pointer;
-    transition: background 120ms ease-out;
-  }
-  input[role='switch']::before {
-    content: '';
-    position: absolute;
-    top: 3px;
-    left: 3px;
-    width: 12px;
-    height: 12px;
-    border-radius: 50%;
-    background: var(--muted);
-    transition: transform 120ms ease-out;
-  }
-  input[role='switch']:checked {
-    background: var(--accent);
-    box-shadow: none;
-  }
-  input[role='switch']:checked::before {
-    background: var(--background);
-    transform: translateX(14px);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    input[role='switch'],
-    input[role='switch']::before {
-      transition: none;
-    }
   }
 </style>
