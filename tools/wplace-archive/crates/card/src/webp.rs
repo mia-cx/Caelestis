@@ -3,7 +3,7 @@
 //! per frame), as Google's container spec lays them out
 //! (<https://developers.google.com/speed/webp/docs/riff_container>). A frame holds only the
 //! rectangle that changed, blended over the frame before: either the rectangle's pixels, or
-//! only those that changed with the rest transparent, whichever file is smaller. Changes
+//! only those that changed with the rest transparent. Changes
 //! scattered across a wide view leave most of their rectangle as it was, and a transparent
 //! pixel costs next to nothing, where the same pixel repeated costs as much as any other.
 
@@ -15,6 +15,8 @@ const MAX_DURATION: u32 = (1 << 24) - 1;
 /// Give viewers time to compare the start and end of a looping preview.
 const FIRST_FRAME_MS: u32 = 1_000;
 const LAST_FRAME_MS: u32 = 5_000;
+/// An ANMF header and chunk prefix replace the still's 12-byte RIFF header.
+const FRAME_OVERHEAD: usize = 8 + 16 - 12;
 
 /// `rgb` (`size` pixels) as a lossless WebP file.
 pub fn still(rgb: &[u8], size: [u32; 2]) -> anyhow::Result<Vec<u8>> {
@@ -98,15 +100,18 @@ impl Animation {
             })
         };
         let pixels = (w * h) as usize;
-        let mut image = if w == width {
-            let row = width as usize * 3;
-            still(&rgb[y as usize * row..(y + h) as usize * row], [w, h])?
-        } else {
-            let mut opaque = Vec::with_capacity(pixels * 3);
-            rows().for_each(|at| opaque.extend_from_slice(&rgb[at]));
-            still(&opaque, [w, h])?
+        let opaque = || {
+            if w == width {
+                let row = width as usize * 3;
+                return still(&rgb[y as usize * row..(y + h) as usize * row], [w, h]);
+            }
+            let mut rect = Vec::with_capacity(pixels * 3);
+            rows().for_each(|at| rect.extend_from_slice(&rgb[at]));
+            still(&rect, [w, h])
         };
-        if !self.canvas.is_empty() {
+        let image = if self.canvas.is_empty() {
+            opaque()?
+        } else {
             let mut masked = Vec::with_capacity(pixels * 4);
             for at in rows() {
                 for (new, old) in rgb[at.clone()].chunks_exact(3).zip(self.canvas[at].chunks_exact(3)) {
@@ -115,13 +120,18 @@ impl Animation {
             }
             let mut out = Vec::new();
             WebPEncoder::new(&mut out).encode(&masked, w, h, ColorType::Rgba8).context("encoding WebP")?;
-            if out.len() < image.len() {
-                image = out;
+            drop(masked);
+            // Below one bit per pixel the delta is already compact. Re-encoding
+            // every unchanged street and painting can cost seconds on a busy view.
+            if out.len() * 8 < pixels && self.file.len() + FRAME_OVERHEAD + out.len() <= crate::MAX_BYTES {
+                out
+            } else {
+                let full = opaque()?;
+                if out.len() < full.len() { out } else { full }
             }
-        }
+        };
         let payload = vp8l(&image)?;
-        // 8-byte chunk prefix, 16-byte ANMF header and the already padded VP8L chunk.
-        let needed = self.file.len() + 8 + 16 + payload.len();
+        let needed = self.file.len() + FRAME_OVERHEAD + image.len();
         if needed > crate::MAX_BYTES {
             return Ok(false);
         }
