@@ -25,6 +25,21 @@ Errors carry a small JSON body; see [[Error]].
 
 Every endpoint except map tiles shares one API [[Rate-limits|rate limit]] of about 80 requests per 16 seconds per IP address. Tiles have their own, higher limit.
 
+## Headers
+
+Wplace's CORS rules let a page on wplace.live send these request headers:
+
+| Header | Sent by the current client |
+| --- | --- |
+| `x-pawtect-token` | On protected requests; see [[Anti-cheat]]. |
+| `x-fp` | On captcha sessions and challenge results: a FingerprintJS device hash. |
+| `x-pawtect-variant` | No. Clients from about September 2025 sent it with each paint, naming their arm of a Pawtect experiment. |
+| `x-pow-token`, `x-t`, `x-csid` | No. Nothing in the 17 December 2026 client sends them, and their purpose is unknown. |
+
+The iOS app also sends `x-device-key-id` and `x-device-assertion`; see [device attestation](Anti-cheat#challenges).
+
+API responses carry `x-trace-id`, which the client attaches to its error reports. They also carry, unlike tiles, `x-wplace-generation`, `x-wplace-instance`, `x-wplace-route` and `x-wplace-state`. They appear to name the backend deployment that answered, such as generation `103` on instance `green-…` in state `ACTIVE`, and the client never reads them. A `403` may carry `x-block-reason` (see [blocks](Anti-cheat#challenges)), and a Cloudflare challenge carries `cf-mitigated: challenge`.
+
 ## Contents
 
 [[Discovered-routes|Discovered routes]] lists what Wplace's hosts answered to direct requests.
