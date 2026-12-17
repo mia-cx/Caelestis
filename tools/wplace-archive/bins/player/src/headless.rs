@@ -481,7 +481,24 @@ mod tests {
         }
     }
 
-    /// The GPU colours each area by the legend's ramp over the dimmed map, in either theme's
+    /// With a street map behind the canvas, turning on a heatmap must not reveal streets
+    /// through painted pixels where there is no heat.
+    #[test]
+    fn heat_opacity_leaves_unheated_art_opaque() {
+        let Some((_turn, headless, mut gpu)) = gpu() else { return };
+        let page = PageId::new(0, 1036, 703);
+        gpu.write(page, SLOT, 0..PAGE, &vec![1; PAGE_SAMPLES]);
+        gpu.set_see_through(true);
+        let overlay = Overlay {
+            heat: Some(crate::heat::Heat::Activity),
+            heat_opacity: 0.5,
+            ..Overlay::default()
+        };
+        frame_with(&gpu, page.origin(), 1.0, page, entry(SLOT, 0), overlay);
+        assert_eq!(&headless.render(&gpu, SIZE)[..4], &PALETTE[1]);
+    }
+
+    /// The GPU colours each area by the legend's ramp over the map, in either theme's
     /// ramp: changes per tile on a log scale to the legend's top; the overpaint share where
     /// an area has enough pixel changes, nothing where it has too few or none.
     #[test]
@@ -519,7 +536,6 @@ mod tests {
         let expected = |palette: &Palette, v: f32| {
             let background = palette.background.to_array().map(|c| srgb_to_linear(f32::from(c) / 255.0));
             let [r, g, b, a] = ramp(&palette.ramp, v);
-            // An empty map is the background, which dimming leaves as it is.
             let rgb = [0, 1, 2].map(|i| background[i] + ([r, g, b][i] - background[i]) * a);
             let [r, g, b] = rgb.map(|c| (linear_to_srgb(c) * 255.0).round() as u8);
             [r, g, b, 255]

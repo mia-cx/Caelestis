@@ -60,8 +60,6 @@ pub struct Palette {
     /// The heat ramp, low to high: sRGB colour and opacity. Low heat lets the map show
     /// through; high heat stands furthest from the background.
     pub ramp: Ramp,
-    /// How far a heatmap fades the timelapse towards the background, so the heat reads over it.
-    pub dim: f32,
 }
 
 /// The night look: near-black, so the canvas carries all the colour.
@@ -91,7 +89,6 @@ pub const NIGHT: Palette = Palette {
         [0xf3, 0x7b, 0x1c, 0xe6],
         [0xfc, 0xff, 0xa4, 0xf2],
     ],
-    dim: 0.88,
 };
 
 /// The day look: a pale cool grey, light enough for the street map's day style yet dark
@@ -123,9 +120,6 @@ pub const DAY: Palette = Palette {
         [0x86, 0x1e, 0x6e, 0xe6],
         [0x34, 0x0b, 0x62, 0xf2],
     ],
-    // Less than night's: blended in linear light, a fade towards a light background washes the
-    // art out far faster than one towards near-black darkens it.
-    dim: 0.65,
 };
 
 /// The palette of egui's `theme`: dark is night, light is day.
@@ -162,7 +156,6 @@ impl Palette {
             button_light: c(self.button_light, to.button_light),
             button_shade: c(self.button_shade, to.button_shade),
             ramp: std::array::from_fn(|i| stop(self.ramp[i], to.ramp[i])),
-            dim: self.dim + (to.dim - self.dim) * t,
         }
     }
 }
