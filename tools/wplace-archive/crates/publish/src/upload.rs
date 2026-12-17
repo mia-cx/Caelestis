@@ -142,7 +142,8 @@ impl Uploader {
 
     /// Keep earlier packs in place until nothing references them. This avoids downloading
     /// packs but leaves unused bytes in partially live ones. An existing destination needs
-    /// its saved local index. Startup and crash recovery may still read the manifest.
+    /// its saved local index. Calling [`Self::upload`] before the first encode checks the
+    /// destination without writing to it. Startup and crash recovery may read the manifest.
     pub fn reuse_packs(self) -> Self {
         Self {
             reuse_packs: true,
@@ -187,22 +188,20 @@ impl Uploader {
         let remote = Remote::new(&*client, &destination);
         let state = self.state()?;
         state.recover(&remote).await?;
+        let previous = state.manifest()?;
+        if self.reuse_packs && previous.is_none() && remote.manifest().await?.is_some() {
+            bail!(
+                "destination already exists. Restore its original work directory including .publish-* before resuming"
+            );
+        }
         // An archive before every shard has encoded has no manifest yet.
         let Some(mut timelapse) = read_json::<Manifest>(&self.dir.join(MANIFEST))? else {
             return Ok(Sent::default());
         };
         timelapse.format = pack::FORMAT;
-        let previous = match state.manifest()? {
-            Some(manifest) => Some(manifest),
-            None if self.reuse_packs => {
-                if remote.manifest().await?.is_some() {
-                    bail!(
-                        "destination already exists. Restore its original work directory including .publish-* before resuming"
-                    );
-                }
-                None
-            }
-            None => bootstrap(&state, &remote).await?,
+        let previous = match previous {
+            None if !self.reuse_packs => bootstrap(&state, &remote).await?,
+            previous => previous,
         };
         let (last, packs, retired) = match &previous {
             Some(previous) => (

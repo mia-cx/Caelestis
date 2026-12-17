@@ -1250,6 +1250,31 @@ fn uploads_of_trends_alone_keep_their_garbage_bounded() {
     assert_eq!(published(&mock, "", dir.path()), local_files(dir.path()));
 }
 
+/// Replacing the sole file in a pack leaves it readable for one more publication.
+#[test]
+fn reuse_keeps_a_retired_pack_for_readers_of_the_previous_manifest() {
+    let mock = MockBucket::new();
+    let dir = Synthetic::new();
+    let uploader = Uploader::new(dir.path().to_owned(), mock.bucket.clone())
+        .unwrap()
+        .reuse_packs();
+    let publish = |bytes: &[u8]| {
+        dir.write("trends/day/2026-12-10/0/0/0.bin", bytes);
+        uploader.upload().unwrap();
+        mock.manifest("").unwrap()
+    };
+    let first = publish(&[1]);
+    let original = local_files(dir.path());
+    let key = pack::pack_key(first.packs[0].pack);
+    let second = publish(&[2, 3]);
+    let updated = local_files(dir.path());
+    assert_eq!(mock.unpack("", &first).unwrap(), original);
+
+    publish(&[4, 5, 6]);
+    assert!(!mock.sizes("").contains_key(&key));
+    assert_eq!(mock.unpack("", &second).unwrap(), updated);
+}
+
 /// A pack larger than the limit, as an older publisher wrote, is rewritten into packs within
 /// it by the next upload with new history.
 #[test]

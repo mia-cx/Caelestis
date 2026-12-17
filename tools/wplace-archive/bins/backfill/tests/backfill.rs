@@ -376,6 +376,8 @@ fn a_fresh_backfill_refuses_an_existing_destination_without_reading_its_packs() 
     let empty = tempfile::tempdir().unwrap();
     let error = run(empty.path()).unwrap_err();
     assert!(format!("{error:#}").contains(".publish-"));
+    assert!(!empty.path().join(".backfill.json").exists());
+    assert!(!empty.path().join("pages").exists());
     assert_eq!(
         bucket.take_requests(),
         [(Op::Get, format!("{PREFIX}/{MANIFEST}"))]

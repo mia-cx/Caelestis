@@ -92,10 +92,15 @@ pub fn convert(
     // Finish any interrupted install before deciding whether the local tree is publishable.
     let mut batch = Batch::open_and_reclaim(work)?;
     let mut state = read_json::<State>(&work.join(STATE))?.unwrap_or_default();
-    if state.pending.is_none() && work.join(MANIFEST).exists() {
-        // Finish what an earlier run installed but didn't upload.
-        uploader.upload()?;
-        uploader.prune_segments()?;
+    if state.pending.is_none() {
+        // Finish an interrupted upload, or check a fresh destination before encoding.
+        let installed = work.join(MANIFEST).exists();
+        if installed || !weeks.is_empty() {
+            uploader.upload()?;
+        }
+        if installed {
+            uploader.prune_segments()?;
+        }
     }
     for path in weeks {
         let week = Week::open(&path)?;
