@@ -16,6 +16,10 @@
   import ToolPage from '#lib/tools/ToolPage.svelte'
 
   const PERCENT = 100
+  /** Further than anyone plans, and spending droplets works through every level on the way. */
+  const MAX_LEVELS_AHEAD = 100_000
+  /** Past any painter, and where pixel counts stay exact whole numbers. */
+  const MAX_PAINTED = 1_000_000_000_000
   const SPENDS = [
     { id: 'none', label: 'None', detail: 'Every droplet is kept.' },
     {
@@ -31,11 +35,13 @@
   let flag = $state(false)
   let spend = $state<(typeof SPENDS)[number]['id']>('none')
 
-  const pixels = $derived(Math.max(0, Math.round(painted ?? 0)))
+  const pixels = $derived(Math.min(MAX_PAINTED, Math.max(0, Math.round(painted ?? 0))))
   const level = $derived(levelAt(pixels))
   const reached = $derived(Math.floor(level))
   /** The goal typed, or the next level when it's empty or already reached. */
-  const target = $derived(Math.max(reached + 1, Math.floor(goal ?? 0)))
+  const target = $derived(
+    Math.min(reached + MAX_LEVELS_AHEAD, Math.max(reached + 1, Math.floor(goal ?? 0))),
+  )
   const toGo = $derived(pixelsForLevel(target) - pixels)
   const progress = $derived(
     Math.floor(
@@ -56,7 +62,7 @@
     <div class="grid gap-6 sm:grid-cols-2">
       <label class="flex flex-col gap-2">
         Pixels painted
-        <input class="caelestis-field min-h-11 px-3 text-text tabular-nums" type="number" inputmode="numeric" min="0" step="1" bind:value={painted} />
+        <input class="caelestis-field min-h-11 px-3 text-text tabular-nums" type="number" inputmode="numeric" min="0" max={MAX_PAINTED} step="1" bind:value={painted} />
         <span class="text-muted">On your Wplace profile.</span>
       </label>
       <label class="flex flex-col gap-2">
@@ -66,6 +72,7 @@
           type="number"
           inputmode="numeric"
           min={reached + 1}
+          max={reached + MAX_LEVELS_AHEAD}
           step="1"
           placeholder={String(reached + 1)}
           bind:value={goal}

@@ -20,6 +20,10 @@
   const FULL_PACE = 100
   /** Where an established painter stands. */
   const TYPICAL_LEVEL = 500
+  /** Larger than any template, and few enough levels for spending droplets to work through. */
+  const MAX_PIXELS = 1_000_000_000
+  /** Past any painter, and where pixel counts stay exact whole numbers. */
+  const MAX_LEVEL = 100_000
 
   let pixels = $state<number | null>(10_000)
   let painters = $state<number | null>(10)
@@ -38,14 +42,14 @@
     return () => clearInterval(clock)
   })
 
-  const left = $derived(Math.max(0, Math.round(pixels ?? 0)))
+  const left = $derived(Math.min(MAX_PIXELS, Math.max(0, Math.round(pixels ?? 0))))
   const team = $derived(Math.max(0, Math.floor(painters ?? 0)))
   // Painters split the template evenly, so the finish is the wait of one painter's share.
   const ms = $derived.by(() => {
     if (left === 0) return 0
     if (team === 0 || pace === 0) return Infinity
     const charges = chargesToWait(Math.ceil(left / team), {
-      painted: pixelsForLevel(Math.max(1, Math.floor(level ?? 1))),
+      painted: pixelsForLevel(Math.min(MAX_LEVEL, Math.max(1, Math.floor(level ?? 1)))),
       flag: flags,
       spend: droplets ? 'charges' : 'none',
     })
@@ -92,7 +96,7 @@
     <div class="grid gap-6 sm:grid-cols-2">
       <label class="flex flex-col gap-2">
         Pixels left to paint
-        <input class="caelestis-field min-h-11 px-3 text-text tabular-nums" type="number" inputmode="numeric" min="0" step="1" bind:value={pixels} />
+        <input class="caelestis-field min-h-11 px-3 text-text tabular-nums" type="number" inputmode="numeric" min="0" max={MAX_PIXELS} step="1" bind:value={pixels} />
       </label>
       <label class="flex flex-col gap-2">
         Painters
@@ -159,7 +163,7 @@
       <div class="grid gap-6 sm:grid-cols-2">
         <label class="flex flex-col gap-2">
           Painters’ level
-          <input class="caelestis-field min-h-11 px-3 text-text tabular-nums" type="number" inputmode="numeric" min="1" step="1" bind:value={level} />
+          <input class="caelestis-field min-h-11 px-3 text-text tabular-nums" type="number" inputmode="numeric" min="1" max={MAX_LEVEL} step="1" bind:value={level} />
         </label>
       </div>
     {/if}

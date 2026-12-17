@@ -61,39 +61,52 @@ export const pixelsPerCharge = (flag: boolean): number => (flag ? 1 / (1 - FLAG_
  */
 export type DropletSpend = 'none' | 'charges' | 'realistic' | 'optimal'
 
+/** What a spending painter buys before paint charges: a flag, then max charges up to a goal. */
 interface Plan {
   readonly flag: boolean
   readonly maxCharges: number
-  readonly charges: boolean
 }
 
 const PLANS = {
-  none: { flag: false, maxCharges: 0, charges: false },
-  charges: { flag: false, maxCharges: 0, charges: true },
-  realistic: { flag: true, maxCharges: DAY_OF_CHARGES, charges: true },
-} as const satisfies Record<Exclude<DropletSpend, 'optimal'>, Plan>
-const FLAG_FIRST: Plan = { flag: true, maxCharges: 0, charges: true }
+  charges: { flag: false, maxCharges: 0 },
+  realistic: { flag: true, maxCharges: DAY_OF_CHARGES },
+} as const satisfies Record<Exclude<DropletSpend, 'none' | 'optimal'>, Plan>
+const FLAG_FIRST: Plan = { flag: true, maxCharges: 0 }
 const PRICES = {
   flag: FLAG_DROPLETS,
   maxCharges: MAX_CHARGES_PACK.droplets,
   charges: PAINT_CHARGES_PACK.droplets,
 } as const
+/** Charges count in tenths, the flag's refund, so whole charges stay exact. */
+const TENTHS = 10
+const tenthsPerPixel = (flag: boolean): number =>
+  flag ? Math.round((1 - FLAG_RECOVERY) * TENTHS) : TENTHS
 
 /**
  * The charges one painter waits for while painting `pixels` more, from `painted` already painted.
  * They start with no droplets or saved charges, spend droplets by `spend` as soon as they can
  * afford the next buy, and paint bought charges at once, so those only shorten the wait. Painted
- * where they own the flag, or where they buy it, a pixel takes 0.9 of a charge.
+ * where they own the flag, or where they buy it, a pixel takes 0.9 of a charge. A plan that
+ * spends steps through every level up, so it takes about a millisecond per 10,000 levels.
  */
 export const chargesToWait = (
   pixels: number,
   { painted, flag, spend }: { painted: number; flag: boolean; spend: DropletSpend },
-): number =>
-  spend === 'optimal'
-    ? Math.min(wait(pixels, painted, flag, PLANS.charges), wait(pixels, painted, flag, FLAG_FIRST))
-    : wait(pixels, painted, flag, PLANS[spend])
+): number => {
+  if (spend === 'none') return (pixels * tenthsPerPixel(flag)) / TENTHS
+  const tenths =
+    spend === 'optimal'
+      ? Math.min(
+          wait(pixels, painted, flag, PLANS.charges),
+          wait(pixels, painted, flag, FLAG_FIRST),
+        )
+      : wait(pixels, painted, flag, PLANS[spend])
+  return tenths / TENTHS
+}
 
+/** The wait, in tenths of a charge. */
 const wait = (pixels: number, painted: number, ownsFlag: boolean, plan: Plan): number => {
+  const packTenths = PAINT_CHARGES_PACK.charges * TENTHS
   const end = painted + pixels
   let total = painted
   let level = Math.floor(levelAt(painted))
@@ -106,18 +119,12 @@ const wait = (pixels: number, painted: number, ownsFlag: boolean, plan: Plan): n
   let waited = 0
   while (total < end) {
     const next =
-      plan.flag && !flag
-        ? 'flag'
-        : maxCharges < plan.maxCharges
-          ? 'maxCharges'
-          : plan.charges
-            ? 'charges'
-            : null
-    if (next !== null && droplets >= PRICES[next]) {
+      plan.flag && !flag ? 'flag' : maxCharges < plan.maxCharges ? 'maxCharges' : 'charges'
+    if (droplets >= PRICES[next]) {
       droplets -= PRICES[next]
       if (next === 'flag') flag = true
       else if (next === 'maxCharges') maxCharges += MAX_CHARGES_PACK.charges
-      else bought += PAINT_CHARGES_PACK.charges
+      else bought += packTenths
       continue
     }
     // Paint to the next level up or the end, or, saving for a flag or max charges, to where the
@@ -125,11 +132,11 @@ const wait = (pixels: number, painted: number, ownsFlag: boolean, plan: Plan): n
     // after the pixel that earns them. A pixel waits for every charge spent so far, less those
     // bought before it, so the longest waits are the run's last pixel and the pixel before its
     // last pack: 500 pixels cost more than the 30 charges they buy.
-    const pixelCharges = flag ? 1 - FLAG_RECOVERY : 1
+    const pixelTenths = tenthsPerPixel(flag)
     const run = Math.min(
       end - total,
       nextLevel - total,
-      next === 'flag' || next === 'maxCharges' ? PRICES[next] - droplets : Infinity,
+      next === 'charges' ? Infinity : PRICES[next] - droplets,
     )
     const packs =
       next === 'charges'
@@ -137,11 +144,11 @@ const wait = (pixels: number, painted: number, ownsFlag: boolean, plan: Plan): n
         : 0
     if (packs > 0) {
       const lastPackPixel = (packs * PRICES.charges - droplets) / DROPLETS_PER_PIXEL
-      const boughtBefore = bought + (packs - 1) * PAINT_CHARGES_PACK.charges
-      waited = Math.max(waited, spent + lastPackPixel * pixelCharges - boughtBefore)
+      const boughtBefore = bought + (packs - 1) * packTenths
+      waited = Math.max(waited, spent + lastPackPixel * pixelTenths - boughtBefore)
     }
-    spent += run * pixelCharges
-    bought += packs * PAINT_CHARGES_PACK.charges
+    spent += run * pixelTenths
+    bought += packs * packTenths
     droplets += run * DROPLETS_PER_PIXEL - packs * PRICES.charges
     waited = Math.max(waited, spent - bought)
     total += run

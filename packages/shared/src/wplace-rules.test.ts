@@ -53,6 +53,12 @@ describe('spending droplets', () => {
     },
   )
 
+  it('keeps whole charges exact across level ups', () => {
+    // 240 pixels from 14 cross four levels, and 0.9 of a charge each is exactly 216.
+    expect(chargesToWait(240, { painted: 14, flag: true, spend: 'none' })).toBe(216)
+    expect(chargesToWait(240, { painted: 14, flag: true, spend: 'realistic' })).toBe(216)
+  })
+
   it('buys a flag first when it pays back before the end', () => {
     const job = { painted: level500, flag: false }
     expect(chargesToWait(2_000_000, { ...job, spend: 'optimal' })).toBeLessThan(
