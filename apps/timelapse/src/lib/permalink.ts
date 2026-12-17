@@ -6,6 +6,7 @@
  * - `t` names the moment shown, to the second; without it a link opens at the newest moment
  *   published.
  * - `speed` appears only when playback runs at another speed than the default.
+ * - `street=false` hides the street map. It is on by default.
  *
  * A link may name a span of time to play, as embeds, exports' links and link previews do: `t`
  * starts it, and either `end` (a time, as `t`) or `span` (a length added to `t`, such as
@@ -13,7 +14,7 @@
  * link with only `t` names a moment. Its pace is `speed` or `duration`, how long the span
  * plays (`15s`); with neither it plays at `SPAN_SPEED`, or faster to fit in `MAX_SPAN_PLAY`.
  *
- * Playing, the layers and any selection stay out: a link always opens paused.
+ * Playback state, other layers and any selection stay out. A link always opens paused.
  */
 
 import { type Place, placeQuery } from './geo.ts'
@@ -50,6 +51,8 @@ export type Span = { start: number; end: number; speed: number }
 /** What a link asks for; what it leaves out stays as the player opens. */
 export type Permalink = {
   place?: Place
+  /** Show the street map unless explicitly disabled. */
+  street?: boolean
   /** Unix milliseconds. */
   t?: number
   /** Archive milliseconds per second of viewing. */
@@ -71,6 +74,8 @@ export type Shown = Place & {
 /** The link in a URL's query, ignoring anything it can't read. */
 export function parsePermalink(query: URLSearchParams): Permalink {
   const link: Permalink = {}
+  const street = query.get('street')
+  if (street === 'true' || street === 'false') link.street = street === 'true'
   const number = (key: string) => {
     const text = query.get(key)
     const value = text === null || text.trim() === '' ? Number.NaN : Number(text)
@@ -142,16 +147,31 @@ function parseLength(text: string | null): number | undefined {
 }
 
 /** The query (without `?`) linking to what `shown` shows. */
-export function formatPermalink(shown: Shown): string {
-  const parts = [placeQuery(shown)]
-  if (shown.t < shown.newest) parts.push(`t=${formatTime(shown.t)}`)
-  if (shown.speed !== DEFAULT_SPEED) parts.push(`speed=${speedName(shown.speed)}`)
+export function formatPermalink(shown: Shown, street = true): string {
+  return formatMoment(shown, shown.t < shown.newest ? shown.t : undefined, street, shown.speed)
+}
+
+/** A moment at a place, or the latest view when no time is given. */
+export function formatMoment(
+  place: Place | undefined,
+  t?: number,
+  street = true,
+  speed = DEFAULT_SPEED,
+): string {
+  const parts = place ? [placeQuery(place)] : []
+  if (t !== undefined) parts.push(`t=${formatTime(t)}`)
+  if (speed !== DEFAULT_SPEED) parts.push(`speed=${speedName(speed)}`)
+  if (!street) parts.push('street=false')
   return parts.join('&')
 }
 
 /** Write both UTC endpoints so readers can check the dates at a glance. Include a
  * non-default pace as whichever of `speed` and `duration` names it exactly in fewer characters. */
-export function formatSpan(place: Place | undefined, { start, end, speed }: Span): string {
+export function formatSpan(
+  place: Place | undefined,
+  { start, end, speed }: Span,
+  street = true,
+): string {
   const length = end - start
   const parts = [
     ...(place ? [placeQuery(place)] : []),
@@ -169,6 +189,7 @@ export function formatSpan(place: Place | undefined, { start, end, speed }: Span
     const [shortest = `speed=${speedName(speed)}`] = paces.sort((a, b) => a.length - b.length)
     parts.push(shortest)
   }
+  if (!street) parts.push('street=false')
   return parts.join('&')
 }
 

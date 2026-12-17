@@ -20,18 +20,17 @@ const MANIFEST_WAIT_MS = 1_000
 export const handle: Handle = async ({ event, resolve }) => {
   // Only the app page has a link to preview; prerendered pages (/embed) have no query to read.
   const link = event.route.id === '/' ? parsePermalink(event.url.searchParams) : undefined
-  // The newest moment, which a link without its own shows, and where a span or moment past it
-  // ends, so the description says what the card shows; fetched while the page renders.
-  const end =
+  // Both boundaries determine what the card shows and whose snapshots it uses.
+  const live =
     link && hasView(link)
       ? Promise.race([
-          timelapse(LIVE).then((live) => live.end),
+          timelapse(LIVE),
           new Promise<undefined>((done) => setTimeout(done, MANIFEST_WAIT_MS)),
         ]).catch(() => undefined)
       : Promise.resolve(undefined)
   const response = await resolve(event, {
     transformPageChunk: async ({ html }) => {
-      const meta = link ? metaTags(preview(link, await end), event.url) : ''
+      const meta = link ? metaTags(preview(link, await live), event.url) : ''
       return html
         .replaceAll('%player%', __PLAYER__)
         .replaceAll('%cdn%', CDN)

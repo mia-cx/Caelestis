@@ -13,6 +13,8 @@ use std::ops::Range;
 use wpa_pyramid::{PAGE, PageId};
 use wpa_view::frame::Frame;
 
+use crate::street::Street;
+
 /// Premultiplied linear RGBA, as the shader computes in.
 type Colour = [f32; 4];
 
@@ -100,13 +102,14 @@ struct Table<'a> {
 pub struct Art<'a> {
     look: &'a Look,
     frame: &'a Frame,
+    street: Option<&'a Street>,
     tables: Vec<Table<'a>>,
 }
 
 impl<'a> Art<'a> {
     /// `frame` with each page's samples at the moment from `samples`, `None` for a page with
     /// nothing to draw.
-    pub fn new(look: &'a Look, frame: &'a Frame, samples: impl Fn(PageId) -> Option<&'a [u8]>) -> Self {
+    pub fn new(look: &'a Look, frame: &'a Frame, street: Option<&'a Street>, samples: impl Fn(PageId) -> Option<&'a [u8]>) -> Self {
         let tables = frame
             .grids
             .iter()
@@ -121,7 +124,7 @@ impl<'a> Art<'a> {
                 }
             })
             .collect();
-        Self { look, frame, tables }
+        Self { look, frame, street, tables }
     }
 
     /// The shader's `texel`: sample `at` of `table`, transparent outside its pages.
@@ -186,7 +189,10 @@ impl<'a> Art<'a> {
                 };
                 // Over the opaque background, then encoded for an 8-bit target.
                 let at = (py as usize * width + px as usize) * 3;
-                let bg = self.look.background;
+                let bg = match self.street {
+                    Some(street) if c[3] < 1.0 => street.rgb(at / 3).map(|v| self.look.lut[usize::from(v)]),
+                    _ => self.look.background,
+                };
                 for i in 0..3 {
                     rgb[at + i] = self.look.byte(c[i] + bg[i] * (1.0 - c[3]));
                 }
