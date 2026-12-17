@@ -22,7 +22,7 @@ Durable jobs already claim a fenced, renewable lease in `runtime_alarms` before 
 
 ## Images
 
-Each server release publishes backend and frontend images for `linux/amd64` and `linux/arm64`. Both run Node 24.22.3.
+Each server release publishes backend and frontend images for `linux/amd64` and `linux/arm64`. Both run Node 24.24.0.
 Each app publishes `latest`, major, minor, and patch tags for its own version, such as `latest`, `1`, `1.2`, and `1.2.3`.
 Patch tags stay immutable. Latest, major, and minor aliases move only when that app receives a release.
 Each server release also has a paired tag for both images, for example `backend-1.2.3-frontend-4.5.6`.
@@ -429,7 +429,7 @@ Open each package's settings, change its visibility to Public, and rerun the rel
 The retry verifies the existing images before publishing the GitHub Release.
 Chart or shared-package changes that affect the server need a Changeset for the affected backend/frontend app.
 
-From source, use Node 24.22.3 and the repository's pinned pnpm:
+From source, use Node 24.24.0 and the repository's pinned pnpm:
 
 ```sh
 pnpm install --frozen-lockfile
