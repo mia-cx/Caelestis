@@ -9,6 +9,7 @@
     FLAG_RECOVERY,
     levelAt,
     MAX_CHARGES_PER_LEVEL,
+    maxChargesAt,
     MOST_PIXELS_PAINTED,
     pixelsForLevel,
   } from '@caelestis/shared'
@@ -33,6 +34,7 @@
   let goal = $state<number | null>(null)
   let flag = $state(false)
   let spend = $state<(typeof SPENDS)[number]['id']>('none')
+  let maxCharges = $state<number | null>(null)
 
   const pixels = $derived(Math.min(MOST_PIXELS_PAINTED, Math.max(0, Math.round(painted ?? 0))))
   const level = $derived(levelAt(pixels))
@@ -47,6 +49,17 @@
     ),
   )
   const levels = $derived(target - reached)
+  /** What the level gives with none bought, and so the fewest max charges anyone holds there. */
+  const levelMaxCharges = $derived(maxChargesAt(reached))
+  /** Only Realistic buys max charges, so only it asks how many are held. */
+  const start = $derived({
+    painted: pixels,
+    flag,
+    maxCharges:
+      spend === 'realistic' && maxCharges !== null
+        ? Math.max(levelMaxCharges, Math.floor(maxCharges))
+        : undefined,
+  })
   /** The limit a field breaks, shown in place of the answer. */
   const limit = $derived(
     (painted ?? 0) > MOST_PIXELS_PAINTED
@@ -103,6 +116,23 @@
       </div>
       <span class="text-muted">{SPENDS.find((option) => option.id === spend)?.detail}</span>
     </div>
+
+    {#if spend === 'realistic'}
+      <div class="grid gap-6 sm:grid-cols-2">
+        <label class="flex flex-col gap-2">
+          Current max charges
+          <input
+            class="caelestis-field min-h-11 px-3 text-text tabular-nums"
+            type="number"
+            inputmode="numeric"
+            min={levelMaxCharges}
+            step="1"
+            placeholder={String(levelMaxCharges)}
+            bind:value={maxCharges}
+          />
+        </label>
+      </div>
+    {/if}
   </form>
 
   <output class="panel flex flex-col gap-3 p-6" aria-live="polite">
@@ -112,7 +142,7 @@
       <span class="text-muted">Level {whole(reached)}, {progress}% of the way to {whole(reached + 1)}</span>
       <span class="text-xl">{whole(toGo)} pixels to level {whole(target)}</span>
       <span>
-        {duration(chargesToWait(toGo, { painted: pixels, flag, spend }) * CHARGE_COOLDOWN_MS)}
+        {duration(chargesToWait(toGo, { ...start, spend }) * CHARGE_COOLDOWN_MS)}
         painting every charge as soon as it’s back
       </span>
       <span class="text-muted">
@@ -125,6 +155,6 @@
   <p class="text-muted">
     Every level adds {MAX_CHARGES_PER_LEVEL} max charges and {DROPLETS_PER_LEVEL} droplets, and every
     pixel painted earns {DROPLETS_PER_PIXEL} droplet. The time leaves out charges and droplets you’ve
-    already saved up, and max charges you’ve bought.
+    already saved up.
   </p>
 </ToolPage>

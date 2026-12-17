@@ -64,6 +64,13 @@ describe('spending droplets', () => {
     expect(chargesToWait(2_216, { painted: 35_265, flag: true, spend: 'charges' })).toBe(1_783.5)
   })
 
+  it('skips max charges a painter already holds', () => {
+    // A day's worth held and the flag owned, Realistic buys only paint charges, as Optimal does.
+    const job = { painted: level500, flag: true, maxCharges: 2_880 }
+    expect(chargesToWait(1_000, { ...job, spend: 'realistic' })).toBe(900 - 30)
+    expect(chargesToWait(1_000, { ...job, spend: 'optimal' })).toBe(900 - 30)
+  })
+
   it('buys a flag first when it pays back before the end', () => {
     const job = { painted: level500, flag: false }
     expect(chargesToWait(2_000_000, { ...job, spend: 'optimal' })).toBeLessThan(
