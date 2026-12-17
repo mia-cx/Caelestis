@@ -65,7 +65,7 @@
   }
   /** The zoom typed coordinates without one open at: a few screen pixels per Wplace pixel. */
   const SPOT_ZOOM = 15
-  /** Wplace shows no tiles below about zoom 10.6, so links into it open at least this deep. */
+  /** The context menu zooms to the clicked spot where Wplace shows tiles. The map switch keeps the current zoom. */
   const WPLACE_MIN_ZOOM = 11
   /** How often the address bar follows the view. */
   const URL_MS = 250
