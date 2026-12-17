@@ -77,6 +77,8 @@ The controls use **Pixel** by default. Choose **Layers** → **Style** → **Cla
 
 The embedded player keeps the map fixed on your selection. Viewers can switch themes, play, pause and scrub through the time range you chose. An iframe for a moment loops the day leading up to it.
 
+Link previews and downloads credit wplace.live for the canvas. When **Street map** is on, they also credit OpenFreeMap, OpenMapTiles and OpenStreetMap.
+
 To save a file, switch to **Download**. Your selection, times and **Street map** choice stay in place.
 
 1. Choose **Image** for a PNG or WebP, or **Animation** for an APNG or GIF. For an animation, choose the **Frame rate**.
