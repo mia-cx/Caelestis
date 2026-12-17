@@ -30,7 +30,7 @@
   import type { PlaceKind } from '../lib/places/search.ts'
   import { enableBrowserShortcuts, type Layers, loadPlayer, type Player, startError, type View } from '../lib/player.ts'
   import Selection from '../lib/Selection.svelte'
-  import { CDN, showsHistory, sources, warmUp } from '../lib/startup.ts'
+  import { CDN, HISTORY_CREDIT, showsHistory, sources, warmUp } from '../lib/startup.ts'
   import '../lib/tokens.css'
   import {
     storedStyle,
@@ -44,14 +44,6 @@
   } from '../lib/theme.ts'
   import Throbber from '../lib/Throbber.svelte'
 
-  /** The archive the older timelapse is built from, credited wherever it can be shown. */
-  const ARCHIVE = {
-    name: 'Wplace Daily Archives',
-    url: 'https://wplace.eralyon.net',
-    maintainer: 'Hugi-R',
-    maintainerUrl: 'https://github.com/Hugi-R/wplace-daily-archives',
-    note: '',
-  }
   /** Where the viewer's choice to show the older snapshots is remembered in this browser. */
   const ARCHIVES_STORE = 'timelapse-archives'
   /** The player's control bar height in CSS pixels (`BAR_HEIGHT` in its app.rs): the map is
@@ -92,6 +84,7 @@
   let basemap = $state.raw<Basemap>()
   let error = $state<string>()
   let view = $state.raw<View>()
+  /** The viewer's street map choice, which links carry; it shows only where `basemap` could be made. */
   let basemapOn = $state(true)
   let greyscale = $state(false)
   /** The older timelapse, built from someone else's daily snapshots, is in the timeline. */
@@ -144,7 +137,7 @@
     loaded.setStyle(uiStyle)
     loaded.setBar(!clean)
     basemap = createBasemap({ theme, greyscale })
-    basemapOn = !!basemap
+    basemapOn = link.street !== false
     // A link opens on its view and moment, paused, without a flight; otherwise the visitor's
     // country, or the whole map.
     opened = link.span && { span: link.span }
@@ -288,13 +281,24 @@
         opened = undefined
       }
     }
-    // The address bar follows the view without adding history; copying it shares the view.
+    followAddress()
+  }
+
+  /** The address bar follows the view and the street map choice without adding history;
+   * copying it shares them. */
+  function followAddress() {
     urlTimer ??= setTimeout(() => {
       urlTimer = undefined
       if (!view) return
-      const query = opened ? formatSpan(view, opened.span) : formatPermalink(view)
+      const query = opened ? formatSpan(view, opened.span, basemapOn) : formatPermalink(view, basemapOn)
       goto(`?${query}`, { shallow: true, replace: true })
     }, URL_MS)
+  }
+
+  /** Turns the street map on or off. That moves no view, so the address follows it here. */
+  function toggleBasemap() {
+    basemapOn = !basemapOn
+    followAddress()
   }
 
   function setLayers(layers: Layers) {
@@ -399,13 +403,13 @@
       event.preventDefault()
       openMenu(innerWidth / 2, (innerHeight - bar) / 2)
     } else if (key === 'b' && basemap) {
-      basemapOn = !basemapOn
+      toggleBasemap()
     }
   }
 
   function menuItems(spot: Spot, shown: View): MenuItem[] {
     const coordinates = `${spot.lat.toFixed(5)}, ${spot.lng.toFixed(5)}`
-    const link = `${location.origin}${location.pathname}?${formatPermalink({ ...shown, lat: spot.lat, lng: spot.lng })}`
+    const link = `${location.origin}${location.pathname}?${formatPermalink({ ...shown, lat: spot.lat, lng: spot.lng }, basemapOn)}`
     return [
       { label: 'Open in Wplace', href: wplaceLink({ ...spot, zoom: Math.max(shown.zoom, WPLACE_MIN_ZOOM) }) },
       { label: 'Copy link to this place', run: () => navigator.clipboard.writeText(link), done: 'Link copied' },
@@ -472,7 +476,7 @@
       {player}
       {view}
       look={basemap && { theme, greyscale }}
-      archived={view.archived ? { span: view.archived, credit: ARCHIVE } : undefined}
+      street={basemapOn}
       rect={selection}
       anchor={screenRect(view, selection, mapSize)}
       size={mapSize}
@@ -483,13 +487,13 @@
     <div class="top-right">
       <LayersMenu
         overlays={[
-          ...(basemap ? [{ name: 'Street map', key: 'B', on: basemapOn, onToggle: () => (basemapOn = !basemapOn) }] : []),
+          ...(basemap ? [{ name: 'Street map', key: 'B', on: basemapOn, onToggle: toggleBasemap }] : []),
           { name: 'Tile grid', key: 'G', on: layers.grid, onToggle: () => setLayers({ ...layers, grid: !layers.grid }) },
         ]}
         {greyscale}
         onGreyscale={basemap && pickGreyscale}
         {archives}
-        archive={ARCHIVE}
+        archive={HISTORY_CREDIT}
         onArchives={pickArchives}
         art={layers.art}
         onArt={(art) => pickArt(layers, art)}
@@ -544,7 +548,7 @@
         by <a href={view.credit.maintainerUrl} target="_blank" rel="noreferrer">{view.credit.maintainer}</a>
       </p>
     {/if}
-    {#if basemapOn}
+    {#if basemap && basemapOn}
       <p class="credit">
         {#each BASEMAP_CREDIT as credit, i (credit.url)}
           {#if i > 0}{' '}{/if}<a href={credit.url} target="_blank" rel="noreferrer">{credit.name}</a>

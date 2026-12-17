@@ -90,7 +90,7 @@ export function oembed(request: URL) {
 }
 
 /** The embed's query for `link`, its zoom moved by `zoomBy`: an embed's own, or an app link's
- * view and span, or the day up to its moment. */
+ * view, span and street map choice, or the day up to its moment. */
 function embedQuery(link: URL, zoomBy: number): string {
   const parsed = parsePermalink(link.searchParams)
   const { place } = parsed
@@ -101,12 +101,12 @@ function embedQuery(link: URL, zoomBy: number): string {
     return query.toString()
   }
   const played = embedSpan(parsed)
-  if (played) return formatSpan(fitted, played)
-  // The last day published, at the link's pace if it names one.
+  if (played) return formatSpan(fitted, played, parsed.street !== false)
+  // The last day published, at the link's pace and with its street map choice if it names them.
   const query = new URLSearchParams(fitted ? placeQuery(fitted) : '')
-  for (const pace of ['speed', 'duration']) {
-    const value = link.searchParams.get(pace)
-    if (value !== null) query.set(pace, value)
+  for (const key of ['speed', 'duration', 'street']) {
+    const value = link.searchParams.get(key)
+    if (value !== null) query.set(key, value)
   }
   return query.toString()
 }

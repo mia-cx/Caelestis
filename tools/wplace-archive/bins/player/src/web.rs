@@ -330,7 +330,6 @@ fn to_js(view: &View) -> JsValue {
         ("layers", layers),
         ("legend", legend),
         ("credit", credit),
-        ("archived", view.archived.map_or(JsValue::NULL, pair)),
     ])
 }
 

@@ -98,8 +98,6 @@ export type View = {
   layers: Layers
   legend: Legend | null
   credit: Credit | null
-  /** The span played from someone else's archive, Unix milliseconds, while it's shown. */
-  archived: [number, number] | null
 }
 
 export type Player = {

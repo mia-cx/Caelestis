@@ -228,22 +228,23 @@ function token(name: string): string {
 }
 
 /** The street map's credit, as text. */
-export const BASEMAP_CREDIT_TEXT = BASEMAP_CREDIT.map((credit) => credit.name).join(' ')
+const BASEMAP_CREDIT_TEXT = BASEMAP_CREDIT.map((credit) => credit.name).join(' ')
 
-/** `credits` as a banner to burn along the bottom of an export `width` pixels wide, under its
- * timestamp: on one line when they fit, else a line each, wrapped at spaces. Its RGBA and width. */
-export function creditImage(credits: string[], width: number): { rgba: Uint8Array; width: number } {
+/** Street map attribution below the timestamp, wrapped to fit the export width. */
+export function creditImage(width: number): { rgba: Uint8Array; width: number } {
   const font = '11px system-ui, sans-serif'
   const [padX, padY, lineHeight] = [6, 2, 14]
   const image = document.createElement('canvas')
   const context = image.getContext('2d', { willReadFrequently: true })
-  if (!context) return { rgba: new Uint8Array(), width: 0 }
+  if (!context) throw new Error("The street map credit couldn't be drawn.")
   context.font = font
   const fits = (line: string) => context.measureText(line).width <= width - 2 * padX
-  const joined = credits.join(' · ')
-  const lines = fits(joined) ? [joined] : credits.flatMap((credit) => wrap(credit, fits))
+  const lines = wrap(BASEMAP_CREDIT_TEXT, fits)
   // The exporter repeats the right padding across any remaining width.
-  image.width = Math.min(width, Math.ceil(context.measureText(joined).width) + 2 * padX)
+  image.width = Math.min(
+    width,
+    Math.ceil(context.measureText(BASEMAP_CREDIT_TEXT).width) + 2 * padX,
+  )
   image.height = lines.length * lineHeight + 2 * padY
   context.font = font
   context.fillStyle = token('surface-glass')

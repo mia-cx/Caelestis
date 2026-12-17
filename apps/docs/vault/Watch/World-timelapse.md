@@ -68,11 +68,12 @@ The controls use **Pixel** by default. Choose **Layers** → **Style** → **Cla
 2. Drag the selection to move it, and drag its edges to resize it. The arrow keys move it, and `Ctrl` or `⌘` with the arrow keys resizes it.
 3. In **Share**, choose **Moment** for a single time or **Replay** for a range. For a replay, set **From (UTC)** and **To (UTC)**, then choose **Length** or **Speed**.
    In either **Share** or **Download**, move the timeline to the moment you want and click **Now** beside a date to copy that moment into just that field.
-4. Click **Copy link** to open the view in the full archive or **Copy iframe** to put a replay on a website.
+4. **Street map** starts with the setting from **Layers**. Turn it off to share just the artwork.
+5. Click **Copy link** to open the view in the full archive or **Copy iframe** to put a replay on a website.
 
 The embedded player keeps the map fixed on your selection. Viewers can switch themes, play, pause and scrub through the time range you chose. An iframe for a moment loops the day leading up to it.
 
-To save a file, switch to **Download**. Your selection and times stay in place.
+To save a file, switch to **Download**. Your selection, times and **Street map** choice stay in place.
 
 1. Choose **Image** for a PNG or WebP, or **Animation** for an APNG or GIF. For an animation, choose the **Frame rate**.
 2. Choose the **Resolution** and **Scale**, and whether to add a **Timestamp** or the **Street map**.
