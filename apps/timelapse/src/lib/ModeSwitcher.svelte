@@ -173,9 +173,9 @@
     position: fixed;
     /* Open, the panel covers the legend and credits rather than slipping under them. */
     z-index: 1;
-    left: 12px;
-    /* Above the button back to Wplace. */
-    --offset: calc(var(--bar) + 12px + 40px + 8px);
+    /* Beside the 40px button back to Wplace. */
+    left: calc(12px + 40px + 8px);
+    --offset: calc(var(--bar) + 12px);
     bottom: var(--offset);
     display: flex;
     align-items: flex-end;
@@ -280,7 +280,7 @@
     font-variant-numeric: tabular-nums;
   }
   /* On a phone the settings sit under the tiles rather than beside them. */
-  @media (max-width: 560px) {
+  @media (max-width: 640px) {
     .panel {
       flex-direction: column;
     }
@@ -289,6 +289,15 @@
       padding: 8px 0 0;
       border-left: 0;
       border-top: 1px solid var(--border);
+    }
+  }
+  /* When the panel can't fit beside the tile, open above the row. */
+  @media (max-width: 420px) {
+    .panel {
+      position: absolute;
+      left: calc(-40px - 8px);
+      bottom: calc(100% + 8px);
+      max-height: calc(100dvh - var(--offset) - 64px - 8px - 12px);
     }
   }
 </style>

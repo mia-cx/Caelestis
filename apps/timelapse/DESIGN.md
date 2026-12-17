@@ -158,14 +158,15 @@ from the edges.
 - **Bottom left, above playback.** The 40 px **Open in Wplace** link carries the current
   query to `wplace.live`. Its vertical arrows match the button above Settings on Wplace
   and distinguish it from reverse playback. Clean view hides it. Embeds omit it.
-- **Above Open in Wplace, map mode.** The map's display modes, like a map app's Map / Satellite
+- **To the right of Open in Wplace, map mode.** The map's display modes, like a map app's Map / Satellite
   switcher: Timelapse, Activity ("Where the canvas changes most"), Contested ("Pixels
   painted over again and again"). A 64 px tile shows the current mode's look and name.
   Hovering it, clicking it, or pressing → or ↑ on it opens one surface beside it: the
   three modes as preview tiles in a radio group (arrow keys move the choice; the picked one
   has a `text` ring), and while a heatmap shows, a divider and its settings: Window as a
   segmented control (24 h · 7 d · 30 d · All) and Opacity as a slider with its percentage.
-  On a phone the settings sit under the tiles. The previews are static crops of each mode
+  On a phone the settings sit under the tiles. If the panel would run off the right edge,
+  it opens above the row. The previews are static crops of each mode
   (`static/modes/`), rendered from the app. H cycles the mode.
 - **Bottom right: reading the map.** A heatmap's legend (what it counts, the heat ramp, its
   values at both ends, and for Contested the day counting began), then the credits beneath
