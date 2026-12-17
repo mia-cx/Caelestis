@@ -7,7 +7,7 @@ Wplace's client-side anti-cheat is called Pawtect. This page lists what it reads
 
 The page describes behaviour only. It does not explain how to forge, hide from, or get around any of it.
 
-It is based on a reading of the wplace.live web client from 20 November 2026. The loader, WASM and flags were rechecked on 26 November 2026 (Pawtect loader `BcgqpPa1`, WASM `Cd8ln05J`). Nothing was run. Wplace can change any of this at any time. Server-side scoring is invisible to the client, so this page only names it.
+It is based on a reading of the wplace.live web client from 20 November 2026. The loader, WASM and flags were rechecked on 26 November 2026 (Pawtect loader `BcgqpPa1`, WASM `Cd8ln05J`). On 17 December 2026 the WASM was still `Cd8ln05J`, its loader now bundled in chunk `zPvdDgP6`, and the request headers and blocks were rechecked. Nothing was run. Wplace can change any of this at any time. Server-side scoring is invisible to the client, so this page only names it.
 
 ## How it works
 
@@ -79,9 +79,9 @@ A Cloudflare challenge on any API request triggers Turnstile and marks the sessi
 
 When the server answers `verification-required`, the client also runs Fingerprint Pro, a commercial fingerprint, and sends its sealed result to `/anticheat/verify`.
 
-Two blocks come with no challenge: requests through Tor, and requests whose token fails verification ("Your request couldn't be verified").
+Two blocks come with no challenge: requests through Tor, and requests whose token fails verification ("Your request couldn't be verified"). Both answer `403` with an `x-block-reason` header of `tor` or `integrity`.
 
-The iOS app adds Apple device attestation. None of that runs in a web browser.
+The iOS app adds Apple device attestation. On `POST /paint` and the two App Store payment requests, it signs the method, path and SHA-256 of the body with its App Attest key, and sends the result in `x-device-assertion` with the key's id in `x-device-key-id`. A response carrying `x-device-reattest` makes the app attest its key again. None of that runs in a web browser.
 
 ## Server-side signals
 

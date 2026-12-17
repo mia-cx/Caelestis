@@ -12,7 +12,7 @@ Wplace's backend has two Cloudflare rate limits: one for the API, and a higher o
 
 The two limits block separately. Tiles stay reachable from an address the API has blocked, and the API keeps answering an address the tile limit has blocked. Over IPv6, Wplace's own server also limits pixel lookups to 1 per second, per network rather than per address (see [IPv6](#ipv6)).
 
-Measured on 20 November 2026, the API limit rechecked on 17 December 2026 with `/alliances/{id}`, and the IPv6 pixel limit measured on 27 November 2026. Every test asked for a different URL on each request, and no response came from Cloudflare's cache.
+Measured on 20 November 2026, the API limit rechecked on 17 December 2026 with `/alliances/{id}`, the IPv6 pixel limit measured on 27 November 2026, and other endpoints checked for it on 18 December 2026. Every test asked for a different URL on each request, and no response came from Cloudflare's cache.
 
 ## API
 
@@ -30,7 +30,9 @@ Every API endpoint shares Cloudflare's counter. Pixel lookups, `/alliances/{id}`
 
 Over IPv6, Wplace's own server adds a second limit on [[Get-pixel|pixel lookups]], which counts a whole `/64` network as one client. It works like a bucket of 60 requests that refills at 1 per second: a burst of 60, then 1 per second sustained. Every address in the `/64` shares the bucket.
 
-Its `429` has a JSON body, `{"error":"Too Many Requests","status":429}`, and `Retry-After: 1`. The next request succeeds once the bucket has refilled one request. Pixel lookups past the bucket fail, but `/alliances/{id}` keeps answering, and Cloudflare's API limit still counts each address on its own. Whether this limit covers endpoints other than pixel lookups, or groups networks wider than a `/64`, is not measured yet.
+Its `429` has a JSON body, `{"error":"Too Many Requests","status":429}`, and `Retry-After: 1`. The next request succeeds once the bucket has refilled one request. Pixel lookups past the bucket fail, but other endpoints keep answering, and Cloudflare's API limit still counts each address on its own.
+
+No other public endpoint tested has this limit: alliance profiles, members and the alliance list, the player, alliance and country leaderboards, random tiles and hotspots. Whether the pixel limit groups networks wider than a `/64` is not measured yet.
 
 | Pixel lookups per second | Result |
 | --- | --- |
