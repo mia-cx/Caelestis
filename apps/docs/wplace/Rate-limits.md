@@ -12,7 +12,7 @@ Wplace's backend has two Cloudflare rate limits: one for the API, and a higher o
 
 The two limits block separately. Tiles stay reachable from an address the API has blocked, and the API keeps answering an address the tile limit has blocked. Over IPv6, Wplace's own server also limits pixel lookups to 1 per second, per network rather than per address (see [IPv6](#ipv6)).
 
-Measured on 20 November 2026, the API limit rechecked on 25 November 2026, and the IPv6 pixel limit measured on 27 November 2026. Every test asked for a different URL on each request, and no response came from Cloudflare's cache.
+Measured on 20 November 2026, the API limit rechecked on 17 December 2026 with `/alliances/{id}`, and the IPv6 pixel limit measured on 27 November 2026. Every test asked for a different URL on each request, and no response came from Cloudflare's cache.
 
 ## API
 
