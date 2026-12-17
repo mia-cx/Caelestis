@@ -15,7 +15,7 @@ Install Caelestis in the browser you paint in. When it works, a moon button appe
 | Firefox 140 or later | [The extension from Firefox Add-ons](#install-the-extension) |
 | An Android phone or tablet | Firefox for Android 142 or later, with [the extension from Firefox Add-ons](#install-the-extension). Chrome on Android can't install extensions. |
 | Safari on iPhone or iPad | [Caelestis on iPhone and iPad](iPhone-and-iPad) |
-| Safari on Mac | The Caelestis app for Safari is in a private TestFlight beta. If you have an invitation, see [Safari on Mac](#safari-on-mac). Otherwise, use Firefox or a Chromium browser for now. |
+| Safari on Mac, macOS 13 or later | [The Caelestis app from TestFlight](#safari-on-mac) |
 
 Choose the extension where you can: the store keeps it up to date for you. The [userscript](#install-the-userscript) has the same features. Use it if you already run scripts in Violentmonkey, or your browser can't install the extension.
 
@@ -33,9 +33,9 @@ Next, [make your first template](Your-first-template).
 
 ## Safari on Mac
 
-The Mac app is for invited beta testers only.
+The Caelestis app for Safari is in a public beta on TestFlight, and needs macOS 13 or later.
 
-1. Install Caelestis through the TestFlight invitation you received.
+1. Install **TestFlight** from the Mac App Store. Then open the [Caelestis TestFlight link](https://testflight.apple.com/join/7fCg824A) and install Caelestis.
 2. In Safari, open **Settings → Extensions** and turn on Caelestis.
 3. Allow Caelestis on `wplace.live`.
 4. Reload [Wplace](https://wplace.live) and click the Caelestis moon in the bottom-right corner of the map.

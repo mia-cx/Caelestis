@@ -5,7 +5,7 @@ order: 2
 
 Run Caelestis in Safari on your iPhone or iPad, so its moon appears on Wplace and you can paint templates by touch.
 
-To paint on iPhone or iPad today, use the free **Userscripts** app, which runs the Caelestis userscript in Safari. A Caelestis app for Safari is in a private TestFlight beta and isn't public yet. If you were invited to the beta, follow [Set up the TestFlight app](#set-up-the-testflight-app) instead.
+On iOS or iPadOS 18 or later, install the Caelestis app from its [public TestFlight beta](https://testflight.apple.com/join/7fCg824A) and follow [Set up the TestFlight app](#set-up-the-testflight-app). On older versions, use the free **Userscripts** app, which runs the Caelestis userscript in Safari.
 
 ## Install with Userscripts
 
@@ -49,9 +49,9 @@ To update the userscript later, see [Keep Caelestis up to date](Keep-Caelestis-u
 
 ## Set up the TestFlight app
 
-The Caelestis app needs iOS or iPadOS 18 or later. You install it through **TestFlight**, Apple's free app for testing beta apps, from the invite you received.
+The Caelestis app needs iOS or iPadOS 18 or later. You install it through **TestFlight**, Apple's free app for beta apps.
 
-1. Install **TestFlight** from the App Store, open your Caelestis invite and install Caelestis.
+1. Install **TestFlight** from the App Store. Then open the [Caelestis TestFlight link](https://testflight.apple.com/join/7fCg824A) on your iPhone or iPad and install Caelestis.
 2. Open the **Caelestis** app. It shows **Turn on Caelestis in Safari** and a short video of the switches to flip.
 3. Tap **Open Safari Settings**. Before iOS 26.2 the app has no such button: open **Settings** → **Apps** → **Safari** → **Extensions** → **Caelestis** yourself.
 4. Turn on **Allow Extension**, and set **wplace.live** to **Allow**.
