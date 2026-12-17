@@ -62,7 +62,7 @@ jobs:
           ref: ${{ inputs.release_sha }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24.22.3
+          node-version: 24.24.0
       - name: Prepare artifact versions
         id: version
         run: GITHUB_SHA="${{ inputs.release_sha }}" node .github/scripts/prepare-portable-release.mjs --output-dir release --github-output "$GITHUB_OUTPUT"

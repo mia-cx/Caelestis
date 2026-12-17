@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM node:24.22.3-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54 AS build
+FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS build
 WORKDIR /build
 RUN npm install --global pnpm@12.3.4
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
@@ -25,16 +25,16 @@ RUN pnpm --filter @caelestis/backend deploy --prod --legacy /output/apps/backend
 RUN pnpm --filter @caelestis/frontend deploy --prod --legacy /output/apps/frontend
 RUN cp -R apps/frontend/build /output/apps/frontend/build
 
-FROM node:24.22.3-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54 AS runtime
+FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS runtime
 ARG CAELESTIS_BUILD_ID=development
 LABEL org.opencontainers.image.source="https://github.com/mia-cx/Caelestis" \
       org.opencontainers.image.revision=$CAELESTIS_BUILD_ID \
       cx.mia.caelestis.runtime="node" \
-      cx.mia.caelestis.runtime.version="24.22.3"
+      cx.mia.caelestis.runtime.version="24.24.0"
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 DATA_DIRECTORY=/data CAELESTIS_BUILD_ID=$CAELESTIS_BUILD_ID
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends --only-upgrade libpcre2-8-0 perl-base apt libapt-pkg6.0 \
-       libpam0g libpam-modules libpam-modules-bin libpam-runtime zlib1g libc6 libc-bin \
+       libpam0g libpam-modules libpam-modules-bin libpam-runtime login passwd zlib1g libc6 libc-bin \
        util-linux util-linux-extra bsdutils mount libblkid1 libmount1 libsmartcols1 libuuid1 \
     && rm -rf /var/lib/apt/lists/* /usr/local/lib/node_modules/npm /opt/yarn-* \
     && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/yarn /usr/local/bin/yarnpkg
