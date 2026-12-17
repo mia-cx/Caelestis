@@ -662,8 +662,7 @@
   }
   .switch-map {
     bottom: calc(var(--bar) + 12px);
-    /* Centre under the 64px mode tile, as on Wplace above Settings. */
-    left: 24px;
+    left: 12px;
   }
   .clean-toggle,
   .export {
@@ -724,10 +723,12 @@
     flex-direction: column;
     align-items: flex-end;
     gap: 4px;
-    max-width: calc(100vw - 24px - 64px - 12px);
+    /* Leave room for the Wplace button and the map mode tile. */
+    max-width: calc(100vw - 24px - 40px - 8px - 64px - 12px);
     font: var(--size-tiny) / 1.4 var(--font);
   }
   .corner :global(.legend) {
+    max-width: calc(100% - 24px);
     margin-bottom: 4px;
   }
   .credit {
