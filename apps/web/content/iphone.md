@@ -1,11 +1,20 @@
 ---
 title: Wplace templates on iPhone, iPad and Android
-description: On iPhone or iPad, the free Userscripts app lets you paint with Caelestis in Safari. On Android you can use Firefox. I'm working on a Safari extension too.
+description: On iPhone or iPad, install the Caelestis app from its public TestFlight beta, or paint with the userscript in the free Userscripts app. On Android you can use Firefox.
 ---
 
-If you just want one overlay on your phone, Wplace's own overlays work with nothing to install. To paint from Caelestis templates on iPhone or iPad today, get the free Userscripts app from the App Store and run the userscript in Safari. In Firefox for Android you can install the Caelestis add-on.
+If you just want one overlay on your phone, Wplace's own overlays work with nothing to install. To paint from Caelestis templates on iPhone or iPad, install the Caelestis app from its [public TestFlight beta](https://testflight.apple.com/join/7fCg824A). On iOS 17 or earlier, get the free Userscripts app from the App Store and run the userscript in Safari. In Firefox for Android you can install the Caelestis add-on.
 
-I'm working on a Safari extension for iPhone, iPad and Mac too.
+## iPhone, iPad and Mac: the Caelestis app in TestFlight
+
+The Caelestis app is the Safari extension, built from the same code as the Chrome and Firefox extensions. It's in a public beta on TestFlight and needs iOS 18 or macOS 13 or later.
+
+1. Get Apple's free **TestFlight** app from the App Store.
+2. Open the [Caelestis TestFlight link](https://testflight.apple.com/join/7fCg824A) and install Caelestis.
+3. Open the Caelestis app and follow its steps to turn Caelestis on in Safari.
+4. Open [Wplace](https://wplace.live) in Safari and tap the Caelestis moon beside the map controls.
+
+[Caelestis on iPhone and iPad](/docs/start-here/iphone-and-ipad/#set-up-the-testflight-app) shows every step, and the [install guide](/docs/start-here/install/#safari-on-mac) covers the Mac.
 
 ## iPhone and iPad: Caelestis in the Userscripts app
 
@@ -28,11 +37,7 @@ Userscripts checks for new versions of Caelestis, but installing the update is u
 
 Sources: [Userscripts in the App Store](https://apps.apple.com/app/userscripts/id1463298887) (free, iOS 15 or later). Checked on 6 December 2026.
 
-## A Safari extension for iPhone, iPad and Mac is in the works
-
-I'm building the Safari extension for iPhone, iPad and Mac from the same code as the Chrome and Firefox extensions. It'll need iOS 18 or macOS 13 or later, and it isn't in the App Store yet.
-
-You can use the userscript in the meantime. You get the same Caelestis panel either way, cause the userscript and the extension share one interface at each version.
+You get the same Caelestis panel either way, cause the userscript and the app share one interface at each version.
 
 ## Android: Caelestis in Firefox for Android
 

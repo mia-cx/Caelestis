@@ -17,7 +17,7 @@ Pick by the thing you want that Wplace's own overlays don't do:
 - **An alliance that paints together live.** Wplace already shares overlays through the alliance overlay library. With a Caelestis server your alliance also draws claims, sees each other's viewports and drafts live, and follows progress history and timelapses on a web dashboard, but someone in the alliance has to run that server.
 - **Fixing griefed art from a snapshot.** Mr. Wplace saves tile snapshots and shows a tile's old state on the map, plus paint refill notifications, bookmarks and text drawing.
 - **A way off Blue Marble.** Since 1 December 2026, Blue Marble's README says nobody maintains it. Caelestis imports Blue Marble exports straight to their saved positions, and Mr. Wplace imports Skirk Marble template JSON.
-- **iPhone and iPad.** Wplace's own overlays already work there. Caelestis runs through the Userscripts app (a Safari extension is in the works), and Mr. Wplace through the Orion browser.
+- **iPhone and iPad.** Wplace's own overlays already work there. Caelestis has a Safari app in public beta on TestFlight, or runs through the Userscripts app, and Mr. Wplace through the Orion browser.
 
 <figure class="flex flex-col gap-3">
 <img src="images/markers-zoomed-out.webp" alt="A large artwork on Wplace seen zoomed out. Crosshair markers on the sleeve show pixels still waiting for the selected colour, and each palette swatch shows how many pixels of that colour remain." width="1310" height="900" loading="lazy" class="panel">
@@ -40,14 +40,14 @@ Pick by the thing you want that Wplace's own overlays don't do:
 <ol start="1">
 <li id="note-1">As a userscript.</li>
 <li id="note-2">As a userscript; its README says some Firefox versions work and some don’t.</li>
-<li id="note-3">In the works; the userscript works today.</li>
+<li id="note-3">As an app in public beta on TestFlight, or as a userscript.</li>
 <li id="note-4">Wplace also has an Android app.</li>
 <li id="note-5">Blue Marble’s README says it works on mobile devices, without naming them.</li>
 <li id="note-6">Firefox for Android.</li>
 <li id="note-7">Edge Canary or Firefox Nightly.</li>
 <li id="note-8">Firefox, or Edge Canary by extension ID.</li>
 <li id="note-9">Template Manager’s README claims mobile support, without naming devices.</li>
-<li id="note-10">Through the Userscripts app.</li>
+<li id="note-10">As an app in public beta on TestFlight, or through the Userscripts app.</li>
 <li id="note-11">Through the Orion browser.</li>
 </ol>
 
@@ -139,7 +139,7 @@ Checked on 6 December 2026: [GitHub README](https://github.com/SwingTheVine/Wpla
 
 ## Caelestis
 
-The extension and userscript I make. You build templates in the template studio (crop, scale, levels and curves, and several dithering algorithms against the Wplace palette), keep any number of them in folders, and it reads your Wplace personal and alliance templates into the same library. A Safari extension for Mac, iPhone and iPad is in the works.
+The extension and userscript I make. You build templates in the template studio (crop, scale, levels and curves, and several dithering algorithms against the Wplace palette), keep any number of them in folders, and it reads your Wplace personal and alliance templates into the same library. The Safari app for Mac, iPhone and iPad is in a [public beta on TestFlight](https://testflight.apple.com/join/7fCg824A).
 
 Drawback: alliance sharing needs a Caelestis server, so someone in your alliance has to run it with Docker or on Cloudflare.
 

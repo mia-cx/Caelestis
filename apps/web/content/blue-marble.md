@@ -46,7 +46,7 @@ Your Blue Marble colour filter choices, which templates were enabled, and its se
 | Task | Blue Marble | Caelestis |
 | --- | --- | --- |
 | Install | Userscript, in Tampermonkey | Chrome, Firefox, or userscript |
-| iPhone and iPad | :yes: Its README lists Safari | :yes: Userscript, in the Userscripts app |
+| iPhone and iPad | :yes: Its README lists Safari | :yes: App in TestFlight beta, or userscript in the Userscripts app |
 | Place a template | Type tile and pixel coordinates | Drag it on the map, or type X and Y |
 | Wplace colours | Convert the image first, elsewhere | The template studio converts it |
 | One colour at a time | :yes: Colour filter | :yes: Colour toggles per template |

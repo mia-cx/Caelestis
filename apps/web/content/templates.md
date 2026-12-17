@@ -68,4 +68,4 @@ If you wanna give it a try, grab Caelestis from your browser's store:
 - [Chrome Web Store](https://chromewebstore.google.com/detail/caelestis/jmbohgmekgjlfdkoffmlmmcmbibhcdfb)
 - [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/caelestis/)
 
-For other browsers, the [install guide](/docs/start-here/install/) covers the userscript, and [iPhone and iPad](/docs/start-here/iphone-and-ipad/) works through Safari's Userscripts app (a Safari extension is in the works).
+For other browsers, the [install guide](/docs/start-here/install/) covers the userscript, and [iPhone and iPad](/docs/start-here/iphone-and-ipad/) covers the Caelestis app in TestFlight and Safari's Userscripts app.
