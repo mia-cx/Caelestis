@@ -1,5 +1,16 @@
 # @caelestis/backend
 
+## 2.2.0
+
+### Minor Changes
+
+- 65acffe: The Helm chart runs SQLite and filesystem storage on a persistent volume again, beside PostgreSQL and S3.
+
+### Patch Changes
+
+- 0fc53f5: The Node container images run Node 24.24.0 with patched `login` and `passwd`, which fixes five high-severity vulnerabilities.
+- 6ac30c5: Folder progress graphs keep loading when the database is busy, and reading imported history no longer overloads it.
+
 ## 2.1.0
 
 ### Minor Changes

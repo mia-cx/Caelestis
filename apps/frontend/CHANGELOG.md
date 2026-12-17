@@ -1,5 +1,11 @@
 # @caelestis/frontend
 
+## 1.3.2
+
+### Patch Changes
+
+- 0fc53f5: The Node container images run Node 24.24.0 with patched `login` and `passwd`, which fixes five high-severity vulnerabilities.
+
 ## 1.3.1
 
 ### Patch Changes
