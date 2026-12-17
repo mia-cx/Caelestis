@@ -4,6 +4,7 @@
     chargesToWait,
     DROPLETS_PER_LEVEL,
     DROPLETS_PER_PIXEL,
+    FLAG_BATCH,
     FLAG_RECOVERY,
     levelAt,
     MOST_PIXELS_PAINTED,
@@ -153,7 +154,11 @@
       <span class="flex flex-wrap justify-between gap-x-4">
         How often they paint
         <span class="text-muted">
-          {pace === FULL_PACE ? 'Every charge, as soon as it’s back' : `${pace}% of their charges`}
+          {pace !== FULL_PACE
+            ? `${pace}% of their charges`
+            : flags
+              ? `Every charge, ${FLAG_BATCH} at a time`
+              : 'Every charge, as soon as it’s back'}
         </span>
       </span>
       <input
@@ -172,7 +177,8 @@
       <span class="flex flex-col gap-1">
         Everyone owns the flags for the template’s regions
         <span class="text-muted">
-          A flag gives back {FLAG_RECOVERY * 100}% of the charges you spend in its region.
+          A flag gives back {FLAG_RECOVERY * 100}% of the charges you spend at once in its region,
+          rounded down, so painters paint {FLAG_BATCH} at a time.
         </span>
       </span>
     </label>
