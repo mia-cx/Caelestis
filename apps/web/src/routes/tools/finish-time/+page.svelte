@@ -48,8 +48,13 @@
 
   const team = $derived(Math.max(0, Math.floor(painters ?? 0)))
   const left = $derived(Math.min(MAP_PIXELS, Math.max(0, Math.round(pixels ?? 0))))
-  /** Nobody paints more than a century's pixels, so a bigger template takes more painters. */
-  const fewestPainters = $derived(Math.ceil(left / MOST_PIXELS_PAINTED))
+  /**
+   * Nobody paints more than a century's pixels, so a bigger template takes more painters. A count
+   * past the map is a typo, not a template, so it asks for none.
+   */
+  const fewestPainters = $derived(
+    (pixels ?? 0) > MAP_PIXELS ? 0 : Math.ceil(left / MOST_PIXELS_PAINTED),
+  )
   /** The limit a field breaks, shown in place of the estimate. */
   const limit = $derived(
     (pixels ?? 0) > MAP_PIXELS
