@@ -1,6 +1,8 @@
 <!--
   The timelapse for an iframe on another site: one view looping one span of time
   (src/lib/embed.ts), with a slim strip beneath it to play, pause, scrub and switch theme.
+  The street map shows unless the link turns it off (`street=false`). Snapshots from the older
+  history are credited for the whole loop when its span reaches into them.
   The view is fixed: the player draws behind an inert wrapper, so no pointer, touch, wheel or
   key reaches it, and a gesture over the map scrolls the host page instead. It plays while
   at least a quarter of it is on screen, unless the viewer paused it or asks for less motion.
@@ -12,7 +14,7 @@
   import { embedSpan } from '../../lib/embed.ts'
   import { loopSpeed, parsePermalink } from '../../lib/permalink.ts'
   import { loadPlayer, type Player, startError, type View } from '../../lib/player.ts'
-  import { showsHistory, sources, warmUp } from '../../lib/startup.ts'
+  import { HISTORY_CREDIT, showsHistory, sources, warmUp } from '../../lib/startup.ts'
   import { storedStyle, storedTheme, storeTheme, type Theme } from '../../lib/theme.ts'
   import Throbber from '../../lib/Throbber.svelte'
   import '../../lib/tokens.css'
@@ -39,6 +41,8 @@
   const pixel = storedStyle() === 'pixel'
   /** Whether the player shows the embedded place and span yet. */
   let ready = $state(false)
+  /** Whether the loop plays the older history, credited throughout. */
+  let archives = $state(false)
   /** Whether to play when on screen: until the viewer pauses, unless they ask for less motion. */
   let resume = !still()
   let onScreen = false
@@ -62,10 +66,10 @@
     // A span reaching back before the archive began plays the older history too.
     const { place } = link
     const span = embedSpan(link)
-    const archives = showsHistory(span?.start, warm.start)
+    archives = showsHistory(span?.start, warm.start)
     loaded.setTheme(theme, 0)
     loaded.setBar(false)
-    basemap = createBasemap({ theme, greyscale: false })
+    if (link.street !== false) basemap = createBasemap({ theme, greyscale: false })
     if (place) loaded.flyTo(place.lat, place.lng, place.zoom, false)
     // Without a span or a moment, the last day published, its pace set once the player knows it.
     loaded.loopSpan(span?.start, span?.end)
@@ -176,22 +180,14 @@
 
 {#if view && span && ready}
   <div class="loading"><Throbber active={view.loading} label="Loading the map" chip /></div>
-  <div class="corner">
-    {#if view.credit}
-      <p class="credit" title={view.credit.note}>
-        Snapshots from <a href={view.credit.url} target="_blank" rel="noreferrer">{view.credit.name}</a>
-        by <a href={view.credit.maintainerUrl} target="_blank" rel="noreferrer">{view.credit.maintainer}</a>
-      </p>
-    {/if}
-    {#if basemap}
-      <p class="credit">
-        {#each BASEMAP_CREDIT as credit, i (credit.url)}
-          {#if i > 0}{' '}{/if}<a href={credit.url} target="_blank" rel="noreferrer">{credit.name}</a>
-        {/each}
-      </p>
-    {/if}
-  </div>
-  <div class="strip">
+  {#if basemap}
+    <p class="credit corner">
+      {#each BASEMAP_CREDIT as credit, i (credit.url)}
+        {#if i > 0}{' '}{/if}<a href={credit.url} target="_blank" rel="noreferrer">{credit.name}</a>
+      {/each}
+    </p>
+  {/if}
+  <div class="strip" class:historic={archives}>
     <button class="play caelestis-bevel" aria-label={view.playing ? 'Pause' : 'Play'} title={`${view.playing ? 'Pause' : 'Play'} (Space)`} onclick={toggle}>
       <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
         {#if view.playing}
@@ -215,6 +211,12 @@
       oninput={(event) => player?.seek(Number(event.currentTarget.value))}
     />
     <span class="time">{timeText(view.t, narrow)}</span>
+    {#if archives}
+      <p class="credit history">
+        <a href={HISTORY_CREDIT.url} target="_blank" rel="noreferrer">{HISTORY_CREDIT.name}</a>
+        by <a href={HISTORY_CREDIT.maintainerUrl} target="_blank" rel="noreferrer">{HISTORY_CREDIT.maintainer}</a>
+      </p>
+    {/if}
     <button class="theme caelestis-bevel" aria-label="Dark theme" aria-pressed={theme === 'night'} title="Dark theme" onclick={flipTheme}>
       <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
         {#if theme === 'night'}
@@ -282,20 +284,17 @@
     position: fixed;
     right: 8px;
     bottom: calc(var(--strip) + 8px);
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 4px;
+    box-sizing: border-box;
     max-width: calc(100vw - 16px);
-    font: var(--size-tiny) / 1.4 var(--font);
-  }
-  .credit {
-    margin: 0;
     padding: 2px 6px;
     border-radius: min(4px, var(--radius));
     background: var(--surface-glass);
-    color: var(--muted);
     text-align: right;
+  }
+  .credit {
+    margin: 0;
+    color: var(--muted);
+    font: var(--size-tiny) / 1.2 var(--font);
   }
   .credit a {
     color: inherit;
@@ -315,6 +314,40 @@
     padding: 0 6px;
     border-top: 1px solid var(--border);
     background: var(--surface);
+  }
+  /* The caption fits under the scrubber and time within the same 44px strip.
+     The map keeps its full height, including in an iframe sized by oEmbed. */
+  .strip.historic {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-rows: 1fr auto;
+    row-gap: 0;
+  }
+  .historic button {
+    grid-row: 1 / -1;
+  }
+  .historic .theme {
+    grid-column: 4;
+  }
+  .historic input {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+  }
+  .history {
+    grid-area: 2 / 2 / 3 / 4;
+    text-align: center;
+    line-height: 1;
+    padding-bottom: 3px;
+  }
+  @media (max-width: 280px) {
+    .strip.historic {
+      column-gap: 4px;
+      padding: 0 4px;
+    }
+    .history {
+      padding-bottom: 1px;
+    }
   }
   /* Pixel edges the strip in ink, draws its buttons as Wplace's (caelestis-bevel), Play the
      blue one, and the scrubber as Wplace's slider (caelestis-slider). */

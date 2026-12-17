@@ -1,10 +1,9 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte'
   import {
-    BASEMAP_CREDIT_TEXT,
-    creditImage,
     type Look,
     MAX_STREET_MAP,
+    planCredit,
     renderStreetMap,
   } from './basemap.ts'
   import {
@@ -21,21 +20,20 @@
     toUtcInput,
   } from './export.ts'
   import { dayBefore, EMBED_MAP, embedCode } from './embed.ts'
-  import { placeQuery } from './geo.ts'
-  import { displayedSecond, formatSpan, formatTime, loopSpeed, type Span } from './permalink.ts'
+  import { displayedSecond, formatMoment, formatSpan, loopSpeed, type Span } from './permalink.ts'
   import { CARD_SIZE, warmPreview } from './preview.ts'
-  import type { Credit, Player, View } from './player.ts'
+  import type { Player, View } from './player.ts'
   import Segments from './Segments.svelte'
   import Switch from './Switch.svelte'
 
   type Props = {
     player: Player
     view: View
-    /** The street map under an export is drawn in this look's style. */
+    /** The street map under an export is drawn in this look's style; none where the street
+     * map can't be drawn. */
     look: Look | undefined
-    /** The archive someone else collected, and the span of the timeline it plays, while it's
-     * shown: an export of any moment in that span credits it. */
-    archived: { span: [number, number]; credit: Credit } | undefined
+    /** Whether the player shows the street map, where shares and downloads start. */
+    street: boolean
     /** The selection, in canvas pixels, and where it lies on screen. */
     rect: Rect
     anchor: { left: number; top: number; width: number; height: number }
@@ -43,7 +41,7 @@
     onClose: () => void
   }
 
-  let { player, view, look, archived, rect, anchor, size, onClose }: Props = $props()
+  let { player, view, look, street, rect, anchor, size, onClose }: Props = $props()
 
   /** Share copies a link or an iframe of the selection; Download exports it as a file. */
   type Mode = 'share' | 'download'
@@ -107,7 +105,8 @@
   let level = $state(shownLevel(shown.zoom, devicePixelRatio))
   let scale = $state(1)
   let timestamp = $state(false)
-  let streetMap = $state(false)
+  /** Shares and downloads both take it; a download draws it only where it can. */
+  let streetMap = $state(untrack(() => street))
   let progress = $state<{ frame: number; of: number }>()
   let error = $state<string>()
   let cancelling = false
@@ -119,13 +118,6 @@
       ? { at }
       : { from, to, fps, timing: timing === 'seconds' ? { seconds } : { speed } },
   )
-  /** The archive this export shows moments of, to credit. */
-  const archive = $derived.by(() => {
-    if (!archived) return undefined
-    const [first, last] = 'at' in time ? [time.at, time.at] : [Math.min(time.from, time.to), Math.max(time.from, time.to)]
-    const [from, to] = archived.span
-    return first < to && last >= from ? archived.credit : undefined
-  })
   const base = $derived<ExportSettings>({ area: rect, format, level: 0, scale: 1, time, timestamp })
   // What's offered depends on the choices before it: the levels on the area and format, the
   // upscales on the level. A choice no longer offered falls back to the nearest that is.
@@ -139,7 +131,8 @@
   const settings = $derived<ExportSettings>({ ...base, level: chosenLevel, scale: chosenScale })
   const plan = $derived(player.exportPlan(settings))
   const sampleSize = $derived(offered.levels.find((l) => l.level === chosenLevel) ?? offered.levels[0])
-  const streetMapFits = $derived(Math.max(sampleSize.width, sampleSize.height) <= MAX_STREET_MAP)
+  const tooLarge = $derived(Math.max(sampleSize.width, sampleSize.height) > MAX_STREET_MAP)
+  const drawCredit = $derived(look && !tooLarge ? planCredit(plan.width, plan.height) : undefined)
   const formatName = $derived(FORMATS[kind].find((f) => f.value === format)?.name ?? '')
 
   const placement = $derived.by(() => {
@@ -178,11 +171,11 @@
   /** The link to the selection: its span, or the image's moment. */
   const linkQuery = $derived.by(() => {
     const place = framingRect(rect, CARD_SIZE)
-    return span ? formatSpan(place, span) : `${placeQuery(place)}&t=${formatTime('at' in time ? time.at : time.from)}`
+    return span ? formatSpan(place, span, streetMap) : formatMoment(place, 'at' in time ? time.at : time.from, streetMap)
   })
   /** The embed of the selection: its span, or the day up to the image's moment. */
   const embedQuery = $derived(
-    formatSpan(framingRect(rect, EMBED_MAP), span ?? dayBefore('at' in time ? time.at : time.from)),
+    formatSpan(framingRect(rect, EMBED_MAP), span ?? dayBefore('at' in time ? time.at : time.from), streetMap),
   )
   let copied = $state<'link' | 'iframe'>()
   let copiedTimer: ReturnType<typeof setTimeout> | undefined
@@ -208,12 +201,9 @@
     cancelling = false
     progress = { frame: 0, of: plan.frames }
     try {
-      const credits = [
-        ...(archive ? [`Snapshots: ${archive.name} by ${archive.maintainer}`] : []),
-        ...(streetMap ? [BASEMAP_CREDIT_TEXT] : []),
-      ]
-      const credit = credits.length ? creditImage(credits, plan.width) : undefined
-      const basemap = streetMap && look ? await renderStreetMap(plan.samples, chosenLevel, look) : undefined
+      // Only the street map's credit goes into the file, and only with the map.
+      const credit = streetMap ? drawCredit?.() : undefined
+      const basemap = credit && look ? await renderStreetMap(plan.samples, chosenLevel, look) : undefined
       const file = await player.exportArea(settings, basemap, credit?.rgba, credit?.width ?? 0, (frame, of) => {
         progress = { frame, of }
       })
@@ -350,6 +340,46 @@
     {/if}
   </fieldset>
 
+  {#if mode === 'download'}
+    <fieldset class="group settings" disabled={!!progress}>
+      <label for="export-level">Resolution</label>
+      <select id="export-level" class="caelestis-field" value={chosenLevel} onchange={(event) => (level = Number(event.currentTarget.value))}>
+        {#each offered.levels as option (option.level)}
+          <option value={option.level}>1:{2 ** option.level} · {number(option.width)} × {number(option.height)}</option>
+        {/each}
+      </select>
+      <label for="export-scale">Scale</label>
+      <select id="export-scale" class="caelestis-field" value={chosenScale} onchange={(event) => (scale = Number(event.currentTarget.value))}>
+        {#each atLevel.scales as option (option)}<option value={option}>{option}×</option>{/each}
+      </select>
+    </fieldset>
+  {/if}
+
+  <fieldset class="group" disabled={!!progress}>
+    {#if mode === 'download'}
+      <label class="switch">
+        <span>Timestamp</span>
+        <Switch bind:checked={timestamp} />
+      </label>
+    {/if}
+    <!-- A link or iframe shows the street map wherever it opens; a download draws it only
+         where this browser can. -->
+    {#if mode === 'share' || look}
+      {@const fits = mode === 'share' || !!drawCredit}
+      <label
+        class="switch"
+        title={fits ? undefined : tooLarge ? 'Too large to draw the street map under' : 'Too small to fit the street map credit'}
+      >
+        <span>Street map</span>
+        <Switch
+          checked={fits && streetMap}
+          disabled={!fits}
+          onchange={(event) => (streetMap = event.currentTarget.checked)}
+        />
+      </label>
+    {/if}
+  </fieldset>
+
   {#if mode === 'share'}
     <footer class="group">
       {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -363,32 +393,6 @@
       </div>
     </footer>
   {:else}
-    <fieldset class="group settings" disabled={!!progress}>
-      <label for="export-level">Resolution</label>
-      <select id="export-level" class="caelestis-field" value={chosenLevel} onchange={(event) => (level = Number(event.currentTarget.value))}>
-        {#each offered.levels as option (option.level)}
-          <option value={option.level}>1:{2 ** option.level} · {number(option.width)} × {number(option.height)}</option>
-        {/each}
-      </select>
-      <label for="export-scale">Scale</label>
-      <select id="export-scale" class="caelestis-field" value={chosenScale} onchange={(event) => (scale = Number(event.currentTarget.value))}>
-        {#each atLevel.scales as option (option)}<option value={option}>{option}×</option>{/each}
-      </select>
-    </fieldset>
-
-    <fieldset class="group" disabled={!!progress}>
-      <label class="switch">
-        <span>Timestamp</span>
-        <Switch bind:checked={timestamp} />
-      </label>
-      {#if look}
-        <label class="switch" title={streetMapFits ? undefined : 'Too large to draw the street map under'}>
-          <span>Street map</span>
-          <Switch bind:checked={streetMap} disabled={!streetMapFits} />
-        </label>
-      {/if}
-    </fieldset>
-
     <footer class="group">
       {#if progress}
         <progress value={progress.frame} max={progress.of}></progress>

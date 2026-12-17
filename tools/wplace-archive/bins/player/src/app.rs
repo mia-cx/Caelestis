@@ -444,10 +444,6 @@ impl PlayerApp {
         }
         let t = playback.t as u64;
         let (now, credit) = (chain::playing(&chain, t), chain::credit(&chain, t).cloned());
-        let archived = chain
-            .iter()
-            .position(|manifest| manifest.source.is_some())
-            .map(|i| chain::span(&chain, i).map(|ms| ms as f64));
         let shown = chain::shown(&chain, playback.t);
         if let Some((flight, began)) = &self.flight {
             *camera = flight.at(now_s - began).clamped(size);
@@ -550,7 +546,6 @@ impl PlayerApp {
             layers: self.layers,
             legend: self.legend,
             credit,
-            archived,
         });
 
         // Every timelapse's decoders share one budget; what this frame drew stays.

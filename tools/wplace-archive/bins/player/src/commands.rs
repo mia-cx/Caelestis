@@ -83,9 +83,6 @@ pub struct View {
     pub legend: Option<Legend>,
     /// The archive on screen, while it is someone else's, to credit.
     pub credit: Option<Provenance>,
-    /// The span of the timeline played from someone else's archive, Unix milliseconds, while
-    /// one is chained: what an export of any moment in it must credit.
-    pub archived: Option<[f64; 2]>,
 }
 
 /// Shows the page's map under the timelapse at a [`Placement`], or hides it for `None`; it

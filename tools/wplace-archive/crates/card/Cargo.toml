@@ -15,6 +15,9 @@ anyhow.workspace = true
 image-webp = "0.2.5"
 serde.workspace = true
 serde_json = "1"
+# The street map: vector tiles rasterized, and the credit set in FalseType. No PNG support.
+tiny-skia = { version = "0.11.4", default-features = false, features = ["std", "simd"] }
+ttf-parser = { version = "0.25.1", default-features = false, features = ["std"] }
 wpa-codec = { path = "../codec" }
 wpa-pyramid = { path = "../pyramid" }
 wpa-view = { path = "../view" }

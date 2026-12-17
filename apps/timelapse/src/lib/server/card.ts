@@ -3,13 +3,14 @@
  * built to `card/card.wasm` by `pnpm card`. Each card gets a fresh instance, so a failed one
  * leaves nothing behind and memory goes back after every card.
  *
- * An isolate draws one card at a time: a country-scale card peaks near 90 MB of wasm memory,
- * and every request an isolate serves shares its 128 MB.
+ * An isolate draws one card at a time. A busy replay can use over 100 MiB of wasm memory,
+ * and every request an isolate serves shares its 128 MiB.
  */
 
 import { delay, packRange, type Timelapse } from './archive.ts'
 import wasm from './card/card.wasm'
 import type { CardView } from './preview.ts'
+import { drawStreet } from './street.ts'
 
 /** wpa-card's exports (its `wasm` module). */
 type Exports = {
@@ -41,7 +42,9 @@ type Exports = {
     data: number,
     length: number,
   ): number
-  card_render(card: number): number
+  card_map(card: number): void
+  card_tile(card: number, data: number, length: number, x: number, y: number, side: number): number
+  card_render(card: number, street: boolean): number
 }
 
 const OK = 0
@@ -74,18 +77,12 @@ export async function oneAtATime<T>(job: () => Promise<T>): Promise<T> {
 }
 
 /** `view`'s card, as a WebP file, from `chain`: the live archive, after its older history when
- * the view needs it. */
-export function renderCard(
-  chain: [Timelapse] | [Timelapse, Timelapse],
-  view: CardView,
-): Promise<Uint8Array<ArrayBuffer>> {
+ * the view needs it. A temporary map outage gets an uncached artwork-only response. */
+export function renderCard(chain: [Timelapse] | [Timelapse, Timelapse], view: CardView) {
   return oneAtATime(() => draw(chain, view))
 }
 
-async function draw(
-  chain: [Timelapse] | [Timelapse, Timelapse],
-  view: CardView,
-): Promise<Uint8Array<ArrayBuffer>> {
+async function draw(chain: [Timelapse] | [Timelapse, Timelapse], view: CardView) {
   const failed = new AbortController()
   const signal = AbortSignal.any([failed.signal, AbortSignal.timeout(FETCH_TIMEOUT_MS)])
   const card = new WebAssembly.Instance(wasm, {}).exports as unknown as Exports
@@ -126,33 +123,58 @@ async function draw(
     ),
   )
   if (handle === 0) throw failure()
-  for (;;) {
-    if (withInputs([], () => card.card_wants(handle)) !== OK) throw failure()
-    // Each wanted range as its timelapse's place in the chain, pack, offset and length.
-    const numbers = new Float64Array(output().slice().buffer)
-    if (numbers.length === 0) break
-    const ranges = []
-    for (let i = 0; i < numbers.length; i += 4) ranges.push(numbers.slice(i, i + 4))
-    // Let each response go as soon as wasm has its bytes. A full HD view can
-    // otherwise keep tens of megabytes of duplicate segment data until rendering.
-    // Cancel siblings on the first failure and drain them before releasing the
-    // drawing slot. A response already in flight must never feed a failed card.
-    await Promise.allSettled(
-      ranges.map(async ([source, pack, offset, length]) => {
-        try {
-          const bytes = await packRange(chain[source].base, pack, offset, length, signal)
-          if (signal.aborted) return
-          const fed = withInputs([bytes], (data, length) =>
-            card.card_feed(handle, source, pack, offset, data, length),
-          )
-          if (fed !== OK) throw failure()
-        } catch (error) {
-          failed.abort(error)
-        }
-      }),
-    )
-    signal.throwIfAborted()
+  // Use the renderer's actual viewport, including its pole and zoom clamps. Fetch the
+  // map alongside the archive, and draw it once for the entire replay.
+  async function map() {
+    if (view.street === false) return false
+    card.card_map(handle)
+    const [left, top, world] = new Float64Array(output().slice().buffer)
+    await drawStreet(left, top, world, signal, (bytes, x, y, side) => {
+      const fed = withInputs([bytes], (data, length) =>
+        card.card_tile(handle, data, length, x, y, side),
+      )
+      if (fed !== OK) throw failure()
+    })
+    return true
   }
-  if (withInputs([], () => card.card_render(handle)) !== OK) throw failure()
-  return output().slice()
+  const mapped = map().catch((error) => {
+    if (!signal.aborted) console.error('Street map unavailable for preview', error)
+    return false
+  })
+  try {
+    for (;;) {
+      if (withInputs([], () => card.card_wants(handle)) !== OK) throw failure()
+      // Each wanted range as its timelapse's place in the chain, pack, offset and length.
+      const numbers = new Float64Array(output().slice().buffer)
+      if (numbers.length === 0) break
+      const ranges = []
+      for (let i = 0; i < numbers.length; i += 4) ranges.push(numbers.slice(i, i + 4))
+      // Let each response go as soon as wasm has its bytes. A full HD view can
+      // otherwise keep tens of megabytes of duplicate segment data until rendering.
+      // Cancel siblings on the first failure and drain them before releasing the
+      // drawing slot. A response already in flight must never feed a failed card.
+      await Promise.allSettled(
+        ranges.map(async ([source, pack, offset, length]) => {
+          try {
+            const bytes = await packRange(chain[source].base, pack, offset, length, signal)
+            if (signal.aborted) return
+            const fed = withInputs([bytes], (data, length) =>
+              card.card_feed(handle, source, pack, offset, data, length),
+            )
+            if (fed !== OK) throw failure()
+          } catch (error) {
+            failed.abort(error)
+          }
+        }),
+      )
+      signal.throwIfAborted()
+    }
+  } catch (error) {
+    failed.abort(error)
+    await mapped
+    throw error
+  }
+  const street = await mapped
+  if (withInputs([], () => card.card_render(handle, street)) !== OK) throw failure()
+  return { image: output().slice(), cacheable: street || view.street === false }
 }

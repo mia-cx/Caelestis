@@ -1,6 +1,6 @@
 /**
  * Embeds: the timelapse looping a span of time at one view, in an iframe on another site, as
- * in `/embed?lat=48.8566&lng=2.3522&zoom=13&t=2026-12-10T12:00Z&span=24h`. It takes the app's
+ * in `/embed?lat=48.8566&lng=2.3522&zoom=13&t=2026-12-10T12:00Z&end=2026-12-11T12:00Z`. It takes the app's
  * links (`permalink.ts`): a span, or the day up to a lone moment, or without either the last
  * day published.
  */
@@ -90,7 +90,7 @@ export function oembed(request: URL) {
 }
 
 /** The embed's query for `link`, its zoom moved by `zoomBy`: an embed's own, or an app link's
- * view and span, or the day up to its moment. */
+ * view, span and street map choice, or the day up to its moment. */
 function embedQuery(link: URL, zoomBy: number): string {
   const parsed = parsePermalink(link.searchParams)
   const { place } = parsed
@@ -101,12 +101,12 @@ function embedQuery(link: URL, zoomBy: number): string {
     return query.toString()
   }
   const played = embedSpan(parsed)
-  if (played) return formatSpan(fitted, played)
-  // The last day published, at the link's pace if it names one.
+  if (played) return formatSpan(fitted, played, parsed.street !== false)
+  // The last day published, at the link's pace and with its street map choice if it names them.
   const query = new URLSearchParams(fitted ? placeQuery(fitted) : '')
-  for (const pace of ['speed', 'duration']) {
-    const value = link.searchParams.get(pace)
-    if (value !== null) query.set(pace, value)
+  for (const key of ['speed', 'duration', 'street']) {
+    const value = link.searchParams.get(key)
+    if (value !== null) query.set(key, value)
   }
   return query.toString()
 }

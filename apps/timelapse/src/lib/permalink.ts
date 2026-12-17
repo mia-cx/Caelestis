@@ -6,6 +6,7 @@
  * - `t` names the moment shown, to the second; without it a link opens at the newest moment
  *   published.
  * - `speed` appears only when playback runs at another speed than the default.
+ * - `street=false` hides the street map. It is on by default.
  *
  * A link may name a span of time to play, as embeds, exports' links and link previews do: `t`
  * starts it, and either `end` (a time, as `t`) or `span` (a length added to `t`, such as
@@ -13,7 +14,7 @@
  * link with only `t` names a moment. Its pace is `speed` or `duration`, how long the span
  * plays (`15s`); with neither it plays at `SPAN_SPEED`, or faster to fit in `MAX_SPAN_PLAY`.
  *
- * Playing, the layers and any selection stay out: a link always opens paused.
+ * Playback state, other layers and any selection stay out. A link always opens paused.
  */
 
 import { type Place, placeQuery } from './geo.ts'
@@ -40,8 +41,8 @@ const MINUTE_MS = 60_000
 const SECOND_MS = 1_000
 /** The furthest a date reaches from 1970 either way, in milliseconds. */
 const LATEST = 8.64e15
-/** `2026-12-10T14:30Z`, optionally with seconds. */
-const TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?Z$/
+/** `2026-12-10T14:30Z`, optionally with seconds and milliseconds. */
+const TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{3}))?)?Z$/
 
 /** A stretch of time to play: Unix milliseconds, and archive milliseconds per second of
  * viewing. */
@@ -50,6 +51,8 @@ export type Span = { start: number; end: number; speed: number }
 /** What a link asks for; what it leaves out stays as the player opens. */
 export type Permalink = {
   place?: Place
+  /** Show the street map unless explicitly disabled. */
+  street?: boolean
   /** Unix milliseconds. */
   t?: number
   /** Archive milliseconds per second of viewing. */
@@ -71,6 +74,8 @@ export type Shown = Place & {
 /** The link in a URL's query, ignoring anything it can't read. */
 export function parsePermalink(query: URLSearchParams): Permalink {
   const link: Permalink = {}
+  const street = query.get('street')
+  if (street === 'true' || street === 'false') link.street = street === 'true'
   const number = (key: string) => {
     const text = query.get(key)
     const value = text === null || text.trim() === '' ? Number.NaN : Number(text)
@@ -111,10 +116,10 @@ export function loopSpeed(length: number, duration?: number): number {
 export function parseTime(text: string | null): number | undefined {
   const time = TIME.exec(text ?? '')
   if (!time) return undefined
-  const [year, month, day, hour, minute, second] = time.slice(1).map((v) => Number(v ?? 0))
-  const t = Date.UTC(year, month - 1, day, hour, minute, second)
+  const [year, month, day, hour, minute, second, ms] = time.slice(1).map((v) => Number(v ?? 0))
+  const t = Date.UTC(year, month - 1, day, hour, minute, second, ms)
   // Date.UTC rolls over out-of-range fields (February 31st); a real moment reads back.
-  return new Date(t).getUTCDate() === day && hour < 24 && minute < 60 ? t : undefined
+  return new Date(t).getUTCDate() === day && hour < 24 && minute < 60 && second < 60 ? t : undefined
 }
 
 /** `t` (Unix milliseconds) if a date can hold it, as a span's derived end may not. */
@@ -127,11 +132,11 @@ export function displayedSecond(t: number): number {
   return Math.floor(t / SECOND_MS) * SECOND_MS
 }
 
-/** The UTC second shown at `t`, omitting zero seconds for whole minutes. */
+/** Keep exact replay endpoints, including a legacy span ending between seconds. */
 export function formatTime(t: number): string {
-  const second = displayedSecond(t)
-  const iso = new Date(second).toISOString()
-  return `${second % MINUTE_MS ? iso.slice(0, 19) : iso.slice(0, 16)}Z`
+  const iso = new Date(t).toISOString()
+  if (t % SECOND_MS) return iso
+  return `${t % MINUTE_MS ? iso.slice(0, 19) : iso.slice(0, 16)}Z`
 }
 
 /** The length `text` names as a number and a unit (`90m`, `1.5h`), in milliseconds. */
@@ -142,26 +147,37 @@ function parseLength(text: string | null): number | undefined {
 }
 
 /** The query (without `?`) linking to what `shown` shows. */
-export function formatPermalink(shown: Shown): string {
-  const parts = [placeQuery(shown)]
-  if (shown.t < shown.newest) parts.push(`t=${formatTime(shown.t)}`)
-  if (shown.speed !== DEFAULT_SPEED) parts.push(`speed=${speedName(shown.speed)}`)
+export function formatPermalink(shown: Shown, street = true): string {
+  const t = shown.t < shown.newest ? displayedSecond(shown.t) : undefined
+  return formatMoment(shown, t, street, shown.speed)
+}
+
+/** A moment at a place, or the latest view when no time is given. */
+export function formatMoment(
+  place: Place | undefined,
+  t?: number,
+  street = true,
+  speed = DEFAULT_SPEED,
+): string {
+  const parts = place ? [placeQuery(place)] : []
+  if (t !== undefined) parts.push(`t=${formatTime(t)}`)
+  if (speed !== DEFAULT_SPEED) parts.push(`speed=${speedName(speed)}`)
+  if (!street) parts.push('street=false')
   return parts.join('&')
 }
 
-/** The query (without `?`) linking to `place`, if any, playing `span`, in its shortest form:
- * `t` and `span`, its ends to the second (a whole minute written as one, so rounding never
- * moves either end); and the pace only when it isn't the default, as whichever of `speed`
- * and `duration` names it exactly in fewer characters. */
-export function formatSpan(place: Place | undefined, { start, end, speed }: Span): string {
+/** Write both UTC endpoints so readers can check the dates at a glance. Include a
+ * non-default pace as whichever of `speed` and `duration` names it exactly in fewer characters. */
+export function formatSpan(
+  place: Place | undefined,
+  { start, end, speed }: Span,
+  street = true,
+): string {
   const length = end - start
-  // A fractional span in an incoming URL can end between seconds. Keep its nearest endpoint.
-  const until = Math.round(end / SECOND_MS) * SECOND_MS
-  const named = exactName(until - displayedSecond(start))
   const parts = [
     ...(place ? [placeQuery(place)] : []),
     `t=${formatTime(start)}`,
-    named ? `span=${named}` : `end=${formatTime(until)}`,
+    `end=${formatTime(end)}`,
   ]
   if (!near(speed, loopSpeed(length))) {
     const paces = Object.entries({ speed, duration: (length / speed) * 1000 }).flatMap(
@@ -173,6 +189,7 @@ export function formatSpan(place: Place | undefined, { start, end, speed }: Span
     const [shortest = `speed=${speedName(speed)}`] = paces.sort((a, b) => a.length - b.length)
     parts.push(shortest)
   }
+  if (!street) parts.push('street=false')
   return parts.join('&')
 }
 

@@ -42,21 +42,26 @@ export const GET: RequestHandler = async ({ url }) => {
     }
     const chain: [Timelapse] | [Timelapse, Timelapse] =
       earliest(view) < live.start ? [await timelapse(HISTORY), live] : [live]
-    const card = (image: Uint8Array<ArrayBuffer>) =>
-      new Response(image, { headers: { 'content-type': 'image/webp', 'cache-control': FOREVER } })
-    const drawn = renderCard(chain, view)
+    const drawn = renderCard(chain, view).then(({ image, cacheable }) => {
+      const response = new Response(image, {
+        headers: {
+          'content-type': 'image/webp',
+          'cache-control': cacheable ? FOREVER : 'no-store',
+        },
+      })
+      if (cacheable) {
+        waitUntil(
+          cache
+            .put(new URL(cardKey(view), url), response.clone())
+            .catch((error) => console.error(`card ${url.search} not cached:`, error)),
+        )
+      }
+      return response
+    })
     // Drawn and cached even when the crawler hangs up, which would cancel the request's
     // fetches. A failed draw is logged below.
-    waitUntil(
-      drawn.then(
-        (image) =>
-          cache
-            .put(new URL(cardKey(view), url), card(image))
-            .catch((error) => console.error(`card ${url.search} not cached:`, error)),
-        () => {},
-      ),
-    )
-    return card(await drawn)
+    waitUntil(drawn.catch(() => {}))
+    return await drawn
   } catch (error) {
     console.error(`card ${url.search}:`, error)
     return new Response(null, {

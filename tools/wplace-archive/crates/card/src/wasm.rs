@@ -145,12 +145,40 @@ pub unsafe extern "C" fn card_feed(card: *mut Card, source: u32, pack: f64, offs
     finish(card.feed(source as usize, pack as u64, offset as u64, data).map(|()| Vec::new()))
 }
 
-/// [`Card::render`]: the WebP file as the output.
+/// The clamped viewport's left and top in world pixels and the world's width at this zoom.
 ///
 /// # Safety
 /// `card` is from [`card_new`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn card_render(card: *mut Card) -> i32 {
+pub unsafe extern "C" fn card_map(card: *const Card) {
     // SAFETY: as the caller promises.
-    finish(unsafe { &mut *card }.render())
+    let frame = unsafe { &(*card).frame };
+    let [x, y] = [0, 1].map(|i| (frame.reference[i] + frame.origin[i]) / frame.scale);
+    let world = f64::from(wpa_pyramid::CANVAS) / frame.scale;
+    output([x, y, world].into_iter().flat_map(f64::to_le_bytes).collect());
+}
+
+/// [`Card::street_tile`].
+///
+/// # Safety
+/// `card` is from [`card_new`]. `data` is `len` bytes from [`alloc`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn card_tile(card: *mut Card, data: *const u8, len: usize, x: f64, y: f64, side: f64) -> i32 {
+    // SAFETY: as the caller promises.
+    let (card, data) = unsafe { (&mut *card, bytes(data, len)) };
+    finish(card.street_tile(data, x, y, side).map(|()| Vec::new()))
+}
+
+/// [`Card::render`]: the WebP file as the output. Discard a partial map if any tile failed.
+///
+/// # Safety
+/// `card` is from [`card_new`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn card_render(card: *mut Card, street: bool) -> i32 {
+    // SAFETY: as the caller promises.
+    let card = unsafe { &mut *card };
+    if !street {
+        card.street = None;
+    }
+    finish(card.render())
 }

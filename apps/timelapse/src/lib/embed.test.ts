@@ -42,7 +42,7 @@ describe('oEmbed', () => {
   it('answers a link whose span runs past any date as its moment alone', () => {
     const answer = ask(`${ORIGIN}/?lat=1&lng=2&zoom=3&t=2026-12-10T12:00Z&span=999999999999d`)
     expect(answer?.html).toContain(
-      '/embed?lat=1&amp;lng=2&amp;zoom=3&amp;t=2026-12-09T12:00Z&amp;span=1d"',
+      '/embed?lat=1&amp;lng=2&amp;zoom=3&amp;t=2026-12-09T12:00Z&amp;end=2026-12-10T12:00Z"',
     )
   })
 
@@ -50,7 +50,7 @@ describe('oEmbed', () => {
     const answer = ask(`${ORIGIN}/?lat=48.8566&lng=2.3522&zoom=13&t=2026-12-10T14:30Z`)
     expect(answer).toMatchObject({ version: '1.0', type: 'rich', width: 640, height: 360 })
     expect(answer?.html).toBe(
-      `<iframe src="${ORIGIN}/embed?lat=48.8566&amp;lng=2.3522&amp;zoom=13&amp;t=2026-12-09T14:30Z&amp;span=1d" width="640" height="360" title="Wplace timelapse" loading="lazy" allow="fullscreen" style="border: 0"></iframe>`,
+      `<iframe src="${ORIGIN}/embed?lat=48.8566&amp;lng=2.3522&amp;zoom=13&amp;t=2026-12-09T14:30Z&amp;end=2026-12-10T14:30Z" width="640" height="360" title="Wplace timelapse" loading="lazy" allow="fullscreen" style="border: 0"></iframe>`,
     )
   })
 
@@ -74,6 +74,16 @@ describe('oEmbed', () => {
       end: Date.UTC(2026, 11, 12, 12),
       speed,
     })
+  })
+
+  it.each([
+    ['a span', '?lat=1&lng=2&zoom=3&t=2026-12-10T12:00Z&end=2026-12-11T12:00Z&street=false'],
+    ['a moment', '?lat=1&lng=2&zoom=3&t=2026-12-10T12:00Z&street=false'],
+    ['the newest moment', '?lat=1&lng=2&zoom=3&street=false'],
+  ])('keeps the street map off for an app link to %s that turns it off', (_, link) => {
+    const html = ask(`${ORIGIN}/${link}`)?.html ?? ''
+    const src = /src="([^"]+)"/.exec(html)?.[1].replaceAll('&amp;', '&') ?? ''
+    expect(parsePermalink(new URL(src).searchParams).street).toBe(false)
   })
 
   it('keeps the pace of a link to the newest moment, which names no t', () => {

@@ -244,7 +244,7 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
 - **The panel** is one surface beside the selection: to its right, else its left, else at
   the window's right edge; on a phone a sheet along the bottom. Taller than the map leaves
   room for, it scrolls. It heads with Share or Download as a segmented control, Share
-  picked, beside its close button; both modes keep the same selection and time, so
+  picked, beside its close button. Both modes keep the selection, time and Street map choice, so
   switching loses nothing. Its groups are divided by rules.
 - **Share** asks only what a link needs: Moment or Replay, then the time, or From, To and
   the pace (Timing as Length in seconds or Speed as times real time). Copy link (the main
@@ -255,7 +255,7 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
   file.
 - **Download** makes a file: Image or Animation, then PNG or WebP, APNG or GIF; the same
   time and pace, and Frame rate; how large (Resolution as `1:2ⁿ` with each level's size,
-  Scale 1–8×); and what is burned in (Timestamp, Street map, both off). The footer shows
+  Scale 1–8×) and an optional Timestamp, off by default. The footer shows
   the output's size, its frame count, and a rough file size, then "Download PNG" (the
   format named); while it runs, a progress bar, "Frame n of m" and Cancel, and Share is
   unavailable until it ends.
@@ -266,8 +266,11 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
   end to come after the start.
 - **A pace** below 0.1 seconds or 1× real time, or one that isn't a number, isn't taken:
   the field shows the last usable one again.
-- **Defaults** follow what the player shows: the playhead's moment, the timeline's visible
-  window as the range, the level the player draws at that zoom; 10 seconds at 30 fps.
+- **Defaults** follow what the player shows. The selection starts at the playhead's moment
+  with the timeline's visible range, the current zoom's level and the player's Street map
+  setting. An animation starts at 10 seconds and 30 fps. Download disables Street map
+  when the map is too large to draw, a credit would be clipped or the banner would cover
+  more than half the image. Share keeps the choice, as does a download at a size that fits.
 - **Choices left open by #1292:** the frame rates are 10, 15, 24, 30 and 50 fps, each a
   GIF frame of at least 2 hundredths, the shortest browsers play as written. The timing
   modes are #1292's ("this long" or "this many times faster"); a count of frames is the
@@ -276,8 +279,8 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
   named for the selection's centre and the moment or range:
   `wplace-48.8566N-2.3522E-2026-12-10T1430Z.png`.
 - **The stamp** uses a white 14 px pixel font on `background` at 75%, flush with the
-  bottom left. Snapshot and street map credits sit in a narrow banner below the stamp,
-  in `muted` on `surface-glass`. They wrap to fit the export width. In tight spaces
+  bottom left. Files with the street map carry its credit in a narrow banner below the stamp,
+  in `muted` on `surface-glass`. It wraps to fit the export width. In tight spaces
   the stamp drops padding first, then uses the 7 px font at its native size.
 
 ## Links
@@ -291,9 +294,9 @@ A link may name a span instead of a moment: `t` starts it, and either `end` (a t
 or `span` (a length added to `t`: `24h`, `3d`, `90m`) ends it; given both, `end` wins.
 Without `t` there is no span. Its pace is `speed` or `duration`, how long the span plays
 (`15s`); with neither, six hours a second, sped up to fit in 30 seconds when the span is
-longer than that takes (a day plays in 4 s, a month in 30). Links are written in the
-shortest form: `t` and `span`, to the minute, or to the second where an end falls between
-minutes, and the pace only when it isn't the default. The app opens a span
+longer than that takes (a day plays in 4 s, a month in 30). New replay links show both
+UTC dates as `t` and `end`, including seconds and milliseconds when needed. They include the pace only
+when it differs from the default. The app opens a span
 at `t`, at its speed; embeds and link previews play it. While the viewer leaves it untouched,
 the address keeps the span; playing, seeking, changing the speed or moving the view turns it
 back into a link to the moment. A link whose moment falls before the live archive's start
@@ -301,8 +304,13 @@ opens with the historic daily snapshots shown.
 
 The archive homepage shares a 1200×630 PNG of the Wplace canvas in Kyoto on 28 August
 2025 at 23:00 UTC. A soft blur lets the city's colours show through while keeping the
-pixel moon and left-aligned headline distinct. Links to a place, moment or span keep
-the artwork unobstructed. The preview renders a 1920×1080 map at the link's zoom.
+pixel moon and left-aligned headline distinct. The preview of a place, moment or replay
+renders a 1920×1080 map at the link's zoom. By default (`street=true`), OpenFreeMap
+tiles show through unpainted areas. The preview draws streets in the night theme
+without labels, icons or relief. A 48 px credit strip below the view brings the file
+to 1920×1128. Turning Street map off adds `street=false` to share just the artwork
+at 1920×1080. If tiles fail to load,
+the Worker returns the artwork without caching it so the next request can retry.
 Copy link fits a selection to that preview, independent of the sender's screen.
 Copy iframe fits it to the map above the player's controls. Both round the centre
 before fitting the area and round zoom down to keep every edge inside the frame.
@@ -310,8 +318,11 @@ Ordinary map links retain the map's zoom.
 
 Animated WebP previews hold the first distinct frame for at least one second and
 the last for at least five seconds. The frames in between keep the shared pace.
-Discord shows the archive name above the place and time, then the image, the
-source credits in small text and the link button, all in one container.
+Discord and Open Graph get the full HD animation up to 16 MiB. Larger files
+fall back to the last frame. X always gets that frame as a separate still.
+Discord shows the archive name above the place and time, then the image and the
+link button. When any frame predates live recording, a line below the image credits
+Wplace Daily Archives by Hugi-R. The snapshot credit stays out of the image and downloads.
 
 ## Embed
 
@@ -326,8 +337,10 @@ follows the app's remembered style and offers no switch for it: in Pixel, Play i
 blue button, the theme switch a bevelled one, and the scrubber Wplace's slider.
 
 The view stays where the author framed it. An inert wrapper keeps focus and gestures off
-the canvas so wheel and touch scrolling pass through to the host page. The credits stay
-on the map. A tap on the map or Space plays or pauses. Playback pauses when less than a
+the canvas so wheel and touch scrolling pass through to the host page. The street map
+credit appears with the map. Replays that include historic snapshots credit Wplace Daily
+Archives by Hugi-R below the scrubber for the whole loop. A tap on the map or Space
+plays or pauses. Playback pauses when less than a
 quarter of the frame is visible and starts paused with reduced motion. At the end of the
 span it holds for 1.5 s before starting over. `/oembed` answers app and embed links with
 that iframe, so a CMS embeds a pasted link.

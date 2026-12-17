@@ -4,6 +4,7 @@ import { cardKey, metaTags, preview, resolve, viewName } from './preview.ts'
 
 /** The archive's newest moment: 2026-12-16 08:07:31.407 UTC. */
 const END = Date.UTC(2026, 11, 16, 8, 7, 31, 407)
+const LIVE = { start: Date.UTC(2026, 11, 10, 23, 29, 25, 957), end: END }
 const HOUR = 3_600_000
 const link = (query: string) => parsePermalink(new URLSearchParams(query))
 
@@ -19,20 +20,20 @@ describe('link previews', () => {
   })
 
   it('show a link to a moment at that moment, the place in the title and the time below', () => {
-    const shown = preview(link('lat=52.53627&lng=13.44727&zoom=12&t=2026-12-10T14:30Z'), END)
+    const shown = preview(link('lat=52.53627&lng=13.44727&zoom=12&t=2026-12-10T14:30Z'), LIVE)
     expect(shown.title).toBe('Berlin, Germany')
     expect(shown.description).toBe('Wplace on 10 Dec 2026 at 14:30 UTC.')
-    expect(shown.image).toBe('/card.webp?lat=52.53627&lng=13.44727&zoom=12&t=2026-12-10T14:30Z&v=5')
+    expect(shown.image).toBe('/card.webp?lat=52.53627&lng=13.44727&zoom=12&t=2026-12-10T14:30Z&v=6')
     expect(shown.imageAlt).toBe(
       'The Wplace canvas around Berlin, Germany on 10 Dec 2026 at 14:30 UTC',
     )
   })
 
   it('pin a link without a moment to the newest minute published, so its card never changes', () => {
-    const shown = preview(link('lat=52.53627&lng=13.44727&zoom=12'), END)
+    const shown = preview(link('lat=52.53627&lng=13.44727&zoom=12'), LIVE)
     expect(shown.title).toBe('Berlin, Germany')
     expect(shown.description).toBe('Wplace on 16 Dec 2026 at 08:07 UTC.')
-    expect(shown.image).toBe('/card.webp?lat=52.53627&lng=13.44727&zoom=12&t=2026-12-16T08:07Z&v=5')
+    expect(shown.image).toBe('/card.webp?lat=52.53627&lng=13.44727&zoom=12&t=2026-12-16T08:07Z&v=6')
     // Without the manifest, the card route pins it.
     expect(preview(link('lat=52.53627&lng=13.44727&zoom=12'), undefined).image).toBe(
       '/card.webp?lat=52.53627&lng=13.44727&zoom=12',
@@ -51,7 +52,7 @@ describe('link previews', () => {
     const shown = preview(link(''), undefined)
     expect(shown.title).toBe('Wplace timelapse')
     expect(shown.description).toMatch(/^Replay the Wplace canvas/)
-    expect(preview(link(''), END)).toEqual(shown)
+    expect(preview(link(''), LIVE)).toEqual(shown)
     const tags = metaTags(shown, page)
     expect(tags).toContain('<meta property="og:image" content="https://archive.test/social.png" />')
     expect(tags).toContain('<meta property="og:image:type" content="image/png" />')
@@ -62,14 +63,19 @@ describe('link previews', () => {
     )
   })
 
-  it('show the pinned replay in Discord, credit its sources, and open the original span', () => {
+  it('show the pinned live replay in Discord and open the original span', () => {
     const page = new URL(
       'https://archive.test/?lat=52.5&lng=13.4&zoom=12&t=2026-12-16T08:00Z&span=1h&duration=5s',
     )
-    const tags = metaTags(preview(link(page.search), END), page)
+    const tags = metaTags(preview(link(page.search), LIVE), page)
     const json = tags.match(/<script id="discord:component-embed"[^>]*>(.*?)<\/script>/)?.[1]
     const image = tags.match(/property="og:image" content="([^"]+)"/)?.[1]?.replaceAll('&amp;', '&')
-    expect(image).toContain('/card.webp?lat=52.5&lng=13.4&zoom=12&t=2026-12-16T08:00Z&span=451s')
+    expect(image).toContain(
+      '/card.webp?lat=52.5&lng=13.4&zoom=12&t=2026-12-16T08:00Z&end=2026-12-16T08:07:31Z',
+    )
+    expect(tags).toContain(
+      '<meta name="twitter:image" content="https://archive.test/card.webp?lat=52.5&amp;lng=13.4&amp;zoom=12&amp;t=2026-12-16T08:07:31Z&amp;v=6" />',
+    )
     expect(JSON.parse(json ?? '')).toMatchObject({
       component: {
         type: 17,
@@ -81,28 +87,47 @@ describe('link previews', () => {
             ),
           },
           { type: 12, items: [{ media: { url: image } }] },
-          {
-            type: 10,
-            content:
-              '-# Historic snapshots: Wplace Daily Archives by Hugi\\-R\n' +
-              '-# Street map in the player: OpenFreeMap © OpenMapTiles Data from OpenStreetMap',
-          },
           { type: 1, components: [{ type: 2, style: 5, url: page.href }] },
         ],
       },
     })
   })
 
+  it('keeps X on the final live frame when a legacy replay crosses the boundary within a second', () => {
+    const page = new URL('https://archive.test/?t=2026-12-10T23:29:25Z&span=0.999s')
+    const tags = metaTags(preview(link(page.search), LIVE), page)
+    const still = tags
+      .match(/name="twitter:image" content="([^"]+)"/)?.[1]
+      ?.replaceAll('&amp;', '&')
+    expect(link(new URL(still ?? '').search).t).toBe(Date.UTC(2026, 11, 10, 23, 29, 25, 999))
+  })
+
+  it.each([
+    ['t=2026-12-10T23:29:25Z&end=2026-12-11T00:15Z', true],
+    ['t=2026-12-10T23:29:26Z&span=1h', false],
+    ['t=2025-09-10T12:00Z&street=false', true],
+    ['', false],
+  ])('credit only cards with historic frames below the Discord image for %s', (query, historic) => {
+    const page = new URL(`https://archive.test/?${query}`)
+    const tags = metaTags(preview(link(query), LIVE), page)
+    const json = tags.match(/<script id="discord:component-embed"[^>]*>(.*?)<\/script>/)?.[1]
+    const components = JSON.parse(json ?? '').component.components
+    expect(components[1].type).toBe(12)
+    if (historic)
+      expect(components[2].content).toBe('-# Historic snapshots: Wplace Daily Archives by Hugi\\-R')
+    else expect(components[2].type).toBe(1)
+  })
+
   it('keep Open Graph and Twitter cards when a shared URL exceeds Discord’s button limit', () => {
     const page = new URL(`https://archive.test/?extra=${'x'.repeat(2048)}`)
-    const tags = metaTags(preview(link(page.search), END), page)
+    const tags = metaTags(preview(link(page.search), LIVE), page)
     expect(tags).not.toContain('discord:component-embed')
     expect(tags).toContain('property="og:image" content="https://archive.test/social.png"')
     expect(tags).toContain('name="twitter:image" content="https://archive.test/social.png"')
   })
 
   it('show the whole canvas for a link to a moment without a place', () => {
-    const shown = preview(link('t=2026-12-10T14:30:15Z'), END)
+    const shown = preview(link('t=2026-12-10T14:30:15Z'), LIVE)
     expect(shown.title).toBe('The whole canvas')
     expect(shown.description).toBe('Wplace on 10 Dec 2026 at 14:30:15 UTC.')
   })
@@ -116,18 +141,18 @@ describe('link previews', () => {
       place: { lat: 1, lng: 2, zoom: 12 },
       span: { ...span, end: Date.UTC(2026, 11, 16, 8, 7, 31) },
     })
-    const shown = preview({ span: { start, end: start + 24 * HOUR, speed: 6 * HOUR } }, END)
+    const shown = preview({ span: { start, end: start + 24 * HOUR, speed: 6 * HOUR } }, LIVE)
     expect(shown.description).toBe('Wplace from 15 Dec 2026 08:00 to 16 Dec 2026 08:00 UTC.')
-    expect(shown.image).toBe('/card.webp?t=2026-12-15T08:00Z&span=1d&v=5')
-    const hours = preview({ span: { start, end: start + 6 * HOUR, speed: HOUR } }, END)
+    expect(shown.image).toBe('/card.webp?t=2026-12-15T08:00Z&end=2026-12-16T08:00Z&v=6')
+    const hours = preview({ span: { start, end: start + 6 * HOUR, speed: HOUR } }, LIVE)
     expect(hours.description).toBe('Wplace on 15 Dec 2026 from 08:00 to 14:00 UTC.')
     // A span past the newest moment says where its card ends.
-    const past = preview({ span }, END)
+    const past = preview({ span }, LIVE)
     expect(past.description).toBe('Wplace from 15 Dec 2026 08:00 to 16 Dec 2026 08:07:31 UTC.')
     // One starting after it is a still of the newest moment.
-    const ahead = preview(link('t=2026-12-16T09:00Z&span=1h'), END)
+    const ahead = preview(link('t=2026-12-16T09:00Z&span=1h'), LIVE)
     expect(ahead.description).toBe('Wplace on 16 Dec 2026 at 08:07:31 UTC.')
-    expect(ahead.image).toBe('/card.webp?t=2026-12-16T08:07:31Z&v=5')
+    expect(ahead.image).toBe('/card.webp?t=2026-12-16T08:07:31Z&v=6')
   })
 
   it('cache one card for every link to the same view and moment', () => {
@@ -142,13 +167,16 @@ describe('link previews', () => {
     const page = new URL(
       'https://archive.caelest.is/?lat=52.53627&lng=13.44727&zoom=12&t=2026-12-10T14:30Z',
     )
-    const tags = metaTags(preview(link(page.search), END), page)
+    const tags = metaTags(preview(link(page.search), LIVE), page)
     expect(tags).toContain(
-      '<meta property="og:image" content="https://archive.caelest.is/card.webp?lat=52.53627&amp;lng=13.44727&amp;zoom=12&amp;t=2026-12-10T14:30Z&amp;v=5" />',
+      '<meta property="og:image" content="https://archive.caelest.is/card.webp?lat=52.53627&amp;lng=13.44727&amp;zoom=12&amp;t=2026-12-10T14:30Z&amp;v=6" />',
     )
     expect(tags).toContain('<meta property="og:image:type" content="image/webp" />')
     expect(tags).toContain('<meta property="og:image:width" content="1920" />')
-    expect(tags).toContain('<meta property="og:image:height" content="1080" />')
+    expect(tags).toContain('<meta property="og:image:height" content="1128" />')
+    page.searchParams.set('street', 'false')
+    const plain = metaTags(preview(link(page.search), LIVE), page)
+    expect(plain).toContain('<meta property="og:image:height" content="1080" />')
     expect(tags).toContain('<meta name="twitter:card" content="summary_large_image" />')
     expect(tags).toContain('<meta property="og:site_name" content="Caelestis" />')
     expect(tags).toContain('<meta property="og:title" content="Berlin, Germany" />')

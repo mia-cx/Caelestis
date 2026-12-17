@@ -5,7 +5,7 @@
  * rather than fetching it again.
  */
 
-import type { Player } from './player.ts'
+import type { Credit, Player } from './player.ts'
 
 /** The R2 bucket the archive publishes to, behind Cloudflare's cache. */
 export const ARCHIVE = 'https://cdn.caelest.is'
@@ -18,6 +18,14 @@ export const CDN = import.meta.env.DEV ? '/cdn' : ARCHIVE
  * fetched only then. Left out while it isn't published.
  */
 const HISTORY = `${CDN}/eralyon`
+/** Who collected the older history's snapshots, credited wherever it plays. */
+export const HISTORY_CREDIT: Credit = {
+  name: 'Wplace Daily Archives',
+  url: 'https://wplace.eralyon.net',
+  maintainer: 'Hugi-R',
+  maintainerUrl: 'https://github.com/Hugi-R/wplace-daily-archives',
+  note: '',
+}
 
 /** Whether a page opening at the moment `opening` (Unix milliseconds) shows the older
  * history: when it falls before the live archive's start, `liveStart`, as far as both are

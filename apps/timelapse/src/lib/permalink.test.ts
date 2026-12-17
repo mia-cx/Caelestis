@@ -6,6 +6,16 @@ const HOUR_PER_SECOND = 3_600_000
 const query = (text: string) => new URLSearchParams(text)
 
 describe('permalinks', () => {
+  it('keeps the artwork-only choice in moment and replay links', () => {
+    const shown = { lat: 1, lng: 2, zoom: 3, t: NEWEST, newest: NEWEST, speed: HOUR_PER_SECOND }
+    const replay = { start: NEWEST - 60_000, end: NEWEST, speed: HOUR_PER_SECOND }
+    for (const text of [formatPermalink(shown, false), formatSpan(shown, replay, false)]) {
+      expect(parsePermalink(query(text)).street).toBe(false)
+    }
+    expect(parsePermalink(query('street=true')).street).toBe(true)
+    expect(parsePermalink(query('street=off')).street).toBeUndefined()
+  })
+
   it('read back the view and moment they were made from', () => {
     const shown = {
       lat: 52.53627,
@@ -122,41 +132,49 @@ describe('permalinks', () => {
     [
       'a day at the default pace',
       { start: START, end: START + DAY, speed: SIX_HOURS },
-      't=2026-12-10T12:00Z&span=1d',
+      't=2026-12-10T12:00Z&end=2026-12-11T12:00Z',
     ],
     [
       '30 days at the pace that fits it in 30 s',
       { start: START, end: START + 30 * DAY, speed: DAY },
-      't=2026-12-10T12:00Z&span=30d',
+      't=2026-12-10T12:00Z&end=2027-01-09T12:00Z',
     ],
     [
       '90 minutes',
       { start: START, end: START + 90 * 60_000, speed: SIX_HOURS },
-      't=2026-12-10T12:00Z&span=90m',
+      't=2026-12-10T12:00Z&end=2026-12-10T13:30Z',
     ],
     [
-      'a length only minutes name',
+      'a day and a minute',
       { start: START, end: START + DAY + 60_000, speed: SIX_HOURS },
-      't=2026-12-10T12:00Z&span=1441m',
+      't=2026-12-10T12:00Z&end=2026-12-11T12:01Z',
     ],
     [
       'a pace a duration names',
       { start: START, end: START + DAY, speed: DAY / 7 },
-      't=2026-12-10T12:00Z&span=1d&duration=7s',
+      't=2026-12-10T12:00Z&end=2026-12-11T12:00Z&duration=7s',
     ],
     [
       'a pace a speed names',
       { start: START, end: START + DAY, speed: 2 * HOUR_PER_SECOND },
-      't=2026-12-10T12:00Z&span=1d&speed=2h',
+      't=2026-12-10T12:00Z&end=2026-12-11T12:00Z&speed=2h',
     ],
-  ])('write a span in its shortest form, which reads back: %s', (_, span, text) => {
+  ])('write both UTC endpoints and round-trip the pace: %s', (_, span, text) => {
     expect(formatSpan(undefined, span)).toBe(text)
     expect(parsePermalink(query(text)).span).toEqual(span)
   })
 
   it('write the seconds of ends between minutes, keeping the duration', () => {
     const span = { start: START + 20_000, end: START + DAY + 40_000, speed: (DAY + 20_000) / 7 }
-    expect(formatSpan(undefined, span)).toBe('t=2026-12-10T12:00:20Z&span=86420s&duration=7s')
+    expect(formatSpan(undefined, span)).toBe(
+      't=2026-12-10T12:00:20Z&end=2026-12-11T12:00:40Z&duration=7s',
+    )
+  })
+
+  it('keeps a legacy replay shorter than a second when rewriting its address', () => {
+    const { span } = parsePermalink(query('t=2026-12-10T12:00Z&span=0.125s'))
+    const written = span && formatSpan(undefined, span)
+    expect(parsePermalink(query(written ?? '')).span).toEqual(span)
   })
 
   it('write back the view, span and pace a link opened with, as the address keeps them', () => {
@@ -182,7 +200,9 @@ describe('permalinks', () => {
     ['a minute from 29 seconds past, which minutes would move', 't=2026-12-10T12:00:29Z&span=1m'],
   ])('write a span whose ends fall between minutes to the second: %s', (_, text) => {
     const { span } = parsePermalink(query(text))
-    expect(span && formatSpan(undefined, span)).toBe(text)
+    const written = span && formatSpan(undefined, span)
+    expect(parsePermalink(query(written ?? '')).span).toEqual(span)
+    expect(written).toContain('&end=')
   })
 
   it('name no span whose end lies past any date, keeping its moment', () => {
