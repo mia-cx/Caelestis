@@ -119,7 +119,12 @@ test('validated releases skip only pure checks and retain deployment and portabl
     'Ensure share image queue',
     'Deploy backend',
   ]
-  for (const name of [...backendOnly, 'Build the app and its dependencies', 'Deploy the app']) {
+  for (const name of [
+    ...backendOnly,
+    'Build the app and its dependencies',
+    'Deploy frontend',
+    'Deploy the app',
+  ]) {
     assert.match(step(deploy, name), /run:/)
     assert.doesNotMatch(step(deploy, name), /validated/)
   }
@@ -127,7 +132,16 @@ test('validated releases skip only pure checks and retain deployment and portabl
   for (const name of backendOnly) {
     assert.match(step(deploy, name), /if: inputs.app == 'backend'\n/)
   }
-  assert.match(step(deploy, 'Deploy the app'), /if: inputs.app != 'backend'\n/)
+  // The frontend's adapter writes Build Output, which only the Cloudflare CLI deploys.
+  assert.match(step(deploy, 'Deploy frontend'), /if: inputs.app == 'frontend'\n/)
+  assert.match(
+    step(deploy, 'Deploy frontend'),
+    /run: pnpm --dir apps\/frontend exec cf deploy --prebuilt/,
+  )
+  assert.match(
+    step(deploy, 'Deploy the app'),
+    /if: inputs.app == 'docs' \|\| inputs.app == 'web'\n/,
+  )
   assert.match(step(deploy, 'Deploy the app'), /run: pnpm --dir "apps\/\$APP" exec wrangler deploy/)
   const portable = workflow('portable-ci')
   const release = workflow('portable-release')
