@@ -49,14 +49,24 @@ pub struct Animation {
     size: [u32; 2],
     /// What the frames so far leave on the canvas, as RGB rows; empty before the first.
     pub canvas: Vec<u8>,
-    frames: Vec<u8>,
+    file: Vec<u8>,
     /// Byte offset of the last frame's duration, and its start in milliseconds.
     last: Option<(usize, u32)>,
 }
 
 impl Animation {
     pub fn new(size: [u32; 2]) -> Self {
-        Self { size, canvas: Vec::new(), frames: Vec::new(), last: None }
+        // Write the container in place. Copying a finished animation into another
+        // buffer just to prepend its header can exhaust the Worker's memory.
+        let mut file = b"RIFF\0\0\0\0WEBP".to_vec();
+        // Animated (bit 1), with frames that may hold transparent pixels (bit 4).
+        let mut vp8x = vec![0b1_0010, 0, 0, 0];
+        u24(&mut vp8x, size[0] - 1);
+        u24(&mut vp8x, size[1] - 1);
+        chunk(&mut file, b"VP8X", &vp8x);
+        // Opaque background and loop count 0 (forever).
+        chunk(&mut file, b"ANIM", &[0, 0, 0, 0xff, 0, 0]);
+        Self { size, canvas: Vec::new(), file, last: None }
     }
 
     /// Set the previous frame's duration once we know when the next change occurs.
@@ -66,13 +76,14 @@ impl Animation {
             // Only extend the encoded delay. Later samples keep their original pace.
             let minimum = if start == 0 { minimum_ms.max(FIRST_FRAME_MS) } else { minimum_ms };
             let duration = (end - start).clamp(minimum, MAX_DURATION);
-            self.frames[at..at + 3].copy_from_slice(&duration.to_le_bytes()[..3]);
+            self.file[at..at + 3].copy_from_slice(&duration.to_le_bytes()[..3]);
         }
     }
 
     /// A frame starting at `start` milliseconds, the first in full, each later one
     /// where it differs from the canvas. The caller skips unchanged frames.
-    pub fn push(&mut self, rgb: &[u8], start: u32) -> anyhow::Result<()> {
+    /// Returns false if the frame would take the file over budget.
+    pub fn push(&mut self, rgb: &[u8], start: u32) -> anyhow::Result<bool> {
         let [x, y, w, h] = if self.canvas.is_empty() {
             [0, 0, self.size[0], self.size[1]]
         } else {
@@ -108,48 +119,40 @@ impl Animation {
                 image = out;
             }
         }
-        self.end_at(start, 1);
         let payload = vp8l(&image)?;
-        // The ANMF header is 16 bytes, followed by the already padded VP8L chunk.
-        self.frames.extend_from_slice(b"ANMF");
-        self.frames.extend_from_slice(&(16 + payload.len() as u32).to_le_bytes());
-        u24(&mut self.frames, x / 2);
-        u24(&mut self.frames, y / 2);
-        u24(&mut self.frames, w - 1);
-        u24(&mut self.frames, h - 1);
-        self.last = Some((self.frames.len(), start));
-        u24(&mut self.frames, 0);
+        // 8-byte chunk prefix, 16-byte ANMF header and the already padded VP8L chunk.
+        let needed = self.file.len() + 8 + 16 + payload.len();
+        if needed > crate::MAX_BYTES {
+            return Ok(false);
+        }
+        if needed > self.file.capacity() {
+            let capacity = (2 * self.file.capacity()).clamp(needed, crate::MAX_BYTES);
+            self.file.reserve_exact(capacity - self.file.len());
+        }
+        self.end_at(start, 1);
+        self.file.extend_from_slice(b"ANMF");
+        self.file.extend_from_slice(&(16 + payload.len() as u32).to_le_bytes());
+        u24(&mut self.file, x / 2);
+        u24(&mut self.file, y / 2);
+        u24(&mut self.file, w - 1);
+        u24(&mut self.file, h - 1);
+        self.last = Some((self.file.len(), start));
+        u24(&mut self.file, 0);
         // Blend (bit 1 clear): opaque pixels replace those under them, transparent ones keep
         // them; don't dispose.
-        self.frames.push(0);
-        self.frames.extend_from_slice(payload);
+        self.file.push(0);
+        self.file.extend_from_slice(payload);
         self.canvas.clear();
         self.canvas.extend_from_slice(rgb);
-        Ok(())
-    }
-
-    /// The bytes of the frames so far.
-    pub fn len(&self) -> usize {
-        self.frames.len()
+        Ok(true)
     }
 
     /// The file, looping for good.
     pub fn finish(mut self, end: u32) -> Vec<u8> {
         self.end_at(end, LAST_FRAME_MS);
-        let mut body = b"WEBP".to_vec();
-        // Animated (bit 1), with frames that may hold transparent pixels (bit 4).
-        let mut vp8x = vec![0b1_0010, 0, 0, 0];
-        u24(&mut vp8x, self.size[0] - 1);
-        u24(&mut vp8x, self.size[1] - 1);
-        chunk(&mut body, b"VP8X", &vp8x);
-        // Background colour (unused: the first frame is opaque and covers the canvas) and loop
-        // count, 0 for forever.
-        chunk(&mut body, b"ANIM", &[0, 0, 0, 0xff, 0, 0]);
-        body.extend_from_slice(&self.frames);
-        let mut file = b"RIFF".to_vec();
-        file.extend_from_slice(&(body.len() as u32).to_le_bytes());
-        file.extend_from_slice(&body);
-        file
+        let size = (self.file.len() - 8) as u32;
+        self.file[4..8].copy_from_slice(&size.to_le_bytes());
+        self.file
     }
 }
 
