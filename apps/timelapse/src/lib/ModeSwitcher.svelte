@@ -174,7 +174,8 @@
     /* Open, the panel covers the legend and credits rather than slipping under them. */
     z-index: 1;
     left: 12px;
-    bottom: calc(var(--bar) + 12px);
+    /* Above the button back to Wplace. */
+    bottom: calc(var(--bar) + 12px + 40px + 8px);
     display: flex;
     align-items: flex-end;
     gap: 8px;

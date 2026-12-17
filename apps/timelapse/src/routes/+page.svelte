@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte'
-  import { PixelStyles, SliderStyles } from '@caelestis/ui/styles'
+  import { PixelStyles, pixelSwap, SliderStyles, swap } from '@caelestis/ui/styles'
   import { goto } from '$app/navigation'
+  import { page } from '$app/state'
   import {
     BASEMAP_CREDIT,
     type Basemap,
@@ -518,6 +519,16 @@
     </button>
     <!-- Last in the tools' column, where it never meets the search field. -->
     <div class="loading"><Throbber active={view.loading} label="Loading the map" chip /></div>
+    <a
+      class="switch-map caelestis-bevel"
+      href={`https://wplace.live/${page.url.search}`}
+      aria-label="Open in Wplace"
+      title="Open in Wplace"
+    >
+      <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+        {@html (uiStyle === 'pixel' ? pixelSwap : swap).body}
+      </svg>
+    </a>
     <ModeSwitcher {layers} {theme} pixel={uiStyle === 'pixel'} onChange={setLayers} />
   </div>
   <button
@@ -633,10 +644,10 @@
   /* Beneath the Layers button, where it stays in the clean view, faded until wanted; Export
      beneath it. */
   .clean-toggle,
+  .switch-map,
   .export {
     position: fixed;
-    top: calc(12px + 40px + 8px);
-    right: 12px;
+    box-sizing: border-box;
     display: grid;
     place-items: center;
     width: 40px;
@@ -647,16 +658,25 @@
     transition: opacity 120ms ease-out;
     --caelestis-bevel-size: 40px;
   }
+  .switch-map {
+    bottom: calc(var(--bar) + 12px);
+    left: 12px;
+  }
+  .clean-toggle,
+  .export {
+    top: calc(12px + 40px + 8px);
+    right: 12px;
+  }
   .export {
     top: calc(12px + 2 * (40px + 8px));
   }
   /* Pixel draws them as Wplace's bevelled buttons (caelestis-bevel). */
-  :global([data-caelestis-style='classic']) :is(.clean-toggle, .export) {
+  :global([data-caelestis-style='classic']) :is(.clean-toggle, .export, .switch-map) {
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--surface-glass);
   }
-  :global([data-caelestis-style='classic']) :is(.clean-toggle, .export):hover {
+  :global([data-caelestis-style='classic']) :is(.clean-toggle, .export, .switch-map):hover {
     background: var(--hover);
   }
   :global([data-caelestis-style='classic']) .export[aria-pressed='true'] {
@@ -667,6 +687,7 @@
     opacity: 0.6;
   }
   .clean-toggle:focus-visible,
+  .switch-map:focus-visible,
   .export:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
