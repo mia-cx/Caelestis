@@ -283,8 +283,9 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
   `wplace-48.8566N-2.3522E-2026-12-10T1430Z.png`.
 - **The stamp** uses a white 14 px pixel font on `background` at 75%, flush with the
   bottom left. A banner below the stamp credits wplace.live and, when included, the street
-  map in `muted` on `surface-glass`. It wraps to fit the export width. If even wplace.live
-  alone would clip or cover more than half the image, the banner drops out. In tight spaces
+  map in `muted` on `surface-glass`. It wraps to fit the export width. If the normal banner
+  would clip or cover more than half the image, it tries 10 px type with up to 15% horizontal
+  compression. The banner drops out if even wplace.live alone cannot fit. In tight spaces
   the stamp drops padding first, then uses the 7 px font at its native size.
 
 ## Links

@@ -233,20 +233,26 @@ const BASEMAP_CREDIT_TEXT = BASEMAP_CREDIT.map((credit) => credit.name).join(' '
 
 /** Lay out the credit at the final export size. Only draw it when the download starts. */
 export function planCredit(width: number, height: number, street: boolean) {
-  const font = '11px system-ui, sans-serif'
-  const [padX, padY, lineHeight] = [6, 2, 14]
   const image = document.createElement('canvas')
   const context = image.getContext('2d', { willReadFrequently: true })
   if (!context) return undefined
-  context.font = font
-  const fits = (line: string) => context.measureText(line).width <= width - 2 * padX
   const map = street ? ` · ${BASEMAP_CREDIT_TEXT}` : ''
   const full = CANVAS_CREDIT + map
-  const text = fits(full) ? full : `wplace.live${map}`
-  const lines = wrap(text, fits)
-  // Leave at least half the image clear and never crop a long source name.
-  const bannerHeight = lines.length * lineHeight + 2 * padY
-  if (bannerHeight > height / 2 || !lines.every(fits)) return undefined
+  const [padX, padY, lineHeight] = [6, 2, 14]
+  const available = width - 2 * padX
+  const layout = (font: string, minScale = 1) => {
+    context.font = font
+    const fits = (line: string) => context.measureText(line).width * minScale <= available
+    const text = context.measureText(full).width <= available ? full : `wplace.live${map}`
+    const lines = wrap(text, fits)
+    const bannerHeight = lines.length * lineHeight + 2 * padY
+    if (bannerHeight > height / 2 || !lines.every(fits)) return undefined
+    return { font, lines, bannerHeight, text }
+  }
+  // On short selections, let fillText narrow the smaller type by at most 15%.
+  const banner = layout('11px system-ui, sans-serif') ?? layout('10px sans-serif', 0.85)
+  if (!banner) return undefined
+  const { font, lines, bannerHeight, text } = banner
   // The exporter repeats the right padding across any remaining width.
   image.width = Math.min(width, Math.ceil(context.measureText(text).width) + 2 * padX)
   image.height = bannerHeight
@@ -257,7 +263,7 @@ export function planCredit(width: number, height: number, street: boolean) {
     context.fillStyle = token('muted')
     context.textBaseline = 'middle'
     for (const [i, line] of lines.entries())
-      context.fillText(line, padX, padY + (i + 0.5) * lineHeight)
+      context.fillText(line, padX, padY + (i + 0.5) * lineHeight, available)
     return {
       rgba: new Uint8Array(context.getImageData(0, 0, image.width, image.height).data.buffer),
       width: image.width,
