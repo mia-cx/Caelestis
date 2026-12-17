@@ -25,7 +25,7 @@ caelest.is/tools lists the tools a painter can use without the extension: the ar
 
 The [Wplace archive](https://archive.caelest.is/) lets painters replay the map by place and time. It also runs at `wplace.caelest.is` so painters can switch between Wplace and the archive by changing the domain or using the same button on both maps. The dashboard follows a template or folder alongside its progress graph. Reusing the archive's format and codec for backend timelapses is under consideration. [Reading pixels from the public archive](https://github.com/mia-cx/Caelestis/issues/1315) is a separate decision.
 
-Shared replays show streets by default. A file that includes the street map carries its attribution wherever it is reposted. Historic replays credit Wplace Daily Archives by Hugi-R in accompanying text.
+Shared replays show streets by default. The player, previews and downloads credit Wplace for the canvas and the map providers whenever streets appear. Historic replays credit Wplace Daily Archives by Hugi-R in accompanying text.
 
 Marketing articles are Markdown notes in `apps/web/content/`, a Svartz vault mounted at caelest.is's root. Each note is a page at `/<name>/`, written to the Earshot course's decision-page rules (`apps/web/content/README.md`).
 Product demos use the live interface and real data. The archive page at `/archive/` uses the same embedded player as shared replays. The author chooses the view and time range. Viewers control playback and theme. Search, map navigation and export belong in the full archive. Any screenshots of product controls come from the working product.

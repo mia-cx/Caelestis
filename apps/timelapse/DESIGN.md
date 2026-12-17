@@ -142,9 +142,9 @@ from the edges.
 - **Top right, beneath Layers: the clean view.** A 40 px button (a viewfinder's corners)
   hides every control for an unobstructed view: search, Layers, the map mode, the legend
   and the control bar, whose room the map takes. Only the button stays, faded to 60% until
-  hovered or focused, and the credits the licences require: the street map's while it
-  shows, the archive's while someone else's archive plays. The button or U (on the map or
-  the button) brings everything back. It stacks under Layers, as a web map stacks its
+  hovered or focused, along with the credits for Wplace and any other sources in view.
+  Click the button or press U with focus on the map or button to bring everything back.
+  It stacks under Layers, as a web map stacks its
   buttons down the right edge, so it doesn't narrow the search field on a phone, and it
   stays put in the clean view, so a second press lands where the first did. The clean view
   lasts for the tab's session, not across visits.
@@ -170,9 +170,9 @@ from the edges.
   (`static/modes/`), rendered from the app. H cycles the mode.
 - **Bottom right: reading the map.** A heatmap's legend (what it counts, the heat ramp, its
   values at both ends, and for Contested the day counting began), then the credits beneath
-  it: the archive's ("Snapshots from … by …") while someone else's archive plays, and the
-  street map's (OpenFreeMap © OpenMapTiles Data from OpenStreetMap) while it shows. They
-  stack, so they never collide. The heat ramp (see Colour) covers the timelapse dimmed
+  it. “Canvas from Wplace” links to wplace.live. The street map adds OpenFreeMap,
+  OpenMapTiles and OpenStreetMap. Historic snapshots have their own credit line above.
+  The heat ramp (see Colour) covers the timelapse dimmed
   towards `background`, or towards the street map while it shows.
 - **The control bar** (76 px, so the timeline's ruler and track are easy to hit) runs along the bottom and holds playback only: reverse,
   play, the speed, the timeline filling the rest, the fit button, and the time at
@@ -278,13 +278,13 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
 - **Choices left open by #1292:** the frame rates are 10, 15, 24, 30 and 50 fps, each a
   GIF frame of at least 2 hundredths, the shortest browsers play as written. The timing
   modes are #1292's ("this long" or "this many times faster"); a count of frames is the
-  length times the frame rate. Animations always loop. A GIF of a coarse level or over the
-  street map is quantized to 256 colours a frame; every other export is exact. The file is
-  named for the selection's centre and the moment or range:
+  length times the frame rate. Animations always loop. GIFs use up to 256 colours per
+  frame. The filename includes the selection's centre and the moment or range, as in
   `wplace-48.8566N-2.3522E-2026-12-10T1430Z.png`.
 - **The stamp** uses a white 14 px pixel font on `background` at 75%, flush with the
-  bottom left. Files with the street map carry its credit in a narrow banner below the stamp,
-  in `muted` on `surface-glass`. It wraps to fit the export width. In tight spaces
+  bottom left. A banner below the stamp credits wplace.live and, when included, the street
+  map in `muted` on `surface-glass`. It wraps to fit the export width. If even wplace.live
+  alone would clip or cover more than half the image, the banner drops out. In tight spaces
   the stamp drops padding first, then uses the 7 px font at its native size.
 
 ## Links
@@ -311,9 +311,9 @@ The archive homepage shares a 1200×630 PNG of the Wplace canvas in Kyoto on 28 
 pixel moon and left-aligned headline distinct. The preview of a place, moment or replay
 renders a 1920×1080 map at the link's zoom. By default (`street=true`), OpenFreeMap
 tiles show through unpainted areas. The preview draws streets in the night theme
-without labels, icons or relief. A 48 px credit strip below the view brings the file
-to 1920×1128. Turning Street map off adds `street=false` to share just the artwork
-at 1920×1080. If tiles fail to load,
+without labels, icons or relief. A 48 px strip below the view credits wplace.live and
+the street map providers, bringing the file to 1920×1128. Turning Street map off adds
+`street=false` and leaves only the canvas credit. If tiles fail to load,
 the Worker returns the artwork without caching it so the next request can retry.
 Copy link fits a selection to that preview, independent of the sender's screen.
 Copy iframe fits it to the map above the player's controls. Both round the centre
@@ -341,9 +341,10 @@ follows the app's remembered style and offers no switch for it: in Pixel, Play i
 blue button, the theme switch a bevelled one, and the scrubber Wplace's slider.
 
 The view stays where the author framed it. An inert wrapper keeps focus and gestures off
-the canvas so wheel and touch scrolling pass through to the host page. The street map
-credit appears with the map. Replays that include historic snapshots credit Wplace Daily
-Archives by Hugi-R below the scrubber for the whole loop. A tap on the map or Space
+the canvas so wheel and touch scrolling pass through to the host page. The corner links
+to Wplace and, when visible, the street map providers. Replays that include historic
+snapshots credit Wplace Daily Archives by Hugi-R below the scrubber for the whole loop.
+A tap on the map or Space
 plays or pauses. Playback pauses when less than a
 quarter of the frame is visible and starts paused with reduced motion. At the end of the
 span it holds for 1.5 s before starting over. `/oembed` answers app and embed links with
