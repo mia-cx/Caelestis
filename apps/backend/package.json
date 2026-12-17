@@ -29,7 +29,7 @@
     "@caelestis/social": "workspace:*",
     "@caelestis/storage": "workspace:*",
     "@caelestis/wire-schema": "workspace:*",
-    "@hono/node-server": "^2.1.11",
+    "@hono/node-server": "^2.1.12",
     "drizzle-orm": "0.45.4",
     "effect": "4.2.1",
     "fzstd": "0.1.1",
