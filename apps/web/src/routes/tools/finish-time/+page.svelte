@@ -14,6 +14,7 @@
     WPLACE_OPAQUE_ALPHA,
   } from '@caelestis/shared'
   import { Checkbox } from '@caelestis/ui'
+  import { untrack } from 'svelte'
   import { duration, whole } from '#lib/tools/format.js'
   import ToolPage from '#lib/tools/ToolPage.svelte'
 
@@ -24,8 +25,7 @@
   const FULL_PACE = 100
   /** Where an established painter stands. */
   const TYPICAL_LEVEL = 500
-  /** The whole map. */
-  const MAX_PIXELS = (WORLD_TILES * TILE_SIZE) ** 2
+  const MAP_PIXELS = (WORLD_TILES * TILE_SIZE) ** 2
   /** Past a century of painting. */
   const MAX_LEVEL = Math.floor(levelAt(MOST_PIXELS_PAINTED))
 
@@ -46,16 +46,26 @@
     return () => clearInterval(clock)
   })
 
+  const team = $derived(Math.max(0, Math.floor(painters ?? 0)))
   /** The limit a field breaks, shown in place of the estimate. */
   const limit = $derived(
-    (pixels ?? 0) > MAX_PIXELS
-      ? `Pixels left to paint goes up to ${whole(MAX_PIXELS)}, the whole map.`
+    (pixels ?? 0) > MAP_PIXELS
+      ? `Pixels left to paint goes up to ${whole(MAP_PIXELS)}, the whole map.`
       : droplets && (level ?? 0) > MAX_LEVEL
         ? `Painters’ level goes up to ${whole(MAX_LEVEL)}, past a century of painting.`
         : null,
   )
-  const left = $derived(Math.min(MAX_PIXELS, Math.max(0, Math.round(pixels ?? 0))))
-  const team = $derived(Math.max(0, Math.floor(painters ?? 0)))
+  const left = $derived(Math.min(MAP_PIXELS, Math.max(0, Math.round(pixels ?? 0))))
+  /** Nobody paints more than a century's pixels, so a bigger template takes more painters. */
+  const fewestPainters = $derived(Math.ceil(left / MOST_PIXELS_PAINTED))
+  const enoughPainters = (): void => {
+    if (fewestPainters > 1 && team < fewestPainters) painters = fewestPainters
+  }
+  // On a new pixel count; the painters field itself catches up once committed, not mid-typing.
+  $effect(() => {
+    void fewestPainters
+    untrack(enoughPainters)
+  })
   // Painters split the template evenly, so the finish is the wait of one painter's share.
   const ms = $derived.by(() => {
     if (left === 0) return 0
@@ -108,11 +118,11 @@
     <div class="grid gap-6 sm:grid-cols-2">
       <label class="flex flex-col gap-2">
         Pixels left to paint
-        <input class="caelestis-field min-h-11 px-3 text-text tabular-nums" type="number" inputmode="numeric" min="0" max={MAX_PIXELS} step="1" bind:value={pixels} />
+        <input class="caelestis-field min-h-11 px-3 text-text tabular-nums" type="number" inputmode="numeric" min="0" max={MAP_PIXELS} step="1" bind:value={pixels} />
       </label>
       <label class="flex flex-col gap-2">
         Painters
-        <input class="caelestis-field min-h-11 px-3 text-text tabular-nums" type="number" inputmode="numeric" min="0" step="1" bind:value={painters} />
+        <input class="caelestis-field min-h-11 px-3 text-text tabular-nums" type="number" inputmode="numeric" min={fewestPainters > 1 ? fewestPainters : 0} step="1" bind:value={painters} onchange={enoughPainters} />
       </label>
     </div>
 

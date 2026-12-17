@@ -82,8 +82,6 @@ const PRICES = {
   maxCharges: MAX_CHARGES_PACK.droplets,
   charges: PAINT_CHARGES_PACK.droplets,
 } as const
-/** From here a level takes 549 pixels or more, far more charges than its droplets buy. */
-const STEADY_LEVEL = 100
 /** Charges count in tenths, the flag's refund, so whole charges stay exact. */
 const TENTHS = 10
 const tenthsPerPixel = (flag: boolean): number =>
@@ -93,8 +91,8 @@ const tenthsPerPixel = (flag: boolean): number =>
  * The charges one painter waits for while painting `pixels` more, from `painted` already painted.
  * They start with no droplets or saved charges, spend droplets by `spend` as soon as they can
  * afford the next buy, and paint bought charges at once, so those only shorten the wait. Painted
- * where they own the flag, or where they buy it, a pixel takes 0.9 of a charge. Any job, up to
- * the whole map, takes well under a millisecond.
+ * where they own the flag, or where they buy it, a pixel takes 0.9 of a charge. A plan that
+ * spends steps through every level up, so it takes about a millisecond per 10,000 levels.
  */
 export const chargesToWait = (
   pixels: number,
@@ -139,36 +137,17 @@ const wait = (pixels: number, painted: number, ownsFlag: boolean, plan: Plan): n
     // after the pixel that earns them. A pixel waits for every charge spent so far, less those
     // bought before it, so the longest waits are the run's last pixel and the pixel before its
     // last pack: 500 pixels cost more than the 30 charges they buy.
-    //
-    // Only buying paint charges, from STEADY_LEVEL on, a run leaps whole levels to the level before
-    // the end's. Each level there costs hundreds of charges more than it buys, so every pixel in the
-    // leap waits less than the end of the level after it, which the walk still reaches exactly.
     const pixelTenths = tenthsPerPixel(flag)
-    const leapTo =
-      next === 'charges' && level >= STEADY_LEVEL ? Math.floor(levelAt(end)) - 1 : level
-    const leap = leapTo > level + 1
-    const run = leap
-      ? pixelsForLevel(leapTo) - total
-      : Math.min(
-          end - total,
-          nextLevel - total,
-          next === 'charges' ? Infinity : PRICES[next] - droplets,
-        )
-    // Level ups before the run's last pixel, whose droplets that pixel's wait can use.
-    const levelUps = leap ? leapTo - level - 1 : 0
+    const run = Math.min(
+      end - total,
+      nextLevel - total,
+      next === 'charges' ? Infinity : PRICES[next] - droplets,
+    )
     const packs =
       next === 'charges'
-        ? Math.floor(
-            (droplets + (run - 1) * DROPLETS_PER_PIXEL + levelUps * DROPLETS_PER_LEVEL) /
-              PRICES.charges,
-          )
+        ? Math.floor((droplets + (run - 1) * DROPLETS_PER_PIXEL) / PRICES.charges)
         : 0
-    if (leap) {
-      level = leapTo - 1
-      nextLevel = pixelsForLevel(leapTo)
-      maxCharges += levelUps * MAX_CHARGES_PER_LEVEL
-      droplets += levelUps * DROPLETS_PER_LEVEL
-    } else if (packs > 0) {
+    if (packs > 0) {
       const lastPackPixel = (packs * PRICES.charges - droplets) / DROPLETS_PER_PIXEL
       const boughtBefore = bought + (packs - 1) * packTenths
       waited = Math.max(waited, spent + lastPackPixel * pixelTenths - boughtBefore)
