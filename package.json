@@ -35,11 +35,11 @@
     "test:release": "node .github/scripts/check-userscript-release-notes.mjs && node --test .github/scripts/*.test.mjs"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.10",
-    "@changesets/cli": "3.1.0",
+    "@biomejs/biome": "^2.6.11",
+    "@changesets/cli": "3.2.0",
     "@vitest/coverage-v8": "5.1.2",
     "sharp": "^0.35.6",
-    "turbo": "^2.11.13",
+    "turbo": "^2.11.14",
     "typescript": "^7.0.2",
     "vitest": "5.1.2"
   }

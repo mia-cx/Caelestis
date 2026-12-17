@@ -58,15 +58,15 @@
   },
   "dependencies": {
     "@caelestis/shared": "workspace:*",
-    "@iconify-icons/material-symbols": "2.0.12",
+    "@iconify-icons/material-symbols": "2.0.13",
     "@iconify-icons/pixelarticons": "2.0.0",
-    "@iconify-icons/simple-icons": "^2.0.12",
+    "@iconify-icons/simple-icons": "^2.0.14",
     "@internationalized/date": "^3.12.4",
-    "bits-ui": "^2.22.0"
+    "bits-ui": "^2.24.1"
   },
   "peerDependencies": {
     "ditherette": "1.0.3",
-    "svelte": "^5.60.2"
+    "svelte": "^5.61.0"
   },
   "devDependencies": {
     "@sveltejs/package": "^3.0.3",
@@ -74,10 +74,10 @@
     "@typescript/native": "npm:typescript@^7.0.2",
     "ditherette": "1.0.3",
     "happy-dom": "^21.0.4",
-    "svelte": "^5.60.2",
-    "svelte-check": "^4.7.9",
+    "svelte": "^5.61.0",
+    "svelte-check": "^4.8.0",
     "typescript": "~6.0.3",
-    "vite": "^8.4.1",
+    "vite": "^8.4.2",
     "vitest": "^5.1.2"
   }
 }
