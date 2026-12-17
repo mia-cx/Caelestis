@@ -41,8 +41,8 @@ const MINUTE_MS = 60_000
 const SECOND_MS = 1_000
 /** The furthest a date reaches from 1970 either way, in milliseconds. */
 const LATEST = 8.64e15
-/** `2026-12-10T14:30Z`, optionally with seconds. */
-const TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?Z$/
+/** `2026-12-10T14:30Z`, optionally with seconds and milliseconds. */
+const TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{3}))?)?Z$/
 
 /** A stretch of time to play: Unix milliseconds, and archive milliseconds per second of
  * viewing. */
@@ -116,10 +116,10 @@ export function loopSpeed(length: number, duration?: number): number {
 export function parseTime(text: string | null): number | undefined {
   const time = TIME.exec(text ?? '')
   if (!time) return undefined
-  const [year, month, day, hour, minute, second] = time.slice(1).map((v) => Number(v ?? 0))
-  const t = Date.UTC(year, month - 1, day, hour, minute, second)
+  const [year, month, day, hour, minute, second, ms] = time.slice(1).map((v) => Number(v ?? 0))
+  const t = Date.UTC(year, month - 1, day, hour, minute, second, ms)
   // Date.UTC rolls over out-of-range fields (February 31st); a real moment reads back.
-  return new Date(t).getUTCDate() === day && hour < 24 && minute < 60 ? t : undefined
+  return new Date(t).getUTCDate() === day && hour < 24 && minute < 60 && second < 60 ? t : undefined
 }
 
 /** `t` (Unix milliseconds) if a date can hold it, as a span's derived end may not. */
@@ -132,11 +132,11 @@ export function displayedSecond(t: number): number {
   return Math.floor(t / SECOND_MS) * SECOND_MS
 }
 
-/** The UTC second shown at `t`, omitting zero seconds for whole minutes. */
+/** Keep exact replay endpoints, including a legacy span ending between seconds. */
 export function formatTime(t: number): string {
-  const second = displayedSecond(t)
-  const iso = new Date(second).toISOString()
-  return `${second % MINUTE_MS ? iso.slice(0, 19) : iso.slice(0, 16)}Z`
+  const iso = new Date(t).toISOString()
+  if (t % SECOND_MS) return iso
+  return `${t % MINUTE_MS ? iso.slice(0, 19) : iso.slice(0, 16)}Z`
 }
 
 /** The length `text` names as a number and a unit (`90m`, `1.5h`), in milliseconds. */
@@ -148,7 +148,8 @@ function parseLength(text: string | null): number | undefined {
 
 /** The query (without `?`) linking to what `shown` shows. */
 export function formatPermalink(shown: Shown, street = true): string {
-  return formatMoment(shown, shown.t < shown.newest ? shown.t : undefined, street, shown.speed)
+  const t = shown.t < shown.newest ? displayedSecond(shown.t) : undefined
+  return formatMoment(shown, t, street, shown.speed)
 }
 
 /** A moment at a place, or the latest view when no time is given. */
@@ -176,8 +177,7 @@ export function formatSpan(
   const parts = [
     ...(place ? [placeQuery(place)] : []),
     `t=${formatTime(start)}`,
-    // Keep legacy fractional seconds that the UTC timestamp format can't express.
-    end % SECOND_MS ? `span=${length / SECOND_MS}s` : `end=${formatTime(end)}`,
+    `end=${formatTime(end)}`,
   ]
   if (!near(speed, loopSpeed(length))) {
     const paces = Object.entries({ speed, duration: (length / speed) * 1000 }).flatMap(

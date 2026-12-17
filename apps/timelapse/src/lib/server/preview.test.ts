@@ -93,6 +93,15 @@ describe('link previews', () => {
     })
   })
 
+  it('keeps X on the final live frame when a legacy replay crosses the boundary within a second', () => {
+    const page = new URL('https://archive.test/?t=2026-12-10T23:29:25Z&span=0.999s')
+    const tags = metaTags(preview(link(page.search), LIVE), page)
+    const still = tags
+      .match(/name="twitter:image" content="([^"]+)"/)?.[1]
+      ?.replaceAll('&amp;', '&')
+    expect(link(new URL(still ?? '').search).t).toBe(Date.UTC(2026, 11, 10, 23, 29, 25, 999))
+  })
+
   it.each([
     ['t=2026-12-10T23:29:25Z&end=2026-12-11T00:15Z', true],
     ['t=2026-12-10T23:29:26Z&span=1h', false],
