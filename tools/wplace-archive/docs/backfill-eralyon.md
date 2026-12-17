@@ -44,6 +44,12 @@ the whole week. The public timeline only advances once the week is complete.
   the last upload. Only the current region needs temporary copies of changed pages.
   After the regions finish, the upper levels use their own batch. The uploader removes
   older segments after each successful upload.
+- **Uploads** reuse earlier packs in place. The saved index in `/work/.publish-*`
+  locates the bytes of older snapshots, so the backfill never downloads packs.
+  Superseded bytes stay in R2 until the whole pack falls out of use. Keep the
+  index with the work directory. If it is missing and a manifest already exists
+  at the destination, the backfill stops. It can read the remote manifest on first
+  use or after an interrupted manifest upload.
 - **Resuming** uses `.backfill.json` in the work directory. Each region commits its
   progress and activity counts with its pages. If the run stops, restart the same binary
   with the same weekly inputs. It skips completed regions and retries the interrupted

@@ -21,3 +21,4 @@ zstd = { version = "0.14.5", default-features = false }
 [dev-dependencies]
 tempfile = "3"
 tokio.workspace = true
+wpa-publish = { path = "../../crates/publish", features = ["mock"] }

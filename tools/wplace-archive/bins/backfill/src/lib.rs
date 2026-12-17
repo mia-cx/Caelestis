@@ -79,7 +79,8 @@ pub struct WeekReport {
 }
 
 /// Convert every week in `archive` not yet converted into the timelapse in `work`, and
-/// upload each through `uploader` as it is done. `done` hears of each week finished.
+/// upload each through `uploader` as it is done, reusing earlier packs in place.
+/// `done` hears of each week finished.
 pub fn convert(
     archive: &Path,
     work: &Path,
@@ -87,6 +88,7 @@ pub fn convert(
     mut done: impl FnMut(&WeekReport),
 ) -> anyhow::Result<()> {
     let weeks = weeks(archive)?;
+    let uploader = uploader.clone().reuse_packs();
     // Finish any interrupted install before deciding whether the local tree is publishable.
     let mut batch = Batch::open_and_reclaim(work)?;
     let mut state = read_json::<State>(&work.join(STATE))?.unwrap_or_default();

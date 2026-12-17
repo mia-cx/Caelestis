@@ -9,6 +9,7 @@ use wpa_codec::Decoder;
 use wpa_codec::manifest::{MANIFEST, Manifest, PageIndex, index_path, segment_path};
 use wpa_contracts::TileId;
 use wpa_encode::PALETTE;
+use wpa_publish::mock::{MockBucket, Op};
 use wpa_publish::{Bucket, Remote, Uploader, unpack};
 use wpa_pyramid::{PAGE, PageId, TILE, TOP};
 
@@ -325,6 +326,60 @@ fn a_converted_archive_plays_back_every_snapshot_with_its_credit() {
         (hour_ms(100), hour_ms(460))
     );
     assert_eq!((manifest.tiles.x, manifest.tiles.y), ([0, 5], [0, 3]));
+}
+
+/// A resumed backfill reuses the saved index even when older packs qualify for merging.
+#[test]
+fn resuming_a_backfill_never_downloads_packs() {
+    let archive = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let bucket = MockBucket::new();
+    let uploader = Uploader::new(work.path().to_owned(), bucket.bucket.clone())
+        .unwrap()
+        .under(PREFIX);
+    let source = Archive::new();
+    let (name, times, tiles) = &source.weeks[0];
+    write_week(archive.path(), name, times, tiles);
+    convert(archive.path(), work.path(), &uploader, |_| {}).unwrap();
+    bucket.take_requests();
+
+    // Lower the limit so even a single old pack would trigger compaction.
+    let first = bucket.manifest("eralyon/").unwrap();
+    let uploader = uploader.pack_size(first.packs[0].size - 1);
+    source.write(archive.path());
+    convert(archive.path(), work.path(), &uploader, |_| {}).unwrap();
+    for (op, key) in bucket.take_requests() {
+        assert!(!matches!(op, Op::Get | Op::Head | Op::List), "{op:?} {key}");
+    }
+    let manifest = bucket.manifest("eralyon/").unwrap();
+    assert_eq!(manifest.timelapse.end_ms, hour_ms(460));
+    bucket.unpack("eralyon/", &manifest).unwrap();
+}
+
+#[test]
+fn a_fresh_backfill_refuses_an_existing_destination_without_reading_its_packs() {
+    let archive = tempfile::tempdir().unwrap();
+    let bucket = MockBucket::new();
+    let source = Archive::new();
+    let (name, times, tiles) = &source.weeks[0];
+    write_week(archive.path(), name, times, tiles);
+    let run = |work: &Path| {
+        let uploader = Uploader::new(work.to_owned(), bucket.bucket.clone())
+            .unwrap()
+            .under(PREFIX);
+        convert(archive.path(), work, &uploader, |_| {})
+    };
+    let original = tempfile::tempdir().unwrap();
+    run(original.path()).unwrap();
+    bucket.take_requests();
+
+    let empty = tempfile::tempdir().unwrap();
+    let error = run(empty.path()).unwrap_err();
+    assert!(format!("{error:#}").contains(".publish-"));
+    assert_eq!(
+        bucket.take_requests(),
+        [(Op::Get, format!("{PREFIX}/{MANIFEST}"))]
+    );
 }
 
 /// A failed region leaves the last full week published. A retry skips the region already
