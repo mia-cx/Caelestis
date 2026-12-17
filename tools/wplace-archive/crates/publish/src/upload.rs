@@ -73,6 +73,7 @@ pub struct Uploader {
     prefix: String,
     /// The most bytes a pack it writes holds.
     max_pack: u64,
+    reuse_packs: bool,
 }
 
 impl Uploader {
@@ -86,6 +87,7 @@ impl Uploader {
             bucket,
             prefix: String::new(),
             max_pack: MAX_PACK,
+            reuse_packs: false,
         })
     }
 
@@ -138,6 +140,17 @@ impl Uploader {
         }
     }
 
+    /// Keep earlier packs in place until nothing references them. This avoids downloading
+    /// packs but leaves unused bytes in partially live ones. An existing destination needs
+    /// its saved local index. Calling [`Self::upload`] before the first encode checks the
+    /// destination without writing to it. Startup and crash recovery may read the manifest.
+    pub fn reuse_packs(self) -> Self {
+        Self {
+            reuse_packs: true,
+            ..self
+        }
+    }
+
     /// The destination's folder in the bucket: the prefix.
     pub fn destination(&self) -> String {
         self.prefix.clone()
@@ -175,14 +188,20 @@ impl Uploader {
         let remote = Remote::new(&*client, &destination);
         let state = self.state()?;
         state.recover(&remote).await?;
+        let previous = state.manifest()?;
+        if self.reuse_packs && previous.is_none() && remote.manifest().await?.is_some() {
+            bail!(
+                "destination already exists. Restore its original work directory including .publish-* before resuming"
+            );
+        }
         // An archive before every shard has encoded has no manifest yet.
         let Some(mut timelapse) = read_json::<Manifest>(&self.dir.join(MANIFEST))? else {
             return Ok(Sent::default());
         };
         timelapse.format = pack::FORMAT;
-        let previous = match state.manifest()? {
-            Some(manifest) => Some(manifest),
-            None => bootstrap(&state, &remote).await?,
+        let previous = match previous {
+            None if !self.reuse_packs => bootstrap(&state, &remote).await?,
+            previous => previous,
         };
         let (last, packs, retired) = match &previous {
             Some(previous) => (
@@ -194,7 +213,11 @@ impl Uploader {
         };
         // Whatever changed, trends alone included. The plan is empty once the last upload's
         // merges settled, so an upload with nothing new still costs nothing.
-        let merged = compact::plan(&packs, self.max_pack);
+        let merged = if self.reuse_packs {
+            Vec::new()
+        } else {
+            compact::plan(&packs, self.max_pack)
+        };
 
         // Packs and manifests share one sequence of numbers, so a pack number a manifest named
         // never names other bytes: the CDN keeps a pack's bytes for good. A failed upload's
@@ -213,9 +236,19 @@ impl Uploader {
 
         let written = walk.sink.len() > 0;
         let live = |pack: u64| walk.live.get(&pack).copied().unwrap_or(0);
+        let merged_count = merged.len();
+        let retiring = if self.reuse_packs {
+            packs
+                .iter()
+                .filter(|p| live(p.pack) == 0)
+                .map(|p| p.pack)
+                .collect()
+        } else {
+            merged
+        };
         let kept_packs: Vec<Pack> = packs
             .iter()
-            .filter(|p| !merged.contains(&p.pack))
+            .filter(|p| !retiring.contains(&p.pack))
             .map(|p| Pack {
                 live: live(p.pack),
                 ..*p
@@ -226,7 +259,7 @@ impl Uploader {
             // the one before don't.
             let (expired, mut kept): (Vec<Retired>, Vec<Retired>) =
                 retired.iter().partition(|retired| retired.upload < upload);
-            kept.extend(merged.iter().map(|&pack| Retired { pack, upload }));
+            kept.extend(retiring.iter().map(|&pack| Retired { pack, upload }));
             let manifest = PackedManifest {
                 timelapse: timelapse.clone(),
                 upload,
@@ -281,7 +314,7 @@ impl Uploader {
             files: walk.files,
             bytes: new_packs.iter().map(|pack| pack.size).sum(),
             packs: new_packs.len(),
-            merged: merged.len(),
+            merged: merged_count,
         })
     }
 
