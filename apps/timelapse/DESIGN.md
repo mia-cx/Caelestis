@@ -155,7 +155,10 @@ from the edges.
 - **Top right, last in the column: loading.** While pages load, the throbber
   ([Loading](#loading)) on a small `surface-glass` chip, centred under Export, where it never
   meets the search field or covers the map's centre.
-- **Bottom left: map mode.** The map's display modes, like a map app's Map / Satellite
+- **Bottom left, above playback.** The 40 px **Open in Wplace** link carries the current
+  query to `wplace.live`. Its vertical arrows match the button above Settings on Wplace
+  and distinguish it from reverse playback. Clean view hides it. Embeds omit it.
+- **Above Open in Wplace, map mode.** The map's display modes, like a map app's Map / Satellite
   switcher: Timelapse, Activity ("Where the canvas changes most"), Contested ("Pixels
   painted over again and again"). A 64 px tile shows the current mode's look and name.
   Hovering it, clicking it, or pressing → or ↑ on it opens one surface beside it: the
