@@ -10,7 +10,7 @@ declare module '*.wasm' {
 declare module 'cloudflare:workers' {
   /** Keeps the Worker running after its response until `promise` settles. */
   export function waitUntil(promise: Promise<unknown>): void
-  /** The Worker's vars (wrangler.toml). */
+  /** The Worker's vars (cloudflare.config.ts). */
   export const env: {
     /** `X-Robots-Tag` for every response the Worker sends; staging's is `noindex`. */
     ROBOTS?: string

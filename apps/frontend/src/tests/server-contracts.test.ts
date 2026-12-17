@@ -6,10 +6,11 @@ import { socialImageKey } from '@caelestis/social'
 import { COMPONENT_EMBED_MAX_BYTES } from '@caelestis/social/discord'
 import type { ObjectInfo } from '@caelestis/storage'
 import { FilesystemObjectStorage } from '@caelestis/storage/filesystem'
+import type { R2Binding } from '@caelestis/storage/r2'
 import type { RequestEvent } from '@sveltejs/kit'
 import { render } from 'svelte/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { getPlatformProxy } from 'wrangler'
+import cloudflareConfig from '../../cloudflare.config'
 import { handle } from '../hooks.server'
 import { BASE_PATH } from '../lib/base-path'
 import SocialMetadata from '../lib/components/SocialMetadata.svelte'
@@ -85,6 +86,25 @@ const requestEvent = (url: string, fetcher: typeof fetch, init: RequestInit = {}
     },
   }) satisfies RequestEvent
 
+/** A bucket holding one object. The storage package's contract tests cover R2 itself. */
+function bucketWith(key: string, bytes: Uint8Array): R2Binding {
+  const object = {
+    key,
+    size: bytes.byteLength,
+    etag: 'stored',
+    uploaded: new Date(0),
+    arrayBuffer: async () => bytes.slice().buffer,
+  }
+  const find = async (wanted: string) => (wanted === key ? object : null)
+  return {
+    head: find,
+    get: find,
+    put: async () => null,
+    delete: async () => {},
+    list: async () => ({ objects: [object], truncated: false }),
+  }
+}
+
 describe('server-side read boundaries', () => {
   it('uses the server credential, strips cookies, and honors portable environment configuration', async () => {
     const { app } = await createTestBackend()
@@ -105,38 +125,34 @@ describe('server-side read boundaries', () => {
   })
 
   it('reads the backend and image bucket from Worker bindings on Cloudflare', async () => {
-    // Local bindings from the real wrangler.toml, so a renamed binding fails here too.
-    const platform = await getPlatformProxy<App.HostEnv>({ persist: false })
-    try {
-      const gif = new Uint8Array([71, 73, 70])
-      await platform.env.SOCIAL_IMAGES?.put(socialImageKey(1, template()), gif)
-      const backendRequests: Request[] = []
-      workers.env = {
-        SOCIAL_IMAGES: platform.env.SOCIAL_IMAGES,
-        CAELESTIS_READ_TOKEN: adminToken,
-        CAELESTIS_BACKEND: {
-          fetch: async (request) => {
-            backendRequests.push(request)
-            return Response.json(manifest())
-          },
+    // The real cloudflare.config.ts binds the bucket, so a renamed binding fails here too.
+    const { worker } = await cloudflareConfig({ mode: 'production', isPreview: false })
+    expect(worker.env.SOCIAL_IMAGES.type).toBe('r2')
+    const gif = new Uint8Array([71, 73, 70])
+    const backendRequests: Request[] = []
+    workers.env = {
+      SOCIAL_IMAGES: bucketWith(socialImageKey(1, template()), gif),
+      CAELESTIS_READ_TOKEN: adminToken,
+      CAELESTIS_BACKEND: {
+        fetch: async (request) => {
+          backendRequests.push(request)
+          return Response.json(manifest())
         },
-      }
-      const url = `https://frontend.test/social/template/${template().id}.gif`
-      // Cloudflare's adapter passes no platform, so the hook alone fills locals.
-      const event = Object.assign(requestEvent(url, fetch), {
-        params: { id: template().id },
-        route: { id: '/social/template/[id].gif' as const },
-        locals: {} as App.Locals,
-      })
-      const response = await handle({ event, resolve: async () => imageGet(event) })
-      expect(response.status).toBe(200)
-      expect(new Uint8Array(await response.arrayBuffer())).toEqual(gif)
-      expect(backendRequests.map((request) => request.headers.get('authorization'))).toEqual([
-        `Bearer ${adminToken}`,
-      ])
-    } finally {
-      await platform.dispose()
+      },
     }
+    const url = `https://frontend.test/social/template/${template().id}.gif`
+    // Cloudflare's adapter passes no platform, so the hook alone fills locals.
+    const event = Object.assign(requestEvent(url, fetch), {
+      params: { id: template().id },
+      route: { id: '/social/template/[id].gif' as const },
+      locals: {} as App.Locals,
+    })
+    const response = await handle({ event, resolve: async () => imageGet(event) })
+    expect(response.status).toBe(200)
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(gif)
+    expect(backendRequests.map((request) => request.headers.get('authorization'))).toEqual([
+      `Bearer ${adminToken}`,
+    ])
   })
 
   it('forwards /docs paths to the docs site without reaching any route', async () => {

@@ -110,14 +110,17 @@ Then start them with step 4's `docker compose up` command.
    pnpm --filter @caelestis/backend... build
    ~~~
 
-3. Compare your two `wrangler.self-hosted.toml` files with the updated `wrangler.self-hosted.example.toml` files beside them. Copy over anything new, such as a Durable Object binding with its `migrations` entry, or a queue. Create a new queue first with `wrangler queues create`, as in [Deploy on Cloudflare](Deploy-on-Cloudflare#2-sign-in-and-create-storage). If your frontend config has `main` or `assets.directory` lines, delete them. The build sets both.
+3. Compare `apps/backend/wrangler.self-hosted.toml` with the updated `wrangler.self-hosted.example.toml` beside it. Copy over anything new, such as a Durable Object binding with its `migrations` entry, or a queue. Create a new queue first with `wrangler queues create`, as in [Deploy on Cloudflare](Deploy-on-Cloudflare#2-sign-in-and-create-storage).
+
+   If you still have `apps/frontend/wrangler.self-hosted.toml`, the dashboard now deploys with the Cloudflare CLI instead. Copy `apps/frontend/cloudflare.self-hosted.example.ts` to `apps/frontend/cloudflare.self-hosted.ts`, set its `name`, `backend` and `bucket` to the `name`, service binding `service` and R2 `bucket_name` from your old file, then delete the old file. Sign in once with `pnpm --dir apps/frontend exec cf auth login`.
 4. Update the database, then deploy the backend before the dashboard:
 
    ~~~sh
    pnpm --dir apps/backend exec wrangler d1 migrations apply DB --remote --config wrangler.self-hosted.toml
    pnpm --dir apps/backend exec wrangler deploy --config wrangler.self-hosted.toml
-   CAELESTIS_FRONTEND_WRANGLER_CONFIG=wrangler.self-hosted.toml pnpm --filter @caelestis/frontend... build && \
-     pnpm --dir apps/frontend exec wrangler deploy
+   pnpm --filter '@caelestis/frontend^...' build
+   pnpm --dir apps/frontend build --mode self-hosted
+   pnpm --dir apps/frontend exec cf deploy --prebuilt
    ~~~
 
 5. [Check the result](#check-the-result).

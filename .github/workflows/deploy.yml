@@ -102,6 +102,11 @@ jobs:
             exit 1
           fi
 
+      # The frontend's adapter writes Build Output, which only the Cloudflare CLI deploys.
+      - name: Deploy frontend
+        if: inputs.app == 'frontend'
+        run: pnpm --dir apps/frontend exec cf deploy --prebuilt
+
       - name: Deploy the app
-        if: inputs.app != 'backend'
+        if: inputs.app == 'docs' || inputs.app == 'web'
         run: pnpm --dir "apps/$APP" exec wrangler deploy

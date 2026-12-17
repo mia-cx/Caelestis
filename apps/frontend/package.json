@@ -6,12 +6,12 @@
   "scripts": {
     "dev": "node dev.mjs",
     "build": "vite build",
-    "deploy": "CAELESTIS_BASE_PATH=/frontend pnpm build && wrangler deploy",
+    "deploy": "CAELESTIS_BASE_PATH=/frontend pnpm build && cf deploy --prebuilt",
     "preview": "vite preview",
     "prepare": "svelte-kit sync || echo ''",
     "check": "svelte-kit sync && svelte-check --tsgo --tsconfig ./tsconfig.json",
     "test": "vitest run && CAELESTIS_BASE_PATH=/frontend vitest run src/tests/server-contracts.test.ts",
-    "clean": "rm -rf dist .turbo .svelte-kit"
+    "clean": "rm -rf dist .turbo .svelte-kit .cloudflare"
   },
   "dependencies": {
     "@caelestis/shared": "workspace:*",
@@ -27,12 +27,13 @@
     "@cloudflare/workers-types": "^5.20261210.1",
     "@fontsource-variable/nunito": "^5.3.1",
     "@internationalized/date": "^3.12.4",
-    "@sveltejs/adapter-cloudflare": "^9.0.1",
+    "@sveltejs/adapter-cloudflare": "^10.0.1",
     "@sveltejs/adapter-node": "^6.0.7",
     "@sveltejs/kit": "^3.5.2",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@tailwindcss/vite": "^4.3.5",
     "@typescript/native": "npm:typescript@^7.0.2",
+    "cf": "^1.1.0",
     "daisyui": "^5.8.3",
     "happy-dom": "21.0.4",
     "svelte": "^5.61.0",
@@ -40,8 +41,7 @@
     "tailwindcss": "^4.3.5",
     "typescript": "~6.0.3",
     "vite": "^8.4.2",
-    "vitest": "^5.1.2",
-    "wrangler": "^4.173.1"
+    "vitest": "^5.1.2"
   },
   "imports": {
     "#lib/*": "./src/lib/*"

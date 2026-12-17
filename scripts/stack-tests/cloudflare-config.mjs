@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import { writeFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { dirname, resolve } from 'node:path'
+import { resolve } from 'node:path'
 
 const require = createRequire(new URL('../../apps/backend/package.json', import.meta.url))
 const { unstable_readConfig: readConfig } = require('wrangler')
@@ -16,8 +16,14 @@ export async function cloudflareConfigs({
   databaseId = '00000000-0000-0000-0000-000000000000',
 }) {
   const backend = readConfig({ config: resolve('apps/backend/wrangler.toml') })
-  const frontendConfig = resolve('apps/frontend/.svelte-kit/cloudflare/worker/wrangler.json')
-  const frontend = readConfig({ config: frontendConfig })
+  // The Build Output that the frontend's adapter writes for `cf deploy`.
+  const frontendOutput = resolve('apps/frontend/.cloudflare/output/v1/workers/default')
+  const frontendWorker = JSON.parse(await readFile(`${frontendOutput}/worker.config.json`, 'utf8'))
+  const frontend = {
+    main: `${frontendOutput}/bundle/index.js`,
+    compatibility_date: frontendWorker.compatibilityDate,
+    compatibility_flags: frontendWorker.compatibilityFlags,
+  }
   const config = (source, name) => ({
     name,
     main: source.main,
@@ -60,8 +66,9 @@ export async function cloudflareConfigs({
     JSON.stringify({
       ...config(frontend, `${prefix}-frontend`),
       assets: {
-        ...frontend.assets,
-        directory: resolve(dirname(frontendConfig), frontend.assets.directory),
+        binding: 'ASSETS',
+        run_worker_first: frontendWorker.assets.runWorkerFirst,
+        directory: `${frontendOutput}/assets`,
       },
       services: [{ binding: 'CAELESTIS_BACKEND', service: `${prefix}-backend` }],
       r2_buckets: [{ binding: 'SOCIAL_IMAGES', bucket_name: prefix }],

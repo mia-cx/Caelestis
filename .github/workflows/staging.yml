@@ -127,16 +127,19 @@ jobs:
 
       - name: Build the timelapse
         uses: ./.github/actions/timelapse-build
+        with:
+          mode: staging
 
-      # Staging is a second Worker on its own domain (wrangler.toml's staging env). Every response
-      # carries noindex, so search engines index only archive.caelest.is: static files through
-      # _headers, and the Worker's own (the page and its cards) through the env's ROBOTS var.
+      # Staging is a second Worker on its own domain (the staging mode in cloudflare.config.ts).
+      # Every response carries noindex, so search engines index only archive.caelest.is: static
+      # files through _headers, and the Worker's own (the page and its cards) through its ROBOTS var.
       - name: Keep staging out of search
         run: |
-          printf '\n/*\n  X-Robots-Tag: noindex\n' >> apps/timelapse/.svelte-kit/cloudflare/_headers
+          printf '\n/*\n  X-Robots-Tag: noindex\n' >> apps/timelapse/.cloudflare/output/v1/workers/default/assets/_headers
 
+      # Deploys the build above, in the mode it was built with.
       - name: Deploy the timelapse to staging
-        run: pnpm --dir apps/timelapse exec wrangler deploy --env staging
+        run: pnpm --dir apps/timelapse exec cf deploy --prebuilt
 
   apps:
     name: Deploy product site, frontend and backend to staging
@@ -170,19 +173,23 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # The official dashboard lives under /frontend (apps/frontend/vite.config.ts).
+      # The official dashboard lives under /frontend (apps/frontend/vite.config.ts). It builds on
+      # its own, in the staging mode of its cloudflare.config.ts.
       - name: Build product site, frontend and backend
         env:
           CAELESTIS_BASE_PATH: /frontend
           CAELESTIS_SITE_URL: https://staging.caelest.is
           CLOUDFLARE_ENV: staging
-        run: pnpm --filter '@caelestis/backend...' --filter '@caelestis/frontend...' --filter '@caelestis/web...' build
+        run: |
+          pnpm --filter '@caelestis/backend...' --filter '@caelestis/frontend^...' --filter '@caelestis/web...' build
+          pnpm --dir apps/frontend build --mode staging
 
       - name: Apply backend database migrations
         run: pnpm --dir apps/backend exec wrangler d1 migrations apply DB --remote --env staging
 
+      # Deploys the build above, in the mode it was built with.
       - name: Deploy frontend
-        run: pnpm --dir apps/frontend exec wrangler deploy
+        run: pnpm --dir apps/frontend exec cf deploy --prebuilt
 
       # After the frontend, which gives up the staging.caelest.is custom domain to the product site.
       - name: Deploy product site
