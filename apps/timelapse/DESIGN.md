@@ -310,6 +310,8 @@ Ordinary map links retain the map's zoom.
 
 Animated WebP previews hold the first distinct frame for at least one second and
 the last for at least five seconds. The frames in between keep the shared pace.
+Discord and Open Graph get the full HD animation up to 16 MiB. Larger files
+fall back to the last frame. X always gets that frame as a separate still.
 Discord shows the archive name above the place and time, then the image, the
 source credits in small text and the link button, all in one container.
 

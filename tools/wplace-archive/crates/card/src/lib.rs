@@ -48,10 +48,8 @@ pub const FPS: f64 = 12.0;
 /// The most frames an animation steps through: 30 seconds at [`FPS`], the longest playback a
 /// link gets by default; a longer one holds each frame longer.
 pub const MAX_FRAMES: usize = 360;
-/// The most bytes an animation takes, X's limit on a card's image
-/// (<https://developer.x.com/en/docs/x-for-websites/cards/overview/summary-card-with-large-image>);
-/// past it a card is a still of its span's end.
-pub const MAX_BYTES: usize = 5 << 20;
+/// Bound the encoded file to an eighth of the Worker's 128 MiB. X gets a separate still.
+pub const MAX_BYTES: usize = 16 << 20;
 /// The night theme's `background` (apps/timelapse/DESIGN.md), behind the art and through
 /// unpainted canvas: the canvas looks best on it.
 const BACKGROUND: [u8; 3] = [0x14, 0x15, 0x18];
@@ -271,7 +269,9 @@ impl Card {
             return webp::still(&art, SIZE);
         }
         let mut animation = webp::Animation::new(SIZE);
-        animation.push(&art, 0)?;
+        if !animation.push(&art, 0)? {
+            return self.end_still(&looks, &mut playing, &mut art);
+        }
         let mut changed = false;
         for k in 1..frames {
             let runs = self.advance(&mut playing, self.times[k])?;
@@ -280,8 +280,7 @@ impl Card {
             }
             changed = true;
             // Round absolute times so the loop never accumulates rounding drift.
-            animation.push(&art, (k as f64 * self.frame_ms).round() as u32)?;
-            if animation.len() > MAX_BYTES {
+            if !animation.push(&art, (k as f64 * self.frame_ms).round() as u32)? {
                 drop(animation);
                 return self.end_still(&looks, &mut playing, &mut art);
             }

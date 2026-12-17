@@ -33,7 +33,7 @@ const CREDITS = [
   'Street map in the player: OpenFreeMap © OpenMapTiles Data from OpenStreetMap',
 ]
 /** Bumped when cards change look, so the Worker's cache stops answering with old ones. */
-const CARD_VERSION = 5
+const CARD_VERSION = 6
 const SECOND_MS = 1_000
 const MINUTE_MS = 60_000
 /** Views at least this deep are named for their biggest place; from `COUNTRY_ZOOM`, for its
@@ -58,6 +58,8 @@ export type Preview = {
   /** The image path, including the query for a rendered card. */
   image: string
   imageAlt: string
+  /** X gets a replay's last moment as a standalone still. */
+  twitterStill?: { image: string; alt: string }
 }
 
 /** A UTC day as a preview says it: `10 Dec 2026`. */
@@ -181,12 +183,14 @@ export function preview(link: Permalink, endMs: number | undefined): Preview {
   const title = name ?? 'The whole canvas'
   const time = view ? when(view) : 'as it is now'
   const shown = name ? `The Wplace canvas around ${name}` : 'The whole Wplace canvas'
+  const last = view && 'span' in view && { place: view.place, t: view.span.end }
   return {
     title,
     description: `Wplace ${time}.`,
     discordDescription: `${title} ${time}.`,
     image: view ? cardPath(view) : `/card.webp?${link.place ? placeQuery(link.place) : ''}`,
     imageAlt: view ? `${shown} ${when(view)}` : shown,
+    twitterStill: last ? { image: cardPath(last), alt: `${shown} ${when(last)}` } : undefined,
   }
 }
 
@@ -215,8 +219,12 @@ export function metaTags(preview: Preview, url: URL): string {
     ['name', 'twitter:card', 'summary_large_image'],
     ['name', 'twitter:title', preview.title],
     ['name', 'twitter:description', preview.description],
-    ['name', 'twitter:image', image],
-    ['name', 'twitter:image:alt', preview.imageAlt],
+    [
+      'name',
+      'twitter:image',
+      preview.twitterStill ? new URL(preview.twitterStill.image, url).href : image,
+    ],
+    ['name', 'twitter:image:alt', preview.twitterStill?.alt ?? preview.imageAlt],
   ]
   const html = tags.map(
     ([key, name, content]) => `<meta ${key}="${name}" content="${attribute(content)}" />`,
