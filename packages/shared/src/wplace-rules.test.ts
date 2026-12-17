@@ -59,6 +59,11 @@ describe('spending droplets', () => {
     expect(chargesToWait(240, { painted: 14, flag: true, spend: 'realistic' })).toBe(216)
   })
 
+  it('leaps the levels of a long job without losing a wait', () => {
+    // Level 100 to 104, flag owned, buying paint charges: stepping pixel by pixel gives 1,783.5.
+    expect(chargesToWait(2_216, { painted: 35_265, flag: true, spend: 'charges' })).toBe(1_783.5)
+  })
+
   it('buys a flag first when it pays back before the end', () => {
     const job = { painted: level500, flag: false }
     expect(chargesToWait(2_000_000, { ...job, spend: 'optimal' })).toBeLessThan(
