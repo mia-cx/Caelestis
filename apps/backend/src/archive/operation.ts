@@ -55,12 +55,7 @@ import { ARCHIVE_LEASE_BUSY } from './wire.js'
  *    `releasing`, still holding the server, and the next lifecycle call finishes it.
  */
 export type ArchivePhase =
-  | 'freezing'
-  | 'frozen'
-  | 'preparing'
-  | 'ready'
-  | 'discarding'
-  | 'releasing'
+  'freezing' | 'frozen' | 'preparing' | 'ready' | 'discarding' | 'releasing'
 
 export const phaseOf = (operation: ArchiveOperationRow): ArchivePhase =>
   (JSON.parse(operation.stateJson) as { phase: ArchivePhase }).phase

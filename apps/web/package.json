@@ -23,7 +23,7 @@
     "@svartz/ui": "^2.7.0",
     "@svartz/vite": "^2.7.0",
     "@sveltejs/adapter-static": "^4.0.1",
-    "@sveltejs/kit": "^3.4.1",
+    "@sveltejs/kit": "^3.5.2",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@tailwindcss/vite": "^4.3.5",
     "@types/hast": "^3.0.5",
@@ -32,13 +32,13 @@
     "marked": "^18.4.0",
     "nanostores": "^1.5.5",
     "svartz": "^2.7.0",
-    "svelte": "5.60.2",
-    "svelte-check": "^4.7.9",
+    "svelte": "5.61.0",
+    "svelte-check": "^4.8.0",
     "tailwindcss": "^4.3.5",
     "typescript": "~6.0.3",
-    "vite": "^8.4.1",
+    "vite": "^8.4.2",
     "vitest": "^5.1.2",
-    "wrangler": "^4.171.0"
+    "wrangler": "^4.173.1"
   },
   "imports": {
     "#lib/*": "./src/lib/*"

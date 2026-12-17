@@ -81,8 +81,7 @@ export type ManifestAdmission =
 
 /** What {@link onManifestChange} reports: an admission or refusal, or rows forgotten. */
 type ManifestChange =
-  | Exclude<ManifestAdmission, { readonly status: 'superseded' }>
-  | { readonly status: 'forgotten' }
+  Exclude<ManifestAdmission, { readonly status: 'superseded' }> | { readonly status: 'forgotten' }
 
 interface Held {
   /** `serverId:season` of the deployment the rows came from. */

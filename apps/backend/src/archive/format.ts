@@ -19,9 +19,7 @@ export const ARCHIVE_VERSION = 1
 
 export type ArchiveValue = string | number | boolean | null
 export type ArchiveJson =
-  | ArchiveValue
-  | readonly ArchiveJson[]
-  | { readonly [key: string]: ArchiveJson }
+  ArchiveValue | readonly ArchiveJson[] | { readonly [key: string]: ArchiveJson }
 export type ArchiveRow = Readonly<Record<string, ArchiveValue>>
 
 export interface ArchiveHeader {

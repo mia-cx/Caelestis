@@ -25,10 +25,10 @@
   "devDependencies": {
     "@types/greasemonkey": "^4.0.7",
     "esbuild": "^0.28.2",
-    "fake-indexeddb": "^6.2.8",
+    "fake-indexeddb": "^6.2.9",
     "happy-dom": "^21.0.4",
     "typescript": "^7.0.2",
-    "undici": "8.14.0",
+    "undici": "8.14.1",
     "vitest": "^5.1.2"
   }
 }

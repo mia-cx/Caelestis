@@ -8,10 +8,7 @@ import type { ShortcutId } from './shortcuts.js'
  * on; the userscript reads the switch, the settings show it with its flags.
  */
 export type WplaceInputFlag =
-  | 'UntrustedPaintHold'
-  | 'UntrustedPointer'
-  | 'UntrustedPalette'
-  | 'UntrustedPaintSubmit'
+  'UntrustedPaintHold' | 'UntrustedPointer' | 'UntrustedPalette' | 'UntrustedPaintSubmit'
 
 /**
  * Hint text interleaved with the keys it names: a Caelestis shortcut shows as currently bound, a

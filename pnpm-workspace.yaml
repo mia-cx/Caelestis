@@ -22,7 +22,9 @@ minimumReleaseAgeExclude:
   - svartz@2.6.0
   - ditherette@1.0.3
 # Raise vulnerable transitive versions that dev tooling (miniflare, wrangler, vitest, drizzle-kit, svartz) still pins.
+# Miniflare pins its own workers-types; one shared copy keeps Miniflare's D1 types nameable in backend tests.
 overrides:
+  '@cloudflare/workers-types': ^5.20261214.1
   'esbuild@<0.25.0': ^0.25.12
   'happy-dom@<21.0.4': ^21.0.4
   'katex@<0.18.2': ^0.18.10

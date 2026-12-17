@@ -39,9 +39,7 @@ const DERIVED_ARTIFACT_DRAIN_TIMEOUT_MS = 10_000
 
 /** Who owns a row of durable state and its wakeup. The names are stored, so they must not change. */
 type Actor =
-  | { readonly kind: 'server' }
-  | { readonly kind: 'season'; readonly season: number }
-  | Woken
+  { readonly kind: 'server' } | { readonly kind: 'season'; readonly season: number } | Woken
 
 /** The actors that set wakeups, which the scheduler hands back by name. */
 type Woken =

@@ -205,8 +205,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
 
 /** One editable value: a setting that stays with one kind, or one control of one kind's style. */
 export type AppearanceSetting =
-  | Exclude<keyof Appearance, MarkerField>
-  | `${MarkerKind}.${keyof MarkerStyle}`
+  Exclude<keyof Appearance, MarkerField> | `${MarkerKind}.${keyof MarkerStyle}`
 
 export type AppearanceSettingValue<Setting extends AppearanceSetting> =
   Setting extends `${MarkerKind}.${infer Key extends keyof MarkerStyle}`

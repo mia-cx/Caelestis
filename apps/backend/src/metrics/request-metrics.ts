@@ -3,12 +3,7 @@ import { parseClientMetricsAccept } from '@caelestis/shared'
 
 export type CacheOutcome = 'none' | 'hit' | 'miss' | 'stale'
 export type TileOfferBatchOutcome =
-  | 'none'
-  | 'requested'
-  | 'accepted'
-  | 'already-known'
-  | 'rejected'
-  | 'failed'
+  'none' | 'requested' | 'accepted' | 'already-known' | 'rejected' | 'failed'
 
 export interface TileOfferCounts {
   readonly requested: number

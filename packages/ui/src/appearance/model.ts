@@ -4,11 +4,7 @@ import type { Appearance, MarkerKind, MarkerStyle, MarkerUnit } from './values.j
 export type AppearanceNumberKey = 'unpaintedLimit' | 'otherOpacity'
 
 export type AppearanceBooleanKey =
-  | 'markMismatch'
-  | 'markUnpainted'
-  | 'markSelectedColour'
-  | 'markOverflow'
-  | 'dimOthers'
+  'markMismatch' | 'markUnpainted' | 'markSelectedColour' | 'markOverflow' | 'dimOthers'
 
 export type AppearanceColourKey = 'otherColour'
 
