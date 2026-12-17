@@ -220,8 +220,8 @@
   </output>
 
   <p class="text-muted">
-    Each painter gets a charge back every {CHARGE_COOLDOWN_MS / 1000} seconds, so painting every charge
-    as soon as it’s back is {whole(HOUR_MS / CHARGE_COOLDOWN_MS)} pixels an hour. The time leaves out
+    Each painter gets a charge back every {CHARGE_COOLDOWN_MS / 1000} seconds,
+    {whole(HOUR_MS / CHARGE_COOLDOWN_MS)} an hour. The time leaves out
     charges and droplets painters have already saved up.
   </p>
 </ToolPage>

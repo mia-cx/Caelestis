@@ -117,7 +117,9 @@
         {duration(chargesToWait(toGo, { painted: pixels, flag, spend }) * CHARGE_COOLDOWN_MS)}
         {flag
           ? `painting ${FLAG_BATCH} charges at a time as they come back`
-          : 'painting every charge as soon as it’s back'}
+          : spend === 'none'
+            ? 'painting every charge as soon as it’s back'
+            : `painting every charge as it comes back, ${FLAG_BATCH} at a time once you own the flag`}
       </span>
       <span class="text-muted">
         On the way: {whole(toGo * DROPLETS_PER_PIXEL + levels * DROPLETS_PER_LEVEL)} droplets and
