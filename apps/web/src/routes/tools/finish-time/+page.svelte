@@ -42,6 +42,14 @@
     return () => clearInterval(clock)
   })
 
+  /** The limit a field breaks, shown in place of the estimate. */
+  const limit = $derived(
+    (pixels ?? 0) > MAX_PIXELS
+      ? `Pixels left to paint goes up to ${whole(MAX_PIXELS)}.`
+      : droplets && (level ?? 0) > MAX_LEVEL
+        ? `Painters’ level goes up to ${whole(MAX_LEVEL)}.`
+        : null,
+  )
   const left = $derived(Math.min(MAX_PIXELS, Math.max(0, Math.round(pixels ?? 0))))
   const team = $derived(Math.max(0, Math.floor(painters ?? 0)))
   // Painters split the template evenly, so the finish is the wait of one painter's share.
@@ -170,13 +178,17 @@
   </form>
 
   <output class="panel flex flex-col gap-3 p-6" aria-live="polite">
-    <span class="text-muted">{left === 0 ? 'Done' : 'Finished in'}</span>
-    <span class="text-xl">{left === 0 ? 'Nothing left to paint' : duration(ms)}</span>
-    {#if left > 0 && perHour === 0}
-      <span class="text-muted">Nobody is painting.</span>
-    {:else if left > 0}
-      {#if finish}<span>Around {finish}</span>{/if}
-      <span class="text-muted">The group paints {whole(perHour)} pixels an hour.</span>
+    {#if limit}
+      <span>{limit}</span>
+    {:else}
+      <span class="text-muted">{left === 0 ? 'Done' : 'Finished in'}</span>
+      <span class="text-xl">{left === 0 ? 'Nothing left to paint' : duration(ms)}</span>
+      {#if left > 0 && perHour === 0}
+        <span class="text-muted">Nobody is painting.</span>
+      {:else if left > 0}
+        {#if finish}<span>Around {finish}</span>{/if}
+        <span class="text-muted">The group paints {whole(perHour)} pixels an hour.</span>
+      {/if}
     {/if}
   </output>
 

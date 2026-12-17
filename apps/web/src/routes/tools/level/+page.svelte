@@ -50,6 +50,14 @@
     ),
   )
   const levels = $derived(target - reached)
+  /** The limit a field breaks, shown in place of the answer. */
+  const limit = $derived(
+    (painted ?? 0) > MAX_PAINTED
+      ? `Pixels painted goes up to ${whole(MAX_PAINTED)}.`
+      : (goal ?? 0) > reached + MAX_LEVELS_AHEAD
+        ? `Goal level goes up to ${whole(reached + MAX_LEVELS_AHEAD)}.`
+        : null,
+  )
 </script>
 
 <ToolPage
@@ -101,16 +109,20 @@
   </form>
 
   <output class="panel flex flex-col gap-3 p-6" aria-live="polite">
-    <span class="text-muted">Level {reached}, {progress}% of the way to {reached + 1}</span>
-    <span class="text-xl">{whole(toGo)} pixels to level {target}</span>
-    <span>
-      {duration(chargesToWait(toGo, { painted: pixels, flag, spend }) * CHARGE_COOLDOWN_MS)} painting
-      every charge as soon as it’s back
-    </span>
-    <span class="text-muted">
-      On the way: {whole(toGo * DROPLETS_PER_PIXEL + levels * DROPLETS_PER_LEVEL)} droplets and
-      {levels * MAX_CHARGES_PER_LEVEL} more max charges.
-    </span>
+    {#if limit}
+      <span>{limit}</span>
+    {:else}
+      <span class="text-muted">Level {reached}, {progress}% of the way to {reached + 1}</span>
+      <span class="text-xl">{whole(toGo)} pixels to level {target}</span>
+      <span>
+        {duration(chargesToWait(toGo, { painted: pixels, flag, spend }) * CHARGE_COOLDOWN_MS)}
+        painting every charge as soon as it’s back
+      </span>
+      <span class="text-muted">
+        On the way: {whole(toGo * DROPLETS_PER_PIXEL + levels * DROPLETS_PER_LEVEL)} droplets and
+        {levels * MAX_CHARGES_PER_LEVEL} more max charges.
+      </span>
+    {/if}
   </output>
 
   <p class="text-muted">
