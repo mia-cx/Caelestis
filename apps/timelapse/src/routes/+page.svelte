@@ -2,7 +2,6 @@
   import { onMount, untrack } from 'svelte'
   import { PixelStyles, pixelSwap, SliderStyles, swap } from '@caelestis/ui/styles'
   import { goto } from '$app/navigation'
-  import { page } from '$app/state'
   import {
     BASEMAP_CREDIT,
     type Basemap,
@@ -263,7 +262,12 @@
   let urlTimer: ReturnType<typeof setTimeout> | undefined
   /** The span the link opened with, and the view it opened on: the address keeps the span
    * until the viewer plays, seeks, changes the speed or moves the view. */
-  let opened: { span: Span; at?: View } | undefined
+  let opened = $state.raw<{ span: Span; at?: View }>()
+  // The Wplace link follows every frame. Only writes to browser history are throttled.
+  const query = $derived.by(() => {
+    if (!view) return ''
+    return opened ? formatSpan(view, opened.span, basemapOn) : formatPermalink(view, basemapOn)
+  })
 
   function onView(next: View) {
     // In this frame, so the street map moves with the canvas.
@@ -290,9 +294,7 @@
   function followAddress() {
     urlTimer ??= setTimeout(() => {
       urlTimer = undefined
-      if (!view) return
-      const query = opened ? formatSpan(view, opened.span, basemapOn) : formatPermalink(view, basemapOn)
-      goto(`?${query}`, { shallow: true, replace: true })
+      if (query) goto(`?${query}`, { shallow: true, replace: true })
     }, URL_MS)
   }
 
@@ -521,7 +523,7 @@
     <div class="loading"><Throbber active={view.loading} label="Loading the map" chip /></div>
     <a
       class="switch-map caelestis-bevel"
-      href={`https://wplace.live/${(page.shallow?.url ?? page.url).search}`}
+      href={`https://wplace.live/?${query}`}
       aria-label="Open in Wplace"
       title="Open in Wplace"
     >
