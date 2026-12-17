@@ -22,6 +22,8 @@ export const DROPLETS_PER_LEVEL = 500
 export const DROPLETS_PER_PIXEL = 1
 /** The share of charges spent in a region that its flag gives back. */
 export const FLAG_RECOVERY = 0.1
+/** Charges to paint at once for the flag to give one back: it rounds each refund down. */
+export const FLAG_BATCH = Math.round(1 / FLAG_RECOVERY)
 /** Max charges of a level-1 account that has never painted. */
 export const STARTING_MAX_CHARGES = 60
 /** The store's packs: droplets each costs and charges each adds. */
@@ -52,8 +54,8 @@ export const pixelsForLevel = (level: number): number =>
   )
 
 /**
- * Pixels one charge paints. A flag gives back a tenth of every charge, and the charges it gives
- * back paint too, so one charge goes 1 / 0.9 pixels.
+ * Pixels one charge paints. Painted FLAG_BATCH at a time, a flag gives back a tenth of every
+ * charge, and the charges it gives back paint too, so one charge goes 1 / 0.9 pixels.
  */
 export const pixelsPerCharge = (flag: boolean): number => (flag ? 1 / (1 - FLAG_RECOVERY) : 1)
 

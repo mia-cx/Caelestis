@@ -6,6 +6,7 @@
     DROPLETS_PER_LEVEL,
     DROPLETS_PER_PIXEL,
     type DropletSpend,
+    FLAG_BATCH,
     FLAG_RECOVERY,
     levelAt,
     MAX_CHARGES_PER_LEVEL,
@@ -90,7 +91,8 @@
       <span class="flex flex-col gap-1">
         I paint where I own the flag
         <span class="text-muted">
-          A flag gives back {FLAG_RECOVERY * PERCENT}% of the charges you spend in its region.
+          A flag gives back {FLAG_RECOVERY * PERCENT}% of the charges you spend at once in its
+          region, rounded down, so you paint {FLAG_BATCH} at a time.
         </span>
       </span>
     </label>
@@ -113,7 +115,11 @@
       <span class="text-xl">{whole(toGo)} pixels to level {whole(target)}</span>
       <span>
         {duration(chargesToWait(toGo, { painted: pixels, flag, spend }) * CHARGE_COOLDOWN_MS)}
-        painting every charge as soon as it’s back
+        {flag
+          ? `painting ${FLAG_BATCH} charges at a time as they come back`
+          : spend === 'none'
+            ? 'painting every charge as soon as it’s back'
+            : `painting every charge as it comes back, ${FLAG_BATCH} at a time once you own the flag`}
       </span>
       <span class="text-muted">
         On the way: {whole(toGo * DROPLETS_PER_PIXEL + levels * DROPLETS_PER_LEVEL)} droplets and
