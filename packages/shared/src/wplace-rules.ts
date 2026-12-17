@@ -30,6 +30,11 @@ export const MAX_CHARGES_PACK = { droplets: 500, charges: 5 } as const
 export const FLAG_DROPLETS = 20_000
 /** A day of charges, 2,880: the max charges that hold a whole day away from Wplace. */
 export const DAY_OF_CHARGES = (24 * 60 * 60 * 1000) / CHARGE_COOLDOWN_MS
+/**
+ * More pixels than one account paints in 100 years on the droplets it earns: painting every
+ * charge with a flag and spending every earned droplet on paint charges takes 103 years for these.
+ */
+export const MOST_PIXELS_PAINTED = 130_000_000
 /** Wplace paints any template pixel at least this opaque. */
 export const WPLACE_OPAQUE_ALPHA = 16
 
