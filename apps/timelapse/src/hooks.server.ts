@@ -14,7 +14,7 @@ const MANIFEST_WAIT_MS = 1_000
  * Fills in app.html's placeholders: where its preloads point (`%player%`, the player's folder,
  * and `%cdn%`), and `%meta%`, the app page's link preview tags (src/lib/server/preview.ts).
  *
- * Where wrangler.toml sets `ROBOTS` (staging), every response the Worker sends carries it as
+ * Where cloudflare.config.ts sets `ROBOTS` (staging), every response the Worker sends carries it as
  * `X-Robots-Tag`; static files get theirs from `_headers`.
  */
 export const handle: Handle = async ({ event, resolve }) => {

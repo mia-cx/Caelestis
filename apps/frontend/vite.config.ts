@@ -35,22 +35,26 @@ if (!isBasePath(basePath)) {
 /** The former host's handoff and what it imports, relative to `src/lib`, keeping their layout. */
 const FORMER_HOST_MODULES = ['deployment', 'server/dashboard-move'] as const
 
+/** The Worker's code in the Build Output that the adapter writes and `cf deploy` uploads. */
+const WORKER_BUNDLE = fileURLToPath(
+  new URL('./.cloudflare/output/v1/workers/default/bundle', import.meta.url),
+)
+
 function cloudflareAdapter() {
-  const cloudflare = adapter({ config: process.env.CAELESTIS_FRONTEND_WRANGLER_CONFIG })
+  const cloudflare = adapter()
   return {
     ...cloudflare,
     async adapt(builder: Parameters<typeof cloudflare.adapt>[0]) {
       await cloudflare.adapt(builder)
-      const worker = join(builder.getBuildDirectory('cloudflare'), 'worker')
-      const entry = join(worker, 'index.js')
+      const entry = join(WORKER_BUNDLE, 'index.js')
       // SvelteKit answers 404 outside its base path before any hook runs, so the former host's
-      // handoff goes in front of it. Its modules go into the Worker output as JavaScript, beside the
-      // entry, because Cloudflare's preview loads modules only from there.
-      renameSync(entry, join(worker, 'adapter-worker.js'))
+      // handoff goes in front of it. Its modules go into the bundle as JavaScript, beside the entry:
+      // `cf deploy` uploads every JavaScript module there without bundling.
+      renameSync(entry, join(WORKER_BUNDLE, 'adapter-worker.js'))
       for (const file of FORMER_HOST_MODULES) {
         const source = fileURLToPath(new URL(`./src/lib/${file}.ts`, import.meta.url))
         const { code } = await transformWithOxc(readFileSync(source, 'utf8'), source)
-        const out = join(worker, 'former-host', `${file}.js`)
+        const out = join(WORKER_BUNDLE, 'former-host', `${file}.js`)
         mkdirSync(dirname(out), { recursive: true })
         writeFileSync(out, code)
       }
@@ -70,10 +74,6 @@ export default {
 }
 `,
       )
-      // Wrangler bundles the handoff's modules into the deployed Worker.
-      const configPath = join(worker, 'wrangler.json')
-      const config = JSON.parse(readFileSync(configPath, 'utf8'))
-      writeFileSync(configPath, JSON.stringify({ ...config, no_bundle: false }, null, 2))
     },
   }
 }

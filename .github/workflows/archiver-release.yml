@@ -190,7 +190,7 @@ jobs:
         uses: ./.github/actions/timelapse-build
 
       - name: Deploy the timelapse
-        run: pnpm --dir apps/timelapse exec wrangler deploy
+        run: pnpm --dir apps/timelapse exec cf deploy --prebuilt
 
       # Never the repository's latest release: the userscript's install links point there.
       - name: Create the GitHub release

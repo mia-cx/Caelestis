@@ -1,7 +1,13 @@
 name: Build the Wplace timelapse
 description: >-
-  Builds apps/timelapse, with its wasm player compiled from tools/wplace-archive, into
-  apps/timelapse/.svelte-kit/cloudflare. Run it after pnpm install.
+  Builds apps/timelapse, with its wasm player compiled from tools/wplace-archive, into the
+  Build Output (apps/timelapse/.cloudflare/output) that `cf deploy --prebuilt` deploys. Run it after
+  pnpm install.
+
+inputs:
+  mode:
+    description: The cloudflare.config.ts mode, which picks the Worker (production or staging)
+    default: production
 
 runs:
   using: composite
@@ -37,4 +43,8 @@ runs:
 
     - name: Build the timelapse and its workspace dependencies
       shell: bash
-      run: pnpm --filter '@caelestis/timelapse...' build
+      env:
+        MODE: ${{ inputs.mode }}
+      run: |
+        pnpm --filter '@caelestis/timelapse^...' build
+        pnpm --dir apps/timelapse build --mode "$MODE"

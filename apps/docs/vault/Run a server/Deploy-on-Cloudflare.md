@@ -30,9 +30,10 @@ Run every later command from this `Caelestis` folder.
 
 ~~~sh
 pnpm --dir apps/backend exec wrangler login
+pnpm --dir apps/frontend exec cf auth login
 ~~~
 
-Approve the sign-in in your browser, with the account that will own the server.
+Approve both sign-ins in your browser, with the account that will own the server. Wrangler deploys the backend, and the Cloudflare CLI (`cf`) deploys the dashboard.
 
 Create the database, the bucket and the queue. These commands use `my-caelestis` as a name prefix. Any prefix works, as long as you use the same names in step 3.
 
@@ -46,11 +47,11 @@ Copy the `database_id` the first command prints. The queue lets the backend refr
 
 ## 3. Configure both Workers
 
-Copy the two self-hosting example configs. Use these copies, not the plain `wrangler.toml` files: those deploy the official Caelestis site and won't work in your account.
+Copy the two self-hosting example configs. Use these copies, not the plain `wrangler.toml` and `cloudflare.config.ts` files: those deploy the official Caelestis site and won't work in your account.
 
 ~~~sh
 cp apps/backend/wrangler.self-hosted.example.toml apps/backend/wrangler.self-hosted.toml
-cp apps/frontend/wrangler.self-hosted.example.toml apps/frontend/wrangler.self-hosted.toml
+cp apps/frontend/cloudflare.self-hosted.example.ts apps/frontend/cloudflare.self-hosted.ts
 npx --yes uuid@latest v7
 ~~~
 
@@ -70,15 +71,15 @@ The last command prints a new ID for your server. Open `apps/backend/wrangler.se
 
 Leave everything else as it is, including the Durable Object bindings, the `migrations` entries and the cron triggers.
 
-Then open `apps/frontend/wrangler.self-hosted.toml` and point it at the same backend and bucket:
+Then open `apps/frontend/cloudflare.self-hosted.ts` and point it at the same backend and bucket:
 
 | Field | Value |
 | --- | --- |
 | `name` | `my-caelestis-frontend` |
-| Service binding `service` | The backend Worker's name, `my-caelestis-backend`. |
-| R2 `bucket_name` | `my-caelestis-blobs` |
+| `backend` | The backend Worker's name, `my-caelestis-backend`. |
+| `bucket` | `my-caelestis-blobs` |
 
-`workers_dev = true` in both files gives each Worker a `workers.dev` address, so you don't need a custom domain.
+Both Workers get a `workers.dev` address, so you don't need a custom domain.
 
 ## 4. Deploy the backend
 
@@ -119,15 +120,16 @@ The dashboard needs its own read-only token. Create it in Caelestis on Wplace:
 
 ## 6. Deploy the dashboard
 
-Store the copied token as the dashboard's secret, then build and deploy it:
+Store the copied token as the dashboard's secret. Wrangler asks you to paste it and offers to create the dashboard Worker; accept. Then build and deploy the dashboard:
 
 ~~~sh
-pnpm --dir apps/frontend exec wrangler secret put CAELESTIS_READ_TOKEN --config wrangler.self-hosted.toml
-CAELESTIS_FRONTEND_WRANGLER_CONFIG=wrangler.self-hosted.toml pnpm --filter @caelestis/frontend... build && \
-  pnpm --dir apps/frontend exec wrangler deploy
+pnpm --dir apps/backend exec wrangler secret put CAELESTIS_READ_TOKEN --config wrangler.self-hosted.toml --name my-caelestis-frontend
+pnpm --filter '@caelestis/frontend^...' build
+pnpm --dir apps/frontend build --mode self-hosted
+pnpm --dir apps/frontend exec cf deploy --prebuilt
 ~~~
 
-Open the frontend address Wrangler prints. A new server shows **No templates yet**.
+The `self-hosted` mode builds the dashboard from your `cloudflare.self-hosted.ts`. Open the frontend address `cf` prints. A new server shows **No templates yet**.
 
 ![A brand-new server's dashboard: the header with Install Caelestis and No templates yet.](images/dashboard/empty-server.png)
 

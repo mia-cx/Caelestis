@@ -12,6 +12,7 @@ dist/
 
 .DS_Store
 .wrangler/
+.cloudflare/
 .codex-mutants/
 .pnpm-store/
 test-results/
@@ -27,6 +28,7 @@ test-results/
 
 # Per-account Cloudflare deployment configuration copied from the tracked examples.
 apps/*/wrangler.self-hosted.toml
+apps/frontend/cloudflare.self-hosted.ts
 
 # Per-server Compose changes, merged automatically by `docker compose` without `-f`.
 /compose.override.yaml
