@@ -23,7 +23,7 @@ The v2 milestone holds personal authentication, campaign coordination, and serve
 
 caelest.is/tools lists the tools a painter can use without the extension: the archive, template making (Ditherette, Aseprite and the Wplace palettes), and finish-time and level calculators. Tools that live elsewhere are linked, never mirrored.
 
-The [Wplace archive](https://archive.caelest.is/) lets painters replay the map by place and time. Its new name is **Wplace Museum**. The planned `/about` page introduces the museum and leads into the player at `/`. The move to a dedicated domain waits until we own it.
+**[Wplace Museum](https://archive.caelest.is/)** lets painters replay the map or compare two moments at the same place. The introduction at `/about` demonstrates the comparison in Kyoto and leads into the player at `/`. The move to a dedicated domain waits until we own it.
 
 The archive also runs at `wplace.caelest.is` so painters can switch between Wplace and the archive by changing the domain or using the same button on both maps. The dashboard follows a template or folder alongside its progress graph. Reusing the archive's format and codec for backend timelapses is under consideration. [Reading pixels from the public archive](https://github.com/mia-cx/Caelestis/issues/1315) is a separate decision.
 

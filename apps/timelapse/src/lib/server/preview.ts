@@ -21,12 +21,12 @@ const PREVIEW_SIZE = { width: CARD_SIZE.width, height: CARD_SIZE.height + CREDIT
  * appear at the edges of the full HD map. */
 const NAME_AREA = [1200, 630] as const
 /** Whose site it is, above every preview's title. */
-const SITE = 'Caelestis'
-/** The app's title and description (app.html) with the static Kyoto share card. */
-const APP: Preview = {
-  title: 'Wplace timelapse',
+const SITE = 'Wplace Museum'
+/** Default metadata for both player shells, with the app's static Kyoto share card. */
+export const APP: Preview = {
+  title: 'Wplace Museum · Interactive map',
   description:
-    'Replay the Wplace canvas up to a few minutes ago. Fly anywhere, scrub back through time, and share a link or a clip.',
+    'Search the Wplace map, compare two moments and share a timelapse of the pixel art you find.',
   image: '/social.png',
   imageAlt:
     'Caelestis — Rewind your corner of Wplace. A pixel moon over a blurred Kyoto. archive.caelest.is',
@@ -195,7 +195,8 @@ export function preview(
     title,
     description: `Wplace ${time}.`,
     discordDescription: `${title} ${time}.`,
-    historic: showsHistory(view && earliest(view), live?.start),
+    historic:
+      showsHistory(view && earliest(view), live?.start) || showsHistory(link.compare, live?.start),
     image: view ? cardPath(view) : `/card.webp?${formatMoment(link.place, link.t, link.street)}`,
     imageAlt: view ? `${shown} ${when(view)}` : shown,
     twitterStill: last ? { image: cardPath(last), alt: `${shown} ${when(last)}` } : undefined,
@@ -239,7 +240,7 @@ export function metaTags(preview: Preview, url: URL): string {
   )
   const embed = discordComponentEmbed(
     {
-      title: `${SITE} · Wplace timelapse archive`,
+      title: `${SITE} · Timelapse archive`,
       description: preview.discordDescription ?? preview.description,
       image,
       imageAlt: preview.imageAlt,
@@ -248,7 +249,7 @@ export function metaTags(preview: Preview, url: URL): string {
         ? [`Historic snapshots: ${HISTORY_CREDIT.name} by ${HISTORY_CREDIT.maintainer}`]
         : undefined,
     },
-    'Open the archive',
+    'Visit the museum',
   )
   html.push(discordEmbedScript(embed))
   return html.join('\n    ')
