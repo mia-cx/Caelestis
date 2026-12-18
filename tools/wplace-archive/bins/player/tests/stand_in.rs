@@ -174,8 +174,8 @@ fn the_top_page_follows_the_playhead_only_while_it_stands_in() {
     assert_eq!(top_first(&screen), 2);
 }
 
-/// Criterion: a seek that changes more than a frame should write spreads over frames, and
-/// each page then goes straight to the playhead.
+/// Criterion: a big seek spreads writes over frames, but every tile shown follows the
+/// playhead even when it moves again before those writes finish.
 #[test]
 fn a_big_seek_spreads_its_writes_over_frames() {
     let dir = tempfile::tempdir().unwrap();
@@ -211,6 +211,58 @@ fn a_big_seek_spreads_its_writes_over_frames() {
     }
     assert!(frames.iter().all(|&n| (1..=17).contains(&n)), "pages per frame: {frames:?}");
     assert!(frames.len() > 1, "spread over frames: {frames:?}");
+
+    // Keep scrubbing across the change. Every displayed frame should show one moment.
+    for t in [1_200, 1_800, 1_100, 1_900] {
+        screen.draw(&mut pages, &mut loader, &view, t);
+        for &page in &in_view {
+            let shown = match screen.up(&view, page) {
+                Some(0) => page,
+                Some(up) if up == u32::from(TOP) => TOP_PAGE,
+                other => panic!("unexpected source for {page:?}: {other:?}"),
+            };
+            assert_eq!(screen.pages[&shown][0], if t < 1_500 { 1 } else { 2 }, "{page:?} at {t}");
+        }
+    }
+    screen.settle(&mut pages, &mut loader, &view, 1_200);
+    assert!(in_view.iter().all(|&page| screen.up(&view, page) == Some(0)));
+    assert_eq!(turned(&screen), 0);
+}
+
+/// A slow segment must not keep an old tile in front of a current stand-in.
+#[test]
+fn scrubbing_past_a_loading_segment_shows_the_playhead() {
+    let dir = tempfile::tempdir().unwrap();
+    let page = PageId::new(0, 5, 5);
+    let view = view_of(page);
+    let stand_in = view.stand_in().unwrap();
+    let coarse = PageId::new(3, 0, 0);
+    for shown in [TOP_PAGE, coarse, page] {
+        write_page(dir.path(), shown, 1_000);
+    }
+    let next = SegmentWriter::new(2_000, &vec![2; PAGE_SAMPLES], &PALETTE).unwrap();
+    let held = segment_path(page, 1);
+    fs::write(dir.path().join(&held), next.encode().unwrap()).unwrap();
+    let index = PageIndex { segments: vec![[1_000, 1_500], [2_000, 2_000]] };
+    fs::write(dir.path().join(index_path(page)), serde_json::to_vec(&index).unwrap()).unwrap();
+    write_manifest(dir.path(), 1_000);
+    let server = Server::new(dir.path().to_owned(), move |path| path == held);
+    server.holding(true);
+    let mut loader = Loader::new(&server.url, || {});
+    loader.manifest();
+    let mut pages = Pages::default();
+    let mut screen = Screen { beyond: Beyond { stand_in: Some(stand_in), finer: Vec::new() }, ..Screen::default() };
+    wait_until("the first segment draws while the next is in flight", || {
+        screen.draw(&mut pages, &mut loader, &view, 1_000);
+        screen.up(&view, page) == Some(0) && screen.pages.contains_key(&coarse) && !server.held().is_empty()
+    });
+    screen.draw(&mut pages, &mut loader, &view, 2_000);
+    server.holding(false);
+    assert_eq!(screen.up(&view, page), Some(3));
+    assert_eq!(screen.pages[&coarse][0], 2);
+    screen.settle(&mut pages, &mut loader, &view, 2_000);
+    assert_eq!(screen.up(&view, page), Some(0));
+    assert_eq!(screen.pages[&page][0], 2);
 }
 
 /// Criterion: before a page's first capture it draws that capture's keyframe, at every

@@ -2,10 +2,10 @@
 //!
 //! Every frame the player asks for the pages in view at a time `t` and gets back the page
 //! table. A page that is ready has its decoder seeked to `t` and only the rows that changed
-//! written to its GPU slot, so a slot always mirrors its decoder. A page still loading, or
-//! with no free slot, is read from its nearest ready ancestor, so nothing goes blank while
-//! zooming. Before its first capture, a page draws that capture's keyframe; a page with no
-//! history at all draws nothing.
+//! written to its GPU slot, so a slot always mirrors its decoder. A page still loading or
+//! waiting for an upload draws from its nearest ancestor at the playhead. Only if none
+//! is ready does it keep the old image. Before its first capture, a page draws that
+//! capture's keyframe. A page with no history at all draws nothing.
 //!
 //! The pages fetched are the levels in view, the pyramid's top page, a stand-in level three
 //! above the finest in view ([`Frame::stand_in`]), and the three levels below it around
@@ -69,7 +69,7 @@ const PASSING: u8 = 4;
 /// costs a copy here and GPU time, so many landing at once spread over frames: at 8 MiB a
 /// zoom into a busy area still dropped 3–5 frames, at 4 MiB none.
 const FILL_BUDGET: usize = 4 << 20;
-/// Bytes of rows a page's playhead changed written to the GPU a frame, past the first page.
+/// Bytes for changed rows per frame. The top page can also use an idle whole-page upload.
 /// Live playback writes up to 6 MB a frame; a seek through Eralyon's daily snapshots up to
 /// 55 MB, which blocked the main thread 100–200 ms a frame.
 const CHANGE_BUDGET: usize = 16 << 20;
@@ -81,6 +81,8 @@ enum Ready {
     Empty,
     /// Drawn from this GPU slot.
     Slot(u32),
+    /// The slot still shows another moment. Use only if no ancestor can show this one.
+    Behind(u32),
     /// Still loading.
     Pending,
     /// Ready, but every slot is drawing something nearer the centre of the view.
@@ -463,9 +465,10 @@ impl Pages {
         self.entries.values().map(Entry::memory).sum()
     }
 
-    /// Whether every page asked for last frame was drawn, empty, or crowded out.
+    /// Whether every page asked for last frame was drawn, empty, or crowded out,
+    /// with no uploads waiting for another frame.
     pub fn settled(&self) -> bool {
-        !self.resolved.values().any(|r| *r == Ready::Pending)
+        !self.deferred && !self.resolved.values().any(|r| *r == Ready::Pending)
     }
 
     /// Forget last frame's answers, and drop decoders nobody has looked at for a while.
@@ -521,16 +524,20 @@ impl Pages {
     fn entry_for(&mut self, page: PageId, tier: u8, t: u64, loader: &mut Loader, write: &mut Write<'_>) -> u32 {
         let mut source = page;
         let mut up = 0;
+        let mut previous = None;
         loop {
             let in_view = (up == 0).then_some(tier);
             match self.resolve(source, in_view, t, loader, write) {
                 Ready::Slot(slot) => return entry(slot, up),
-                Ready::Empty => return 0,
-                Ready::Pending | Ready::Crowded => match source.parent() {
-                    Some(parent) => (source, up) = (parent, up + 1),
-                    None => return 0,
-                },
+                Ready::Behind(slot) => {
+                    previous.get_or_insert(entry(slot, up));
+                }
+                Ready::Empty if previous.is_none() => return 0,
+                Ready::Empty | Ready::Pending | Ready::Crowded => {}
             }
+            let Some(parent) = source.parent() else { return previous.unwrap_or(0) };
+            source = parent;
+            up += 1;
         }
     }
 
@@ -627,7 +634,7 @@ impl Pages {
         if grid.is_some() && matches!(entry.segments.get(&n), Some(Segment::Loading)) {
             self.stalled += 1;
         }
-        let slot = match (decoder_ready, entry.slot) {
+        let ready = match (decoder_ready, entry.slot) {
             // The slot mirrors this decoder: send what changed, if this frame's changes leave
             // room; otherwise put the page back, and a later frame goes straight to its
             // playhead, skipping the times between.
@@ -636,22 +643,32 @@ impl Pages {
                 let before = decoder.applied();
                 let changed = decoder.seek(t);
                 let bytes: usize = uploads(&changed, page.level, decoder.state()).map(|(_, bytes)| bytes.len()).sum();
-                if self.changed > 0 && self.changed + bytes > CHANGE_BUDGET {
+                // The top page can be the last current image for the whole view. If the
+                // changed rows used their allowance, spend an unused whole-page upload on it.
+                let budget = if self.changed + bytes <= CHANGE_BUDGET {
+                    Some(&mut self.changed)
+                } else if page == TOP_PAGE && may_fill(self.filled, self.drawn_held[1], grid, page) {
+                    Some(&mut self.filled)
+                } else {
+                    None
+                };
+                if let Some(spent) = budget {
+                    *spent += bytes;
+                    for (rows, bytes) in uploads(&changed, page.level, decoder.state()) {
+                        write(page, slot, rows, bytes);
+                    }
+                    Ready::Slot(slot)
+                } else {
                     decoder.seek_events(before);
                     self.deferred = true;
                     if grid.is_some() {
                         self.stalled += 1;
                     }
-                } else {
-                    self.changed += bytes;
-                    for (rows, bytes) in uploads(&changed, page.level, decoder.state()) {
-                        write(page, slot, rows, bytes);
-                    }
+                    Ready::Behind(slot)
                 }
-                slot
             }
             // A new segment, or no slot yet: fill a slot with the whole page, if this frame's
-            // uploads leave room; until then keep showing what the slot has, or stand in.
+            // uploads leave room. Until then prefer a current stand-in to the old slot.
             (true, current) if !may_fill(self.filled, self.drawn_held[1], grid, page) => {
                 if grid.is_some() {
                     self.stalled += 1;
@@ -659,7 +676,7 @@ impl Pages {
                 self.deferred = true;
                 self.drawn_held[0] |= grid == Some(0);
                 match current {
-                    Some((slot, _)) => slot,
+                    Some((slot, _)) => Ready::Behind(slot),
                     None => return Ready::Pending,
                 }
             }
@@ -676,16 +693,17 @@ impl Pages {
                     write(page, slot, rows, bytes);
                 }
                 entry.slot = Some((slot, Some(n)));
-                slot
+                Ready::Slot(slot)
             }
-            // The next segment is still loading: keep showing the last one.
-            (false, Some((slot, _))) => slot,
+            (false, Some((slot, _))) => Ready::Behind(slot),
             // A segment that failed to load shows nothing rather than waiting forever.
             (false, None) if matches!(entry.segments.get(&n), Some(Segment::Failed(_))) => return Ready::Empty,
             (false, None) => return Ready::Pending,
         };
-        self.pools[pool(page)].used[slot as usize] = frame;
-        Ready::Slot(slot)
+        if let Ready::Slot(slot) | Ready::Behind(slot) = ready {
+            self.pools[pool(page)].used[slot as usize] = frame;
+        }
+        ready
     }
 
     /// Whether `page`'s slot holds the segment playing at `t`, its decoder loaded.
