@@ -202,7 +202,9 @@
     progress = { frame: 0, of: plan.frames }
     try {
       const drawStreetCredit = streetMap && look && streetCredit
-      const credit = drawStreetCredit ? drawStreetCredit() : planCredit(plan.width, plan.height, false)?.()
+      // Stills without streets double as overlays. Keep every selected pixel.
+      const drawCredit = drawStreetCredit || (kind === 'animation' ? planCredit(plan.width, plan.height, false) : undefined)
+      const credit = drawCredit?.()
       const basemap = drawStreetCredit ? await renderStreetMap(plan.samples, chosenLevel, look) : undefined
       const file = await player.exportArea(settings, basemap, credit?.rgba, credit?.width ?? 0, (frame, of) => {
         progress = { frame, of }
