@@ -199,11 +199,13 @@ fn settings(value: &JsValue) -> Result<Settings, JsError> {
 /// width, height, frames, bytes, error }`: the samples exported at the level, its edges
 /// rounded outward; the levels and upscales on offer for the area and format, with each
 /// level's size; the frame rates on
-/// offer; the output's size in pixels; its frame times before identical frames merge; a rough
+/// offer; the output's size including the timestamp and `credit_height` rows of credits;
+/// its frame times before identical frames merge; a rough
 /// file size in bytes; and why it can't be exported, or `null`.
 #[wasm_bindgen(js_name = exportPlan)]
-pub fn export_plan(settings: JsValue) -> Result<JsValue, JsError> {
+pub fn export_plan(settings: JsValue, credit_height: Option<u32>) -> Result<JsValue, JsError> {
     let settings = self::settings(&settings)?;
+    let credit_height = credit_height.unwrap_or_default();
     let area = settings.area.on_canvas();
     let levels: js_sys::Array = plan::levels(area, settings.format)
         .map(|level| {
@@ -213,7 +215,7 @@ pub fn export_plan(settings: JsValue) -> Result<JsValue, JsError> {
         .collect();
     let scales: js_sys::Array = plan::scales(settings.samples(), settings.format).map(JsValue::from).collect();
     let fps: js_sys::Array = plan::FPS.into_iter().map(JsValue::from).collect();
-    let [width, height] = settings.size();
+    let [width, height] = settings.size(credit_height);
     let samples = settings.samples();
     let pair = |[a, b]: [u32; 2]| js_sys::Array::of2(&a.into(), &b.into()).into();
     Ok(object([
@@ -224,8 +226,8 @@ pub fn export_plan(settings: JsValue) -> Result<JsValue, JsError> {
         ("width", width.into()),
         ("height", height.into()),
         ("frames", (settings.time.frames() as f64).into()),
-        ("bytes", (settings.estimate() as f64).into()),
-        ("error", settings.check().err().map_or(JsValue::NULL, JsValue::from)),
+        ("bytes", (settings.estimate(credit_height) as f64).into()),
+        ("error", settings.check(credit_height).err().map_or(JsValue::NULL, JsValue::from)),
     ]))
 }
 
@@ -233,7 +235,7 @@ pub fn export_plan(settings: JsValue) -> Result<JsValue, JsError> {
 /// bytes, or rejects with why there are none, [`CANCELLED`](commands::CANCELLED) if
 /// [`cancel_export`] stopped it. `basemap` is the street map under the selection, straight
 /// RGBA a pixel a sample at the level; `credit` an RGBA image `credit_width` pixels wide laid
-/// below the timestamp. `on_progress` hears the frame times written and how many there are.
+/// below the art and optional timestamp. `on_progress` hears the frame times written and how many there are.
 /// Starting another export cancels this one.
 #[wasm_bindgen(js_name = exportArea)]
 pub fn export_area(

@@ -278,20 +278,22 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
 - **Defaults** follow what the player shows. The selection starts at the playhead's moment
   with the timeline's visible range, the current zoom's level and the player's Street map
   setting. An animation starts at 10 seconds and 30 fps. Download disables Street map
-  when the map is too large to draw, a credit would be clipped or the banner would cover
-  more than half the image. Share keeps the choice, as does a download at a size that fits.
+  when the map is too large to draw or too narrow for the credit. Share keeps the choice,
+  as does a download at a size that fits.
 - **Choices left open by #1292:** the frame rates are 10, 15, 24, 30 and 50 fps, each a
   GIF frame of at least 2 hundredths, the shortest browsers play as written. The timing
   modes are #1292's ("this long" or "this many times faster"); a count of frames is the
   length times the frame rate. Animations always loop. GIFs use up to 256 colours per
   frame. The filename includes the selection's centre and the moment or range, as in
   `wplace-48.8566N-2.3522E-2026-12-10T1430Z.png`.
-- **The stamp** uses a white 14 px pixel font on `background` at 75%, flush with the
-  bottom left. A banner below the stamp credits wplace.live and, when included, the street
-  map in `muted` on `surface-glass`. It wraps to fit the export width. If the normal banner
-  would clip or cover more than half the image, it tries 10 px type with up to 15% horizontal
-  compression. The banner drops out if even wplace.live alone cannot fit. In tight spaces
-  the stamp drops padding first, then uses the 7 px font at its native size.
+- **Still images without streets** have no credit banner. With Timestamp off, the whole
+  selection is available as an overlay.
+- **The footer** adds rows below the full selection after scaling. Download includes those
+  rows in the file dimensions. The optional timestamp comes first, in a white 14 px pixel
+  font on the night `background` (7 px on narrow images). Animations and images with streets
+  credit wplace.live, followed by the map providers when streets appear. The banner uses
+  `muted` on `surface` and wraps to fit the width. Narrow exports try 10 px type with up to
+  15% horizontal compression. The banner drops out if even wplace.live alone cannot fit.
 
 ## Links
 

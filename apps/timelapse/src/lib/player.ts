@@ -163,12 +163,12 @@ export type Player = {
   setBar: (shown: boolean) => void
   /** What exporting with `settings` gives: the levels and upscales offered, the output size,
    * its frame times, a rough file size, and why it can't be exported. */
-  exportPlan: (settings: ExportSettings) => ExportPlan
+  exportPlan: (settings: ExportSettings, creditHeight?: number) => ExportPlan
   /**
    * Exports the selection: resolves to the file, or rejects with why not (also when
    * cancelled). `basemap` is the street map under the selection as RGBA, a pixel an output
    * sample before upscaling. The RGBA credit banner is `creditWidth` pixels wide and sits
-   * below the timestamp. `onProgress` hears the frame times written and how many there are.
+   * below the selection and optional timestamp. `onProgress` reports the frames written and total.
    */
   exportArea: (
     settings: ExportSettings,

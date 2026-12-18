@@ -129,10 +129,12 @@
   const atLevel = $derived(player.exportPlan({ ...base, level: chosenLevel }))
   const chosenScale = $derived(Math.min(scale, atLevel.scales[atLevel.scales.length - 1]))
   const settings = $derived<ExportSettings>({ ...base, level: chosenLevel, scale: chosenScale })
-  const plan = $derived(player.exportPlan(settings))
   const sampleSize = $derived(offered.levels.find((l) => l.level === chosenLevel) ?? offered.levels[0])
   const tooLarge = $derived(Math.max(sampleSize.width, sampleSize.height) > MAX_STREET_MAP)
-  const streetCredit = $derived(look && !tooLarge ? planCredit(plan.width, plan.height, true) : undefined)
+  const width = $derived(sampleSize.width * chosenScale)
+  const streetCredit = $derived(look && !tooLarge ? planCredit(width, true) : undefined)
+  const banner = $derived((streetMap && streetCredit) || (kind === 'animation' ? planCredit(width, false) : undefined))
+  const plan = $derived(player.exportPlan(settings, banner?.height))
   const formatName = $derived(FORMATS[kind].find((f) => f.value === format)?.name ?? '')
 
   const placement = $derived.by(() => {
@@ -201,9 +203,8 @@
     cancelling = false
     progress = { frame: 0, of: plan.frames }
     try {
-      const drawStreetCredit = streetMap && look && streetCredit
-      const credit = drawStreetCredit ? drawStreetCredit() : planCredit(plan.width, plan.height, false)?.()
-      const basemap = drawStreetCredit ? await renderStreetMap(plan.samples, chosenLevel, look) : undefined
+      const credit = banner?.draw()
+      const basemap = streetMap && look && streetCredit ? await renderStreetMap(plan.samples, chosenLevel, look) : undefined
       const file = await player.exportArea(settings, basemap, credit?.rgba, credit?.width ?? 0, (frame, of) => {
         progress = { frame, of }
       })

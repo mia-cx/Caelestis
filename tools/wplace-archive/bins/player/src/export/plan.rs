@@ -210,14 +210,17 @@ impl Settings {
         self.area.on_canvas().at_level(self.level)
     }
 
-    /// The output's width and height in pixels.
-    pub fn size(&self) -> [u32; 2] {
+    /// The output's width and height, including the footer below the upscaled artwork.
+    pub fn size(&self, credit_height: u32) -> [u32; 2] {
         let samples = self.samples();
-        [samples.width(), samples.height()].map(|side| side.saturating_mul(self.scale))
+        let width = samples.width().saturating_mul(self.scale);
+        let art = samples.height().saturating_mul(self.scale);
+        let stamp = if self.timestamp { super::stamp::height(width) } else { 0 };
+        [width, art.saturating_add(stamp).saturating_add(credit_height)]
     }
 
     /// Why these settings can't be exported, if they can't.
-    pub fn check(&self) -> Result<(), String> {
+    pub fn check(&self, credit_height: u32) -> Result<(), String> {
         let area = self.area.on_canvas();
         if area.pixels() == 0 {
             return Err("The selection is empty.".into());
@@ -230,6 +233,10 @@ impl Settings {
         }
         if !scales(self.samples(), self.format).contains(&self.scale) {
             return Err(format!("{}× is too large for this selection.", self.scale));
+        }
+        let [width, height] = self.size(credit_height);
+        if height > self.format.max_side() || u64::from(width) * u64::from(height) > MAX_PIXELS {
+            return Err("The footer makes this file too large. Choose a smaller scale or resolution.".into());
         }
         match self.time {
             Time::Moment { .. } if self.format.animated() => {
@@ -255,8 +262,10 @@ impl Settings {
     /// A rough size of the file in bytes, before anything is read: what the research's
     /// measurements and the exports tried so far average per pixel. Upscaled pixels repeat
     /// their neighbours, so they cost far less than new ones.
-    pub fn estimate(&self) -> u64 {
-        let pixels = self.samples().pixels() as f64 * f64::from(self.scale);
+    pub fn estimate(&self, credit_height: u32) -> u64 {
+        let [width, height] = self.size(credit_height);
+        let footer = height - self.samples().height().saturating_mul(self.scale);
+        let pixels = f64::from(width) * (f64::from(self.samples().height()) + f64::from(footer));
         let first = pixels
             * if self.format == Format::Webp {
                 0.2
@@ -409,10 +418,13 @@ mod tests {
             ("a scale past those offered", Settings { scale: u32::MAX, ..still.clone() }),
         ];
         for (case, settings) in cases {
-            settings.size();
+            settings.size(0);
             settings.time.frames();
-            settings.estimate();
-            assert!(settings.check().is_err(), "{case}");
+            settings.estimate(0);
+            assert!(settings.check(0).is_err(), "{case}");
         }
+        let tall = Settings { area: rect([0, 300], [0, 16_370]), format: Format::Webp, ..still };
+        assert!(tall.check(0).is_ok());
+        assert!(tall.check(18).is_err());
     }
 }
