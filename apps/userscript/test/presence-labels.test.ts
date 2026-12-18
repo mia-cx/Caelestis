@@ -79,3 +79,40 @@ it('lets a superseded scene go once the pointer leaves the map', async () => {
   }
   expect(first.deref()).toBeUndefined()
 })
+
+it('follows the pointer over a map that has stopped drawing', async () => {
+  const { renderPresenceLabels, stopPresenceLabels } = await import('../src/presence-labels.js')
+  const canvas = document.createElement('canvas')
+  canvas.className = 'maplibregl-canvas'
+  canvas.width = TILE_SIZE
+  canvas.height = TILE_SIZE
+  document.body.appendChild(canvas)
+  const frame: TileFrame = {
+    canvas,
+    quads: [{ tile: { x: 0, y: 0 }, x: 0, y: 0, width: TILE_SIZE, height: TILE_SIZE }],
+  }
+  const projection: ScreenProjection = {
+    canvasBox: { left: 0, top: 0, width: TILE_SIZE, height: TILE_SIZE },
+    pointFor: (x, y) => ({ x, y }),
+    pixelsPerCanvasPixel: { x: 1, y: 1 },
+  }
+  const tags = () => document.getElementById('caelestis-presence-labels')?.textContent ?? ''
+  const nextFrame = () => new Promise((done) => requestAnimationFrame(done))
+  const pointAt = async (target: Element) => {
+    target.dispatchEvent(
+      new PointerEvent('pointermove', { bubbles: true, clientX: 20, clientY: 20 }),
+    )
+    // The tags' own pass runs on the next animation frame; wait one past it.
+    await nextFrame()
+    await nextFrame()
+  }
+  scenes.current = peerScene()
+  // The map's last frame: nothing draws after this.
+  renderPresenceLabels(frame, projection)
+  await pointAt(canvas)
+  expect(tags()).toBe('Other painter')
+  await pointAt(document.body)
+  expect(tags()).toBe('')
+  stopPresenceLabels()
+  canvas.remove()
+})
