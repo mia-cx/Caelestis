@@ -29,6 +29,7 @@
   import PlaceSearch from '../lib/PlaceSearch.svelte'
   import type { PlaceKind } from '../lib/places/search.ts'
   import { enableBrowserShortcuts, type Layers, loadPlayer, type Player, startError, type View } from '../lib/player.ts'
+  import RegionLayer from '../lib/RegionLayer.svelte'
   import Selection from '../lib/Selection.svelte'
   import { CDN, HISTORY_CREDIT, showsHistory, sources, warmUp } from '../lib/startup.ts'
   import '../lib/tokens.css'
@@ -87,6 +88,8 @@
   /** The viewer's street map choice, which links carry; it shows only where `basemap` could be made. */
   let basemapOn = $state(true)
   let greyscale = $state(false)
+  let regions = $state(false)
+  let regionOpacity = $state(0.55)
   /** The older timelapse, built from someone else's daily snapshots, is in the timeline. */
   let archives = $state(false)
   let menu = $state<{ x: number; y: number; spot: Spot }>()
@@ -463,6 +466,9 @@
 <SliderStyles />
 
 <canvas bind:this={canvas}></canvas>
+{#if regions && view && regionOpacity > 0}
+  <RegionLayer lat={view.lat} lng={view.lng} zoom={view.zoom} size={mapSize} opacity={regionOpacity} />
+{/if}
 <!-- Hidden rather than removed in the clean view, so a search typed keeps its place. -->
 <div class="hud" class:hidden={clean}>
   <PlaceSearch
@@ -489,6 +495,10 @@
   <div class="hud" class:hidden={clean}>
     <div class="top-right">
       <LayersMenu
+        {regions}
+        onRegions={(shown) => (regions = shown)}
+        {regionOpacity}
+        onRegionOpacity={(opacity) => (regionOpacity = opacity)}
         overlays={[
           ...(basemap ? [{ name: 'Street map', key: 'B', on: basemapOn, onToggle: toggleBasemap }] : []),
           { name: 'Tile grid', key: 'G', on: layers.grid, onToggle: () => setLayers({ ...layers, grid: !layers.grid }) },

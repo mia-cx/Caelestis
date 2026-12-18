@@ -11,6 +11,10 @@
 
   type Props = {
     overlays: Overlay[]
+    regions: boolean
+    onRegions: (shown: boolean) => void
+    regionOpacity: number
+    onRegionOpacity: (opacity: number) => void
     /** Whether the street map is drawn in greys rather than colour, and where a change goes. */
     greyscale: boolean
     onGreyscale: ((greyscale: boolean) => void) | undefined
@@ -32,6 +36,10 @@
 
   let {
     overlays,
+    regions,
+    onRegions,
+    regionOpacity,
+    onRegionOpacity,
     greyscale,
     onGreyscale,
     archives,
@@ -44,7 +52,6 @@
     uiStyle,
     onStyle,
   }: Props = $props()
-  const percent = $derived(Math.round(art * 100))
 
   // Without a street map (onGreyscale unset) the titles don't mention one.
   const THEMES: { value: ThemeChoice; name: string; title: string }[] = $derived([
@@ -66,6 +73,24 @@
     button.focus()
   }
 </script>
+
+{#snippet opacity(id: string, label: string, value: number, change: (value: number) => void)}
+  {@const percent = Math.round(value * 100)}
+  <div class="opacity">
+    <label class="name" for={id}>{label}</label>
+    <input
+      {id}
+      class={{ 'caelestis-slider': uiStyle === 'pixel' }}
+      type="range"
+      min="0"
+      max="100"
+      value={percent}
+      style:--fill={`${percent}%`}
+      oninput={(event) => change(event.currentTarget.valueAsNumber / 100)}
+    />
+    <output for={id}>{percent}%</output>
+  </div>
+{/snippet}
 
 <svelte:window
   onpointerdown={(event) => {
@@ -99,6 +124,13 @@
           <Switch checked={overlay.on} onchange={overlay.onToggle} />
         </label>
       {/each}
+      <label class="row" title="Group Wplace regions by city">
+        <span class="name">Regions</span>
+        <Switch checked={regions} onchange={(event) => onRegions(event.currentTarget.checked)} />
+      </label>
+      {#if regions}
+        {@render opacity('layers-regions', 'Region opacity', regionOpacity, onRegionOpacity)}
+      {/if}
       {#if onGreyscale}
         <label class="row" title="Draw the street map in greys, so only the art has colour">
           <span class="name">Greyscale map</span>
@@ -115,19 +147,8 @@
           by <a href={archive.maintainerUrl} target="_blank" rel="noreferrer">{archive.maintainer}</a>
         </p>
       </div>
-      <div class="art" title={onGreyscale ? 'Fade the pixel art to see the map under it' : 'Fade the pixel art'}>
-        <label class="name" for="layers-art">Art opacity</label>
-        <input
-          id="layers-art"
-          class={{ 'caelestis-slider': uiStyle === 'pixel' }}
-          type="range"
-          min="0"
-          max="100"
-          value={percent}
-          style:--fill={`${percent}%`}
-          oninput={(event) => onArt(event.currentTarget.valueAsNumber / 100)}
-        />
-        <output for="layers-art">{percent}%</output>
+      <div title={onGreyscale ? 'Fade the pixel art to see the map under it' : 'Fade the pixel art'}>
+        {@render opacity('layers-art', 'Art opacity', art, onArt)}
       </div>
       <!-- Apart from the overlays, beneath a divider: they change how everything looks. -->
       <div class="looks">
@@ -192,7 +213,7 @@
     padding: 4px 0;
   }
   .row,
-  .art {
+  .opacity {
     display: flex;
     align-items: center;
     gap: 8px;

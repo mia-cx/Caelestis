@@ -118,10 +118,14 @@ from the edges.
   Coordinates or a pasted map link (Wplace, OpenStreetMap, Google Maps, this app) offer
   "Go to …" as the first result.
 - **Top right: Layers.** A 40 px icon button; its menu opens beneath it, right-aligned, and
-  holds the overlays as switches, each with its key: Street map (B) and Tile grid (G). The
+  holds switches for Street map (B), Tile grid (G) and Regions. The
   overlays sit apart from the map modes because they apply in every mode: putting them in
   the mode switcher would make them read as part of one mode. "Street map" is the
-  OpenStreetMap basemap, named for what people see rather than "basemap". Under them,
+  OpenStreetMap basemap, named for what people see rather than "basemap".
+  Regions colours each Wplace city over the art, with a border wherever the city ID
+  changes. Each numbered region covers 4 × 4 tiles. Zoom in to see the numbers. The
+  directory loads on first use. Region opacity starts at 55% and affects only this
+  overlay. Shared previews, embeds and downloaded files omit the region layer.
   Greyscale map switches the street map to greys, remembered in this browser and used by
   exports too. Under that, "Historic daily snapshots from Eralyon" (off by default,
   remembered in this browser) plays the older daily snapshots before this archive's own,
