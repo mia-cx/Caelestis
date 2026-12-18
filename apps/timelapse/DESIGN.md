@@ -334,6 +334,14 @@ Discord shows the archive name above the place and time, then the image and the
 link button. When any frame predates live recording, a line below the image credits
 Wplace Daily Archives by Hugi-R. The snapshot credit stays out of the image and downloads.
 
+## About
+
+The introduction to Wplace Museum at `/about` opens on the same spot in Kyoto in
+August 2025 and April 2026. The divider works across the whole picture. In the player,
+only its handle and line take the drag, so a drag anywhere else pans both sides.
+The page ships both pictures and their credits in the initial HTML. It loads the player
+only when someone visits the museum or opens the Kyoto comparison on the map.
+
 ## Embed
 
 `/embed` takes the same links and loops the span at that view, in an iframe on any site

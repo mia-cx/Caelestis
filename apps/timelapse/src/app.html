@@ -3,27 +3,12 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <!-- Here rather than in the page's head: the page renders only in the browser, and link
-         previews and search engines read the shell. -->
-    <title>Wplace timelapse</title>
-    <meta
-      name="description"
-      content="Replay the Wplace canvas up to a few minutes ago. Fly anywhere, scrub back through time, and share a link or a clip."
-    />
     <meta name="theme-color" content="#141518" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#e6e7ea" media="(prefers-color-scheme: light)" />
-    <!-- The app page's link preview: its title, and a card of its view
-         (src/lib/server/preview.ts). src/hooks.server.ts fills it in. -->
-    %meta%
+    <!-- The client-only player routes get metadata and preloads from src/hooks.server.ts. -->
+    %player-head%
     <link rel="icon" type="image/png" href="/favicon.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <!-- The player and the live manifest download while the page's code loads; the page and
-         the player take these responses rather than fetching again (src/lib/startup.ts).
-         src/hooks.server.ts fills in the URLs. -->
-    <link rel="preconnect" href="%cdn%" crossorigin />
-    <link rel="preload" href="%cdn%/manifest.json" as="fetch" crossorigin />
-    <link rel="modulepreload" href="%player%/wpa_player.js" />
-    <link rel="preload" href="%player%/wpa_player_bg.wasm" as="fetch" type="application/wasm" crossorigin />
     <!-- The viewer's theme and style before the first paint, as src/lib/theme.ts stores them.
          Pixel, set on <html> above, stays when storage is unavailable. -->
     <script>

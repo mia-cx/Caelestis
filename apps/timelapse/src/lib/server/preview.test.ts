@@ -50,8 +50,8 @@ describe('link previews', () => {
   it('share the static PNG for a bare link even without the archive manifest', () => {
     const page = new URL('https://archive.test/')
     const shown = preview(link(''), undefined)
-    expect(shown.title).toBe('Wplace timelapse')
-    expect(shown.description).toMatch(/^Replay the Wplace canvas/)
+    expect(shown.title).toBe('Wplace Museum · Interactive map')
+    expect(shown.description).toContain('Wplace map')
     expect(preview(link(''), LIVE)).toEqual(shown)
     const tags = metaTags(shown, page)
     expect(tags).toContain('<meta property="og:image" content="https://archive.test/social.png" />')
@@ -83,7 +83,7 @@ describe('link previews', () => {
           {
             type: 10,
             content: expect.stringMatching(
-              /^## Caelestis · Wplace timelapse archive\nBerlin, Germany .*08:07:31 UTC/,
+              /^## Wplace Museum · Timelapse archive\nBerlin, Germany .*08:07:31 UTC/,
             ),
           },
           { type: 12, items: [{ media: { url: image } }] },
@@ -106,6 +106,7 @@ describe('link previews', () => {
     ['t=2026-12-10T23:29:25Z&end=2026-12-11T00:15Z', true],
     ['t=2026-12-10T23:29:26Z&span=1h', false],
     ['t=2025-09-10T12:00Z&street=false', true],
+    ['t=2026-12-11T00:15Z&compare=2025-08-10T05:00Z', true],
     ['', false],
   ])('credit only cards with historic frames below the Discord image for %s', (query, historic) => {
     const page = new URL(`https://archive.test/?${query}`)
@@ -178,7 +179,7 @@ describe('link previews', () => {
     const plain = metaTags(preview(link(page.search), LIVE), page)
     expect(plain).toContain('<meta property="og:image:height" content="1128" />')
     expect(tags).toContain('<meta name="twitter:card" content="summary_large_image" />')
-    expect(tags).toContain('<meta property="og:site_name" content="Caelestis" />')
+    expect(tags).toContain('<meta property="og:site_name" content="Wplace Museum" />')
     expect(tags).toContain('<meta property="og:title" content="Berlin, Germany" />')
     expect(tags).toContain(
       '<meta property="og:description" content="Wplace on 10 Dec 2026 at 14:30 UTC." />',
