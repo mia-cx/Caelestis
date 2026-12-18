@@ -52,8 +52,9 @@
         </svg>
       </a>
       <p class="credits">
-        <a href="https://wplace.live/">Canvas from Wplace</a>
-        <span>Snapshots from <a href={history.url}>{history.name}</a> by <a href={history.maintainerUrl}>{history.maintainer}</a></span>
+        We record the <a href="https://wplace.live/">Wplace</a> canvas and collect historical snapshots
+        from other archivists, including <a href={history.url}>Eralyon</a> (<a href={history.maintainerUrl}>{history.maintainer}</a>)
+        and <a href="https://github.com/samuelscheit/wplace-archive">Samuel Scheit</a>.
       </p>
     </figcaption>
   </figure>
@@ -190,14 +191,11 @@
     time span { display: none; }
   }
 
-  figcaption, .credits {
+  figcaption {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
     gap: 0.5rem 1.5rem;
-  }
-
-  figcaption {
     justify-content: space-between;
     padding-top: 1.25rem;
   }
@@ -205,8 +203,11 @@
   .credits {
     color: var(--muted);
     font-size: 1rem;
-    line-height: 1.75;
+    line-height: 1.5;
+    text-wrap: pretty;
   }
+
+  .credits a { white-space: nowrap; }
 
   :global([data-caelestis-style='classic']) h1 {
     font-weight: 700;
@@ -237,6 +238,6 @@
       time span { display: block; }
     }
     figcaption { padding-top: 0.75rem; }
-    .credits { gap: 0 1rem; font-size: 0.875rem; }
+    .credits { font-size: 0.875rem; }
   }
 </style>
