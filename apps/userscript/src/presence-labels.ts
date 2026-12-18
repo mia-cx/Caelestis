@@ -84,6 +84,8 @@ let host: HTMLElement | null = null
 const nodes = new Map<SceneItemId, TagNode>()
 let pointer: { x: number; y: number } | null = null
 let unwatchPointer: Stop | null = null
+/** The frame the tags were last placed against, so a pointer move can place them again. */
+let placedOn: { frame: TileFrame; projection: ScreenProjection | null | undefined } | null = null
 const MAX_MEASURED_LABELS = 128
 const widths = new Map<string, number>()
 
@@ -123,15 +125,28 @@ const watchPointer = (window: Window): void => {
   const page = listenerScope(window)
   const doc = listenerScope(window.document)
   const clearWidths = (): void => widths.clear()
+  // The map draws only while something on it changes, so once it settles a pointer move would wait
+  // for an unrelated frame. Place the tags again on the next animation frame instead; that redraws
+  // the map only when the hovered set changes.
+  let pending = 0
+  const follow = (): void => {
+    if (pending !== 0) return
+    pending = window.requestAnimationFrame(() => {
+      pending = 0
+      if (placedOn !== null) renderPresenceLabels(placedOn.frame, placedOn.projection)
+    })
+  }
   page.addEventListener(
     'pointermove',
     (event) => {
       pointer = overMap(event.target) ? { x: event.clientX, y: event.clientY } : null
+      follow()
     },
     { capture: true, passive: true },
   )
   const clear = (): void => {
     pointer = null
+    follow()
   }
   page.addEventListener('pointerleave', clear, { capture: true, passive: true })
   page.addEventListener('blur', clear)
@@ -142,7 +157,10 @@ const watchPointer = (window: Window): void => {
     page.stop()
     doc.stop()
     window.document.fonts?.removeEventListener('loadingdone', clearWidths)
+    window.cancelAnimationFrame(pending)
+    pending = 0
     pointer = null
+    placedOn = null
   }
 }
 
@@ -434,6 +452,7 @@ export const renderPresenceLabels = (
   const document = frame.canvas.ownerDocument
   const window = document.defaultView
   if (window !== null) watchPointer(window)
+  placedOn = { frame, projection }
   if (
     pointer === null ||
     !getState().showPresence ||
