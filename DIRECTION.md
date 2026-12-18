@@ -25,6 +25,8 @@ caelest.is/tools lists the tools a painter can use without the extension: the ar
 
 **[Wplace Museum](https://archive.caelest.is/)** lets painters replay the map or compare two moments at the same place. The introduction at `/about` demonstrates the comparison in Kyoto and leads into the player at `/`. The move to a dedicated domain waits until we own it.
 
+After the Eralyon backfill, extend the historical timeline with snapshots from Samuel Scheit, Snowpity and murolem via bczhc. Preserve the evidence for when each tile was seen and who collected it. The [insertion study](tools/wplace-archive/docs/research/history-insertion.md) compares ways to reuse the existing archive.
+
 The archive also runs at `wplace.caelest.is` so painters can switch between Wplace and the archive by changing the domain or using the same button on both maps. The dashboard follows a template or folder alongside its progress graph. Reusing the archive's format and codec for backend timelapses is under consideration. [Reading pixels from the public archive](https://github.com/mia-cx/Caelestis/issues/1315) is a separate decision.
 
 Shared replays show streets by default. The player, previews and animated downloads credit Wplace for the canvas. Anything showing streets credits both Wplace and the map providers. Downloads put timestamps and credits below the artwork so every selected pixel stays visible. Still downloads without streets omit the banner so painters can reuse the whole image as an overlay. Historic replays credit Wplace Daily Archives by Hugi-R in accompanying text.
