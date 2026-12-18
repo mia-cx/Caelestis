@@ -480,6 +480,17 @@
     player?.compare(comparison.at, value / 100, comparison.pinnedLeft)
   }
 
+  function zoomAtDivider(event: WheelEvent & { currentTarget: HTMLInputElement }) {
+    event.preventDefault()
+    // eframe anchors wheel zoom at the last mousemove over the map. Let its
+    // elementFromPoint check see the map while we supply that position.
+    const input = event.currentTarget
+    input.style.pointerEvents = 'none'
+    canvas.dispatchEvent(new MouseEvent('mousemove', event))
+    input.style.pointerEvents = ''
+    canvas.dispatchEvent(new WheelEvent('wheel', event))
+  }
+
   /** Hand the timeline to the other side without moving either picture. */
   function followSide(isLeft: boolean) {
     if (!comparison || !view || !player || isLeft !== comparison.pinnedLeft) return
@@ -531,7 +542,7 @@
 {#if view && layers}
   {#if comparison && !view.popup && left !== undefined && right !== undefined}
     <div class="comparison">
-      <Divider {split} label="Compare moments" onChange={moveDivider} />
+      <Divider {split} label="Compare moments" onChange={moveDivider} onwheel={zoomAtDivider} />
       {#if !clean}
         <div class="moments" role="group" aria-label="Choose which side follows the timeline">
           {#each [left, right] as time, i}

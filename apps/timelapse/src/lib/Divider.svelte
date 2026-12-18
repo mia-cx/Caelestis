@@ -1,8 +1,9 @@
 <script lang="ts">
-  let { split, label, onChange, whole = false }: {
+  let { split, label, onChange, onwheel, whole = false }: {
     split: number
     label: string
     onChange: (value: number) => void
+    onwheel?: (event: WheelEvent & { currentTarget: HTMLInputElement }) => void
     /** Allow dragging anywhere on a fixed picture. On a map, leave room for panning. */
     whole?: boolean
   } = $props()
@@ -29,6 +30,7 @@
     value={split}
     onpointerdown={drag}
     onpointermove={drag}
+    {onwheel}
     oninput={(event) => onChange(event.currentTarget.valueAsNumber)}
   />
   <div class="handle" aria-hidden="true">
