@@ -325,6 +325,7 @@ fn to_js(view: &View) -> JsValue {
         ("window", pair(view.window)),
         ("span", view.span.map_or(JsValue::NULL, pair)),
         ("playing", view.playing.into()),
+        ("popup", view.popup.into()),
         ("speed", view.speed.into()),
         ("loading", view.loading.into()),
         ("layers", layers),

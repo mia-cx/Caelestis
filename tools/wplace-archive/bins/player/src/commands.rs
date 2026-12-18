@@ -73,6 +73,8 @@ pub struct View {
     /// The span playback loops, Unix milliseconds, if it loops one.
     pub span: Option<[f64; 2]>,
     pub playing: bool,
+    /// A playback menu extends above the bar into the map.
+    pub popup: bool,
     /// Archive milliseconds per second of viewing.
     pub speed: f64,
     /// Whether pages in view are still loading.

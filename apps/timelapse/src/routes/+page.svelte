@@ -467,7 +467,8 @@
 
 <canvas bind:this={canvas}></canvas>
 {#if regions && view && regionOpacity > 0}
-  <RegionLayer lat={view.lat} lng={view.lng} zoom={view.zoom} size={mapSize} opacity={regionOpacity} />
+  <!-- The player draws the speed menu on the same canvas as the artwork. -->
+  <RegionLayer lat={view.lat} lng={view.lng} zoom={view.zoom} size={mapSize} opacity={view.popup ? 0 : regionOpacity} />
 {/if}
 <!-- Hidden rather than removed in the clean view, so a search typed keeps its place. -->
 <div class="hud" class:hidden={clean}>
@@ -541,7 +542,9 @@
         {@html (uiStyle === 'pixel' ? pixelSwap : swap).body}
       </svg>
     </a>
-    <ModeSwitcher {layers} {theme} pixel={uiStyle === 'pixel'} onChange={setLayers} />
+    <div hidden={view.popup}>
+      <ModeSwitcher {layers} {theme} pixel={uiStyle === 'pixel'} onChange={setLayers} />
+    </div>
   </div>
   <button
     class="clean-toggle caelestis-bevel"
@@ -563,7 +566,7 @@
       />
     </svg>
   </button>
-  <div class="corner">
+  <div class="corner" class:popup={view.popup}>
     {#if view.legend && ramp.length && !clean}<Legend legend={view.legend} {ramp} />{/if}
     {#if view.credit}
       <p class="credit" title={view.credit.note}>
@@ -734,6 +737,15 @@
   .corner :global(.legend) {
     max-width: calc(100% - 24px);
     margin-bottom: 4px;
+  }
+  /* The stacked speed menu opens into the credits on narrow screens. */
+  @media (max-width: 800px) {
+    .corner.popup {
+      bottom: auto;
+      top: 60px;
+      right: 60px;
+      max-width: calc(100vw - 72px);
+    }
   }
   .credit {
     margin: 0;

@@ -9,6 +9,11 @@
   import type { Place } from './geo.ts'
 
   let { lat, lng, zoom, size, opacity }: Place & { size: MapSize; opacity: number } = $props()
+  // The parent replaces its view on every tick. Compare the coordinates before
+  // invalidating the drawing effect, even when Svelte passes them as getters.
+  const latitude = $derived(lat)
+  const longitude = $derived(lng)
+  const level = $derived(zoom)
   let canvas = $state<HTMLCanvasElement>()
   let draw = $state<Awaited<ReturnType<typeof loadRegions>>>()
   let failed = $state(false)
@@ -29,7 +34,7 @@
     const ctx = canvas?.getContext('2d')
     if (!ctx) return
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
-    draw(ctx, { lat, lng, zoom }, size)
+    draw(ctx, { lat: latitude, lng: longitude, zoom: level }, size)
   })
 </script>
 

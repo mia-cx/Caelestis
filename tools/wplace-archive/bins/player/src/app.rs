@@ -540,6 +540,7 @@ impl PlayerApp {
             window: [window.from, window.to],
             span: playback.span,
             playing: playback.playing,
+            popup: egui::Popup::is_any_open(ui.ctx()),
             speed: playback.speed,
             // Not the loader's own busyness: while playing it is always fetching ahead.
             loading: pages.waiting() > 0 || pages.stalled() > 0,
