@@ -25,7 +25,7 @@ use crate::export::{Job, Source};
 use crate::fly::Flight;
 use crate::inertia::Inertia;
 use crate::gpu::{Map, MapGpu, Slots};
-use crate::heat::{Heat, Layers, Legend};
+use crate::heat::{DAY_MS, Heat, Layers, Legend};
 use crate::heatmap::Heatmap;
 use crate::loader::{Fetched, Loader};
 use crate::pages::{Beyond, Pages};
@@ -468,8 +468,29 @@ impl PlayerApp {
                     }
                 }
                 Command::Seek(t) => playback.seek(chain::snap(&chain, t)),
+                Command::StartComparison => {
+                    playback.playing = false;
+                    self.layers.heat = None;
+                    // Across a gap, rounding yesterday to the nearest snapshot can give us
+                    // today's picture on both sides. Step between recorded moments instead.
+                    let t = playback.t;
+                    let at = chain::step(&chain, t, false)
+                        .or_else(|| chain::step(&chain, t, true))
+                        .unwrap_or_else(|| {
+                            let day = DAY_MS as f64;
+                            if t == playback.start {
+                                (t + day).min(playback.end)
+                            } else {
+                                chain::shown(&chain, (t - day).max(playback.start))
+                            }
+                        });
+                    self.comparison = Some(commands::Comparison { at, split: 0.5, pinned_left: true });
+                }
                 Command::Compare(comparison) => {
-                    self.comparison = comparison;
+                    self.comparison = comparison.map(|pin| commands::Comparison {
+                        at: chain::snap(&chain, pin.at),
+                        ..pin
+                    });
                     if self.comparison.is_some() {
                         self.layers.heat = None;
                     }
@@ -567,7 +588,7 @@ impl PlayerApp {
             self.comparison = None;
         }
         if let Some(pin) = &mut self.comparison {
-            pin.at = chain::snap(&chain, pin.at.clamp(playback.start, playback.end));
+            pin.at = pin.at.clamp(playback.start, playback.end);
             let at = pin.at as u64;
             credit = credit.or_else(|| chain::credit(&chain, at).cloned());
             let part = &self.parts[chain::playing(&chain, at)];

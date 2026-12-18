@@ -462,10 +462,7 @@
     selection = undefined
     opened = undefined
     split = 50
-    player.setPlaying(false)
-    const day = 86_400_000
-    const other = view.t === view.oldest ? view.t + day : Math.max(view.oldest, view.t - day)
-    player.compare(other, split / 100, true)
+    player.startComparison()
   }
 
   function moveDivider(value: number) {
