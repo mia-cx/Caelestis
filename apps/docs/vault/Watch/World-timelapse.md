@@ -77,14 +77,16 @@ The controls use **Pixel** by default. Choose **Layers** → **Style** → **Cla
 
 The embedded player keeps the map fixed on your selection. Viewers can switch themes, play, pause and scrub through the time range you chose. An iframe for a moment loops the day leading up to it.
 
-Link previews and downloads credit wplace.live for the canvas. When **Street map** is on, they also credit OpenFreeMap, OpenMapTiles and OpenStreetMap.
-
 To save a file, switch to **Download**. Your selection, times and **Street map** choice stay in place.
 
 1. Choose **Image** for a PNG or WebP, or **Animation** for an APNG or GIF. For an animation, choose the **Frame rate**.
 2. Choose the **Resolution** and **Scale**, and whether to add a **Timestamp** or the **Street map**.
    If the file is too small to fit the map credit, increase **Scale** to enable **Street map**.
 3. Check the dimensions and estimated file size, then click the download button for your format. **Cancel** stops an export partway.
+
+For an overlay, choose **Image** and turn off **Street map**. The PNG or WebP has no credit banner. Leave **Timestamp** off to keep every pixel of the artwork visible.
+
+Link previews and animations credit wplace.live for the canvas. Any preview or download that includes the street map credits wplace.live, OpenFreeMap, OpenMapTiles and OpenStreetMap.
 
 ![The Download panel beside a selection on the map, with Animation and APNG chosen and the estimated size above Download APNG.](images/timelapse/archive-export.png)
 
