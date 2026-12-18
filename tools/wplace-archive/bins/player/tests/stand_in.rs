@@ -182,15 +182,24 @@ fn a_big_seek_spreads_its_writes_over_frames() {
     let view = Frame::new(&Camera { center: [5_000.0, 5_000.0], zoom: 1.0 }, [5_000.0, 5_000.0]);
     assert_eq!(view.grids.iter().map(|g| g.level).collect::<Vec<_>>(), [0]);
     let in_view: Vec<PageId> = view.grids[0].pages().collect();
-    // Every page turns over whole at 1.5 s: a megabyte each, more than a frame writes.
+    // At 1.5 s each tile changes 1 MB, as does the first quarter of the 4 MB top page.
+    // One central tile crosses a segment boundary, so its upload uses the fill budget.
     for &page in in_view.iter().chain([&TOP_PAGE]) {
-        let sample = sample_bytes(page.level);
-        let mut segment = SegmentWriter::new(1_000, &vec![1; PAGE_SAMPLES * sample], &PALETTE).unwrap();
-        segment.push(1_500, &vec![2; PAGE_SAMPLES * sample]).unwrap();
+        let mut state = vec![1; PAGE_SAMPLES * sample_bytes(page.level)];
+        let mut segment = SegmentWriter::new(1_000, &state, &PALETTE).unwrap();
+        state[..PAGE_SAMPLES].fill(2);
         let path = dir.path().join(segment_path(page, 0));
         fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let segments = if page == PageId::new(0, 5, 5) {
+            let next = SegmentWriter::new(1_500, &state, &PALETTE).unwrap();
+            fs::write(dir.path().join(segment_path(page, 1)), next.encode().unwrap()).unwrap();
+            vec![[1_000, 1_000], [1_500, 1_500]]
+        } else {
+            segment.push(1_500, &state).unwrap();
+            vec![[1_000, 1_500]]
+        };
         fs::write(path, segment.encode().unwrap()).unwrap();
-        let index = PageIndex { segments: vec![[1_000, 1_500]] };
+        let index = PageIndex { segments };
         fs::write(dir.path().join(index_path(page)), serde_json::to_vec(&index).unwrap()).unwrap();
     }
     write_manifest(dir.path(), 1_000);
@@ -200,7 +209,7 @@ fn a_big_seek_spreads_its_writes_over_frames() {
     screen.settle(&mut pages, &mut loader, &view, 1_200);
     assert!(in_view.len() > 20, "{} pages: more than one frame's 16 MiB", in_view.len());
 
-    // 16 pages of a megabyte a frame, and one more: the first page always goes.
+    // Up to 16 MB of changed rows plus the one whole tile.
     let turned = |screen: &Screen| in_view.iter().filter(|page| screen.pages[page][0] == 2).count();
     let mut frames = Vec::new();
     while turned(&screen) < in_view.len() {

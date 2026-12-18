@@ -69,7 +69,7 @@ const PASSING: u8 = 4;
 /// costs a copy here and GPU time, so many landing at once spread over frames: at 8 MiB a
 /// zoom into a busy area still dropped 3–5 frames, at 4 MiB none.
 const FILL_BUDGET: usize = 4 << 20;
-/// Bytes for changed rows per frame. The top page can also use an idle whole-page upload.
+/// Bytes for changed rows per frame. The top page can also use spare fill capacity.
 /// Live playback writes up to 6 MB a frame; a seek through Eralyon's daily snapshots up to
 /// 55 MB, which blocked the main thread 100–200 ms a frame.
 const CHANGE_BUDGET: usize = 16 << 20;
@@ -117,7 +117,7 @@ pub struct Pages {
     stalled: usize,
     /// Pages of the level the view draws last frame still loading, drawn coarser or not at all.
     waiting: usize,
-    /// Bytes of whole pages written to the GPU this frame.
+    /// Bytes spent on whole pages and any top-page rows charged to the fill budget.
     filled: usize,
     /// Bytes of changed rows written to the GPU this frame.
     changed: usize,
@@ -634,6 +634,7 @@ impl Pages {
         if grid.is_some() && matches!(entry.segments.get(&n), Some(Segment::Loading)) {
             self.stalled += 1;
         }
+        let page_bytes = PAGE_SAMPLES * sample_bytes(page.level);
         let ready = match (decoder_ready, entry.slot) {
             // The slot mirrors this decoder: send what changed, if this frame's changes leave
             // room; otherwise put the page back, and a later frame goes straight to its
@@ -644,10 +645,10 @@ impl Pages {
                 let changed = decoder.seek(t);
                 let bytes: usize = uploads(&changed, page.level, decoder.state()).map(|(_, bytes)| bytes.len()).sum();
                 // The top page can be the last current image for the whole view. If the
-                // changed rows used their allowance, spend an unused whole-page upload on it.
+                // changed rows used their allowance, try the remaining fill budget.
                 let budget = if self.changed + bytes <= CHANGE_BUDGET {
                     Some(&mut self.changed)
-                } else if page == TOP_PAGE && may_fill(self.filled, self.drawn_held[1], grid, page) {
+                } else if page == TOP_PAGE && may_fill(self.filled, self.drawn_held[1], grid, bytes) {
                     Some(&mut self.filled)
                 } else {
                     None
@@ -669,7 +670,7 @@ impl Pages {
             }
             // A new segment, or no slot yet: fill a slot with the whole page, if this frame's
             // uploads leave room. Until then prefer a current stand-in to the old slot.
-            (true, current) if !may_fill(self.filled, self.drawn_held[1], grid, page) => {
+            (true, current) if !may_fill(self.filled, self.drawn_held[1], grid, page_bytes) => {
                 if grid.is_some() {
                     self.stalled += 1;
                 }
@@ -684,7 +685,7 @@ impl Pages {
                 let Some(slot) = current.map(|(slot, _)| slot).or_else(|| self.allocate(page)) else {
                     return Ready::Crowded;
                 };
-                self.filled += PAGE_SAMPLES * sample_bytes(page.level);
+                self.filled += page_bytes;
                 let entry = self.entries.get_mut(&page).expect("entry exists");
                 let Some(Segment::Ready(decoder)) = entry.segments.get_mut(&n) else { unreachable!() };
                 decoder.seek(t);
@@ -730,12 +731,11 @@ impl Pages {
     }
 }
 
-/// Whether `page`, in view at urgency `grid` (or standing in, `None`), may fill a slot this frame,
-/// `filled` bytes having been filled: one page whatever its size, then more within
-/// [`FILL_BUDGET`]. The level the view draws always may; the rest only once a frame went by
-/// without a page of it waiting (`drawn_held`), so they never hold it up.
-fn may_fill(filled: usize, drawn_held: bool, grid: Option<u8>, page: PageId) -> bool {
-    let fits = filled == 0 || filled + PAGE_SAMPLES * sample_bytes(page.level) <= FILL_BUDGET;
+/// Whether an upload of `bytes` at urgency `grid` (or standing in, `None`) can use the fill
+/// budget. The first upload always fits. Other levels wait if the drawn level had to
+/// defer a fill last frame (`drawn_held`).
+fn may_fill(filled: usize, drawn_held: bool, grid: Option<u8>, bytes: usize) -> bool {
+    let fits = filled == 0 || filled + bytes <= FILL_BUDGET;
     fits && (grid == Some(0) || !drawn_held)
 }
 
