@@ -52,9 +52,12 @@
         </svg>
       </a>
       <p class="credits">
-        We record the <a href="https://wplace.live/">Wplace</a> canvas and collect historical snapshots
-        from other archivists, including <a href={history.url}>Eralyon</a> (<a href={history.maintainerUrl}>{history.maintainer}</a>)
-        and <a href="https://github.com/samuelscheit/wplace-archive">Samuel Scheit</a>.
+        We record the <a href="https://wplace.live/">Wplace</a> canvas. Our collection also includes
+        historical snapshots from <a href={history.url}>Eralyon</a> (<a href={history.maintainerUrl}>{history.maintainer}</a>),
+        <a href="https://github.com/samuelscheit/wplace-archive">Samuel Scheit</a>,
+        <a href="https://archive.snowpity.lol/">Snowpity</a> and
+        <a href="https://github.com/murolem/wplace-archives">murolem</a>
+        (via <a href="https://github.com/bczhc/wplace-diffs">bczhc’s compact archive</a>).
       </p>
     </figcaption>
   </figure>
