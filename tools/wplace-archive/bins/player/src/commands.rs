@@ -23,6 +23,8 @@ pub enum Command {
     FlyTo { place: Place, animate: bool },
     /// Jump to a time, in Unix milliseconds.
     Seek(f64),
+    /// Pause and choose a second moment from the available snapshots.
+    StartComparison,
     /// Pin a second moment beside the playhead, or return to the single map.
     Compare(Option<Comparison>),
     /// Play on (in the direction it last played) or pause.
@@ -74,7 +76,6 @@ pub struct View {
     pub place: Place,
     /// The playback time and the newest moment published, in Unix milliseconds.
     pub t: f64,
-    pub oldest: f64,
     pub newest: f64,
     pub comparison: Option<Comparison>,
     /// The playback clock, Unix milliseconds: `t`, except while snapshots play, when `t` is

@@ -199,6 +199,7 @@
 <style>
   .search {
     position: fixed;
+    z-index: 1;
     top: 12px;
     left: 12px;
     /* Clear of the Layers button at the top right on narrow screens. */
