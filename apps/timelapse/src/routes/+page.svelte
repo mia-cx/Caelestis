@@ -404,7 +404,7 @@
       event.preventDefault()
       return stopSelecting()
     }
-    if (comparison && !menu && event.key === 'Escape' && event.target instanceof Element &&
+    if (comparison && !view?.popup && !menu && event.key === 'Escape' && event.target instanceof Element &&
       (event.target === canvas || event.target.closest('.comparison, .compare-toggle'))) {
       event.preventDefault()
       toggleCompare()
@@ -523,7 +523,7 @@
 </div>
 
 {#if view && layers}
-  {#if comparison && left !== undefined && right !== undefined}
+  {#if comparison && !view.popup && left !== undefined && right !== undefined}
     <div class="comparison">
       <Divider {split} label="Compare moments" onChange={moveDivider} />
       {#if !clean}
