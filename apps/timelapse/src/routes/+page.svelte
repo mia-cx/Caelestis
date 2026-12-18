@@ -275,9 +275,15 @@
   // The Wplace link follows every frame. Only writes to browser history are throttled.
   const query = $derived.by(() => {
     if (!view) return ''
-    if (left !== undefined && right !== undefined) return formatComparison(view, left, right, basemapOn)
-    return opened ? formatSpan(view, opened.span, basemapOn) : formatPermalink(view, basemapOn)
+    return opened ? formatSpan(view, opened.span, basemapOn) : placeQuery(view)
   })
+
+  /** The address and the context menu share the same dates, even at a different spot. */
+  function placeQuery(shown: View) {
+    return left !== undefined && right !== undefined
+      ? formatComparison(shown, left, right, basemapOn)
+      : formatPermalink(shown, basemapOn)
+  }
 
   function onView(next: View) {
     // In this frame, so the street map moves with the canvas.
@@ -429,7 +435,7 @@
 
   function menuItems(spot: Spot, shown: View): MenuItem[] {
     const coordinates = `${spot.lat.toFixed(5)}, ${spot.lng.toFixed(5)}`
-    const link = `${location.origin}${location.pathname}?${formatPermalink({ ...shown, lat: spot.lat, lng: spot.lng }, basemapOn)}`
+    const link = `${location.origin}${location.pathname}?${placeQuery({ ...shown, lat: spot.lat, lng: spot.lng })}`
     return [
       { label: 'Open in Wplace', href: wplaceLink({ ...spot, zoom: Math.max(shown.zoom, WPLACE_MIN_ZOOM) }) },
       { label: 'Copy link to this place', run: () => navigator.clipboard.writeText(link), done: 'Link copied' },
