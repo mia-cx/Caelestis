@@ -1,5 +1,5 @@
-//! The timestamp burned into an export: UTC as `2026-12-10 14:30`, white on a translucent
-//! dark band at the bottom left. Drawn after upscaling from a 1-bit pixel font, so it keeps its
+//! The export timestamp shows UTC as `2026-12-10 14:30` on a dark band below the artwork.
+//! Drawn after upscaling from a 1-bit pixel font, so it keeps its
 //! size at any upscale, stays crisp, and adds only two colours: an indexed export stays exact.
 
 use eframe::egui::Color32;
@@ -14,10 +14,10 @@ pub enum Cover {
 }
 
 /// The band's colour: the night `background` role (apps/timelapse/DESIGN.md) in either theme,
-/// so the white text reads, three quarters opaque.
+/// so the white text reads.
 pub const BAND: [u8; 4] = {
     const DARK: Color32 = NIGHT.background;
-    [DARK.r(), DARK.g(), DARK.b(), 0xc0]
+    [DARK.r(), DARK.g(), DARK.b(), 0xff]
 };
 pub const TEXT: [u8; 4] = [0xff, 0xff, 0xff, 0xff];
 
@@ -27,6 +27,13 @@ const GLYPH: [u32; 2] = [5, 7];
 /// Font pixels between glyphs, and around the text inside the band.
 const GAP: u32 = 1;
 const PAD: u32 = 3;
+
+/// Rows reserved for the date and time at the final export width.
+pub fn height(width: u32) -> u32 {
+    let ink = "YYYY-MM-DD HH:MM".len() as u32 * (GLYPH[0] + GAP) - GAP;
+    let scale = if width < ink * SCALE { 1 } else { SCALE };
+    (GLYPH[1] + 2 * PAD) * scale
+}
 
 /// The 5 × 7 glyph for `c`, a row per byte, the low 5 bits left to right; blank for anything
 /// but a digit, `-` or `:`.
@@ -84,14 +91,14 @@ pub fn draw(text: &str, [width, height]: [u32; 2], mut cover: impl FnMut(u32, u3
     } else {
         SCALE
     };
-    // Give up padding first. A 32 px export with an 18 px credit still fits all 14 rows.
+    // Give up horizontal padding first.
     let band_width = width.min((ink + 2 * PAD) * scale);
     let top = height.saturating_sub((GLYPH[1] + 2 * PAD) * scale);
     let left = band_width.saturating_sub(ink * scale) / 2;
     let first = top + (height - top).saturating_sub(GLYPH[1] * scale) / 2;
     for y in top..height {
-        for x in 0..band_width {
-            let lit = x >= left && y >= first && y < first + GLYPH[1] * scale && {
+        for x in 0..width {
+            let lit = x < band_width && x >= left && y >= first && y < first + GLYPH[1] * scale && {
                 let fx = (x - left) / scale;
                 let (i, gx) = (fx / (GLYPH[0] + GAP), fx % (GLYPH[0] + GAP));
                 let row = text
@@ -129,8 +136,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_short_export_keeps_the_whole_time_above_its_credit() {
-        // A 1,000 × 32 export with one line of credits has 14 rows for the stamp.
+    fn the_stamp_can_draw_without_vertical_padding() {
         let mut rows = [false; 14];
         draw("2026-12-10 14:30", [1000, 14], |_, y, cover| {
             rows[y as usize] |= cover == Cover::Text;
@@ -149,12 +155,12 @@ mod tests {
         draw("1", [100, 100], |x, y, cover| {
             covered.insert((x, y), cover);
         });
-        // One glyph and the padding: (3 + 5 + 3) × 2 by (3 + 7 + 3) × 2.
-        assert_eq!(covered.len(), 22 * 26);
+        // The band spans the full width, with (3 + 7 + 3) × 2 rows.
+        assert_eq!(covered.len(), 100 * 26);
         assert!(
             covered
                 .keys()
-                .all(|&(x, y)| x < 22 && (74..100).contains(&y))
+                .all(|&(x, y)| x < 100 && (74..100).contains(&y))
         );
         // The top of the 1's stem is font pixel (2, 0) of the glyph: band pixel (5, 3).
         assert_eq!(covered[&(10, 74 + 6)], Cover::Text);

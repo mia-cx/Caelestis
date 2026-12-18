@@ -232,7 +232,7 @@ const CANVAS_CREDIT = 'Canvas from wplace.live'
 const BASEMAP_CREDIT_TEXT = BASEMAP_CREDIT.map((credit) => credit.name).join(' ')
 
 /** Lay out the credit at the final export size. Only draw it when the download starts. */
-export function planCredit(width: number, height: number, street: boolean) {
+export function planCredit(width: number, street: boolean) {
   const image = document.createElement('canvas')
   const context = image.getContext('2d', { willReadFrequently: true })
   if (!context) return undefined
@@ -246,19 +246,19 @@ export function planCredit(width: number, height: number, street: boolean) {
     const text = context.measureText(full).width <= available ? full : `wplace.live${map}`
     const lines = wrap(text, fits)
     const bannerHeight = lines.length * lineHeight + 2 * padY
-    if (bannerHeight > height / 2 || !lines.every(fits)) return undefined
+    if (!lines.every(fits)) return undefined
     return { font, lines, bannerHeight, text }
   }
-  // On short selections, let fillText narrow the smaller type by at most 15%.
+  // On narrow selections, let fillText narrow the smaller type by at most 15%.
   const banner = layout('11px system-ui, sans-serif') ?? layout('10px sans-serif', 0.85)
   if (!banner) return undefined
   const { font, lines, bannerHeight, text } = banner
   // The exporter repeats the right padding across any remaining width.
   image.width = Math.min(width, Math.ceil(context.measureText(text).width) + 2 * padX)
   image.height = bannerHeight
-  return () => {
+  const draw = () => {
     context.font = font
-    context.fillStyle = token('surface-glass')
+    context.fillStyle = token('surface')
     context.fillRect(0, 0, image.width, image.height)
     context.fillStyle = token('muted')
     context.textBaseline = 'middle'
@@ -269,6 +269,7 @@ export function planCredit(width: number, height: number, street: boolean) {
       width: image.width,
     }
   }
+  return { height: bannerHeight, draw }
 }
 
 /** `text` in lines that each `fit`, broken at spaces; a word too long for any line gets its own. */

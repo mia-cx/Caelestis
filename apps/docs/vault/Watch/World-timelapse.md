@@ -84,7 +84,9 @@ To save a file, switch to **Download**. Your selection, times and **Street map**
    If the file is too small to fit the map credit, increase **Scale** to enable **Street map**.
 3. Check the dimensions and estimated file size, then click the download button for your format. **Cancel** stops an export partway.
 
-For an overlay, choose **Image** and turn off **Street map**. The PNG or WebP has no credit banner. Leave **Timestamp** off to keep every pixel of the artwork visible.
+The timestamp and credits sit below the artwork. The dimensions shown before download include those extra rows.
+
+For an overlay, choose **Image** and turn off **Street map** and **Timestamp**. The PNG or WebP contains just the artwork.
 
 Link previews and animations credit wplace.live for the canvas. Any preview or download that includes the street map credits wplace.live, OpenFreeMap, OpenMapTiles and OpenStreetMap.
 

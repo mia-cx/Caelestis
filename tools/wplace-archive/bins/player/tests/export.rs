@@ -311,8 +311,7 @@ fn a_webp_at_level_1_holds_each_blocks_colour() {
     );
 }
 
-/// The stamp burns the moment in at the bottom left in its own colours; the rest of the frame
-/// keeps the palette's.
+/// The stamp adds its own colours below the selection without changing the art's palette.
 #[test]
 fn the_stamp_keeps_the_export_indexed() {
     let area = Rect {
@@ -337,13 +336,14 @@ fn the_stamp_keeps_the_export_indexed() {
     reader.next_frame(&mut pixels).unwrap();
     let at = |x: usize, y: usize| <[u8; 4]>::try_from(&pixels[(y * 300 + x) * 4..][..4]).unwrap();
     assert_eq!(at(299, 0), colour(2, 299, 0));
-    assert_eq!(at(0, 39), stamp::blend(colour(2, 0, 39), stamp::BAND));
+    assert_eq!(at(0, 39), colour(2, 0, 39));
+    assert_eq!(at(0, 40), stamp::BAND);
     // The top of the first glyph, a 2, starts one font pixel in: (3 + 1) × 2 across, 3 × 2
-    // down from the band's top at 40 - 26.
-    assert_eq!(at(8, 20), stamp::TEXT);
+    // down from the band's top at 40.
+    assert_eq!(at(8, 46), stamp::TEXT);
 }
 
-/// Every frame keeps the full stamp above the credit, even when the banner spans the image.
+/// Every frame keeps every selected pixel, followed by the stamp and then the credit.
 #[test]
 fn the_stamp_sits_above_the_credit() {
     let settings = Settings {
@@ -367,16 +367,16 @@ fn the_stamp_sits_above_the_credit() {
         size: [250, 18],
         rgba: blue.repeat(250 * 18),
     };
+    let area = settings.area;
     let frames = play_apng(&export_with_credit(settings, Some(credit)));
     assert_eq!(frames.len(), 3);
     for (v, (frame, _)) in (0..).zip(frames) {
-        let (above, banner) = frame.split_at(42 * 300 * 4);
+        assert_eq!(frame.len(), 300 * (60 + 26 + 18) * 4);
+        let (art, footer) = frame.split_at(60 * 300 * 4);
+        assert!(art == expected(area, 1, |x, y| colour(v, x, y)));
+        let (stamp, banner) = footer.split_at(26 * 300 * 4);
+        assert!(stamp.chunks_exact(4).any(|p| p == stamp::TEXT));
         assert!(banner.chunks_exact(4).all(|p| p == blue));
-        // The full 26-row stamp fits immediately above the credit.
-        for y in [16, 41] {
-            let at = y as usize * 300 * 4;
-            assert_eq!(&above[at..at + 4], &stamp::blend(colour(v, 0, y), stamp::BAND));
-        }
     }
 }
 

@@ -62,7 +62,6 @@ pub struct Exporter {
     reader: Option<(usize, AreaReader)>,
     /// The street map under the selection, straight RGBA, a pixel a sample.
     basemap: Option<Vec<u8>>,
-    credit: Option<Overlay>,
     frames: u64,
     next: u64,
     /// The frame being made: the samples as read, as pixels, and upscaled and stamped.
@@ -84,7 +83,8 @@ impl Exporter {
         credit: Option<Overlay>,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Result<Self, String> {
-        settings.check()?;
+        let credit_height = credit.as_ref().map_or(0, |banner| banner.size[1]);
+        settings.check(credit_height)?;
         if sources.is_empty() {
             return Err("There's no timelapse to export from.".into());
         }
@@ -96,12 +96,7 @@ impl Exporter {
         let (mut palette, remap) = palette(&sources);
         let colours = palette.len();
         if settings.timestamp {
-            let band = palette
-                .iter()
-                .map(|&colour| stamp::blend(colour, stamp::BAND))
-                .collect::<Vec<_>>();
-            palette.extend(band);
-            palette.push(stamp::TEXT);
+            palette.extend([stamp::BAND, stamp::TEXT]);
         }
         // A credit is drawn in its own colours, so an export carrying one is RGBA.
         let indexed = settings.level == 0 && basemap.is_none() && credit.is_none() && palette.len() <= 256;
@@ -110,7 +105,24 @@ impl Exporter {
         } else {
             Pixels::Rgba
         };
-        let [width, height] = settings.size();
+        let [width, height] = settings.size(credit_height);
+        let mut out = vec![0; width as usize * height as usize * pixels.bytes()];
+        // The banner is identical on every frame. Extend its right padding to the file width.
+        if let Some(credit) = credit {
+            let w = credit.size[0];
+            if w == 0 || w > width || credit.rgba.len() != (w * credit_height * 4) as usize {
+                return Err("The credit banner has the wrong size.".into());
+            }
+            let stride = width as usize * 4;
+            let footer = &mut out[(height - credit_height) as usize * stride..];
+            for (row, src) in footer.chunks_exact_mut(stride).zip(credit.rgba.chunks_exact(w as usize * 4)) {
+                let (banner, padding) = row.split_at_mut(src.len());
+                banner.copy_from_slice(src);
+                for pixel in padding.chunks_exact_mut(4) {
+                    pixel.copy_from_slice(&src[src.len() - 4..]);
+                }
+            }
+        }
         let frames = settings.time.frames();
         let fps = match settings.time {
             Time::Range { fps, .. } => fps,
@@ -128,7 +140,7 @@ impl Exporter {
         Ok(Self {
             read: vec![0; area * wpa_pyramid::sample_bytes(settings.level)],
             base: vec![0; area * bytes],
-            out: vec![0; width as usize * height as usize * bytes],
+            out,
             settings,
             sources,
             remap,
@@ -136,7 +148,6 @@ impl Exporter {
             colours,
             reader: None,
             basemap,
-            credit,
             frames,
             next: 0,
             encoder: Some(encoder),
@@ -230,57 +241,26 @@ impl Exporter {
             }
         }
         let samples = self.settings.samples();
-        upscale(
-            &self.base,
-            samples,
-            self.pixels.bytes(),
-            self.settings.scale,
-            &mut self.out,
-        );
-        let size = self.settings.size();
-        let width = size[0] as usize;
+        let scale = self.settings.scale;
+        let width = samples.width() * scale;
+        let bytes = self.pixels.bytes();
+        let art_len = (width * samples.height() * scale) as usize * bytes;
+        let (art, footer) = self.out.split_at_mut(art_len);
+        upscale(&self.base, samples, bytes, scale, art);
         if self.settings.timestamp {
-            let (out, colours) = (&mut self.out, self.colours as u8);
-            // The stamp sits on top of the credit, never over it.
-            let credit = self.credit.as_ref().map_or(0, |credit| credit.size[1]);
-            let above = [size[0], size[1].saturating_sub(credit)];
-            match &self.pixels {
-                Pixels::Indexed(_) => stamp::draw(&stamp::text(t), above, |x, y, cover| {
-                    let pixel = &mut out[y as usize * width + x as usize];
-                    *pixel = match cover {
-                        Cover::Band => colours + *pixel,
-                        Cover::Text => 2 * colours,
-                    };
-                }),
-                Pixels::Rgba => stamp::draw(&stamp::text(t), above, |x, y, cover| {
-                    let at = (y as usize * width + x as usize) * 4;
-                    let pixel = &mut out[at..at + 4];
-                    let over = if cover == Cover::Text {
-                        stamp::TEXT
-                    } else {
-                        stamp::BAND
-                    };
-                    let blended = stamp::blend([pixel[0], pixel[1], pixel[2], pixel[3]], over);
-                    pixel.copy_from_slice(&blended);
-                }),
-            }
-        }
-        if let (Some(credit), Pixels::Rgba) = (&self.credit, &self.pixels) {
-            let [w, h] = credit.size.map(|v| v as usize);
-            let top = (size[1] as usize).saturating_sub(h);
-            for y in 0..h.min(size[1] as usize) {
-                for x in 0..width {
-                    let at = ((top + y) * width + x) * 4;
-                    let from = (y * w + x.min(w - 1)) * 4;
-                    let over = &credit.rgba[from..from + 4];
-                    let pixel = &mut self.out[at..at + 4];
-                    let blended = stamp::blend(
-                        [pixel[0], pixel[1], pixel[2], pixel[3]],
-                        [over[0], over[1], over[2], over[3]],
-                    );
-                    pixel.copy_from_slice(&blended);
+            let size = [width, stamp::height(width)];
+            stamp::draw(&stamp::text(t), size, |x, y, cover| {
+                let i = (y * width + x) as usize;
+                match self.pixels {
+                    Pixels::Indexed(_) => {
+                        footer[i] = self.colours as u8 + u8::from(cover == Cover::Text);
+                    }
+                    Pixels::Rgba => {
+                        let colour = if cover == Cover::Text { stamp::TEXT } else { stamp::BAND };
+                        footer[i * 4..][..4].copy_from_slice(&colour);
+                    }
                 }
-            }
+            });
         }
     }
 }
