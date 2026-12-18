@@ -14,8 +14,8 @@ and its maintainer wherever it is shown:
   archive's name and home page, its maintainer and their page, and a one-line note. The
   archive's own timelapse leaves `source` out.
 - The player plays it before the live timelapse, as one timeline. While it is on screen, the
-  map's corner reads "Snapshots from Wplace Daily Archives by Hugi-R", each name linking to
-  its page, and the timeline tints its span.
+  map's corner credits the historical snapshots by linking to the archive and its maintainer.
+  The timeline tints the span they cover.
 
 ## Where it lives
 

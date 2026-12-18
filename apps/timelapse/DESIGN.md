@@ -339,7 +339,9 @@ Wplace Daily Archives by Hugi-R. The snapshot credit stays out of the image and 
 The introduction to Wplace Museum at `/about` opens on the same spot in Kyoto in
 August 2025 and April 2026. The divider works across the whole picture. In the player,
 only its handle and line take the drag, so a drag anywhere else pans both sides.
-The page ships both pictures and their credits in the initial HTML. It loads the player
+The page ships both pictures and their credits in the initial HTML. The caption describes
+the museum's own recording and names examples from the wider collection. The player
+credits the source of the historical snapshots on screen. The page loads the player
 only when someone visits the museum or opens the Kyoto comparison on the map.
 
 ## Embed

@@ -663,7 +663,7 @@
     {#if view.legend && ramp.length && !clean}<Legend legend={view.legend} {ramp} />{/if}
     {#if view.credit}
       <p class="credit" title={view.credit.note}>
-        Snapshots from <a href={view.credit.url} target="_blank" rel="noreferrer">{view.credit.name}</a>
+        Includes historical snapshots from <a href={view.credit.url} target="_blank" rel="noreferrer">{view.credit.name}</a>
         by <a href={view.credit.maintainerUrl} target="_blank" rel="noreferrer">{view.credit.maintainer}</a>
       </p>
     {/if}
