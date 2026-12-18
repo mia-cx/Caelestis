@@ -8,6 +8,7 @@
     storedGreyscale,
     storeGreyscale,
   } from '../lib/basemap.ts'
+  import Divider from '../lib/Divider.svelte'
   import { canvasAt, type Rect, screenRect, spanning } from '../lib/export.ts'
   import ExportPanel from '../lib/ExportPanel.svelte'
   import MapCredits from '../lib/MapCredits.svelte'
@@ -25,7 +26,7 @@
   import Legend from '../lib/Legend.svelte'
   import MapMenu, { type MenuItem } from '../lib/MapMenu.svelte'
   import ModeSwitcher, { MODES } from '../lib/ModeSwitcher.svelte'
-  import { formatPermalink, formatSpan, parsePermalink, type Span } from '../lib/permalink.ts'
+  import { formatComparison, formatPermalink, formatSpan, parsePermalink, type Span } from '../lib/permalink.ts'
   import PlaceSearch from '../lib/PlaceSearch.svelte'
   import type { PlaceKind } from '../lib/places/search.ts'
   import { enableBrowserShortcuts, type Layers, loadPlayer, type Player, startError, type View } from '../lib/player.ts'
@@ -103,6 +104,10 @@
   let clean = $state(false)
   /** The area selected for export, in canvas pixels, while selecting. */
   let selection = $state<Rect>()
+  let split = $state(50)
+  const comparison = $derived(view?.comparison)
+  const left = $derived(comparison?.pinnedLeft ? comparison.at : view?.t)
+  const right = $derived(comparison?.pinnedLeft ? view?.t : comparison?.at)
   let innerWidth = $state(0)
   const bar = $derived(clean ? 0 : innerWidth < STACKED_BELOW ? STACKED_BAR : BAR)
   let innerHeight = $state(0)
@@ -134,7 +139,7 @@
     const { t } = link
     const speed = link.span?.speed ?? link.speed
     // A link into the older history shows it, for this visit.
-    if (showsHistory(t, warm.start)) archives = true
+    if (showsHistory(t, warm.start) || showsHistory(link.compare, warm.start)) archives = true
     // Set before it starts, so its first frame is already in the page's look.
     loaded.setTheme(theme, 0)
     loaded.setStyle(uiStyle)
@@ -147,6 +152,7 @@
     const place = destination ?? link.place ?? (home && framing(home, mapSize.width, mapSize.height))
     if (place) loaded.flyTo(place.lat, place.lng, place.zoom, false)
     if (t !== undefined) loaded.seek(t)
+    if (link.compare !== undefined) loaded.compare(link.compare, split / 100, true)
     if (speed !== undefined) loaded.setSpeed(speed)
     loaded.setArchives(archives)
     loaded.onView(onView)
@@ -269,8 +275,15 @@
   // The Wplace link follows every frame. Only writes to browser history are throttled.
   const query = $derived.by(() => {
     if (!view) return ''
-    return opened ? formatSpan(view, opened.span, basemapOn) : formatPermalink(view, basemapOn)
+    return opened ? formatSpan(view, opened.span, basemapOn) : placeQuery(view)
   })
+
+  /** The address and the context menu share the same dates, even at a different spot. */
+  function placeQuery(shown: View) {
+    return left !== undefined && right !== undefined
+      ? formatComparison(shown, left, right, basemapOn)
+      : formatPermalink(shown, basemapOn)
+  }
 
   function onView(next: View) {
     // In this frame, so the street map moves with the canvas.
@@ -397,6 +410,13 @@
       event.preventDefault()
       return stopSelecting()
     }
+    if (comparison && !view?.popup && !menu && event.key === 'Escape' && event.target instanceof Element &&
+      (event.target === canvas || event.target.closest('.comparison, .compare-toggle'))) {
+      event.preventDefault()
+      toggleCompare()
+      canvas.focus()
+      return
+    }
     const focused = document.activeElement
     const key = !event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase()
     // On the map, or on the toggle, the one control the clean view leaves.
@@ -415,7 +435,7 @@
 
   function menuItems(spot: Spot, shown: View): MenuItem[] {
     const coordinates = `${spot.lat.toFixed(5)}, ${spot.lng.toFixed(5)}`
-    const link = `${location.origin}${location.pathname}?${formatPermalink({ ...shown, lat: spot.lat, lng: spot.lng }, basemapOn)}`
+    const link = `${location.origin}${location.pathname}?${placeQuery({ ...shown, lat: spot.lat, lng: spot.lng })}`
     return [
       { label: 'Open in Wplace', href: wplaceLink({ ...spot, zoom: Math.max(shown.zoom, WPLACE_MIN_ZOOM) }) },
       { label: 'Copy link to this place', run: () => navigator.clipboard.writeText(link), done: 'Link copied' },
@@ -426,6 +446,7 @@
 
   /** Selects the Wplace tile under `spot` for export. */
   function selectTile(spot: Spot) {
+    if (comparison) toggleCompare()
     const { x, y } = tileAt(spot.lat, spot.lng)
     selection = { x: [x * TILE_PIXELS, (x + 1) * TILE_PIXELS], y: [y * TILE_PIXELS, (y + 1) * TILE_PIXELS] }
   }
@@ -434,6 +455,7 @@
   function toggleSelecting() {
     if (selection) return stopSelecting()
     if (!view) return
+    if (comparison) toggleCompare()
     const { width, height } = mapSize
     selection = spanning(canvasAt(view, width / 4, height / 4, mapSize), canvasAt(view, (3 * width) / 4, (3 * height) / 4, mapSize))
   }
@@ -441,6 +463,44 @@
   function stopSelecting() {
     selection = undefined
     canvas.focus()
+  }
+
+  function toggleCompare() {
+    if (!view || !player) return
+    if (comparison) return player.compare(undefined, 0, true)
+    selection = undefined
+    opened = undefined
+    split = 50
+    player.startComparison()
+  }
+
+  function moveDivider(value: number) {
+    if (!comparison) return
+    split = value
+    player?.compare(comparison.at, value / 100, comparison.pinnedLeft)
+  }
+
+  function zoomAtDivider(event: WheelEvent & { currentTarget: HTMLInputElement }) {
+    event.preventDefault()
+    // eframe anchors wheel zoom at the last mousemove over the map. Let its
+    // elementFromPoint check see the map while we supply that position.
+    const input = event.currentTarget
+    input.style.pointerEvents = 'none'
+    canvas.dispatchEvent(new MouseEvent('mousemove', event))
+    input.style.pointerEvents = ''
+    canvas.dispatchEvent(new WheelEvent('wheel', event))
+  }
+
+  /** Hand the timeline to the other side without moving either picture. */
+  function followSide(isLeft: boolean) {
+    if (!comparison || !view || !player || isLeft !== comparison.pinnedLeft) return
+    player.setPlaying(false)
+    player.seek(comparison.at)
+    player.compare(view.t, split / 100, !isLeft)
+  }
+
+  function stamp(t: number) {
+    return new Date(t).toISOString().slice(0, 19).replace('T', ' ')
   }
 
   const layers = $derived(view?.layers)
@@ -480,6 +540,27 @@
 </div>
 
 {#if view && layers}
+  {#if comparison && !view.popup && left !== undefined && right !== undefined}
+    <div class="comparison">
+      <Divider {split} label="Compare moments" onChange={moveDivider} onwheel={zoomAtDivider} />
+      {#if !clean}
+        <div class="moments" role="group" aria-label="Choose which side follows the timeline">
+          {#each [left, right] as time, i}
+            {@const side = i === 0 ? 'Left' : 'Right'}
+            <button
+              class="caelestis-bevel"
+              aria-pressed={comparison.pinnedLeft === (i === 1)}
+              title={`Use the timeline for the ${side.toLowerCase()} side`}
+              onclick={() => followSide(i === 0)}
+            >
+              <span>{side}</span>
+              <time datetime={new Date(time).toISOString()}>{stamp(time)} UTC</time>
+            </button>
+          {/each}
+        </div>
+      {/if}
+    </div>
+  {/if}
   {#if selection && player}
     <Selection place={view} size={mapSize} rect={selection} onChange={(rect) => (selection = rect)} isMap={onMap} />
     <ExportPanel
@@ -528,6 +609,18 @@
       <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
         <path d="M10 3v9m-3.5-3.5L10 12l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
         <path d="M3.5 12.5v3a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+    </button>
+    <button
+      class="compare-toggle caelestis-bevel"
+      aria-label="Compare two moments"
+      title="Compare two moments"
+      aria-pressed={!!comparison}
+      onclick={toggleCompare}
+    >
+      <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+        <path d="M10 1v18M7 4H2v12h5m6-12h5v12h-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+        <path fill="currentColor" d="M2 4h5v12H2z" />
       </svg>
     </button>
     <!-- Last in the tools' column, where it never meets the search field. -->
@@ -654,6 +747,7 @@
      beneath it. */
   .clean-toggle,
   .switch-map,
+  .compare-toggle,
   .export {
     position: fixed;
     box-sizing: border-box;
@@ -679,16 +773,53 @@
   .export {
     top: calc(12px + 2 * (40px + 8px));
   }
+  .compare-toggle {
+    top: 156px;
+    right: 12px;
+  }
+  .comparison {
+    position: fixed;
+    inset: 0 0 var(--bar);
+    pointer-events: none;
+  }
+  .moments {
+    position: absolute;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 6px;
+    pointer-events: auto;
+  }
+  .moments button {
+    --caelestis-bevel-size: 44px;
+    display: grid;
+    place-items: center;
+    min-height: 44px;
+    padding: 6px 12px;
+    color: var(--text);
+    font: var(--size-small) / 1.4 var(--font);
+    cursor: pointer;
+  }
+  time { white-space: nowrap; font-family: var(--mono); }
+  @media (max-width: 1260px) {
+    .moments { top: 60px; left: 12px; transform: none; }
+  }
+  @media (max-width: 520px) {
+    .moments { right: 60px; }
+    .moments button { flex: 1; padding-inline: 5px; }
+    time { white-space: normal; max-width: 13ch; }
+  }
   /* Pixel draws them as Wplace's bevelled buttons (caelestis-bevel). */
-  :global([data-caelestis-style='classic']) :is(.clean-toggle, .export, .switch-map) {
+  :global([data-caelestis-style='classic']) :is(.clean-toggle, .export, .switch-map, .compare-toggle, .moments button) {
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--surface-glass);
   }
-  :global([data-caelestis-style='classic']) :is(.clean-toggle, .export, .switch-map):hover {
+  :global([data-caelestis-style='classic']) :is(.clean-toggle, .export, .switch-map, .compare-toggle, .moments button):hover {
     background: var(--hover);
   }
-  :global([data-caelestis-style='classic']) .export[aria-pressed='true'] {
+  :global([data-caelestis-style='classic']) :is(.export, .compare-toggle, .moments button)[aria-pressed='true'] {
     background: var(--selected);
   }
   /* Faded, yet still findable over the busiest art. */
@@ -697,6 +828,8 @@
   }
   .clean-toggle:focus-visible,
   .switch-map:focus-visible,
+  .moments button:focus-visible,
+  .compare-toggle:focus-visible,
   .export:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
@@ -706,10 +839,10 @@
       transition: none;
     }
   }
-  /* Beneath Export, centred in the 40 px column. */
+  /* Beneath Compare, centred in the 40 px column. */
   .loading {
     position: fixed;
-    top: calc(12px + 3 * (40px + 8px));
+    top: calc(12px + 4 * (40px + 8px));
     right: 12px;
     display: grid;
     place-items: center;

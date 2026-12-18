@@ -1,6 +1,6 @@
 /**
  * What the page fetches for the player while its wasm compiles: the live timelapse's
- * manifest, which the shell already preloads (app.html), and the index chunks of the
+ * manifest, which the shell already preloads (hooks.server.ts), and the index chunks of the
  * coarsest levels, which every first view reads. The player takes each through `prime`
  * rather than fetching it again.
  */

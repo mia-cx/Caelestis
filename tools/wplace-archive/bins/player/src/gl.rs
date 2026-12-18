@@ -82,6 +82,24 @@ pub struct MapGl {
     program: Cell<Program>,
 }
 
+// The comparison map can come and go without its WebGL context going away.
+impl Drop for MapGl {
+    fn drop(&mut self) {
+        let bindings = self.bindings.get();
+        // SAFETY: the map owns these objects on the context that created them.
+        unsafe {
+            for texture in bindings.textures {
+                self.gl.delete_texture(texture);
+            }
+            for buffer in bindings.buffers {
+                self.gl.delete_buffer(buffer);
+            }
+            self.gl.delete_vertex_array(bindings.vertex_array);
+            self.gl.delete_program(bindings.program);
+        }
+    }
+}
+
 /// Where the map's program stands.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Program {

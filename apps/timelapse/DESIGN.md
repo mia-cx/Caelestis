@@ -154,8 +154,13 @@ from the edges.
   tray) that enters the selection mode ([Export](#export)). It acts on the map, as Layers does, so it
   joins that column rather than taking a corner of its own, as a web map stacks its tools;
   the clean view hides it with the rest.
+- **Compare two moments**, beneath Share or download, pauses playback and pins a second
+  moment on the left. Choose Left or Right to control that side with the timeline. Both
+  follow the same camera. Drag the divider or focus it and use the arrow keys. The address
+  keeps both times in screen order (`compare` on the left and `t` on the right). Selecting
+  a heatmap or starting an export returns to the moment at the playhead.
 - **Top right, last in the column: loading.** While pages load, the throbber
-  ([Loading](#loading)) on a small `surface-glass` chip, centred under Export, where it never
+  ([Loading](#loading)) on a small `surface-glass` chip, centred under Compare, where it never
   meets the search field or covers the map's centre.
 - **Bottom left, above playback.** The 40 px **Open in Wplace** link carries the current
   query to `wplace.live`. Its vertical arrows match the button above Settings on Wplace
@@ -328,6 +333,14 @@ fall back to the last frame. X always gets that frame as a separate still.
 Discord shows the archive name above the place and time, then the image and the
 link button. When any frame predates live recording, a line below the image credits
 Wplace Daily Archives by Hugi-R. The snapshot credit stays out of the image and downloads.
+
+## About
+
+The introduction to Wplace Museum at `/about` opens on the same spot in Kyoto in
+August 2025 and April 2026. The divider works across the whole picture. In the player,
+only its handle and line take the drag, so a drag anywhere else pans both sides.
+The page ships both pictures and their credits in the initial HTML. It loads the player
+only when someone visits the museum or opens the Kyoto comparison on the map.
 
 ## Embed
 

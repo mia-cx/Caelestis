@@ -25,7 +25,7 @@ use crate::export::{Job, Source};
 use crate::fly::Flight;
 use crate::inertia::Inertia;
 use crate::gpu::{Map, MapGpu, Slots};
-use crate::heat::{Heat, Layers, Legend};
+use crate::heat::{DAY_MS, Heat, Layers, Legend};
 use crate::heatmap::Heatmap;
 use crate::loader::{Fetched, Loader};
 use crate::pages::{Beyond, Pages};
@@ -92,6 +92,59 @@ impl Part {
     }
 }
 
+/// A pinned moment shares the playhead's camera, but each decoder and texture slot
+/// can only show one time. Allocate the second set only while comparing.
+struct PinnedMap {
+    source: String,
+    loader: Loader,
+    pages: Pages,
+    gpu: Box<dyn Map>,
+}
+
+impl PinnedMap {
+    fn new(part: &Part, backend: &eframe::Frame, palette: &Palette, slots: Slots) -> Self {
+        let gpu: Box<dyn Map> = match backend.wgpu_render_state() {
+            Some(render) => Box::new(MapGpu::new(&render.device, &render.queue, render.target_format, palette, slots)),
+            #[cfg(target_arch = "wasm32")]
+            None => Box::new(crate::gl::MapGl::new(backend.gl().expect("WebGL2").clone(), palette, slots)),
+            #[cfg(not(target_arch = "wasm32"))]
+            None => unreachable!("native player uses wgpu"),
+        };
+        gpu.set_palette(&part.manifest.as_ref().expect("a chained part has a manifest").palette);
+        Self { source: part.source.clone(), loader: part.loader.for_comparison(), pages: Pages::new(slots), gpu }
+    }
+
+    fn draw(&mut self, ui: &egui::Ui, frame: &Frame, clip: Rect, tiles: TileBounds, at: u64, layers: Layers) -> bool {
+        for fetched in self.loader.drain() {
+            if let Some(error) = self.pages.receive(fetched) {
+                eprintln!("wpa-player: {error}");
+            }
+        }
+        let beyond = Beyond { stand_in: frame.stand_in(), finer: Vec::new() };
+        let gpu = &*self.gpu;
+        let mut write = |page, slot, rows, bytes: &[u8]| gpu.write(page, slot, rows, bytes);
+        let table = self.pages.table(frame, None, &beyond, tiles, at, playback::Lead::Still, &mut self.loader, &mut write);
+        gpu.set_frame(frame, &table, crate::gpu::Overlay { art: layers.art, grid: layers.grid, ..Default::default() });
+        paint_map(ui, gpu, clip);
+        if self.loader.busy() {
+            ui.ctx().request_repaint();
+        }
+        if let Some(after) = self.pages.next_frame() {
+            ui.ctx().request_repaint_after(after);
+        }
+        self.pages.waiting() > 0 || self.pages.stalled() > 0
+    }
+}
+
+/// Keep one viewport for both sides. Only the scissor changes as the divider moves.
+fn paint_map(ui: &egui::Ui, gpu: &dyn Map, clip: Rect) {
+    if let Some(paint) = gpu.paint(ui.max_rect()) {
+        ui.painter().with_clip_rect(clip).add(paint);
+    } else {
+        ui.ctx().request_repaint();
+    }
+}
+
 pub struct PlayerApp {
     /// Oldest first. Once every manifest has loaded or turned out missing, only the loaded
     /// remain, and playback starts.
@@ -111,6 +164,8 @@ pub struct PlayerApp {
     /// Bytes every part's decoders may hold together, unless the pages in view alone hold more.
     decoders: usize,
     gpu: Box<dyn Map>,
+    comparison: Option<commands::Comparison>,
+    pinned: Option<PinnedMap>,
     error: Option<String>,
     camera: Option<Camera>,
     /// The camera's flight to a place the page asked for, and when it began (egui time).
@@ -169,6 +224,8 @@ impl PlayerApp {
             drawing: 0,
             decoders,
             gpu,
+            comparison: None,
+            pinned: None,
             error: None,
             camera: None,
             flight: None,
@@ -381,7 +438,7 @@ impl PlayerApp {
         });
     }
 
-    fn map(&mut self, ui: &mut egui::Ui, palette: &Palette) {
+    fn map(&mut self, ui: &mut egui::Ui, palette: &Palette, backend: &eframe::Frame) {
         let rect = ui.max_rect();
         // The map takes the pointer in a layer in front of the basemap's embedded view, so egui
         // keeps the input where the basemap shows through.
@@ -411,6 +468,33 @@ impl PlayerApp {
                     }
                 }
                 Command::Seek(t) => playback.seek(chain::snap(&chain, t)),
+                Command::StartComparison => {
+                    playback.playing = false;
+                    self.layers.heat = None;
+                    // Across a gap, rounding yesterday to the nearest snapshot can give us
+                    // today's picture on both sides. Step between recorded moments instead.
+                    let t = playback.t;
+                    let at = chain::step(&chain, t, false)
+                        .or_else(|| chain::step(&chain, t, true))
+                        .unwrap_or_else(|| {
+                            let day = DAY_MS as f64;
+                            if t == playback.start {
+                                (t + day).min(playback.end)
+                            } else {
+                                chain::shown(&chain, (t - day).max(playback.start))
+                            }
+                        });
+                    self.comparison = Some(commands::Comparison { at, split: 0.5, pinned_left: true });
+                }
+                Command::Compare(comparison) => {
+                    self.comparison = comparison.map(|pin| commands::Comparison {
+                        at: chain::snap(&chain, pin.at),
+                        ..pin
+                    });
+                    if self.comparison.is_some() {
+                        self.layers.heat = None;
+                    }
+                }
                 Command::SetPlaying(playing) => {
                     if playing != playback.playing {
                         playback.toggle();
@@ -443,7 +527,8 @@ impl PlayerApp {
             }
         }
         let t = playback.t as u64;
-        let (now, credit) = (chain::playing(&chain, t), chain::credit(&chain, t).cloned());
+        let now = chain::playing(&chain, t);
+        let mut credit = chain::credit(&chain, t).cloned();
         let shown = chain::shown(&chain, playback.t);
         if let Some((flight, began)) = &self.flight {
             *camera = flight.at(now_s - began).clamped(size);
@@ -496,6 +581,40 @@ impl PlayerApp {
         }
         self.gpu.set_see_through(basemap);
 
+        let frame = Frame::new(camera, size);
+        let mut active = rect;
+        let mut pin_loading = false;
+        if self.layers.heat.is_some() {
+            self.comparison = None;
+        }
+        if let Some(pin) = &mut self.comparison {
+            pin.at = pin.at.clamp(playback.start, playback.end);
+            let at = pin.at as u64;
+            credit = credit.or_else(|| chain::credit(&chain, at).cloned());
+            let part = &self.parts[chain::playing(&chain, at)];
+            let manifest = part.manifest.as_ref().expect("a chained part has a manifest");
+            let pinned = self.pinned.get_or_insert_with(|| PinnedMap::new(part, backend, palette, self.gpu.slots()));
+            if pinned.source != part.source {
+                pinned.source.clone_from(&part.source);
+                pinned.loader = part.loader.for_comparison();
+                pinned.pages = Pages::new(pinned.gpu.slots());
+                pinned.gpu.set_palette(&manifest.palette);
+            }
+            pinned.gpu.set_theme(palette);
+            pinned.gpu.set_see_through(basemap);
+            let mut clip = rect;
+            let divider = rect.left() + rect.width() * pin.split;
+            if pin.pinned_left {
+                clip.max.x = divider;
+                active.min.x = divider;
+            } else {
+                clip.min.x = divider;
+                active.max.x = divider;
+            }
+            pin_loading = pinned.draw(ui, &frame, clip, manifest.tiles, at, self.layers);
+        } else {
+            self.pinned = None;
+        }
         // Another timelapse takes over the GPU's slots.
         if now != self.drawing {
             let part = &mut self.parts[self.drawing];
@@ -505,7 +624,6 @@ impl PlayerApp {
             let palette = &self.parts[now].manifest.as_ref().expect("a chained part has a manifest").palette;
             self.gpu.set_palette(palette);
         }
-        let frame = Frame::new(camera, size);
         let landing = self.flight.as_ref().map(|(flight, _)| Frame::new(&flight.destination().clamped(size), size));
         // Stand in for where the view is headed, the place a flight lands, else here; load
         // ahead around the zoom's anchor, unless flying.
@@ -523,11 +641,7 @@ impl PlayerApp {
         let (overlay, legend) = heatmap.update(&self.layers, &frame, t, pages, loader, gpu);
         self.legend = legend;
         gpu.set_frame(&frame, &table, overlay);
-        match gpu.paint(rect) {
-            Some(paint) => _ = ui.painter().add(paint),
-            // Nothing else may ask for a frame once the timelapse has loaded, paused.
-            None => ui.ctx().request_repaint(),
-        }
+        paint_map(ui, gpu, active);
 
         self.export = self.export.take().and_then(|job| job.work(EXPORT_BUDGET));
 
@@ -535,6 +649,7 @@ impl PlayerApp {
         commands::report(View {
             place: Place::of(camera, ppp),
             t: shown,
+            comparison: self.comparison,
             newest: playback.end,
             clock: playback.t,
             window: [window.from, window.to],
@@ -543,7 +658,7 @@ impl PlayerApp {
             popup: egui::Popup::is_any_open(ui.ctx()),
             speed: playback.speed,
             // Not the loader's own busyness: while playing it is always fetching ahead.
-            loading: pages.waiting() > 0 || pages.stalled() > 0,
+            loading: pin_loading || pages.waiting() > 0 || pages.stalled() > 0,
             layers: self.layers,
             legend: self.legend,
             credit,
@@ -553,12 +668,13 @@ impl PlayerApp {
         let (before, rest) = self.parts.split_at_mut(now);
         let (drawing, after) = rest.split_first_mut().expect("the part playing is in the chain");
         let others = before.iter_mut().chain(after).chain(&mut self.set_aside).map(|part| &mut part.pages);
-        crate::pages::keep_decoders_within(&mut drawing.pages, others, self.decoders);
+        let other_pages = others.chain(self.pinned.iter_mut().map(|pin| &mut pin.pages));
+        crate::pages::keep_decoders_within(&mut drawing.pages, other_pages, self.decoders);
     }
 }
 
 impl eframe::App for PlayerApp {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, backend: &mut eframe::Frame) {
         let look = commands::theme();
         let now = ui.input(|i| i.time);
         if ui.ctx().theme() != look {
@@ -607,7 +723,7 @@ impl eframe::App for PlayerApp {
         }
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(palette.background))
-            .show(ui, |ui| self.map(ui, &palette));
+            .show(ui, |ui| self.map(ui, &palette, backend));
 
         let busy = self.parts.iter().any(|part| part.loader.busy()) || self.export.is_some();
         if self.playback.as_ref().is_some_and(|p| p.playing) || busy {
