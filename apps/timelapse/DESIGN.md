@@ -62,10 +62,8 @@ theme does.
 The heat ramp is the theme's too (`heat::Ramp`, blended in linear light). At night it runs
 dark violet to pale yellow, brightening out of the dark; by day the same hues run the other
 way, saturated yellow to deep violet, darkening out of the light. Either way the busiest
-places stand furthest from the background. A heatmap fades the timelapse towards the
-background so the heat reads over it: 88% at night, 65% by day, since in linear light a
-fade towards a light background washes the art out far faster than one towards near-black
-darkens it. The map modes' previews (`static/modes/`) show each theme's look.
+places stand furthest from the background. Heatmap opacity controls only the ramp.
+Where there is no heat, the art stays exactly as painted at the chosen Art opacity.
 
 ## Style
 
@@ -120,10 +118,14 @@ from the edges.
   Coordinates or a pasted map link (Wplace, OpenStreetMap, Google Maps, this app) offer
   "Go to …" as the first result.
 - **Top right: Layers.** A 40 px icon button; its menu opens beneath it, right-aligned, and
-  holds the overlays as switches, each with its key: Street map (B) and Tile grid (G). The
+  holds switches for Street map (B), Tile grid (G) and Regions. The
   overlays sit apart from the map modes because they apply in every mode: putting them in
   the mode switcher would make them read as part of one mode. "Street map" is the
-  OpenStreetMap basemap, named for what people see rather than "basemap". Under them,
+  OpenStreetMap basemap, named for what people see rather than "basemap".
+  Regions colours each Wplace city over the art, with a border wherever the city ID
+  changes. Each numbered region covers 4 × 4 tiles. Zoom in to see the numbers. The
+  directory loads on first use. Region opacity starts at 55% and affects only this
+  overlay. Shared previews, embeds and downloaded files omit the region layer.
   Greyscale map switches the street map to greys, remembered in this browser and used by
   exports too. Under that, "Historic daily snapshots from Eralyon" (off by default,
   remembered in this browser) plays the older daily snapshots before this archive's own,
@@ -172,8 +174,6 @@ from the edges.
   values at both ends, and for Contested the day counting began), then the credits beneath
   it. “Canvas from Wplace” links to wplace.live. The street map adds OpenFreeMap,
   OpenMapTiles and OpenStreetMap. Historic snapshots have their own credit line above.
-  The heat ramp (see Colour) covers the timelapse dimmed
-  towards `background`, or towards the street map while it shows.
 - **The control bar** (76 px, so the timeline's ruler and track are easy to hit) runs along the bottom and holds playback only: reverse,
   play, the speed, the timeline filling the rest, the fit button, and the time at
   the playhead on the right, shortened to `MM-DD HH:MM` where it doesn't fit. Narrower than

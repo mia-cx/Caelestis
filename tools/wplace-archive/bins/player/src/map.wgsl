@@ -6,8 +6,7 @@
 // either edge of the world into the next copy of it, so the map wraps east to west.
 //
 // The art may be faded, letting the background or a map under the canvas show through it.
-// Over it the shader may draw a heatmap (see `heat.rs`), which dims the art beneath it, and
-// the tile grid.
+// The heatmap (see `heat.rs`) and tile grid each draw over the art at their own opacity.
 //
 // Colours are linear light, premultiplied by alpha.
 
@@ -52,7 +51,7 @@ struct View {
     tile0: vec2<f32>,  // where the reference point falls within its tile, in tiles
     tile_row0: f32,    // the reference point's tile row
     heat_mode: u32,    // 0 none, else HEAT_ACTIVITY or HEAT_CONTESTED
-    heat_dim: f32,     // how far the heatmap fades the map towards the background
+    _pad: f32,
     pixel_top: f32,    // the per-pixel count at the top of the ramp; 0 when none is drawn
     heat_opacity: f32, // how strongly the heat ramp covers the map, 0 to 1
     art: f32,          // how opaque the art is, 0 to 1
@@ -252,8 +251,6 @@ fn fs(in: Varyings) -> @location(0) vec4<f32> {
     var a = c.a + view.background.a * (1.0 - c.a);
 
     if view.heat_mode != 0u {
-        rgb = mix(rgb, bg, view.heat_dim);
-        a = mix(a, view.background.a, view.heat_dim);
         let v = heat_at(canvas);
         if v >= 0.0 {
             let h = ramp(v);

@@ -124,7 +124,7 @@ pub struct View {
     tile0: [f32; 2],
     tile_row0: f32,
     heat_mode: u32,
-    heat_dim: f32,
+    _pad: f32,
     pixel_top: f32,
     heat_opacity: f32,
     art: f32,
@@ -141,7 +141,7 @@ pub struct Overlay<'a> {
     pub art: f32,
     /// The tile grid, faded in as tiles grow wide enough to tell apart.
     pub grid: bool,
-    /// The heatmap, which dims the map; drawn from `pixels` where they cover, else `areas`.
+    /// The heatmap draws from `pixels` where they cover, else `areas`.
     pub heat: Option<Heat>,
     /// How strongly the heatmap covers the map, 0 to 1 ([`crate::heat::Layers::opacity`]).
     pub heat_opacity: f32,
@@ -186,10 +186,9 @@ pub trait Map {
 #[derive(Clone)]
 pub struct Uniforms {
     srgb_target: bool,
-    /// The theme's background, heat ramp and dimming, in linear light.
+    /// The theme's background and heat ramp, in linear light.
     background: [f32; 4],
     ramp: [[f32; 4]; 5],
-    dim: f32,
     /// Unpainted canvas is transparent rather than `background`, for a map under it to show.
     see_through: bool,
     /// The [`HeatGrid::version`] in the heat texture.
@@ -214,7 +213,6 @@ impl Uniforms {
             srgb_target,
             background: [0.0; 4],
             ramp: [[0.0; 4]; 5],
-            dim: 0.0,
             see_through: false,
             heat_version: Arc::new(AtomicU64::new(NO_HEAT)),
         };
@@ -227,7 +225,6 @@ impl Uniforms {
         let [r, g, b, _] = palette.background.to_array().map(|c| srgb_to_linear(f32::from(c) / 255.0));
         self.background = [r, g, b, 1.0];
         self.ramp = ramp_stops(&palette.ramp);
-        self.dim = palette.dim;
     }
 
     /// See [`Map::set_see_through`].
@@ -263,7 +260,6 @@ impl Uniforms {
                 Heat::Activity => 1,
                 Heat::Contested => 2,
             };
-            view.heat_dim = self.dim * overlay.heat_opacity;
             view.heat_opacity = overlay.heat_opacity;
         }
         let mut table = table[..table.len().min(MAX_ENTRIES)].to_vec();

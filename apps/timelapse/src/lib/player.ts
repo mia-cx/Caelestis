@@ -92,6 +92,8 @@ export type View = {
   /** The span playback loops, Unix milliseconds, once `loopSpan` set one. */
   span: [number, number] | null
   playing: boolean
+  /** A playback menu extends above the bar into the map. */
+  popup: boolean
   /** Archive milliseconds per second of viewing. */
   speed: number
   loading: boolean
