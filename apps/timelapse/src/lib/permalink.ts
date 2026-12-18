@@ -6,6 +6,7 @@
  * - `t` names the moment shown, to the second; without it a link opens at the newest moment
  *   published.
  * - `speed` appears only when playback runs at another speed than the default.
+ * - `compare` pins a second moment to the left of `t` on the full map.
  * - `street=false` hides the street map. It is on by default.
  *
  * A link may name a span of time to play, as embeds, exports' links and link previews do: `t`
@@ -55,6 +56,8 @@ export type Permalink = {
   street?: boolean
   /** Unix milliseconds. */
   t?: number
+  /** A left-hand moment to compare with the one at `t`. */
+  compare?: number
   /** Archive milliseconds per second of viewing. */
   speed?: number
   /** Milliseconds of viewing the span plays in, as the link names it. */
@@ -98,6 +101,8 @@ export function parsePermalink(query: URLSearchParams): Permalink {
   if (t !== undefined && to !== undefined && t < to) {
     link.span = { start: t, end: to, speed: link.speed ?? loopSpeed(to - t, duration) }
   }
+  const compare = parseTime(query.get('compare'))
+  if (compare !== undefined && t !== undefined && !link.span) link.compare = compare
   return link
 }
 
@@ -150,6 +155,11 @@ function parseLength(text: string | null): number | undefined {
 export function formatPermalink(shown: Shown, street = true): string {
   const t = shown.t < shown.newest ? displayedSecond(shown.t) : undefined
   return formatMoment(shown, t, street, shown.speed)
+}
+
+/** Keep both sides in screen order, even while the left one follows the playhead. */
+export function formatComparison(place: Place, left: number, right: number, street = true): string {
+  return `${formatMoment(place, Math.floor(right), street)}&compare=${formatTime(Math.floor(left))}`
 }
 
 /** A moment at a place, or the latest view when no time is given. */

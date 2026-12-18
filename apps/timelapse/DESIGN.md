@@ -152,8 +152,13 @@ from the edges.
   tray) that enters the selection mode ([Export](#export)). It acts on the map, as Layers does, so it
   joins that column rather than taking a corner of its own, as a web map stacks its tools;
   the clean view hides it with the rest.
+- **Compare two moments**, beneath Share or download, pauses playback and pins a second
+  moment on the left. Choose Left or Right to control that side with the timeline. Both
+  follow the same camera. Drag the divider or focus it and use the arrow keys. The address
+  keeps both times in screen order (`compare` on the left and `t` on the right). Selecting
+  a heatmap or starting an export returns to the moment at the playhead.
 - **Top right, last in the column: loading.** While pages load, the throbber
-  ([Loading](#loading)) on a small `surface-glass` chip, centred under Export, where it never
+  ([Loading](#loading)) on a small `surface-glass` chip, centred under Compare, where it never
   meets the search field or covers the map's centre.
 - **Bottom left, above playback.** The 40 px **Open in Wplace** link carries the current
   query to `wplace.live`. Its vertical arrows match the button above Settings on Wplace

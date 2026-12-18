@@ -81,9 +81,12 @@ export type View = {
   lat: number
   lng: number
   zoom: number
-  /** The playback time and the newest moment published, Unix milliseconds. */
+  /** The playback time and the timeline bounds, Unix milliseconds. */
   t: number
+  oldest: number
   newest: number
+  /** The side that stays still while the timeline moves the other side. */
+  comparison: { at: number; pinnedLeft: boolean } | null
   /** The playback clock, Unix milliseconds: `t`, except while snapshots play, when `t` is the
    * snapshot on screen and the clock runs on between them. */
   clock: number
@@ -123,6 +126,8 @@ export type Player = {
   /** Moves the view along MapLibre's flyTo curve, or at once without `animate`. */
   flyTo: (lat: number, lng: number, zoom: number, animate: boolean) => void
   seek: (t: number) => void
+  /** Pin a moment to one side of the divider (0 to 1), or clear it to leave Compare. */
+  compare: (at: number | undefined, split: number, pinnedLeft: boolean) => void
   setPlaying: (playing: boolean) => void
   setSpeed: (speed: number) => void
   /** Loops `from`..`to` (Unix milliseconds) from its start, holding a moment at the end;

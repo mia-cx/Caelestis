@@ -41,6 +41,17 @@ pub fn seek(t: f64) {
     commands::send(Command::Seek(t));
 }
 
+/// Keep one side of the map at `at` (Unix milliseconds). Omit it to stop comparing.
+#[wasm_bindgen]
+pub fn compare(at: Option<f64>, split: f32, pinned_left: bool) {
+    let comparison = at.filter(|t| t.is_finite() && split.is_finite()).map(|at| commands::Comparison {
+        at,
+        split: split.clamp(0.0, 1.0),
+        pinned_left,
+    });
+    commands::send(Command::Compare(comparison));
+}
+
 /// Play on, in the direction it last played, or pause.
 #[wasm_bindgen(js_name = setPlaying)]
 pub fn set_playing(playing: bool) {
@@ -119,7 +130,7 @@ fn look(theme: &str) -> egui::Theme {
 }
 
 /// The view as last drawn, `undefined` until playback starts, as [`View`]: `{ lat, lng, zoom,
-/// t, newest, window: [from, to], span: [from, to] | null, playing, speed, loading, layers: { heat, window, opacity, grid, art }, legend, credit
+/// t, oldest, newest, comparison, window: [from, to], span: [from, to] | null, playing, speed, loading, layers: { heat, window, opacity, grid, art }, legend, credit
 /// }`, with `heat` and `window` named as [`set_layers`] takes them; `legend` `null` or `{
 /// title, low, high, top, perPixel, since }`: what the ramp measures, the values at its ends
 /// as labelled, the top's value, and for contested when counting began (Unix milliseconds) or
@@ -320,6 +331,11 @@ fn to_js(view: &View) -> JsValue {
         ("lng", view.place.lng.into()),
         ("zoom", view.place.zoom.into()),
         ("t", view.t.into()),
+        ("oldest", view.oldest.into()),
+        ("comparison", view.comparison.map_or(JsValue::NULL, |pin| object([
+            ("at", pin.at.into()),
+            ("pinnedLeft", pin.pinned_left.into()),
+        ]))),
         ("newest", view.newest.into()),
         ("clock", view.clock.into()),
         ("window", pair(view.window)),

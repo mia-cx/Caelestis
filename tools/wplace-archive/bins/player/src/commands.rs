@@ -23,6 +23,8 @@ pub enum Command {
     FlyTo { place: Place, animate: bool },
     /// Jump to a time, in Unix milliseconds.
     Seek(f64),
+    /// Pin a second moment beside the playhead, or return to the single map.
+    Compare(Option<Comparison>),
     /// Play on (in the direction it last played) or pause.
     SetPlaying(bool),
     /// Play at the speed of this many archive milliseconds per second, kept within the
@@ -40,6 +42,14 @@ pub enum Command {
     Export(Export),
     /// Stop the export under way; its `done` hears [`CANCELLED`].
     CancelExport,
+}
+
+/// The pinned moment and where it appears. The timeline controls the other side.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Comparison {
+    pub at: f64,
+    pub split: f32,
+    pub pinned_left: bool,
 }
 
 /// An export the page asked for, and how it hears back.
@@ -64,7 +74,9 @@ pub struct View {
     pub place: Place,
     /// The playback time and the newest moment published, in Unix milliseconds.
     pub t: f64,
+    pub oldest: f64,
     pub newest: f64,
+    pub comparison: Option<Comparison>,
     /// The playback clock, Unix milliseconds: `t`, except while snapshots play, when `t` is
     /// the snapshot on screen and the clock runs on between them.
     pub clock: f64,
