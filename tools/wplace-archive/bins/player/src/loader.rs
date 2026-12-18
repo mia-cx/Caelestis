@@ -155,6 +155,7 @@ enum Root {
 type Bytes = anyhow::Result<Option<Vec<u8>>>;
 
 /// The timelapse's layout, once its manifest is in.
+#[derive(Clone, Copy)]
 enum Layout {
     Unknown,
     Directory,
@@ -273,6 +274,19 @@ impl Loader {
             drawn: 0,
             encoded: Vec::new(),
         }
+    }
+
+    /// Follow a second moment with independent request priorities and decoders. Start
+    /// with the same manifest, so both sides address the same published packs.
+    pub fn for_comparison(&self) -> Self {
+        let wake = self.wake.clone();
+        let mut other = Self::new(&self.base, move || wake());
+        other.layout = self.layout;
+        other.shared.lock().expect("new loader").palette = self.shared.lock().expect("loader poisoned").palette.clone();
+        if let Some(DestinationState::Ready(root)) = self.destinations.get("").map(|d| &d.state) {
+            other.destinations.entry(String::new()).or_default().state = DestinationState::Ready(root.clone());
+        }
+        other
     }
 
     /// Name what is wanted now, each list most urgent first: what the view draws, then what

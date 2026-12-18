@@ -1,11 +1,29 @@
 import { describe, expect, it } from 'vitest'
-import { formatPermalink, formatSpan, loopSpeed, parsePermalink } from './permalink.ts'
+import {
+  formatComparison,
+  formatPermalink,
+  formatSpan,
+  loopSpeed,
+  parsePermalink,
+} from './permalink.ts'
 
 const NEWEST = Date.UTC(2026, 11, 12, 18, 0)
 const HOUR_PER_SECOND = 3_600_000
 const query = (text: string) => new URLSearchParams(text)
 
 describe('permalinks', () => {
+  it('keeps a later moment on the left of a comparison without turning it into a replay', () => {
+    const place = { lat: 51.9, lng: 4.5, zoom: 12 }
+    const text = formatComparison(place, NEWEST, NEWEST - 1234, false)
+    expect(parsePermalink(query(text))).toEqual({
+      place,
+      t: NEWEST - 1234,
+      compare: NEWEST,
+      street: false,
+    })
+    expect(parsePermalink(query(`${text}&span=1d`)).compare).toBeUndefined()
+  })
+
   it('keeps the artwork-only choice in moment and replay links', () => {
     const shown = { lat: 1, lng: 2, zoom: 3, t: NEWEST, newest: NEWEST, speed: HOUR_PER_SECOND }
     const replay = { start: NEWEST - 60_000, end: NEWEST, speed: HOUR_PER_SECOND }
