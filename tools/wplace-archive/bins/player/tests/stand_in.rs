@@ -19,7 +19,7 @@ use wpa_player::gpu::Slots;
 use wpa_player::loader::{Fetched, Loader};
 use common::{Server, wait_until};
 use wpa_player::pages::{Beyond, Pages};
-use wpa_player::playback::Lead;
+use wpa_player::playback::{Direction, Lead};
 use wpa_player::view::Frame;
 use wpa_pyramid::{PageId, TOP, sample_bytes};
 
@@ -168,7 +168,7 @@ fn a_new_recording_can_draw_as_soon_as_it_takes_over() {
         for fetched in loader.drain() {
             assert_eq!(pages.receive(fetched), None);
         }
-        pages.prepare_handoff(&view, TILES, 2_000, &mut loader)
+        pages.prepare_handoff(&view, TILES, 2_000, Lead::Still, &mut loader)
     });
     screen.draw(&mut pages, &mut loader, &view, 2_000);
     server.holding(false);
@@ -196,13 +196,13 @@ fn a_missing_overview_waits_for_detail_or_a_confirmed_empty_view() {
         let mut pages = pages_for(SCREEN);
         let retry = overview.is_err();
         pages.receive(Fetched::Index(TOP_PAGE, overview));
-        assert!(!pages.prepare_handoff(&view, TILES, 2_000, &mut loader));
+        assert!(!pages.prepare_handoff(&view, TILES, 2_000, Lead::Still, &mut loader));
         assert_eq!(pages.next_frame().is_some(), retry);
         wait_until("detail or an empty view", || {
             for fetched in loader.drain() {
                 assert_eq!(pages.receive(fetched), None);
             }
-            pages.prepare_handoff(&view, TILES, 2_000, &mut loader)
+            pages.prepare_handoff(&view, TILES, 2_000, Lead::Still, &mut loader)
         });
         let mut screen = Screen::default();
         screen.draw(&mut pages, &mut loader, &view, 2_000);
@@ -221,7 +221,7 @@ fn confirmed_empty_detail_ends_the_handoff_even_while_the_overview_retries() {
         pages.receive(Fetched::Index(page, Ok(None)));
     }
 
-    assert!(pages.prepare_handoff(&view, TILES, 2_000, &mut loader));
+    assert!(pages.prepare_handoff(&view, TILES, 2_000, Lead::Still, &mut loader));
     let mut screen = Screen::default();
     screen.draw(&mut pages, &mut loader, &view, 2_000);
     assert!(screen.table.iter().all(|&entry| entry == 0));
@@ -246,7 +246,7 @@ fn a_flight_draws_the_visible_fallback_before_the_destination_at_handoff() {
         screen.settle(&mut pages, &mut loader, place, 2_000);
     }
     pages.release_slots();
-    assert!(pages.prepare_handoff(&here, TILES, 2_000, &mut loader));
+    assert!(pages.prepare_handoff(&here, TILES, 2_000, Lead::Still, &mut loader));
     let mut uploads = Vec::new();
     let mut fly = || pages.table(
         &here, Some(&landing), &Beyond::default(), TILES, 2_000, Lead::Still, &mut loader,
@@ -527,6 +527,17 @@ fn draw_regional_preview_without_overview(root: &str, region: PageId) {
         screen.table = pages.table(&view, None, &screen.beyond, TILES, 10_000, Lead::Still, &mut loader, &mut |_, _, _, _| {});
         screen.up(&view, PageId::new(3, 3, 3)) == Some(3)
     });
+    pages.release_slots();
+    // A paused switch can use the preview, even while flying to a different zoom.
+    let landing = view_of(PageId::new(0, 5, 5));
+    let beyond = Beyond { stand_in: landing.stand_in(), finer: Vec::new() };
+    assert!(pages.prepare_handoff(&view, TILES, 10_000, Lead::Still, &mut loader));
+    screen.table = pages.table(&view, Some(&landing), &beyond, TILES, 10_000, Lead::Still, &mut loader, &mut |_, _, _, _| {});
+    assert_eq!(screen.up(&view, PageId::new(3, 3, 3)), Some(3), "paused handoff lost its regional preview");
+    pages.release_slots();
+    let playing = Lead::Ahead(Direction::Backward, 500);
+    assert!(!pages.prepare_handoff(&view, TILES, 10_000, playing, &mut loader),
+        "playback must keep the outgoing image while only a paused preview is ready");
 }
 
 /// Criterion: a page whose segment is still loading draws from the stand-in three levels up

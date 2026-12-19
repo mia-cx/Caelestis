@@ -109,8 +109,8 @@ pub struct Pages {
     entries: HashMap<PageId, Entry>,
     /// Level 0's slots, then the colour slots.
     pools: [Pool; 2],
-    /// The next draw must upload the visible fallback that allowed a source switch.
-    handoff_fallback: bool,
+    /// Keep the fallback that allowed a source switch for the first real draw.
+    handoff_fallback: Option<Beyond>,
     refining_since: Option<Instant>,
     /// Only interactive, stationary views can draw a temporary current image.
     previews: bool,
@@ -231,7 +231,7 @@ impl Pages {
         Self {
             entries: HashMap::new(),
             pools: [Pool::new(slots.indexed), Pool::new(slots.color)],
-            handoff_fallback: false,
+            handoff_fallback: None,
             refining_since: None,
             previews: false,
             fallback_level: None,
@@ -360,11 +360,12 @@ impl Pages {
     ) -> Vec<u32> {
         self.begin_frame();
         self.lead = lead;
+        // A flight can target a different stand-in level and spend the entire
+        // upload budget there. Draw the probed view first.
+        let fallback = self.handoff_fallback.take();
+        let destination = destination.filter(|_| fallback.is_none());
+        let beyond = fallback.as_ref().unwrap_or(beyond);
         self.previews = lead == Lead::Still && (beyond.stand_in.is_some() || !beyond.finer.is_empty());
-        // Match the handoff probe for one frame. A landing page alone can use the
-        // entire upload budget before the current view gets a single slot.
-        let fallback = std::mem::take(&mut self.handoff_fallback);
-        let destination = destination.filter(|_| !fallback);
         // The top page first, so it always has a slot and every page stands in from it. Once
         // its slot holds the segment playing it only stands in, so it is brought to `t` only
         // in a frame that draws it: scrubbing re-uploaded it each frame unseen, three
@@ -397,7 +398,7 @@ impl Pages {
         // uses. Only the visible part of the stand-in competes with detail.
         let missing_top = self.resolved.get(&TOP_PAGE) == Some(&Ready::Empty);
         self.fallback_level = None;
-        if missing_top || fallback {
+        if missing_top || fallback.is_some() {
             self.fallback_level = beyond.stand_in.as_ref().map(|grid| grid.level);
         } else {
             for &page in stand_in.iter().flatten() {
@@ -519,7 +520,8 @@ impl Pages {
     /// Load the next recording without writing into the current recording's slots.
     /// Once the top page is decoded, `table` uploads it first and can cover the whole
     /// view. If it is unavailable, wait for a drawable fallback or a known empty view.
-    pub fn prepare_handoff(&mut self, frame: &Frame, tiles: TileBounds, t: u64, loader: &mut Loader) -> bool {
+    /// Use the incoming frame's `lead` because only paused views can draw previews.
+    pub fn prepare_handoff(&mut self, frame: &Frame, tiles: TileBounds, t: u64, lead: Lead, loader: &mut Loader) -> bool {
         // A confirmed empty view supersedes the old artwork even if the overview
         // is still retrying. Pages outside the recording's bounds are empty too.
         let mut visible = frame.grids.iter().flat_map(|grid| in_grid(grid, tiles)).flatten();
@@ -532,10 +534,10 @@ impl Pages {
                 // Use the renderer's actual coverage and retry decisions. Discard its
                 // provisional slots so the first real draw uploads every page it uses.
                 let beyond = Beyond { stand_in: frame.stand_in(), finer: Vec::new() };
-                let table = self.table(frame, None, &beyond, tiles, t, Lead::Still, loader, &mut |_, _, _, _| {});
+                let table = self.table(frame, None, &beyond, tiles, t, lead, loader, &mut |_, _, _, _| {});
                 self.release_slots();
-                self.handoff_fallback = table.iter().any(|&entry| entry != 0);
-                return self.handoff_fallback;
+                self.handoff_fallback = table.iter().any(|&entry| entry != 0).then_some(beyond);
+                return self.handoff_fallback.is_some();
             }
             Prefetch::Loading => {}
         }

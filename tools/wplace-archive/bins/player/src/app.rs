@@ -637,13 +637,15 @@ impl PlayerApp {
         // Keep the old image aligned with the camera until the incoming recording
         // can draw. A seek back to the current recording cancels the switch.
         let mut held = None;
+        let mut lead = playback.lead(self.parts[now].loader.latency());
         if now != self.drawing {
             let incoming = &mut self.parts[now];
             let manifest = incoming.manifest.as_ref().expect("a chained part has a manifest");
             if let Some(previous) = self.drawn_at
-                && !incoming.pages.prepare_handoff(&frame, manifest.tiles, t, &mut incoming.loader)
+                && !incoming.pages.prepare_handoff(&frame, manifest.tiles, t, lead, &mut incoming.loader)
             {
                 held = Some(previous);
+                lead = playback::Lead::Still;
                 if let Some(after) = incoming.pages.next_frame() {
                     ui.ctx().request_repaint_after(after);
                 }
@@ -668,7 +670,6 @@ impl PlayerApp {
         let credit = manifest.source.as_ref().map(|source| source.at(draw_t).clone()).or(pin_credit);
         let tiles = manifest.tiles;
         let gpu = &*self.gpu;
-        let lead = if held.is_some() { playback::Lead::Still } else { playback.lead(loader.latency()) };
         let mut write = |page, slot, rows, bytes: &[u8]| gpu.write(page, slot, rows, bytes);
         let table = pages.table(&frame, landing.as_ref(), &beyond, tiles, draw_t, lead, loader, &mut write);
         self.drawn_at = table.iter().any(|&entry| entry != 0).then_some(draw_t);
