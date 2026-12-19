@@ -78,13 +78,16 @@ spans; see `wpa_codec::manifest`) with `format: 4`, and beside those fields:
 A **location** is `[pack, offset, len]`: `len` bytes from byte `offset` of `packs/<pack>.pack`.
 
 A historical manifest keeps its default credit in `source`. A mixed collection can add
-`source.contributors`, an array of objects with a `credit` (the same name, URL, maintainer,
-maintainer URL and note as the default) and `buckets` (zero-based indexes in
-`activity.counts`). Each snapshot bucket gets one display credit. Use bucket zero for the
-opening frame and nonempty activity buckets for subsequent snapshots. Leave default
-buckets out. The player keeps each credit and its timeline colour until the next snapshot.
-The ingest audit retains the full per-tile evidence when several sources share an hour.
-Older players ignore this optional field. The museum's own recording omits `source`.
+`source.contributors`, an array of credits with the same fields as the default, and
+`source.snapshots`, the complete sequence of displayed snapshots in strictly increasing
+time order. Each entry gives the encoded event time `at_ms` in Unix milliseconds, the
+number of changed pixels `count`, and the display credit `source` (zero for the default,
+one for the first contributor, and so on). Include the opening image and returns to the
+default source. Several snapshots can fall within one activity hour. The player uses
+these times for seeking, activity bars and credits, retaining each tint until the next
+snapshot. The ingest audit keeps the full per-tile evidence. Without this sequence,
+each nonempty activity bucket starts a snapshot. Older players ignore both extra fields.
+The museum's own recording omits `source`.
 
 The manifest grows with the chunks and trend periods, not the pages: a whole canvas has about
 1,400 chunks, a year of trends about 430 periods. It stays tens of kilobytes.

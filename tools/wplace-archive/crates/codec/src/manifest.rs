@@ -15,8 +15,6 @@
 //! replaced by rename, and the manifest last, so a reader never finds a manifest or index
 //! naming a file that isn't there yet.
 
-use std::collections::BTreeSet;
-
 use serde::{Deserialize, Serialize};
 use wpa_pyramid::PageId;
 
@@ -65,27 +63,35 @@ pub struct Sources {
     #[serde(flatten)]
     pub primary: Provenance,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub contributors: Vec<Contributor>,
+    pub contributors: Vec<Provenance>,
+    /// All snapshots in display order for mixed collections. Older archives use activity hours.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub snapshots: Vec<Snapshot>,
 }
 
-/// A contributor and the zero-based activity buckets of its snapshots.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Contributor {
-    pub credit: Provenance,
-    pub buckets: BTreeSet<usize>,
+/// A displayed snapshot and the number of pixels changed at its exact event time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Snapshot {
+    pub at_ms: u64,
+    /// Zero for the primary credit, otherwise a one-based index into contributors.
+    pub source: usize,
+    pub count: u64,
 }
 
 impl Sources {
-    /// The credit of a snapshot in this bucket. Each bucket has one displayed source.
-    pub fn at(&self, bucket: usize) -> &Provenance {
-        self.contributors.iter().find(|c| c.buckets.contains(&bucket))
-            .map_or(&self.primary, |c| &c.credit)
+    /// The credit of the last snapshot on screen at this Unix millisecond.
+    pub fn at(&self, t: u64) -> &Provenance {
+        let end = self.snapshots.partition_point(|s| s.at_ms <= t);
+        self.snapshots[..end].last()
+            .and_then(|s| s.source.checked_sub(1))
+            .and_then(|i| self.contributors.get(i))
+            .unwrap_or(&self.primary)
     }
 }
 
 impl From<Provenance> for Sources {
     fn from(primary: Provenance) -> Self {
-        Self { primary, contributors: Vec::new() }
+        Self { primary, contributors: Vec::new(), snapshots: Vec::new() }
     }
 }
 

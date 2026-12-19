@@ -435,36 +435,42 @@ fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&
     let mut colours = vec![palette.accent; columns];
     for (i, manifest) in chain.iter().enumerate() {
         let [from, to] = chain::span(chain, i).map(|ms| ms as f64);
-        let mut tint = manifest.source.as_ref().map(|sources| palette.snapshot(sources.at(0)));
+        let mut tint = manifest.source.as_ref().map(|sources| palette.snapshot(sources.at(manifest.start_ms)));
         let mut since = from;
         let track = |start, end, colour| {
             if x(start) < x(end) {
                 painter.rect_filled(Rect::from_x_y_ranges(x(start)..=x(end), rect.y_range()), corner, colour);
             }
         };
-        let activity = &manifest.activity;
-        let bucket_ms = activity.bucket_ms as f64;
-        for (bucket, &count) in activity.counts.iter().enumerate() {
-            let start = manifest.start_ms as f64 + bucket as f64 * bucket_ms;
+        let bucket_ms = manifest.activity.bucket_ms as f64;
+        let mut activity = chain::activity(manifest).peekable();
+        while let Some((at, count)) = activity.next() {
+            let start = at as f64;
+            if start > to || (start == to && i + 1 < chain.len()) {
+                break;
+            }
             // A snapshot keeps its tint through quiet hours, even if it started off screen.
-            if count > 0 && (start < to || (start == to && i + 1 == chain.len()))
-                && let (Some(sources), Some(previous)) = (&manifest.source, tint)
-            {
-                let next = palette.snapshot(sources.at(bucket));
+            if let (Some(sources), Some(previous)) = (&manifest.source, tint) {
+                let next = palette.snapshot(sources.at(at));
                 if previous != next {
                     track(since, start, previous.track);
                     since = start;
                     tint = Some(next);
                 }
             }
-            let middle = start + bucket_ms / 2.0;
-            // The last timelapse keeps what it records after its end.
-            let outside = middle < from || (middle >= to && i + 1 < chain.len());
-            if count == 0 || outside || start + bucket_ms < window.from || start > window.to {
+            // Two observations can share an hour. Stop each bar at the next observation.
+            let mut end = start + bucket_ms;
+            if let Some(&(next, _)) = activity.peek() {
+                end = end.min(next as f64);
+            }
+            if i + 1 < chain.len() {
+                end = end.min(to);
+            }
+            if count == 0 || start < from || end <= window.from || start > window.to {
                 continue;
             }
             let colour = tint.map_or(palette.accent, |t| t.activity);
-            let [x0, x1] = [start, start + bucket_ms].map(|t| window.x(t, left, width) - left);
+            let [x0, x1] = [start, end].map(|t| window.x(t, left, width) - left);
             if x1 - x0 < 2.0 {
                 // Narrower than two columns: summed into the column its middle falls in.
                 let column = ((x0 + x1) / 2.0).clamp(0.0, columns as f32 - 1.0) as usize;
@@ -546,19 +552,32 @@ mod tests {
     fn the_last_snapshot_has_its_own_colour_and_can_be_reached() {
         let history: Manifest = serde_json::from_value(serde_json::json!({
             "format": 4, "palette": [], "tiles": {"x":[0,0], "y":[0,0]},
-            "start_ms": 0, "end_ms": 120_000, "unwatched": [], "journal_offset": 0,
+            "start_ms": 0, "end_ms": 135_000, "unwatched": [], "journal_offset": 0,
             "activity": {"bucket_ms": 60_000, "counts": [1,0,2]},
             "source": {
                 "name":"Eralyon", "url":"https://wplace.eralyon.net", "maintainer":"Hugi-R",
                 "maintainer_url":"", "note":"", "contributors":[{
-                    "credit":{"name":"Snowpity", "url":"https://archive.snowpity.lol",
-                              "maintainer":"Snowpity", "maintainer_url":"", "note":""},
-                    "buckets":[2]
-                }]
+                    "name":"Snowpity", "url":"https://archive.snowpity.lol",
+                    "maintainer":"Snowpity", "maintainer_url":"", "note":""
+                }],
+                "snapshots":[{"at_ms":0,"source":0,"count":1},{"at_ms":135_000,"source":1,"count":2}]
             }
         })).unwrap();
         let chain = [&history];
         let end = history.end_ms as f64;
+        let palette = [[0, 0, 0, 0], [255, 0, 0, 255]];
+        let mut pixels = vec![0; wpa_codec::PAGE_SAMPLES];
+        let mut writer = wpa_codec::SegmentWriter::new(0, &pixels, &palette).unwrap();
+        pixels[0] = 1;
+        pixels[1] = 1;
+        writer.push(history.end_ms, &pixels).unwrap();
+        let mut decoder = wpa_codec::Decoder::new(&writer.encode().unwrap(), &palette).unwrap();
+        for (t, pixel, name) in [(134_999, 0, "Eralyon"), (135_000, 1, "Snowpity")] {
+            decoder.seek(chain::shown(&chain, t as f64) as u64);
+            assert_eq!(decoder.state()[0], pixel);
+            assert_eq!(chain::credit(&chain, t).unwrap().name, name);
+        }
+        assert_eq!(chain::snap(&chain, end), end);
         let colour = theme::NIGHT.snapshot(chain::credit(&chain, history.end_ms).unwrap()).activity;
         let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(3.0, 24.0));
         let mut output = egui::Context::default().run_ui(Default::default(), |ui| {

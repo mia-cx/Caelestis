@@ -20,18 +20,26 @@ pub fn span(chain: &[&Manifest], i: usize) -> [u64; 2] {
     [chain[i].start_ms, to.max(chain[i].start_ms)]
 }
 
-/// The moments the timelapse playing at `t` can change at, when it's built from someone
-/// else's snapshots: each snapshot (an hour of activity, at its start) and where the next
-/// timelapse takes over. `None` for the archive's own, which changes all the time.
+/// Exact display times and pixel counts for a mixed archive, or the original activity buckets.
+pub fn activity(m: &Manifest) -> impl Iterator<Item = (u64, u64)> + '_ {
+    let snapshots = m.source.as_ref().map_or(&[][..], |s| s.snapshots.as_slice());
+    let counts = if snapshots.is_empty() { &m.activity.counts[..] } else { &[] };
+    snapshots.iter().map(|s| (s.at_ms, s.count)).chain(
+        counts.iter().enumerate()
+            .filter(|&(_, &count)| count > 0)
+            .map(|(i, &count)| (m.start_ms + i as u64 * m.activity.bucket_ms, count))
+    )
+}
+
+/// Snapshot times and the handoff to the next timelapse. The museum's own recording
+/// changes continuously and has no snap points.
 fn snapshots(chain: &[&Manifest], t: f64) -> Option<Vec<f64>> {
     let i = playing(chain, t as u64);
     let manifest = chain[i];
     manifest.source.as_ref()?;
     let to = span(chain, i)[1] as f64;
-    let bucket = manifest.activity.bucket_ms as f64;
-    let mut times: Vec<f64> = (manifest.activity.counts.iter().enumerate())
-        .filter(|&(_, &count)| count > 0)
-        .map(|(n, _)| manifest.start_ms as f64 + n as f64 * bucket)
+    let mut times: Vec<f64> = activity(manifest)
+        .map(|(at, _)| at as f64)
         .take_while(|&time| time < to || (time == to && i + 1 == chain.len()))
         .collect();
     if i + 1 < chain.len() {
@@ -74,16 +82,7 @@ pub fn bounds(chain: &[&Manifest]) -> [u64; 2] {
 
 /// Credit the last snapshot still on screen, including the quiet time before the next one.
 pub fn credit<'m>(chain: &[&'m Manifest], t: u64) -> Option<&'m Provenance> {
-    let m = chain[playing(chain, t)];
-    let sources = m.source.as_ref()?;
-    if sources.contributors.is_empty() {
-        return Some(&sources.primary);
-    }
-    let activity = &m.activity;
-    let elapsed = t.saturating_sub(m.start_ms).checked_div(activity.bucket_ms).unwrap_or(0);
-    let end = elapsed.saturating_add(1).min(activity.counts.len() as u64) as usize;
-    let bucket = activity.counts[..end].iter().rposition(|&n| n > 0).unwrap_or(0);
-    Some(sources.at(bucket))
+    Some(chain[playing(chain, t)].source.as_ref()?.at(t))
 }
 
 /// The tiles any of the timelapses has history for.
@@ -168,10 +167,13 @@ mod tests {
         let mut history = manifest(100, 240_100, Some(archive()));
         history.activity.counts = vec![0, 9, 0, 4];
         let other = Provenance { name: "Another archive".into(), ..archive() };
-        history.source.as_mut().unwrap().contributors.push(wpa_codec::manifest::Contributor {
-            credit: other.clone(),
-            buckets: [1].into(),
-        });
+        let sources = history.source.as_mut().unwrap();
+        sources.contributors.push(other.clone());
+        use wpa_codec::manifest::Snapshot;
+        sources.snapshots = vec![
+            Snapshot { at_ms: 60_100, source: 1, count: 9 },
+            Snapshot { at_ms: 180_100, source: 0, count: 4 },
+        ];
         let live = manifest(300_100, 400_100, None);
         let chain = [&history, &live];
         assert_eq!(credit(&chain, 60_099), Some(&archive()));

@@ -369,7 +369,8 @@ blue button, the theme switch a bevelled one, and the scrubber Wplace's slider.
 The view stays where the author framed it. An inert wrapper keeps focus and gestures off
 the canvas so wheel and touch scrolling pass through to the host page. The corner links
 to Wplace and, when visible, the street map providers. Replays that include historic
-snapshots credit Wplace Daily Archives by Hugi-R below the scrubber for the whole loop.
+snapshots name their source below the scrubber. The credit follows each snapshot and
+stays visible through the live portion of the loop.
 A tap on the map or Space
 plays or pauses. Playback pauses when less than a
 quarter of the frame is visible and starts paused with reduced motion. At the end of the
