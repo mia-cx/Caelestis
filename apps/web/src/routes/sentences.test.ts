@@ -1,25 +1,41 @@
+import { Window } from 'happy-dom'
 import { render } from 'svelte/server'
 import { expect, test } from 'vitest'
 import LegalDocument from '#lib/legal/LegalDocument.svelte'
 import Archive from './archive/+page.svelte'
 import Palettes from './tools/palettes/+page.svelte'
 
+/** Parses the server-rendered HTML. The tests stay in Node so Svelte renders with its server build. */
+const { document, NodeFilter } = new Window()
+
+const oneSpace = (text: string): string => text.replace(/\s+/g, ' ')
+
 /**
  * Sentences with links and control names in them stay whole in the catalog so translations can
- * move those elements. These pin the English as HTML renders it: Svelte's markers and scoping
- * classes dropped, and each run of whitespace read as one space.
+ * move those elements. These pin the English as HTML renders it: the paragraph or list item whose
+ * text starts with `start`, without Svelte's comment anchors and scoping classes, and with each run
+ * of whitespace read as one space.
  */
 const block = (body: string, start: string): string => {
-  const blocks =
-    body
-      .replace(/<!--.*?-->/g, '')
-      .replace(/ class="svelte-\w+"/g, '')
-      .replace(/ svelte-\w+"/g, '"')
-      .replace(/\s+/g, ' ')
-      .match(/<(p|li)[ >].*?<\/\1>/g) ?? []
-  const found = blocks.find((html) => html.replace(/<[^>]+>/g, '').startsWith(start))
+  const page = document.createElement('template')
+  page.innerHTML = body
+  const comments = document.createTreeWalker(page.content, NodeFilter.SHOW_COMMENT)
+  const anchors = []
+  for (let node = comments.nextNode(); node !== null; node = comments.nextNode()) anchors.push(node)
+  for (const anchor of anchors) anchor.parentNode?.removeChild(anchor)
+  for (const element of page.content.querySelectorAll('[class]')) {
+    for (const name of [...element.classList]) {
+      if (name.startsWith('svelte-')) element.classList.remove(name)
+    }
+    if (element.classList.length === 0) element.removeAttribute('class')
+  }
+  const found = [...page.content.querySelectorAll('p, li')].find((element) =>
+    oneSpace(element.textContent ?? '')
+      .trim()
+      .startsWith(start),
+  )
   if (found === undefined) throw new Error(`No paragraph starts “${start}”`)
-  return found
+  return oneSpace(found.outerHTML)
 }
 
 test('the archive page reads as before', () => {
