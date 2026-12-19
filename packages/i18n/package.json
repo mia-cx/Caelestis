@@ -24,6 +24,7 @@
   },
   "devDependencies": {
     "@inlang/paraglide-js": "2.29.3",
+    "@inlang/plugin-message-format": "4.6.4",
     "typescript": "^7.0.2"
   }
 }
