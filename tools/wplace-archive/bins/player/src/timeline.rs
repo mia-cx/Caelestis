@@ -244,11 +244,13 @@ impl Timeline {
         let fit = !window.is_whole(bounds);
         let size = Vec2::new(ui.available_width().max(80.0), HEIGHT);
         let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
-        let track = Rect::from_center_size(rect.center(), Vec2::new(rect.width(), TRACK));
-        let ruler = Rect::from_x_y_ranges(rect.x_range(), track.top() - RULER..=track.top());
+        let frame = Rect::from_center_size(rect.center(), Vec2::new(rect.width(), TRACK));
+        // The ruler, marks and pointer all use the space inside the ink frame.
+        let track = if commands::pixel() { frame.shrink2(Vec2::new(PIXEL_EDGE, 0.0)) } else { frame };
+        let ruler = Rect::from_x_y_ranges(track.x_range(), track.top() - RULER..=track.top());
         let overview_top = track.bottom() + OVERVIEW_GAP;
-        let overview = Rect::from_x_y_ranges(rect.x_range(), overview_top..=overview_top + OVERVIEW);
-        let (left, width) = (rect.left(), rect.width());
+        let overview = Rect::from_x_y_ranges(track.x_range(), overview_top..=overview_top + OVERVIEW);
+        let (left, width) = (track.left(), track.width());
 
         let mut seek = None;
         // Wheel or pinch zooms around the pointer; a sideways swipe pans.
@@ -325,13 +327,17 @@ impl Timeline {
         let x = window.x(t, left, width);
         draw_ruler(&painter, palette, ruler, window);
         draw_track(&painter, palette, track, chain, window, x);
+        if commands::pixel() {
+            painter.rect_stroke(frame, CornerRadius::ZERO, Stroke::new(PIXEL_EDGE, palette.ink), egui::StrokeKind::Inside);
+        }
         // Where a press would scrub to, while the pointer rests over the timeline.
         if self.drag.is_none()
             && let Some(pointer) = response.hover_pos()
         {
-            painter.line_segment([Pos2::new(pointer.x, track.top()), Pos2::new(pointer.x, track.bottom())], Stroke::new(1.0, palette.muted));
+            let hover = pointer.x.clamp(left, track.right());
+            painter.line_segment([Pos2::new(hover, track.top()), Pos2::new(hover, track.bottom())], Stroke::new(1.0, palette.muted));
         }
-        if (left..=rect.right()).contains(&x) {
+        if (left..=track.right()).contains(&x) {
             let playhead = palette.playhead;
             painter.line_segment([Pos2::new(x, ruler.center().y), Pos2::new(x, track.bottom() - 2.0)], Stroke::new(2.0, playhead));
             let handle = Rect::from_center_size(Pos2::new(x, ruler.center().y), Vec2::new(HANDLE_WIDTH, RULER - 2.0));
@@ -347,7 +353,7 @@ impl Timeline {
         }
         if response.has_focus() {
             let (corner, colour) = if commands::pixel() { (CornerRadius::ZERO, theme::PRIMARY) } else { (CornerRadius::same(TRACK_CORNER), palette.accent) };
-            painter.rect_stroke(track, corner, Stroke::new(1.5, colour), egui::StrokeKind::Outside);
+            painter.rect_stroke(frame, corner, Stroke::new(1.5, colour), egui::StrokeKind::Outside);
         }
 
         response.on_hover_ui_at_pointer(|ui| {
@@ -428,7 +434,6 @@ fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&
     let (left, width) = (rect.left(), rect.width());
     let x = |t: f64| window.x(t, left, width).clamp(left, rect.right());
     let columns = width.max(1.0) as usize;
-    let edge = if commands::pixel() { (PIXEL_EDGE as usize).min((columns - 1) / 2) } else { 0 };
     let mut heights = vec![0u64; columns];
     let mut marks = Vec::new();
     for (i, manifest) in chain.iter().enumerate() {
@@ -445,8 +450,7 @@ fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&
                 if start < window.from {
                     continue;
                 }
-                // Keep the first and last lines inside the ink frame.
-                let column = ((x(start) - left) as usize).clamp(edge, columns - 1 - edge);
+                let column = ((x(start) - left) as usize).min(columns - 1);
                 heights[column] += count;
                 let mark = (column, palette.snapshot(sources.at(at)));
                 // A column can contain several captures from the same collector.
@@ -498,13 +502,14 @@ fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&
     // When zoomed out, split a line between all the sources sharing its column.
     // Keep at least two points per colour so small insertions are still visible.
     let mut lines = egui::Mesh::default();
+    let baseline = if commands::pixel() { rect.bottom() - PIXEL_EDGE } else { foot };
     for group in marks.chunk_by(|a, b| a.0 == b.0) {
         let column = group[0].0;
         let x = left + column as f32;
         let share = std::mem::take(&mut smooth[column]);
         let step = ((1.0 + share / tallest * room) / group.len() as f32).max(2.0);
         for (i, &(_, colour)) in group.iter().enumerate() {
-            let bottom = foot.min(rect.bottom() - edge as f32) - i as f32 * step;
+            let bottom = baseline - i as f32 * step;
             let colour = if x + 0.5 <= played { colour } else { colour.gamma_multiply(AHEAD) };
             lines.add_colored_rect(Rect::from_x_y_ranges(x..=x + 1.0, bottom - step..=bottom), colour);
         }
@@ -525,10 +530,6 @@ fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&
     }
     painter.add(area);
     painter.add(lines);
-    // In the pixel style the track is framed in ink, as Wplace frames its sliders' tracks.
-    if commands::pixel() {
-        painter.rect_stroke(rect, CornerRadius::ZERO, Stroke::new(PIXEL_EDGE, palette.ink), egui::StrokeKind::Inside);
-    }
 }
 
 /// Diagonal lines across `rect`, clipped to it, or a plain shade when it's too narrow for them.
@@ -595,6 +596,48 @@ mod tests {
             Snapshot { at_ms: 44_208_000, source: 0, count: 200 },
         ];
         assert_activity(&history, 600.0, &[43_308_000, 44_208_000]);
+    }
+
+    #[test]
+    fn tapping_the_ruler_above_a_pixel_edge_mark_selects_its_snapshot() {
+        use wpa_codec::manifest::Snapshot;
+        commands::set_style(true);
+        let mut history = mixed_history();
+        let day = DAY_MS as u64;
+        history.end_ms = 450 * day;
+        history.source.as_mut().unwrap().snapshots = (1..=4)
+            .map(|n| Snapshot { at_ms: n * day, source: usize::from(n == 1), count: 1 })
+            .collect();
+        let chain = [&history];
+        let mut timeline = Timeline::default();
+        let ctx = egui::Context::default();
+        let mut frame = |events| {
+            let mut seek = None;
+            let mut output = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| {
+                ui.set_width(300.0);
+                seek = timeline.show(ui, &theme::NIGHT, &chain, history.end_ms as f64, false);
+            });
+            output.textures_delta.clear();
+            (output.shapes, seek)
+        };
+        let (shapes, _) = frame(vec![]);
+        let colour = theme::NIGHT.snapshot(chain::credit(&chain, day).unwrap());
+        let mut mark = Rect::NOTHING;
+        for shape in shapes {
+            if let egui::Shape::Mesh(mesh) = shape.shape {
+                for v in mesh.vertices.iter().filter(|v| v.color == colour) {
+                    mark.extend_with(v.pos);
+                }
+            }
+        }
+        assert!(mark.is_positive());
+        let pos = Pos2::new(mark.center().x, RULER / 2.0);
+        let button = |pressed| egui::Event::PointerButton {
+            pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE,
+        };
+        frame(vec![egui::Event::PointerMoved(pos), button(true)]);
+        let (_, seek) = frame(vec![button(false)]);
+        assert_eq!(chain::snap(&chain, seek.unwrap()), DAY_MS);
     }
 
     #[test]
