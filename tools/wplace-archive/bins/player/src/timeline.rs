@@ -447,7 +447,9 @@ fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&
         for (bucket, &count) in activity.counts.iter().enumerate() {
             let start = manifest.start_ms as f64 + bucket as f64 * bucket_ms;
             // A snapshot keeps its tint through quiet hours, even if it started off screen.
-            if count > 0 && start < to && let (Some(sources), Some(previous)) = (&manifest.source, tint) {
+            if count > 0 && (start < to || (start == to && i + 1 == chain.len()))
+                && let (Some(sources), Some(previous)) = (&manifest.source, tint)
+            {
                 let next = palette.snapshot(sources.at(bucket));
                 if previous != next {
                     track(since, start, previous.track);
@@ -539,6 +541,34 @@ mod tests {
     use super::*;
 
     const BOUNDS: [f64; 2] = [0.0, 30.0 * DAY_MS];
+
+    #[test]
+    fn the_last_snapshot_has_its_own_colour_and_can_be_reached() {
+        let history: Manifest = serde_json::from_value(serde_json::json!({
+            "format": 4, "palette": [], "tiles": {"x":[0,0], "y":[0,0]},
+            "start_ms": 0, "end_ms": 120_000, "unwatched": [], "journal_offset": 0,
+            "activity": {"bucket_ms": 60_000, "counts": [1,0,2]},
+            "source": {
+                "name":"Eralyon", "url":"https://wplace.eralyon.net", "maintainer":"Hugi-R",
+                "maintainer_url":"", "note":"", "contributors":[{
+                    "credit":{"name":"Snowpity", "url":"https://archive.snowpity.lol",
+                              "maintainer":"Snowpity", "maintainer_url":"", "note":""},
+                    "buckets":[2]
+                }]
+            }
+        })).unwrap();
+        let chain = [&history];
+        let end = history.end_ms as f64;
+        let colour = theme::NIGHT.snapshot(chain::credit(&chain, history.end_ms).unwrap()).activity;
+        let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(3.0, 24.0));
+        let mut output = egui::Context::default().run_ui(Default::default(), |ui| {
+            draw_track(ui.painter(), &theme::NIGHT, rect, &chain, Window::whole([0.0, end]), rect.right());
+        });
+        output.textures_delta.clear();
+        assert!(output.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Mesh(mesh)
+            if mesh.vertices.iter().any(|v| v.color == colour))));
+        assert_eq!(chain::step(&chain, 0.0, true), Some(end));
+    }
 
     fn close(a: f64, b: f64) -> bool {
         (a - b).abs() < 1e-6

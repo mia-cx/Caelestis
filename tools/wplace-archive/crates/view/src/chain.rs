@@ -12,7 +12,7 @@ pub fn playing(chain: &[&Manifest], t: u64) -> usize {
         .unwrap_or(0)
 }
 
-/// The span the `i`th timelapse plays, Unix milliseconds `[from, to)`.
+/// The span the `i`th timelapse plays in Unix milliseconds. Only the last includes its end.
 pub fn span(chain: &[&Manifest], i: usize) -> [u64; 2] {
     let to = chain
         .get(i + 1)
@@ -32,7 +32,7 @@ fn snapshots(chain: &[&Manifest], t: f64) -> Option<Vec<f64>> {
     let mut times: Vec<f64> = (manifest.activity.counts.iter().enumerate())
         .filter(|&(_, &count)| count > 0)
         .map(|(n, _)| manifest.start_ms as f64 + n as f64 * bucket)
-        .take_while(|&time| time < to)
+        .take_while(|&time| time < to || (time == to && i + 1 == chain.len()))
         .collect();
     if i + 1 < chain.len() {
         times.push(to);
