@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import Button from '../../foundations/Button.svelte'
   import MenuStyles from '../../foundations/MenuStyles.svelte'
   import { selectFace } from '../../foundations/select-face.js'
@@ -58,7 +59,7 @@
 <MenuStyles />
 
 <RangeField
-  label="Scale"
+  label={m.studio_scale()}
   value={output.scale * PERCENT}
   min={SLIDER_MIN_SCALE * PERCENT}
   max={SLIDER_MAX_SCALE * PERCENT}
@@ -69,7 +70,7 @@
   {disabled}
   onChange={(percent) => onIntent({ type: 'scale', scale: percent / PERCENT })}
 />
-{#each [['width', 'Width'], ['height', 'Height']] as const as [side, label] (side)}
+{#each [['width', m.appearance_marker_width()], ['height', m.appearance_marker_height()]] as const as [side, label] (side)}
   <div class="field-row">
     <label class="field-label" for="{id}-{side}">{label}</label>
     <span class="number">
@@ -89,11 +90,11 @@
     </span>
   </div>
 {/each}
-<SwitchRow label="Keep proportions" checked={output.keepProportions} {disabled} onChange={(on) => onIntent({ type: 'keep-proportions', on })} />
+<SwitchRow label={m.studio_keep_proportions()} checked={output.keepProportions} {disabled} onChange={(on) => onIntent({ type: 'keep-proportions', on })} />
 <div class="row-actions">
   <Button
-    label="Reset aspect ratio"
-    title="Back to the image’s own proportions"
+    label={m.studio_reset_aspect()}
+    title={m.studio_reset_aspect_hint()}
     size="small"
     disabled={disabled || !output.stretched}
     onclick={() => onIntent({ type: 'reset-aspect' })}
@@ -101,7 +102,7 @@
 </div>
 
 <div class="field-row">
-  <label class="field-label" for="{id}-resize">Resample</label>
+  <label class="field-label" for="{id}-resize">{m.studio_resample()}</label>
   <select
     id="{id}-resize"
     class="caelestis-select"
@@ -118,7 +119,7 @@
 <!-- Area sampling covers every source pixel, so only the other filters have an anchor. -->
 {#if output.resize !== 'area'}
 <div class="field-row">
-  <span class="field-label" id="{id}-anchor">Anchor</span>
+  <span class="field-label" id="{id}-anchor">{m.studio_anchor()}</span>
   <div bind:this={anchors} class="anchors" role="radiogroup" aria-labelledby="{id}-anchor">
     {#each ANCHORS as anchor, index (anchor.id)}
       {@const checked = anchor.id === output.anchor}
@@ -141,8 +142,8 @@
 {/if}
 
 <MoreOptions name="size">
-<p class="section">Position</p>
-{#each [['x', 'X'], ['y', 'Y']] as const as [axis, label] (axis)}
+<p class="section">{m.appearance_position()}</p>
+{#each [['x', m.studio_crop_x()], ['y', m.studio_crop_y()]] as const as [axis, label] (axis)}
   <div class="field-row">
     <label class="field-label" for="{id}-{axis}">{label}</label>
     <span class="number">
@@ -161,7 +162,7 @@
   </div>
 {/each}
 <div class="row-actions">
-  <Button label="Centre in view" size="small" disabled={model.pending || unsized} onclick={() => onIntent({ type: 'centre' })} />
+  <Button label={m.studio_centre_in_view()} size="small" disabled={model.pending || unsized} onclick={() => onIntent({ type: 'centre' })} />
 </div>
 </MoreOptions>
 

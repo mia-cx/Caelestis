@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import { planePoint, type Rgb, type VectorPlane } from '../colour.js'
   import DensityCanvas from './DensityCanvas.svelte'
   import { PLANE_SIZE, paint, type Scatter, scatterLayers, VECTOR_EXTENT } from './scopes.js'
@@ -56,7 +57,7 @@
 <div class="frame">
   <div class="screen">
     <DensityCanvas {image} />
-    <svg viewBox="{-EXTENT} {-EXTENT} {2 * EXTENT} {2 * EXTENT}" role="img" aria-label="Vectorscope, {plane.label}">
+    <svg viewBox="{-EXTENT} {-EXTENT} {2 * EXTENT} {2 * EXTENT}" role="img" aria-label={m.studio_vectorscope_label({ plane: plane.label })}>
       <circle r="1" class="ring" vector-effect="non-scaling-stroke" />
       <circle r="0.5" class="ring faint" vector-effect="non-scaling-stroke" />
       <line x1="-1" x2="1" class="axis" vector-effect="non-scaling-stroke" />
@@ -82,7 +83,7 @@
       {/each}
     </svg>
     <span class="caption">{plane.label}</span>
-    <button type="button" class="zoom" aria-pressed={zoom === ZOOMED} aria-label="Magnify 2×" onclick={() => onZoom(zoom === ZOOMED ? 1 : ZOOMED)}>2×</button>
+    <button type="button" class="zoom" aria-pressed={zoom === ZOOMED} aria-label={m.studio_vectorscope_magnify()} onclick={() => onZoom(zoom === ZOOMED ? 1 : ZOOMED)}>2×</button>
   </div>
 </div>
 

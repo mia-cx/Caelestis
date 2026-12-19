@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import Button from '../../foundations/Button.svelte'
   import MenuStyles from '../../foundations/MenuStyles.svelte'
   import { selectFace } from '../../foundations/select-face.js'
@@ -21,10 +22,10 @@
   let { model, onIntent }: { model: TemplateStudioModel; onIntent: (intent: TemplateStudioIntent) => void } = $props()
 
   const GROUPS: readonly { family: Exclude<DitherFamily, 'none'>; label: string }[] = [
-    { family: 'ordered', label: 'Ordered' },
-    { family: 'error-diffusion', label: 'Error diffusion' },
-    { family: 'noise', label: 'Noise' },
-    { family: 'mixing', label: 'Two-colour mixing' },
+    { family: 'ordered', label: m.studio_dither_family_ordered() },
+    { family: 'error-diffusion', label: m.studio_dither_family_diffusion() },
+    { family: 'noise', label: m.studio_dither_family_noise() },
+    { family: 'mixing', label: m.studio_dither_family_mixing() },
   ]
   const SAMPLE_SIZE_MIN = 4
   const SAMPLE_SIZE_MAX = 100
@@ -43,7 +44,7 @@
 
 <fieldset disabled={model.pending}>
   <div class="field-row">
-    <label class="field-label" for="{id}-algorithm">Algorithm</label>
+    <label class="field-label" for="{id}-algorithm">{m.studio_algorithm()}</label>
     <select
       id="{id}-algorithm"
       class="caelestis-select"
@@ -51,7 +52,7 @@
       value={dither.algorithm}
       onchange={(event) => set({ algorithm: event.currentTarget.value as DitherId })}
     >
-      <option value="none">None</option>
+      <option value="none">{m.studio_dither_none()}</option>
       {#each GROUPS as group (group.family)}
         <optgroup label={group.label}>
           {#each DITHER_ALGORITHMS.filter((option) => option.family === group.family) as option (option.id)}
@@ -66,7 +67,7 @@
   <!-- Each control shows only for the algorithms it changes. -->
   {#if !none && !mixing}
     <RangeField
-      label="Strength"
+      label={m.studio_field_strength()}
       value={dither.strength}
       min={0}
       max={100}
@@ -79,7 +80,7 @@
   {#if !none}
     <MoreOptions name="dither">
     <div class="field-row">
-      <label class="field-label" for="{id}-placement">Placement</label>
+      <label class="field-label" for="{id}-placement">{m.studio_placement()}</label>
       <select
         id="{id}-placement"
         class="caelestis-select"
@@ -94,7 +95,7 @@
     </div>
   {#if adaptive}
     <RangeField
-      label="Sample size"
+      label={m.studio_sample_size()}
       value={dither.placementSampleSize}
       min={SAMPLE_SIZE_MIN}
       max={SAMPLE_SIZE_MAX}
@@ -103,7 +104,7 @@
       onChange={(size) => set({ placementSampleSize: Math.round(size) })}
     />
     <RangeField
-      label="Tolerance"
+      label={m.studio_tolerance()}
       value={dither.placementContrastThreshold}
       min={0}
       max={100}
@@ -115,23 +116,23 @@
 
   {#if !mixing}
     <SwitchRow
-      label="Dither in matching space"
-      hint="Spread error in the colour space Colours matches in, rather than in plain RGB."
+      label={m.studio_dither_in_space()}
+      hint={m.studio_dither_in_space_hint()}
       checked={dither.useColorSpace}
       onChange={(useColorSpace) => set({ useColorSpace })}
     />
     {#if current.family === 'error-diffusion'}
-      <SwitchRow label="Serpentine scan" hint="Reduces directional bias." checked={dither.serpentine} onChange={(serpentine) => set({ serpentine })} />
+      <SwitchRow label={m.studio_serpentine()} hint={m.studio_serpentine_hint()} checked={dither.serpentine} onChange={(serpentine) => set({ serpentine })} />
     {/if}
   {/if}
 
   {#if dither.algorithm === 'random'}
     <div class="field-row">
-      <span class="field-label">Seed</span>
+      <span class="field-label">{m.studio_seed()}</span>
       <span class="seed">{seedLabel}</span>
     </div>
     <div class="row-actions">
-      <Button label="Randomise" size="small" onclick={() => set({ seed: crypto.getRandomValues(new Uint32Array(1))[0] ?? 0 })} />
+      <Button label={m.studio_randomise()} size="small" onclick={() => set({ seed: crypto.getRandomValues(new Uint32Array(1))[0] ?? 0 })} />
     </div>
   {/if}
     </MoreOptions>

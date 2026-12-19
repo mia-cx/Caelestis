@@ -1,4 +1,5 @@
 <script lang="ts" generics="C extends Curve | MaskCurve">
+  import * as m from '@caelestis/i18n/messages'
   import type { Snippet } from 'svelte'
   import Button from '../../foundations/Button.svelte'
   import Icon from '../../foundations/Icon.svelte'
@@ -113,7 +114,7 @@
       {#if tone !== undefined}<span class="swatch" style:background={tone(index)} aria-hidden="true"></span>{/if}{name(item)}
     </button>
   {/each}
-  <Button label={addLabel} title="Add curve" kind="ghost" size="compact" iconOnly disabled={curves.length >= max} onclick={add}>
+  <Button label={addLabel} title={m.studio_add_curve()} kind="ghost" size="compact" iconOnly disabled={curves.length >= max} onclick={add}>
     <Icon name="add" />
   </Button>
 </div>
@@ -128,7 +129,7 @@
   {/key}
 
   <div class="field-row">
-    <label class="field-label" for="{id}-x">Reads</label>
+    <label class="field-label" for="{id}-x">{m.studio_curve_reads()}</label>
     <select id="{id}-x" class="caelestis-select" {@attach selectFace} value={channelKey(curve.x)} onchange={(event) => setInput(event.currentTarget.value)}>
       {#each CURVE_CHANNELS as option (channelKey(option.channel))}
         <option value={channelKey(option.channel)}>{option.label}</option>
@@ -136,9 +137,9 @@
     </select>
   </div>
   <div class="field-row">
-    <label class="field-label" for="{id}-x2">And</label>
+    <label class="field-label" for="{id}-x2">{m.studio_curve_and()}</label>
     <select id="{id}-x2" class="caelestis-select" {@attach selectFace} value={curve.x2 ? channelKey(curve.x2) : ''} onchange={(event) => setSecondInput(event.currentTarget.value)}>
-      <option value="">Nothing else</option>
+      <option value="">{m.studio_curve_nothing_else()}</option>
       {#each CURVE_CHANNELS.filter(({ channel }) => !sameChannel(channel, curve.x)) as option (channelKey(option.channel))}
         <option value={channelKey(option.channel)}>{option.label}</option>
       {/each}
@@ -147,14 +148,14 @@
   {@render rows?.(curve, replace)}
   <div class="row-actions">
     {#if ordered}
-      <Button label="Move curve earlier" title="Move earlier" size="small" iconOnly disabled={active === 0} onclick={() => move(active, active - 1)}>
+      <Button label={m.studio_curve_move_earlier()} title={m.studio_move_earlier()} size="small" iconOnly disabled={active === 0} onclick={() => move(active, active - 1)}>
         <Icon name="arrowBack" />
       </Button>
-      <Button label="Move curve later" title="Move later" size="small" iconOnly disabled={active === curves.length - 1} onclick={() => move(active, active + 1)}>
+      <Button label={m.studio_curve_move_later()} title={m.studio_move_later()} size="small" iconOnly disabled={active === curves.length - 1} onclick={() => move(active, active + 1)}>
         <Icon name="caret" />
       </Button>
     {/if}
-    <Button label="Remove curve" size="small" onclick={remove} />
+    <Button label={m.studio_curve_remove()} size="small" onclick={remove} />
   </div>
 {/if}
 

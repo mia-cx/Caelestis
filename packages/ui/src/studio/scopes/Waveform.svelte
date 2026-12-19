@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import { type ScopeChannel, TRACE } from '../colour.js'
   import DensityCanvas from './DensityCanvas.svelte'
   import { type Channels, combined, LEVELS, type Layer, paint, stageLayers, underLayer, WAVE_COLUMNS } from './scopes.js'
@@ -52,7 +53,7 @@
   </div>
   <div class="plots" style:grid-template-columns="repeat({plots.length}, 1fr)">
     {#each plots as plot (plot.indices.join())}
-      <div class="plot" role="img" aria-label="{plot.indices.map((index) => channels[index]?.label).join(', ')} waveform">
+      <div class="plot" role="img" aria-label={m.studio_waveform_label({ channels: plot.indices.map((index) => channels[index]?.label).join(', ') })}>
         <DensityCanvas image={plot.image} />
         <svg viewBox="0 0 1 100" preserveAspectRatio="none">
           {#each GRID as line (line)}

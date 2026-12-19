@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import { type ScopeChannel, TRACE } from '../colour.js'
   import { type Channels, LEVELS } from './scopes.js'
 
@@ -38,7 +39,7 @@
   {#each channels as channel, index (channel.name)}
     {@const colour = TRACE[channel.name]}
     <div class="plot">
-      <svg viewBox="0 0 {LEVELS} {HEIGHT}" preserveAspectRatio="none" role="img" aria-label="{channel.label} histogram">
+      <svg viewBox="0 0 {LEVELS} {HEIGHT}" preserveAspectRatio="none" role="img" aria-label={m.studio_histogram_label({ channel: channel.label })}>
         {#each QUARTERS as quarter (quarter)}
           <line x1={quarter * LEVELS} x2={quarter * LEVELS} y2={HEIGHT} class="grid" vector-effect="non-scaling-stroke" />
         {/each}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import { untrack } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
   import Button from '../foundations/Button.svelte'
@@ -259,11 +260,13 @@
     const processing = model.processing
     switch (processing.state) {
       case 'working':
-        return processing.progress === null ? 'Processing…' : `Processing… ${Math.round(processing.progress * 100)}%`
+        return processing.progress === null
+          ? m.studio_processing()
+          : m.studio_processing_progress({ percent: Math.round(processing.progress * 100) })
       case 'failed':
         return processing.message
       case 'ready':
-        return `${model.output.width} × ${model.output.height} · ${processing.colours === 1 ? '1 colour' : `${processing.colours} colours`}`
+        return m.studio_ready({ width: model.output.width, height: model.output.height, count: processing.colours })
       default:
         return ''
     }
@@ -271,12 +274,12 @@
   /** Pixels to paint and the engine that made them, for whoever wonders. */
   const statusDetail = $derived(
     model.processing.state === 'ready' && model.engine !== null
-      ? `${model.processing.pixels.toLocaleString()} pixels to paint · processed on the ${model.engine.toUpperCase()}`
+      ? m.studio_status_detail({ count: model.processing.pixels, engine: model.engine.toUpperCase() })
       : undefined,
   )
 
   /* Crop mode's card, under the crop on the map, edits the crop being drawn. */
-  const CROP_FIELDS = [['x', 'X'], ['y', 'Y'], ['width', 'W'], ['height', 'H']] as const
+  const CROP_FIELDS = [['x', m.studio_crop_x()], ['y', m.studio_crop_y()], ['width', m.studio_crop_width()], ['height', m.studio_crop_height()]] as const
   const setCropField = (field: (typeof CROP_FIELDS)[number][0], value: number): void => {
     if (model.cropping === null || !Number.isFinite(value)) return
     onIntent({ type: 'crop-draft', crop: { ...model.cropping.draft, [field]: Math.round(value) } })
@@ -352,16 +355,16 @@
   class="studio"
   class:narrow={narrowQuery.current}
   bind:this={root}
-  aria-label="Template studio"
+  aria-label={m.studio_label()}
   style={MAP_CLEARANCE_STYLE}
   style:--title-bar="{TITLE_BAR}px"
   style:--bar-height={barHeight > 0 ? `${barHeight}px` : undefined}
 >
-  <div class="bar main caelestis-surface" role="toolbar" aria-label={replacing ? 'Replace template' : 'New template'} bind:offsetHeight={barHeight}>
+  <div class="bar main caelestis-surface" role="toolbar" aria-label={replacing ? m.studio_replace_template() : m.studio_new_template()} bind:offsetHeight={barHeight}>
     <input
       class="name caelestis-field"
-      aria-label="Template name"
-      placeholder="Template name"
+      aria-label={m.studio_template_name()}
+      placeholder={m.studio_template_name()}
       maxlength="80"
       value={model.name}
       disabled={model.pending}
@@ -370,15 +373,15 @@
     <p class="status" hidden={status === ''} class:failed={model.processing.state === 'failed' || model.message !== undefined} title={statusDetail} aria-live="polite">{status}</p>
     <div class="tools">
       <div class="popup-anchor">
-        <Button label="Replace image" kind="ghost" size="small" popup="dialog" pressed={popup === 'image'} disabled={model.source === null || model.pending} onclick={() => togglePopup('image')} />
+        <Button label={m.studio_replace_image()} kind="ghost" size="small" popup="dialog" pressed={popup === 'image'} disabled={model.source === null || model.pending} onclick={() => togglePopup('image')} />
         {#if popup === 'image'}
-          <div class="bar-popup popover caelestis-dropdown caelestis-surface" popover="manual" role="dialog" aria-label="Replace image" {@attach floatUnder('start')}>
+          <div class="bar-popup popover caelestis-dropdown caelestis-surface" popover="manual" role="dialog" aria-label={m.studio_replace_image()} {@attach floatUnder('start')}>
             <ImagePicker {model} onIntent={pickImage} />
           </div>
         {/if}
       </div>
       <Button
-        label="Crop"
+        label={m.studio_crop()}
         kind="ghost"
         size="small"
         pressed={model.cropping !== null}
@@ -387,13 +390,13 @@
       />
       <!-- The draft always draws in full pixels; its opacity is the one thing about it to choose. -->
       <div class="popup-anchor">
-        <Button label="Opacity" title="Opacity" kind="ghost" size="compact" iconOnly popup="dialog" pressed={popup === 'opacity'} disabled={model.source === null} onclick={() => togglePopup('opacity')}>
+        <Button label={m.studio_opacity()} title={m.studio_opacity()} kind="ghost" size="compact" iconOnly popup="dialog" pressed={popup === 'opacity'} disabled={model.source === null} onclick={() => togglePopup('opacity')}>
           <Icon name="eye" />
         </Button>
         {#if popup === 'opacity'}
-          <div class="bar-popup popover caelestis-dropdown caelestis-surface" popover="manual" role="dialog" aria-label="Opacity" {@attach floatUnder('start')}>
+          <div class="bar-popup popover caelestis-dropdown caelestis-surface" popover="manual" role="dialog" aria-label={m.studio_opacity()} {@attach floatUnder('start')}>
             <RangeField
-              label="Opacity"
+              label={m.studio_opacity()}
               value={Math.round(model.previewOpacity * 100)}
               min={PREVIEW_OPACITY.min * 100}
               max={PREVIEW_OPACITY.max * 100}
@@ -406,17 +409,17 @@
       </div>
     </div>
     <div class="group">
-      <Button label="Undo" title="Undo" kind="ghost" size="compact" iconOnly disabled={model.pending || !model.history.undo} onclick={() => onIntent({ type: 'undo' })}>
+      <Button label={m.studio_undo()} title={m.studio_undo()} kind="ghost" size="compact" iconOnly disabled={model.pending || !model.history.undo} onclick={() => onIntent({ type: 'undo' })}>
         <Icon name="undo" />
       </Button>
-      <Button label="Redo" title="Redo" kind="ghost" size="compact" iconOnly disabled={model.pending || !model.history.redo} onclick={() => onIntent({ type: 'redo' })}>
+      <Button label={m.studio_redo()} title={m.studio_redo()} kind="ghost" size="compact" iconOnly disabled={model.pending || !model.history.redo} onclick={() => onIntent({ type: 'redo' })}>
         <Icon name="redo" />
       </Button>
     </div>
     <div class="windows popup-anchor" hidden={phone}>
-      <Button label="Panels" kind="ghost" size="small" popup="menu" pressed={popup === 'panels'} onclick={() => togglePopup('panels')} />
+      <Button label={m.studio_panels()} kind="ghost" size="small" popup="menu" pressed={popup === 'panels'} onclick={() => togglePopup('panels')} />
       {#if popup === 'panels'}
-        <div class="bar-popup menu caelestis-menu caelestis-dropdown" popover="manual" role="menu" aria-label="Panels" {@attach floatUnder('end')}>
+        <div class="bar-popup menu caelestis-menu caelestis-dropdown" popover="manual" role="menu" aria-label={m.studio_panels()} {@attach floatUnder('end')}>
           {#each STUDIO_WINDOWS as window (window.id)}
             {@const open = isOpen(layout, window.id)}
             <button
@@ -434,18 +437,18 @@
       {/if}
     </div>
     <div class="actions">
-      <Button label="Cancel" kind="ghost" size="small" disabled={model.pending} onclick={() => onIntent({ type: 'cancel' })} />
-      <Button label={replacing ? 'Replace template' : 'Save'} kind="primary" size="small" disabled={!canSave} onclick={() => onIntent({ type: 'save' })} />
+      <Button label={m.common_cancel()} kind="ghost" size="small" disabled={model.pending} onclick={() => onIntent({ type: 'cancel' })} />
+      <Button label={replacing ? m.studio_replace_template() : m.common_save()} kind="primary" size="small" disabled={!canSave} onclick={() => onIntent({ type: 'save' })} />
     </div>
     <span class="break" aria-hidden="true"></span>
   </div>
 
   {#if model.source === null}
-    <div class="first-image caelestis-panel-surface" role="group" aria-label="Image">
+    <div class="first-image caelestis-panel-surface" role="group" aria-label={m.studio_image()}>
       {#if model.loadingSource}
-        <p class="lead">Loading image…</p>
+        <p class="lead">{m.studio_loading_image()}</p>
       {:else}
-        <p class="lead"><strong>Start with an image.</strong> Drop one anywhere, paste it, or load it here.</p>
+        <p class="lead"><strong>{m.studio_start_with_image()}</strong> {m.studio_start_with_image_hint()}</p>
         <ImagePicker {model} {onIntent} />
       {/if}
     </div>
@@ -457,7 +460,7 @@
     <div
       class="crop-card caelestis-panel-surface"
       role="group"
-      aria-label="Crop"
+      aria-label={m.studio_crop()}
       style:--frame-centre={mapBox === null ? undefined : `${mapBox.x + mapBox.width / 2}px`}
       style:--frame-bottom={mapBox === null ? undefined : `${mapBox.y + mapBox.height}px`}
     >
@@ -481,21 +484,21 @@
         {/each}
       </div>
       <div class="crop-actions">
-        <Button label="Apply" kind="primary" size="small" disabled={sameRect(draft, model.crop)} onclick={() => onIntent({ type: 'crop-apply' })} />
-        <Button label="Content" title={content === null ? 'Nothing transparent around the image to crop away' : 'Crop to the opaque pixels'} kind="ghost" size="small" disabled={content === null || sameRect(draft, content)} onclick={() => { if (content !== null) onIntent({ type: 'crop-draft', crop: content }) }} />
-        <Button label="Reset" title="The whole image" kind="ghost" size="small" disabled={sameRect(draft, wholeImage)} onclick={() => { if (wholeImage !== null) onIntent({ type: 'crop-draft', crop: wholeImage }) }} />
-        <Button label="Cancel" kind="ghost" size="small" onclick={() => onIntent({ type: 'crop-mode', on: false })} />
+        <Button label={m.studio_crop_apply()} kind="primary" size="small" disabled={sameRect(draft, model.crop)} onclick={() => onIntent({ type: 'crop-apply' })} />
+        <Button label={m.studio_crop_content()} title={content === null ? m.studio_crop_content_none() : m.studio_crop_content_hint()} kind="ghost" size="small" disabled={content === null || sameRect(draft, content)} onclick={() => { if (content !== null) onIntent({ type: 'crop-draft', crop: content }) }} />
+        <Button label={m.common_reset()} title={m.studio_crop_reset_hint()} kind="ghost" size="small" disabled={sameRect(draft, wholeImage)} onclick={() => { if (wholeImage !== null) onIntent({ type: 'crop-draft', crop: wholeImage }) }} />
+        <Button label={m.common_cancel()} kind="ghost" size="small" onclick={() => onIntent({ type: 'crop-mode', on: false })} />
       </div>
     </div>
   {/if}
 
   {#if dropping}
-    <div class="dropping" aria-hidden="true"><p class="caelestis-surface">Drop to use this image</p></div>
+    <div class="dropping" aria-hidden="true"><p class="caelestis-surface">{m.studio_drop_image()}</p></div>
   {/if}
 
   {#if phone}
     <div class="sheet caelestis-panel-surface">
-      <div class="tabs" role="tablist" aria-label="Windows">
+      <div class="tabs" role="tablist" aria-label={m.studio_windows()}>
         {#each STUDIO_WINDOWS as window (window.id)}
           <button
             type="button"
