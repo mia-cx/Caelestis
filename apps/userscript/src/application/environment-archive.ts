@@ -22,7 +22,7 @@ export interface ArchiveFolder {
 
 export interface ArchiveItem {
   readonly folderId: string | null
-  /** The drawn template, or why there is none to write. */
+  /** The drawn template, or why there is none to write, naming it. */
   readonly template: PlacedTemplate | string
   readonly name: string
   /** A server template's publication. */
@@ -71,7 +71,7 @@ const serverContents = async (
         template:
           drawn?.origin === 'server' && drawn.version === row.version
             ? drawn
-            : m.archive_template_not_loaded(),
+            : m.archive_template_not_loaded({ name: row.name }),
       }
     }),
   }
@@ -183,18 +183,18 @@ export interface WrittenContents {
   readonly files: readonly ZipFile[]
   readonly folders: ReadonlyArray<{ readonly path: string; readonly folder: ArchiveFolder }>
   readonly templates: readonly WrittenTemplate[]
-  /** Each template that was not written, as `“name” reason`. */
+  /** Why each template that was not written was left out, naming it. */
   readonly problems: readonly string[]
 }
 
 /**
  * Write `contents` as archive entries. `write` turns a template into its file, or says why it
- * cannot; each file takes the template's name and `extension`, unique within its directory.
+ * cannot, naming it as `name`; each file takes the template's name and `extension`, unique within its directory.
  */
 export const writeContents = async (
   { folders, items }: EnvironmentContents,
   extension: string,
-  write: (template: PlacedTemplate) => Promise<Blob | string>,
+  write: (template: PlacedTemplate, name: string) => Promise<Blob | string>,
 ): Promise<WrittenContents> => {
   const names = new Map<string, NameAllocator>()
   const namesIn = (directory: string): NameAllocator => {
@@ -216,15 +216,14 @@ export const writeContents = async (
   const problems: string[] = []
   for (const item of items) {
     const { folderId, template, name } = item
-    const refuse = (reason: string) => problems.push(m.archive_problem({ name, reason }))
     if (typeof template === 'string') {
-      refuse(template)
+      problems.push(template)
       continue
     }
     try {
-      const file = await write(template)
+      const file = await write(template, name)
       if (typeof file === 'string') {
-        refuse(file)
+        problems.push(file)
         continue
       }
       const directory = paths.get(folderId) ?? ''
@@ -232,7 +231,7 @@ export const writeContents = async (
       files.push({ path, data: file })
       templates.push({ path, item, template })
     } catch (error) {
-      refuse(m.archive_not_written({ error: errorText(error).replace(/\.$/, '') }))
+      problems.push(m.archive_not_written({ name, error: errorText(error).replace(/\.$/, '') }))
     }
   }
   return { files, folders: written, templates, problems }

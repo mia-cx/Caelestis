@@ -1,5 +1,5 @@
 import * as m from '@caelestis/i18n/messages'
-import { drawIcon } from '@caelestis/ui/elements'
+import { drawIcon, slot } from '@caelestis/ui/elements'
 import { type CalendarEvent, calendarFile } from '../calendar-event.js'
 import type { Stop } from '../listeners.js'
 import { bridgedNotification } from '../storage-bridge/connect.js'
@@ -40,7 +40,11 @@ const EVENT_LENGTH_MS = 15 * MINUTE_MS
 interface Chip {
   readonly button: HTMLButtonElement
   readonly label: HTMLSpanElement
-  /** The action for screen readers, so the per-second countdown never rewrites an attribute. */
+  /**
+   * The offer's words around the countdown, for screen readers, so the per-second countdown never
+   * rewrites an attribute. A translation may put words before it as well as after.
+   */
+  readonly lead: HTMLSpanElement
   readonly action: HTMLSpanElement
   readonly icon: SVGSVGElement
 }
@@ -48,10 +52,18 @@ interface Chip {
 /** What the chip offers while it counts down: a calendar event, or the app's notification. */
 type Offer = 'calendar' | 'notification'
 
-/** The rest of the chip's accessible name, after the countdown. */
-const OFFER_ACTION: Record<Offer, () => string> = {
+/** The chip's accessible name: the visible countdown, inside the sentence of its offer. */
+const OFFER_ACTION: Record<Offer, (inputs: { countdown: string }) => string> = {
   calendar: m.charges_offer_calendar,
   notification: m.charges_offer_notification,
+}
+
+/** The offer's words before and after the countdown. */
+const offerWords = (offer: Offer): [string, string] => {
+  const [before = '', after = ''] = OFFER_ACTION[offer]({ countdown: slot('countdown') }).split(
+    slot('countdown'),
+  )
+  return [before, after]
 }
 
 /** Rounded up to the minute, the precision calendars show, so neither event nor notification comes early. */
@@ -203,26 +215,31 @@ const chip = (): Chip => {
     verticalAlign: '-0.125rem',
   })
   // Visually hidden: the visible countdown is the rest of the button's accessible name.
-  const action = document.createElement('span')
-  Object.assign(action.style, {
-    position: 'absolute',
-    width: '1px',
-    height: '1px',
-    overflow: 'hidden',
-    clipPath: 'inset(50%)',
-    whiteSpace: 'nowrap',
-  })
-  button.append(label, action, icon)
+  const hidden = (): HTMLSpanElement => {
+    const span = document.createElement('span')
+    Object.assign(span.style, {
+      position: 'absolute',
+      width: '1px',
+      height: '1px',
+      overflow: 'hidden',
+      clipPath: 'inset(50%)',
+      whiteSpace: 'nowrap',
+    })
+    return span
+  }
+  const lead = hidden()
+  const action = hidden()
+  button.append(lead, label, action, icon)
   button.addEventListener('click', addToCalendar)
   button.hidden = true
   document.body.appendChild(button)
-  current = { button, label, action, icon }
+  current = { button, label, lead, action, icon }
   return current
 }
 
 /** Refresh the text from the projected charges; hidden until Wplace has reported any. */
 export const renderChargeForecast = (): void => {
-  const { button, label, action, icon } = chip()
+  const { button, label, lead, action, icon } = chip()
   const forecast = chargeForecast()
   button.hidden = forecast === null
   if (forecast === null) return
@@ -244,8 +261,9 @@ export const renderChargeForecast = (): void => {
     icon.style.display = shown === null ? 'none' : 'inline-block'
     // Redrawn with the text, so it follows a change of icon set.
     if (shown !== null) drawIcon(icon, shown === 'calendar' ? 'calendarAdd' : 'bell')
-    action.hidden = shown === null
-    if (shown !== null) action.textContent = OFFER_ACTION[shown]()
+    const [before, after] = shown === null ? ['', ''] : offerWords(shown)
+    lead.textContent = before
+    action.textContent = after
     // A new width moves its centre.
     positionChargeForecast()
   }
