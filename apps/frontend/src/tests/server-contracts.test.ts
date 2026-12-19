@@ -1,6 +1,8 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import * as m from '@caelestis/i18n/messages'
+import { getLocale } from '@caelestis/i18n/runtime'
 import type { Manifest, TemplateStatus } from '@caelestis/shared'
 import { socialImageKey } from '@caelestis/social'
 import { COMPONENT_EMBED_MAX_BYTES } from '@caelestis/social/discord'
@@ -16,7 +18,6 @@ import SocialMetadata from '../lib/components/SocialMetadata.svelte'
 import { fetchBackend } from '../lib/server/backend'
 import { leaveFormerHost } from '../lib/server/dashboard-move'
 import { socialMetadata } from '../lib/server/social'
-import { HOME_HEADING } from '../lib/server-info'
 import { load } from '../routes/+layout.server'
 import HomePage from '../routes/+page.svelte'
 import { POST as postProxy, GET as proxy } from '../routes/api/[...path]/+server'
@@ -30,6 +31,8 @@ const workers = vi.hoisted(() => ({ env: {} as App.HostEnv }))
 vi.mock('cloudflare:workers', () => workers)
 const pageState = vi.hoisted(() => ({ params: {} as Record<string, string> }))
 vi.mock('$app/state', () => ({ page: pageState }))
+// A catalog with Japanese translated and German still empty.
+vi.mock('@caelestis/i18n/translated', () => ({ translatedLocales: ['en', 'ja'] }))
 vi.mock('#lib/state/app.svelte.js', async (original) => {
   const { appState } = await import('./fixtures')
   return {
@@ -153,6 +156,32 @@ describe('server-side read boundaries', () => {
       'https://caelest.is/docs/start-here/?q=token',
     ])
     expect(resolve).not.toHaveBeenCalled()
+  })
+
+  it('renders each page in the translated language its own request asks for', async () => {
+    const page = async (acceptLanguage: string) => {
+      const event = requestEvent('https://frontend.test/', vi.fn<typeof fetch>(), {
+        headers: { 'accept-language': acceptLanguage },
+      })
+      const response = await handle({
+        event,
+        resolve: async (_event, options) => {
+          // Yield first, so both requests are mid-render at once.
+          await new Promise((settle) => setTimeout(settle, 10))
+          const html = await options?.transformPageChunk?.({
+            html: `<html lang="%caelestis.lang%">${getLocale()}`,
+            done: true,
+          })
+          return new Response(html, { headers: { 'content-type': 'text/html' } })
+        },
+      })
+      return [await response.text(), response.headers.get('vary')]
+    }
+
+    expect(await Promise.all([page('de-DE,de;q=0.9'), page('ja,en;q=0.5')])).toEqual([
+      ['<html lang="en">en', 'Accept-Language'],
+      ['<html lang="ja">ja', 'Accept-Language'],
+    ])
   })
 
   describe('former dashboard host', () => {
@@ -537,7 +566,9 @@ describe('public social metadata and stored image routes', () => {
       expect(head).toContain(
         `<script id="discord:component-embed" type="application/vnd.discord.component-embed+json">${metadata.discordEmbed}</script>`,
       )
-      expect(head).toContain(`<meta property="og:title" content="${HOME_HEADING} · Test world"`)
+      expect(head).toContain(
+        `<meta property="og:title" content="${m.dashboard_home_heading()} · Test world"`,
+      )
       const fallback = render(SocialMetadata, {
         props: { metadata: { ...metadata, discordEmbed: null } },
       })
@@ -600,7 +631,7 @@ describe('search engine pages', () => {
     expect(artwork.head).toContain('<title>Artwork · Test world</title>')
     expect(artwork.body).toMatch(/<h1[^>]*>Artwork<\/h1>/)
     const home = render(HomePage)
-    expect(home.head).toContain(`<title>${HOME_HEADING} · Test world</title>`)
-    expect(home.body).toMatch(new RegExp(`<h1[^>]*>${HOME_HEADING}</h1>`))
+    expect(home.head).toContain(`<title>${m.dashboard_home_heading()} · Test world</title>`)
+    expect(home.body).toMatch(new RegExp(`<h1[^>]*>${m.dashboard_home_heading()}</h1>`))
   })
 })

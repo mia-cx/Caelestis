@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import { Icon, TemplateState } from '@caelestis/ui'
   import TemplateViewer from '#lib/components/TemplateViewer.svelte'
   import { Persisted } from '#lib/persisted.svelte.js'
@@ -27,10 +28,10 @@
   const SPEED_PRESETS = [0.25, 0.5, 0.75, 1, 1.5, 2, 4] as const
   /** Presets that play the whole recorded history in a fixed time, whatever its length. */
   const HISTORY_FITS = [
-    { label: '10 s', ms: 10_000 },
-    { label: '30 s', ms: 30_000 },
-    { label: '1 min', ms: 60_000 },
-  ] as const
+    { label: m.timelapse_fit_seconds({ seconds: 10 }), ms: 10_000 },
+    { label: m.timelapse_fit_seconds({ seconds: 30 }), ms: 30_000 },
+    { label: m.timelapse_fit_minutes({ minutes: 1 }), ms: 60_000 },
+  ]
   const fits = $derived(
     HISTORY_FITS.flatMap(({ label, ms }) => {
       const speed = speedToFit(player.span, ms)
@@ -60,7 +61,7 @@
   />
 
   <div class="flex flex-wrap items-center gap-x-4 gap-y-2 border-t-[1.5px] border-base-300 px-4 py-3">
-    <span class="shrink-0 text-sm text-base-content/70">Template overlay</span>
+    <span class="shrink-0 text-sm text-base-content/70">{m.timelapse_overlay()}</span>
     <input
       type="range"
       min={0}
@@ -70,7 +71,7 @@
       oninput={(event) => (storedOverlay.value = event.currentTarget.valueAsNumber)}
       class="slider max-w-44 min-w-0 flex-1"
       style:--fill="{overlayAlpha * 100}%"
-      aria-label="template overlay opacity"
+      aria-label={m.timelapse_overlay_opacity()}
     />
     <span class="w-9 text-end text-xs tabular-nums text-base-content/50">
       {Math.round(overlayAlpha * 100)}%
@@ -82,13 +83,13 @@
       <div class="skeleton h-6 w-full"></div>
     {:else if player.timeline.length === 0}
       <span class="text-sm text-base-content/50">
-        No tile snapshots yet. New snapshots appear after the next six-hour canvas scan.
+        {m.timelapse_no_snapshots()}
       </span>
     {:else}
       <button
         class="btn btn-sm btn-circle btn-primary"
         onclick={() => player.toggle()}
-        aria-label={player.playing ? 'pause timelapse' : 'play timelapse'}
+        aria-label={player.playing ? m.timelapse_pause() : m.timelapse_play()}
       >
         {#if player.playing}<Icon name="pause" class="size-4.5" />{:else}<Icon name="play" class="size-4.5" />{/if}
       </button>
@@ -96,7 +97,7 @@
         <button
           tabindex="0"
           class="btn btn-sm btn-ghost min-w-14 tabular-nums"
-          aria-label="playback speed, currently {formatSpeed(player.speed)}"
+          aria-label={m.timelapse_speed_current({ speed: formatSpeed(player.speed) })}
         >
           {formatSpeed(player.speed)}
         </button>
@@ -115,7 +116,7 @@
                 player.setSpeed(event.currentTarget.valueAsNumber)
                 event.currentTarget.value = String(player.speed)
               }}
-              aria-label="playback speed"
+              aria-label={m.timelapse_speed()}
             />
             <span class="text-base-content/70">×</span>
           </label>
@@ -131,7 +132,7 @@
           </div>
           {#if fits.length > 0}
             <div class="flex flex-col gap-1" role="group" aria-labelledby="{uid}-fits">
-              <span id="{uid}-fits" class="text-xs text-base-content/70">Whole history in</span>
+              <span id="{uid}-fits" class="text-xs text-base-content/70">{m.timelapse_whole_history()}</span>
               <div class="grid grid-cols-3 gap-1">
                 {#each fits as fit (fit.label)}
                   <button
@@ -157,13 +158,13 @@
           player.seekTo(player.transport.toTime(event.currentTarget.valueAsNumber))}
         class="slider min-w-40 flex-1"
         style:--fill="{(player.transport.toStep(player.playhead) / player.transport.steps) * 100}%"
-        aria-label="timelapse position"
+        aria-label={m.timelapse_position()}
         aria-valuetext={formatTime(player.playhead)}
         data-playhead={player.playhead}
       />
       <span class="w-32 shrink-0 text-end text-xs tabular-nums text-base-content/70">
         {#if player.showsCurrent}
-          <span class="badge badge-success badge-xs align-middle">{finished ? 'current' : 'live'}</span>
+          <span class="badge badge-success badge-xs align-middle">{finished ? m.timelapse_current() : m.timelapse_live()}</span>
         {:else if player.scrubTime != null}
           {formatTime(player.playhead)}
         {/if}

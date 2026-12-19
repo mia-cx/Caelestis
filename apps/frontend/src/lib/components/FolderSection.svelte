@@ -1,4 +1,5 @@
 <script lang="ts">
+import * as m from '@caelestis/i18n/messages'
 import type { TreeFolder } from '@caelestis/shared'
 import { Icon, ProgressMeter } from '@caelestis/ui'
 import FolderSection from '#lib/components/FolderSection.svelte'
@@ -18,20 +19,21 @@ let open = $state(depth < 2)
     <div class="flex items-center gap-2 p-3">
       <Collapsible.Trigger
         class="flex size-6 shrink-0 items-center justify-center rounded-lg hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-primary"
-        aria-label="{open ? 'collapse' : 'expand'} {folder.node.name}"
+        aria-label={open
+          ? m.folder_collapse({ name: folder.node.name })
+          : m.folder_expand({ name: folder.node.name })}
       >
         <Icon name="chevronRight" class="size-4.5 text-base-content/50 transition-transform {open ? 'rotate-90' : ''}" />
       </Collapsible.Trigger>
       <a
         href={resolve('/folder/[id]', { id: folder.node.id })}
         class="flex min-w-0 flex-1 items-center gap-2 rounded-lg focus-visible:outline-2 focus-visible:outline-primary"
-        title="Stats and charts for {folder.node.name}"
+        title={m.folder_stats_title({ name: folder.node.name })}
       >
         <Icon name="folder" class="size-4.5 shrink-0 text-accent" />
         <span class="truncate font-semibold hover:text-primary">{folder.node.name}</span>
         <span class="shrink-0 text-xs tabular-nums text-base-content/50">
-          {folder.templateCount}
-          {folder.templateCount === 1 ? 'template' : 'templates'}
+          {m.folder_template_count({ count: folder.templateCount })}
         </span>
       </a>
       {#if folder.progress.total > 0}
@@ -53,7 +55,7 @@ let open = $state(depth < 2)
           <FolderSection folder={child} depth={depth + 1} />
         {/each}
         {#if folder.templates.length === 0 && folder.folders.length === 0}
-          <p class="py-2 text-center text-sm text-base-content/50">This folder is empty.</p>
+          <p class="py-2 text-center text-sm text-base-content/50">{m.folder_empty()}</p>
         {/if}
       </div>
     </Collapsible.Content>

@@ -4,6 +4,7 @@
 </script>
 
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import { DAY_SECONDS, formatCount, formatPixels, type HistoryBucket, type ObservedProgressSample, type PainterTotal } from '@caelestis/shared'
   import { prefersReducedMotion } from '@caelestis/ui/motion'
   import {
@@ -33,7 +34,7 @@
   import { Tween } from 'svelte/motion'
   import { fade } from 'svelte/transition'
   import { formatTime } from '#lib/time-format.js'
-  import PaceHoverCard, { ARCHIVE_SOURCE, type PaceRow } from './PaceHoverCard.svelte'
+  import PaceHoverCard, { type PaceRow } from './PaceHoverCard.svelte'
   import PacePicker from './PacePicker.svelte'
   import type { PaceSelection } from './pace-selection.svelte.js'
   import { painterColour, painterLabel } from './painter-identity.js'
@@ -320,7 +321,7 @@
       row.rates.push({ window, value, colour })
       rows.set(id, row)
     }
-    for (const pace of activePaces) add('all', 'All users', pace.key, paceColor(pace.rank), pace.series)
+    for (const pace of activePaces) add('all', m.stats_all_users(), pace.key, paceColor(pace.rank), pace.series)
     for (const line of activePainterLines) {
       add(
         String(line.painter.wplaceUserId),
@@ -371,25 +372,32 @@
   let nearPlayhead = $state(false)
   let scrubbing = $state(false)
 
-  const painterMetricNoun = 'placed pixels'
   const hoverSummary = (point: Readout): string => {
     const paceValues = activePaces.flatMap((pace) => {
       const value = paceAt(pace.series, point.t)
-      return value === null ? [] : [`${pace.key} pace ${formatCount(value)} px/h`]
+      return value === null ? [] : [m.stats_pace_value({ window: pace.key, rate: formatCount(value) })]
     })
     const painterValues = activePainterLines.flatMap((line) => {
       const value = paceAt(line.series, point.t)
       return value === null
         ? []
-        : [`${painterLabel(line.painter)} ${line.window} ${painterMetricNoun} ${formatCount(value)} px/h`]
+        : [
+            m.stats_painter_pace_value({
+              painter: painterLabel(line.painter),
+              window: line.window,
+              rate: formatCount(value),
+            }),
+          ]
     })
     return [
       formatTime(point.t),
-      ...(point.archive ? [ARCHIVE_SOURCE] : []),
-      point.correct === null ? 'No completion coverage' : `${point.correct.toLocaleString()} correct`,
+      ...(point.archive ? [m.stats_archive_source()] : []),
+      point.correct === null
+        ? m.stats_no_completion_coverage()
+        : m.stats_correct_count({ count: point.correct }),
       point.mismatched === null
-        ? 'No mismatch coverage'
-        : `${point.mismatched.toLocaleString()} mismatched`,
+        ? m.stats_no_mismatch_coverage()
+        : m.stats_mismatched_count({ count: point.mismatched }),
       ...paceValues,
       ...painterValues,
     ].join(', ')
@@ -423,7 +431,7 @@
       case ' ':
         if (onSeek === undefined || hover === null) return
         onSeek(hover.t)
-        announce = `Timelapse moved to ${formatTime(hover.t)}`
+        announce = m.stats_timelapse_moved({ time: formatTime(hover.t) })
         event.preventDefault()
         return
       default:
@@ -496,13 +504,17 @@
   }
 
   const chartLabel = $derived(
-    `Cumulative pixels painted and rolling pace from ${formatTime(view.from)} to ${formatTime(view.to)}${
+    [
       painters.length > 0
-        ? `, with ${painterMetricNoun} pace lines for ${paces.painters.size} of ${painters.length} painters`
-        : ''
-    }. Use the arrow keys to read values.${
-      linked ? ' Click, or press Enter on a value, to move the timelapse there.' : ''
-    }`,
+        ? m.stats_chart_label_painters({
+            from: formatTime(view.from),
+            to: formatTime(view.to),
+            selected: paces.painters.size,
+            total: painters.length,
+          })
+        : m.stats_chart_label({ from: formatTime(view.from), to: formatTime(view.to) }),
+      ...(linked ? [m.stats_chart_seek_hint()] : []),
+    ].join(' '),
   )
 </script>
 
@@ -514,22 +526,22 @@
           class="size-3 rounded-xs"
           style:background="var(--chart-correct)"
         ></span>
-        correct
+        {m.stats_legend_correct()}
       </span>
       <span class="inline-flex items-center gap-2">
         <span class="size-3 rounded-xs bg-error"></span>
-        mismatched
+        {m.stats_legend_mismatched()}
       </span>
     </div>
 
-    <div class="flex items-center gap-2" role="group" aria-label="pace lines">
-      <span class="text-base-content/65">pace</span>
+    <div class="flex items-center gap-2" role="group" aria-label={m.stats_pace_lines()}>
+      <span class="text-base-content/65">{m.stats_pace()}</span>
       <PacePicker options={paceOptions} onToggle={paces.toggleWindow} />
     </div>
 
     {#if painters.length > 0 || paceWindows.some((pace) => pace.segments.length > 0)}
-      <div class="flex flex-wrap items-center gap-2" role="group" aria-label="whose pace lines">
-        <span class="text-base-content/65">who</span>
+      <div class="flex flex-wrap items-center gap-2" role="group" aria-label={m.stats_whose_pace_lines()}>
+        <span class="text-base-content/65">{m.stats_who()}</span>
         <PainterPicker
           options={painters}
           selected={paces.painters}
@@ -546,7 +558,7 @@
 
     {#if active}
       <div class="ms-auto flex items-center gap-2">
-        <span class="text-base-content/65">range</span>
+        <span class="text-base-content/65">{m.stats_range()}</span>
         <RangePresets
           presets={timeWindow.presets}
           active={timeWindow.activePreset}
@@ -621,9 +633,9 @@
                 x={width - pad.right + 8}
                 y={yRight(tick) + 3}
                 text-anchor="start"
-                aria-label={`${formatPixels(tick)} per hour`}
+                aria-label={m.stats_per_hour({ pixels: formatPixels(tick) })}
                 class="fill-base-content/40 text-[12px] tabular-nums"
-                ><title>{formatPixels(tick)} per hour</title>{formatCount(tick)}</text
+                ><title>{m.stats_per_hour({ pixels: formatPixels(tick) })}</title>{formatCount(tick)}</text
               >
             {/if}
           {/each}
@@ -825,7 +837,7 @@
       style:height="{CHART_HEIGHT}px"
       class="flex items-center justify-center rounded-lg border border-dashed border-base-300 text-sm text-base-content/50"
     >
-      No paint activity reported in this window.
+      {m.stats_no_activity()}
     </div>
   {/if}
 </div>

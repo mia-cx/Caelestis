@@ -1,4 +1,5 @@
 <script lang="ts">
+import * as m from '@caelestis/i18n/messages'
 import type { Template } from '@caelestis/shared'
 import { osmZoomFor } from '@caelestis/social'
 import { FrameImages, timelapseLayout } from '#lib/render.js'
@@ -80,7 +81,7 @@ $effect(draw)
       width={Math.ceil(rect.width * scale)}
       height={Math.ceil(rect.height * scale)}
       class="pixelated absolute inset-0 h-full w-full"
-      aria-label="{template.name} over the observed canvas"
+      aria-label={m.canvas_template_over({ name: template.name })}
     ></canvas>
   {/if}
 </div>

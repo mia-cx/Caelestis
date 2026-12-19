@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import {
   type ArchiveTileFrame,
   type BoundingBox,
@@ -19,8 +20,6 @@ import { Persisted } from '#lib/persisted.svelte.js'
 import { tileProgressWindow } from '#lib/progress-window.js'
 import { type TimelapseLayout, timelapseLayout } from '#lib/render.js'
 import { frameAt, playbackSpeed, TimelapseClock, transportScale } from '#lib/timelapse.js'
-
-const IMPORT_FAILED = 'Imported timelapse history could not load.'
 
 /** The longest delay `setTimeout` honours; a later boundary re-arms once this one fires. */
 const MAX_TIMEOUT_MS = 2 ** 31 - 1
@@ -272,7 +271,7 @@ export class TimelapsePlayer {
     if (generation.cancelled) return
     this.#imported = new Map(entries)
     this.#importedFor = complete ? scope : null
-    if (!complete) this.archiveError = IMPORT_FAILED
+    if (!complete) this.archiveError = m.timelapse_import_failed()
   }
 
   #load(scope: readonly Template[], season: number): () => void {
@@ -308,7 +307,7 @@ export class TimelapsePlayer {
               spans.every(({ window, to }) => frame.at < to && inProgressWindow(frame.at, window)),
           ),
         (): ArchiveTileFrame[] => {
-          fail(IMPORT_FAILED)
+          fail(m.timelapse_import_failed())
           return []
         },
       )
@@ -323,7 +322,7 @@ export class TimelapsePlayer {
       )
       if (from >= to) return { frames: [] }
       const response = await getTileHistory(tile.x, tile.y, season, from, to).catch(() => {
-        fail('Some timelapse history could not load.')
+        fail(m.timelapse_partial_failed())
         return { frames: [] }
       })
       return {

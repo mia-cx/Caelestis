@@ -6,6 +6,7 @@ useIconSet('pixel')
 </script>
 
 <script lang="ts">
+import * as m from '@caelestis/i18n/messages'
 import { Icon, MenuStyles, ThemeDefaults } from '@caelestis/ui'
 import { resolve } from '$app/paths'
 import { page } from '$app/state'
@@ -92,7 +93,7 @@ const toggleTheme = (): void => {
 <div class="flex min-h-dvh flex-col">
   <header class="sticky top-0 z-20 border-b-[1.5px] border-base-300 bg-base-100">
     <div class="container mx-auto flex h-14 w-full max-w-6xl items-center gap-3 px-4">
-      <a href={resolve('/')} class="flex min-w-0 items-center gap-2" aria-label={`${logoText} home`}>
+      <a href={resolve('/')} class="flex min-w-0 items-center gap-2" aria-label={m.dashboard_home({ name: logoText })}>
         {#if logoSrc !== null}
           <img
             src={logoSrc}
@@ -114,10 +115,10 @@ const toggleTheme = (): void => {
           target="_blank"
           rel="noreferrer"
           class="btn btn-sm btn-primary gap-1.5 rounded-lg"
-          title={`Join ${app.server.name} on Discord`}
+          title={m.dashboard_join_discord_title({ server: app.server.name })}
         >
           <Icon name="discord" class="size-4.5" />
-          <span class="max-sm:hidden">Join on Discord</span>
+          <span class="max-sm:hidden">{m.dashboard_join_discord()}</span>
         </a>
       {/if}
 
@@ -126,13 +127,13 @@ const toggleTheme = (): void => {
         target="_blank"
         rel="noreferrer"
         class="btn btn-sm btn-outline gap-1.5 rounded-lg"
-        title="Get the Caelestis extension or userscript"
+        title={m.dashboard_install_title()}
       >
         <Icon name="extension" class="size-4.5" />
-        <span class="max-sm:hidden">Install Caelestis</span>
+        <span class="max-sm:hidden">{m.dashboard_install()}</span>
       </a>
 
-      <button class="btn btn-sm btn-ghost btn-circle" onclick={toggleTheme} aria-label="toggle theme">
+      <button class="btn btn-sm btn-ghost btn-circle" onclick={toggleTheme} aria-label={m.dashboard_toggle_theme()}>
         <Icon name="lightMode" class="size-4.5 hidden theme-dark:block" />
         <Icon name="darkMode" class="size-4.5 theme-dark:hidden" />
       </button>
@@ -146,20 +147,22 @@ const toggleTheme = (): void => {
   <footer class="border-t-[1.5px] border-base-300 py-4">
     <div class="container mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 text-xs text-base-content/50">
       <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" class="link link-hover">
-        Map tiles © OpenStreetMap contributors
+        {m.dashboard_map_credit()}
       </a>
       <span class="flex flex-wrap items-center gap-x-3 gap-y-1">
         {#if !serverUrlIsConfigured}
           <button class="link link-hover" onclick={() => (connectOpen = true)}>
-            {app.server === null ? 'connect to a server' : `server: ${app.server.name}`}
+            {app.server === null
+              ? m.dashboard_connect()
+              : m.dashboard_server({ server: app.server.name })}
           </button>
         {:else if app.server?.auth === 'access_token'}
-          <button class="link link-hover" onclick={() => (connectOpen = true)}>access token</button>
+          <button class="link link-hover" onclick={() => (connectOpen = true)}>{m.dashboard_access_token()}</button>
         {/if}
         {#if app.isAdmin}
-          <a href={resolve('/admin/accounts')} class="link link-hover">linked accounts</a>
+          <a href={resolve('/admin/accounts')} class="link link-hover">{m.dashboard_linked_accounts()}</a>
         {/if}
-        <a href={REPO_URL} target="_blank" rel="noreferrer" class="link link-hover">source on GitHub</a>
+        <a href={REPO_URL} target="_blank" rel="noreferrer" class="link link-hover">{m.dashboard_source()}</a>
       </span>
     </div>
   </footer>

@@ -280,6 +280,9 @@ importers:
 
   apps/frontend:
     dependencies:
+      '@caelestis/i18n':
+        specifier: workspace:*
+        version: link:../../packages/i18n
       '@caelestis/shared':
         specifier: workspace:*
         version: link:../../packages/shared

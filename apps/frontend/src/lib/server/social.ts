@@ -1,10 +1,11 @@
+import * as m from '@caelestis/i18n/messages'
 import type { Manifest, ServerInfo, Template, TemplateStatus } from '@caelestis/shared'
 import { API_VERSION_PATH, progressFromStatus, serverAssetPath } from '@caelestis/shared'
 import { DEFAULT_SOCIAL_IMAGE, SOCIAL_IMAGE_HEIGHT, SOCIAL_IMAGE_WIDTH } from '@caelestis/social'
 import { discordComponentEmbed } from '@caelestis/social/discord'
 import type { ObjectInfo } from '@caelestis/storage'
 import { BASE_PATH, READ_PROXY_PATH } from '#lib/base-path.js'
-import { HOME_HEADING, pageTitle } from '#lib/server-info.js'
+import { pageTitle } from '#lib/server-info.js'
 import { resolve } from '$app/paths'
 
 interface SocialContext {
@@ -12,9 +13,6 @@ interface SocialContext {
   manifest: Manifest | null
   statuses: readonly TemplateStatus[]
 }
-
-const DEFAULT_SOCIAL_DESCRIPTION =
-  'Follow Wplace pixel art, track template progress, and watch timelapses on Caelestis.'
 
 interface SocialImage {
   image: string
@@ -57,7 +55,7 @@ export const socialMetadata = async (
     ...metadata,
     discordEmbed: discordComponentEmbed(
       metadata,
-      'Open in Caelestis',
+      m.social_open(),
       context.server?.discordInviteUrl,
     ),
   }
@@ -77,7 +75,7 @@ const pageMetadata = async (
     url: string
   } = {
     title: pageTitle(server?.name),
-    description: server?.description ?? DEFAULT_SOCIAL_DESCRIPTION,
+    description: server?.description ?? m.social_default_description(),
     siteName,
     url: new URL(url.pathname, url.origin).href,
     ...(configuredPreview(url, server) ?? {
@@ -85,12 +83,12 @@ const pageMetadata = async (
       imageType: 'image/png',
       imageWidth: 1200,
       imageHeight: 630,
-      imageAlt: 'Caelestis · Wplace templates, progress and timelapses',
+      imageAlt: m.social_default_image_alt(),
     }),
   }
   // SvelteKit serves only under the base path, so the route starts after it.
   const [kind, encodedId] = url.pathname.slice(BASE_PATH.length).split('/').filter(Boolean)
-  if (kind === undefined) metadata.title = pageTitle(server?.name, HOME_HEADING)
+  if (kind === undefined) metadata.title = pageTitle(server?.name, m.dashboard_home_heading())
   let id: string | undefined
   try {
     id = encodedId === undefined ? undefined : decodeURIComponent(encodedId)
@@ -102,7 +100,7 @@ const pageMetadata = async (
     if (folder !== undefined) {
       metadata.title = pageTitle(server?.name, folder.name)
       metadata.description =
-        folder.description || `Follow the Wplace templates and painting progress in ${folder.name}.`
+        folder.description || m.social_folder_description({ name: folder.name })
     }
   }
   if (kind !== 'artwork') return metadata
@@ -113,11 +111,14 @@ const pageMetadata = async (
     template.totalPixels,
     statuses.find((entry) => entry.templateId === template.id),
   )
-  const painted =
+  metadata.description =
     progress === undefined || progress.total === 0
-      ? ''
-      : ` ${Math.round((progress.completed / progress.total) * 100)}% painted correctly.`
-  metadata.description = `${template.name}: ${template.totalPixels.toLocaleString('en-US')} pixels on Wplace.${painted} Watch its timelapse and follow its progress.`
+      ? m.social_template_description({ name: template.name, pixels: template.totalPixels })
+      : m.social_template_description_painted({
+          name: template.name,
+          pixels: template.totalPixels,
+          percent: Math.round((progress.completed / progress.total) * 100),
+        })
   const image = await ensureImage?.(template)
   if (image != null) {
     const imageUrl = new URL(
@@ -131,7 +132,7 @@ const pageMetadata = async (
       imageType: 'image/gif',
       imageWidth: SOCIAL_IMAGE_WIDTH,
       imageHeight: SOCIAL_IMAGE_HEIGHT,
-      imageAlt: `Painting timelapse of ${template.name} on Wplace`,
+      imageAlt: m.social_timelapse_alt({ name: template.name }),
     }
   }
   return metadata
