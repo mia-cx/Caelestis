@@ -1,8 +1,10 @@
 name = "wplace-timelapse"
 account_id = "492214885e7a580ccc1d141dfdb4dc5f"
 compatibility_date = "2026-08-25"
-main = ".svelte-kit/cloudflare/_worker.js"
+main = "worker.js"
 routes = [
+  { pattern = "wplace.museum", custom_domain = true },
+  { pattern = "www.wplace.museum", custom_domain = true },
   { pattern = "archive.caelest.is", custom_domain = true },
   { pattern = "wplace.caelest.is", custom_domain = true },
 ]
@@ -10,11 +12,14 @@ routes = [
 [assets]
 directory = ".svelte-kit/cloudflare"
 binding = "ASSETS"
+# The www redirect must also run for static files and prerendered pages.
+run_worker_first = true
 
 # Main's latest commit, deployed on each push by .github/workflows/staging.yml.
 [env.staging]
 name = "wplace-timelapse-staging"
 routes = [
+  { pattern = "staging.wplace.museum", custom_domain = true },
   { pattern = "staging.archive.caelest.is", custom_domain = true },
   { pattern = "staging.wplace.caelest.is", custom_domain = true },
 ]

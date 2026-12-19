@@ -35,7 +35,7 @@ export type PlaceSearch = (query: string, options?: SearchOptions) => Promise<Pl
 const DEFAULT_LIMIT = 8
 
 /**
- * A search over the place index at `baseUrl` (`https://cdn.caelest.is/places/`, or
+ * A search over the place index at `baseUrl` (`https://cdn.wplace.museum/places/`, or
  * `/cdn/places/` through the dev server's proxy). It fetches `index.json` on the first query,
  * then at most two byte ranges per query, and keeps every range it fetched: typing on within
  * the same bucket costs no request.

@@ -1,0 +1,9 @@
+# The SvelteKit adapter writes its generated Worker to `main`. Keep the deployment
+# entry in wrangler.toml separate so a build cannot overwrite the www redirect.
+name = "wplace-timelapse"
+compatibility_date = "2026-08-25"
+main = ".svelte-kit/cloudflare/_worker.js"
+
+[assets]
+directory = ".svelte-kit/cloudflare"
+binding = "ASSETS"
