@@ -4,6 +4,7 @@ import {
   type Locale,
   overwriteGetLocale,
 } from '@caelestis/i18n/runtime'
+import { translatedLocales } from '@caelestis/i18n/translated'
 
 /**
  * caelest.is prerenders every page in English, and the browser then switches it to its own
@@ -13,8 +14,13 @@ import {
 let locale = $state<Locale>(baseLocale)
 overwriteGetLocale(() => locale)
 
-/** Show the page in the browser's language. Call once the page has hydrated. */
+/**
+ * Show the page in the browser's language. Call once the page has hydrated. A language whose
+ * catalog is still empty renders English, so the page stays English: declaring that language would
+ * mislabel the English text for screen readers.
+ */
 export const followBrowserLanguage = (): void => {
-  locale = extractLocaleFromNavigator() ?? baseLocale
+  const preferred = extractLocaleFromNavigator()
+  locale = translatedLocales.find((translated) => translated === preferred) ?? baseLocale
   document.documentElement.lang = locale
 }
