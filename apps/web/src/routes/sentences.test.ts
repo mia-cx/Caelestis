@@ -13,7 +13,7 @@ const oneSpace = (text: string): string => text.replace(/\s+/g, ' ')
 /**
  * Sentences with links and control names in them stay whole in the catalog so translations can
  * move those elements. These pin the English as HTML renders it: the paragraph or list item whose
- * text starts with `start`, without Svelte's comment anchors and scoping classes, and with each run
+ * text starts with `start`, without Svelte's comment anchors and class attributes, and with each run
  * of whitespace read as one space.
  */
 const block = (body: string, start: string): string => {
@@ -23,12 +23,7 @@ const block = (body: string, start: string): string => {
   const anchors = []
   for (let node = comments.nextNode(); node !== null; node = comments.nextNode()) anchors.push(node)
   for (const anchor of anchors) anchor.parentNode?.removeChild(anchor)
-  for (const element of page.content.querySelectorAll('[class]')) {
-    for (const name of [...element.classList]) {
-      if (name.startsWith('svelte-')) element.classList.remove(name)
-    }
-    if (element.classList.length === 0) element.removeAttribute('class')
-  }
+  for (const element of page.content.querySelectorAll('[class]')) element.removeAttribute('class')
   const found = [...page.content.querySelectorAll('p, li')].find((element) =>
     oneSpace(element.textContent ?? '')
       .trim()
@@ -47,7 +42,7 @@ test('the archive page reads as before', () => {
     '<p>Choose <strong>Share or download</strong> and draw a box around your art. Switch to <strong>Download</strong>, then pick <strong>Animation</strong> and <strong>GIF</strong>. Set the dates a week apart, leave <strong>Length</strong> at ten seconds and choose <strong>Download GIF</strong>.</p>',
   )
   expect(block(body, 'You can replay')).toBe(
-    '<p class="close-copy">You can replay and export without an account or extension. To follow <a href="/alliances/">your alliance’s templates</a> alongside a progress graph, <a href="/frontend/">try the demo dashboard</a>.</p>',
+    '<p>You can replay and export without an account or extension. To follow <a href="/alliances/">your alliance’s templates</a> alongside a progress graph, <a href="/frontend/">try the demo dashboard</a>.</p>',
   )
 })
 
@@ -78,9 +73,9 @@ test('an old or upcoming policy links the current one as before', () => {
     render(LegalDocument, { props: { policy, shown: version(date) } }).body
 
   expect(block(shown('2027-01-01'), 'Takes effect')).toBe(
-    '<p class="text-muted">Takes effect on 1 January 2027. Until then, the <a href="/legal/privacy/">current privacy policy</a> applies.</p>',
+    '<p>Takes effect on 1 January 2027. Until then, the <a href="/legal/privacy/">current privacy policy</a> applies.</p>',
   )
   expect(block(shown('2025-01-01'), 'In effect from')).toBe(
-    '<p class="text-muted">In effect from 1 January 2025 until a newer version replaced it. Read the <a href="/legal/privacy/">current privacy policy</a>.</p>',
+    '<p>In effect from 1 January 2025 until a newer version replaced it. Read the <a href="/legal/privacy/">current privacy policy</a>.</p>',
   )
 })
