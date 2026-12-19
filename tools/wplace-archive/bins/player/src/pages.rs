@@ -171,6 +171,14 @@ struct Entry {
 }
 
 impl Entry {
+    /// Ask for a segment only once while its request or decoder is still held.
+    fn request(&mut self, page: PageId, n: usize, loader: &mut Loader) -> &Segment {
+        self.segments.entry(n).or_insert_with(|| {
+            loader.segment(page, n);
+            Segment::Loading
+        })
+    }
+
     /// A page is known empty before its first snapshot or after a permanent miss.
     fn empty_at(&self, t: u64) -> bool {
         match &self.index {
@@ -584,10 +592,7 @@ impl Pages {
         (entry.held, entry.held_at) = (segments.clone(), frame);
         let mut loaded = true;
         for n in segments {
-            match entry.segments.entry(n).or_insert_with(|| {
-                loader.segment(page, n);
-                Segment::Loading
-            }) {
+            match entry.request(page, n, loader) {
                 Segment::Ready(_) => {}
                 Segment::Loading => loaded = false,
                 Segment::Failed(_) => return Some(false),
@@ -717,11 +722,7 @@ impl Pages {
             Index::Ready(index) => {
                 let Some(n) = index.segment_at(t) else { return Prefetch::Unavailable };
                 entry.segments.retain(|&k, _| k == n);
-                let segment = entry.segments.entry(n).or_insert_with(|| {
-                    loader.segment(page, n);
-                    Segment::Loading
-                });
-                match segment {
+                match entry.request(page, n, loader) {
                     Segment::Ready(_) => return Prefetch::Decoded,
                     Segment::Failed(_) => return Prefetch::Unavailable,
                     Segment::Loading => {}
@@ -769,7 +770,17 @@ impl Pages {
                 return Ready::Empty;
             }
             (Index::Ready(index), _) => {
-                let Some(n) = index.segment_at(t) else { return Ready::Empty };
+                let Some(n) = index.segment_at(t) else {
+                    // Fetch the first image as playback approaches it, but never draw it early.
+                    let until = index.segments[0][0] - t;
+                    if grid.is_some_and(|tier| tier != PASSING)
+                        && matches!(lead, Lead::Ahead(Direction::Forward, ms) if until <= ms)
+                        && matches!(entry.request(page, 0, loader), Segment::Loading)
+                    {
+                        self.wanted.push(((AHEAD, until, seq), Job::Segment(page, 0)));
+                    }
+                    return Ready::Empty;
+                };
                 // A preview has no earlier frames. Retire its slot too, so it
                 // cannot stand in while a recording waits to load or upload.
                 if let Some((slot, Some(SNAPSHOT))) = entry.slot
@@ -801,10 +812,7 @@ impl Pages {
                 .chain(ahead.iter().map(|&(k, ms)| ((AHEAD, ms, seq), k)))
                 .chain(held.clone().map(|k| ((AHEAD, u64::MAX, seq), k)));
             for (urgency, k) in wanted {
-                entry.segments.entry(k).or_insert_with(|| {
-                    loader.segment(page, k);
-                    Segment::Loading
-                });
+                entry.request(page, k, loader);
                 self.wanted.push((urgency, Job::Segment(page, k)));
             }
             entry.segments.retain(|&k, _| {

@@ -390,6 +390,33 @@ fn scrubbing_past_a_loading_segment_shows_the_playhead() {
     assert_eq!(screen.pages[&page][0], 2);
 }
 
+/// Playback can fetch an upcoming first image without displaying it a frame early.
+#[test]
+fn playback_has_the_first_capture_ready_when_it_appears() {
+    let dir = tempfile::tempdir().unwrap();
+    let page = PageId::new(0, 5, 5);
+    write_page(dir.path(), TOP_PAGE, 1_000);
+    write_page(dir.path(), page, 3_000);
+    write_manifest(dir.path(), 1_000);
+    let mut loader = Loader::new(dir.path().to_str().unwrap(), || {});
+    loader.manifest();
+    let (mut pages, mut screen) = (pages_for(SCREEN), Screen::default());
+    let view = view_of(page);
+    screen.settle(&mut pages, &mut loader, &view, 2_500);
+
+    wait_until("forward look-ahead settles", || {
+        for fetched in loader.drain() {
+            assert_eq!(pages.receive(fetched), None);
+        }
+        screen.table = pages.table(&view, None, &screen.beyond, TILES, 2_500, Lead::Ahead(Direction::Forward, 500),
+            &mut loader, &mut |_, _, _, _| {});
+        assert_eq!(screen.up(&view, page), None);
+        !loader.busy()
+    });
+    screen.draw(&mut pages, &mut loader, &view, 3_000);
+    assert_eq!(screen.up(&view, page), Some(0), "the first frame draws at full resolution");
+}
+
 /// A tile first painted after the museum started stays blank on a backward seek.
 #[test]
 fn a_live_page_is_blank_before_its_first_capture() {
