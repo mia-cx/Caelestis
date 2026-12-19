@@ -181,10 +181,10 @@
   <div class="player" inert><canvas bind:this={canvas}></canvas></div>
 </div>
 
-<div class="starting"><Throbber active={!ready && !error} label="Loading the player" scale={3} /></div>
+<div class="starting"><Throbber active={!ready && !error} label={m.museum_loading_player()} scale={3} /></div>
 
 {#if view && span && ready}
-  <div class="loading"><Throbber active={view.loading} label="Loading the map" chip /></div>
+  <div class="loading"><Throbber active={view.loading} label={m.museum_loading_map()} chip /></div>
   <p class="credit corner"><MapCredits street={!!basemap} /></p>
   <div class="strip" class:historic={!!history}>
     <button class="play caelestis-bevel" aria-label={view.playing ? m.embed_pause() : m.embed_play()} title={view.playing ? m.embed_pause_title() : m.embed_play_title()} onclick={toggle}>

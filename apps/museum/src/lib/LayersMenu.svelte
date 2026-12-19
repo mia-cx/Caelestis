@@ -118,7 +118,7 @@
   </button>
   {#if open}
     <div class="panel caelestis-surface" id="layers-panel">
-      {#each overlays as overlay (overlay.name)}
+      {#each overlays as overlay (overlay.key)}
         <label class="row" title={overlay.on
             ? m.layers_hide_overlay({ name: overlay.name.toLowerCase(), key: overlay.key })
             : m.layers_show_overlay({ name: overlay.name.toLowerCase(), key: overlay.key })}>
