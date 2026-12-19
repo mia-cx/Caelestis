@@ -512,7 +512,7 @@
 </script>
 
 <svelte:head>
-  {#each MODES as mode (mode.name)}<link rel="preload" as="image" href={mode.images[theme]} />{/each}
+  {#each MODES as mode (mode.heat)}<link rel="preload" as="image" href={mode.images[theme]} />{/each}
 </svelte:head>
 
 <svelte:window

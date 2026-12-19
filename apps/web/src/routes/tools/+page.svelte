@@ -19,7 +19,7 @@
     <p class="max-w-[48rem] text-muted">{m.tools_intro()}</p>
   </div>
 
-  {#each TOOL_GROUPS as group (group.heading)}
+  {#each TOOL_GROUPS as group (group)}
     <section class="flex flex-col gap-6">
       <h2 class="text-lg">{group.heading}</h2>
       <ul class="grid gap-4 sm:grid-cols-2">

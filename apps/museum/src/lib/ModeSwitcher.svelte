@@ -144,7 +144,7 @@
       onfocusout={(event) => (focused = root.contains(event.relatedTarget as Node | null) && event.relatedTarget !== trigger)}
     >
       <div class="modes" role="radiogroup" aria-label={m.mode_group()}>
-        {#each MODES as mode, i (mode.name)}
+        {#each MODES as mode, i (mode.heat)}
           {@const checked = mode.heat === layers.heat}
           <button
             class="tile"
