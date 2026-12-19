@@ -4,6 +4,7 @@
   import { PixelStyles } from '@caelestis/ui/styles'
   import Divider from '../../lib/Divider.svelte'
   import MapCredits from '../../lib/MapCredits.svelte'
+  import MuseumLinks from '../../lib/MuseumLinks.svelte'
   import { HISTORY_CREDIT as history } from '../../lib/startup.ts'
   import '../../lib/tokens.css'
   import { onMount } from 'svelte'
@@ -85,11 +86,21 @@
   </div>
 
   <section>
+    <h2>{m.museum_about_recording_title()}</h2>
+    <p>{m.museum_about_recording_body()}</p>
+    <h2>{m.museum_about_coverage_title()}</h2>
+    <p>{m.museum_about_coverage_body()}</p>
     <h2>{m.museum_about_find_title()}</h2>
     {#snippet map()}<a href="/">{m.museum_about_open_map()}</a>{/snippet}
     <p><Sentence text={m.museum_about_find_body({ map: slot('map') })} elements={{ map }} /></p>
     <h2>{m.museum_about_timelapse_title()}</h2>
     <p>{m.museum_about_timelapse_body()}</p>
+    <h2>{m.museum_about_cost_title()}</h2>
+    <p>{m.museum_about_domain()}</p>
+    {#snippet pricing()}<a href="https://developers.cloudflare.com/r2/pricing/">{m.museum_about_pricing()}</a>{/snippet}
+    <p><Sentence text={m.museum_about_storage({ pricing: slot('pricing') })} elements={{ pricing }} /></p>
+    <p>{m.museum_about_support()}</p>
+    <MuseumLinks />
   </section>
 
   <footer>
@@ -426,6 +437,7 @@
   }
 
   p + h2 { margin-top: 2.5rem; }
+  p + p { margin-top: 1rem; }
 
   footer {
     border-top: 3px double light-dark(#d18051, #9c846b);
