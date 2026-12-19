@@ -43,10 +43,10 @@ export function showsHistory(opening: number | undefined, liveStart: number | un
   return opening !== undefined && liveStart !== undefined && opening < liveStart
 }
 
-/** The player's `start` sources and `later` ones: the older history in the timeline while
- * `archives` shows it, otherwise fetched only once shown. */
-export function sources(archives: boolean): [string[], string[]] {
-  return archives ? [[HISTORY, CDN], []] : [[CDN], [HISTORY]]
+/** Only the sources needed for the opening view block startup. After playback starts,
+ * the player fetches deferred history if Other archives is on. */
+export function sources(needsHistory: boolean): [string[], string[]] {
+  return needsHistory ? [[HISTORY, CDN], []] : [[CDN], [HISTORY]]
 }
 
 /** The finest level fetched ahead. From here up each level is one index chunk, about 130 KB

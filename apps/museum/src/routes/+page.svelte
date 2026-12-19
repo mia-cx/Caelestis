@@ -142,8 +142,12 @@
     // A link opens at `t`, which starts its span if it has one, at the span's speed.
     const { t } = link
     const speed = link.span?.speed ?? link.speed
-    // A link into the older history shows it, for this visit.
-    if (showsHistory(t, warm.start) || showsHistory(link.compare, warm.start)) archives = true
+    // Wait for history only when the opening seek could otherwise land on the wrong date.
+    // If the live manifest needs a retry, we don't know yet which recording covers a date.
+    const needsHistory = warm.start === undefined
+      ? archives && t !== undefined
+      : showsHistory(t, warm.start) || showsHistory(link.compare, warm.start)
+    if (needsHistory) archives = true
     // Set before it starts, so its first frame is already in the page's look.
     loaded.setTheme(theme, 0)
     loaded.setStyle(uiStyle)
@@ -161,7 +165,7 @@
     loaded.setArchives(archives)
     loaded.onView(onView)
     player = loaded
-    await loaded.start(canvas, ...sources(archives), (message) => (error = message))
+    await loaded.start(canvas, ...sources(needsHistory), (message) => (error = message))
     enableBrowserShortcuts(canvas)
   }
 
