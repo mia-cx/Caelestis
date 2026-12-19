@@ -28,16 +28,12 @@
 
 <main data-sveltekit-reload>
   <header>
-    <div class="scene" aria-hidden="true">
-      <div class="layer sky"></div>
-      <div class="layer clouds"></div>
-      <div class="layer city"></div>
-      <div class="hall">
-        <div class="layer terrace"></div>
-        <div class="layer building"></div>
-      </div>
-      <div class="layer garden"></div>
-    </div>
+    <div class="layer sky"></div>
+    <div class="layer clouds"></div>
+    <div class="layer city"></div>
+    <div class="layer terrace"></div>
+    <div class="layer hall"></div>
+    <div class="layer garden"></div>
     <div class="welcome">
       <h1>
         <span>Wplace.Museum</span>
@@ -131,18 +127,19 @@
 
   img { image-rendering: pixelated; }
 
-  .scene {
-    position: absolute;
+  .layer {
     z-index: -1;
     inset: auto 0 0;
     /* The top 140 rows of sky leave room for the stacked wordmark on phones. */
     height: calc(100% * 500 / 360);
+    transform-origin: center 28%;
     image-rendering: pixelated;
   }
 
-  .hall, .layer, .layer::after {
+  .layer::after { inset: 0; }
+
+  .layer, .layer::after {
     position: absolute;
-    inset: 0;
     background-position: center bottom;
     background-size: cover;
     background-repeat: no-repeat;
@@ -176,28 +173,21 @@
     transform-origin: center top;
   }
 
-  .hall { container-type: size; }
-
   .terrace {
+    --depth: 4;
     background-image: url('./dusk-terrace.webp');
     --night: url('./night-terrace.webp');
   }
 
-  .building {
+  .hall {
     background-image: url('./dusk-hall.webp');
     --night: url('./night-hall.webp');
   }
 
   .garden {
+    --depth: 0;
     background-image: url('./dusk-garden.webp');
     --night: url('./night-garden.webp');
-  }
-
-  /* The paving starts at row 426 of 500. Tilt it towards the viewer
-     around that edge, with the focal distance relative to the scene. */
-  @keyframes approach {
-    from { transform: perspective(24cqh) rotateX(0deg); }
-    to { transform: perspective(24cqh) rotateX(37deg); }
   }
 
   @keyframes nightfall {
@@ -212,41 +202,28 @@
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    @supports (animation-timeline: view()) {
+    @supports (animation-timeline: view()) and (animation-range: exit-crossing) {
       header {
         --perspective: 100;
         perspective: calc(var(--perspective) * 1px);
         animation: parallax linear both;
         animation-timeline: --entrance;
-        animation-range: exit;
+        /* Start when the top leaves, even on screens shorter than the scene. */
+        animation-range: exit-crossing;
       }
 
-      .scene { transform-style: preserve-3d; }
-
-      /* Align the first visible row (140 of 500) and cancel perspective shrink
-         at rest. The foreground garden stays at z = 0. */
-      .scene > div:not(.garden) { transform-origin: center 28%; }
-
-      .scene > div:not(.garden), .welcome {
+      /* Keep each layer flat and cancel perspective shrink. Paint the hall
+         over the faster path so the paving slides underneath the steps. */
+      .layer, .welcome {
         transform: translateZ(calc(-1px * var(--depth))) scale(calc(1 + var(--depth) / var(--perspective)));
-      }
-
-      .terrace {
-        transform-origin: center 85.2%;
-        animation-name: approach;
       }
 
       .layer::after {
         content: '';
         background-image: var(--night);
-        animation-name: nightfall;
-      }
-
-      .terrace, .layer::after {
-        animation-timing-function: linear;
-        animation-fill-mode: both;
+        animation: nightfall linear both;
         animation-timeline: --entrance;
-        animation-range: exit 0% exit 55%;
+        animation-range: exit-crossing 0% exit-crossing 55%;
       }
     }
   }
@@ -449,8 +426,7 @@
 
   @media (max-aspect-ratio: 4/5) {
     header { height: clamp(42rem, 100svh, 218vw); }
-    .scene { height: 100%; }
-    .scene > div:not(.garden) { transform-origin: center top; }
+    .layer { height: 100%; transform-origin: center top; }
     h1 {
       width: min(80%, 43svh);
       flex-direction: column;
