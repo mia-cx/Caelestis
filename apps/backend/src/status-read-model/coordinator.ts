@@ -58,7 +58,7 @@ import {
 } from '../manifest/read-model.js'
 import { type IngestTimingSnapshot, ingestTimings } from '../metrics/ingest-timing.js'
 import { type CacheOutcome, recordLiveTileOfferCacheMetric } from '../metrics/request-metrics.js'
-import type { BlobStore, CounterStore, SqlStore } from '../ports/index.js'
+import type { BlobStore, SqlStore } from '../ports/index.js'
 import { BANNED_CLOSE, BANNED_REASON, isBrowserBanned } from '../presence/ban-store.js'
 import type { PresenceRoom } from '../presence/port.js'
 import {
@@ -149,7 +149,6 @@ export class StatusCoordinator<Client> implements StatusShard {
     private readonly season: number,
     private readonly sql: SqlStore,
     private readonly blobs: BlobStore,
-    private readonly counters: () => CounterStore,
     /** The deployment's identity, as `serverInfo` builds it for every manifest. */
     private readonly server: ServerInfo,
     /** Reconcile the alarm watcher's wakeup with the earliest durable probe. */
@@ -181,7 +180,6 @@ export class StatusCoordinator<Client> implements StatusShard {
       makeBackendContext(
         this.blobs,
         this.sql,
-        this.counters(),
         new CoordinatedStatusReadModel((season) => {
           if (season !== this.season)
             throw new RangeError(`season ${season} is served by another coordinator`)

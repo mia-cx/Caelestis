@@ -11,10 +11,10 @@ const token = 'bootstrap-operator-token'
 const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 const gif = new TextEncoder().encode('GIF89a')
 const harness = async (openAccess = true, release: { version?: string; build?: string } = {}) => {
-  const { sql, blobs, counters } = await openMemoryStores()
+  const { sql, blobs } = await openMemoryStores()
   const readModel = new DirectStatusReadModel(sql)
   const notify = vi.spyOn(readModel, 'notifyManifestChange')
-  const app = createApp(makeBackendContext(blobs, sql, counters, readModel), {
+  const app = createApp(makeBackendContext(blobs, sql, readModel), {
     server: {
       id: '00000000-0000-7000-8000-000000000000',
       name: 'Template Server',

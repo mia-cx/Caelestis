@@ -219,9 +219,7 @@ const dropLegacyCredentials = async (host: ArchiveHost, operation: ArchiveOperat
 
 /**
  * Close the counter operation, delete the row, then thaw and reopen this process's writes.
- * Counters close first so nothing the operation holds can write once it ends; the freeze stays
- * until the row is gone, so records never slip into a `releasing` operation. A crash between
- * the delete and the thaw leaves a freeze `clearStaleFreezes` drops when it sees the gate open.
+ * Close the import grant first so delayed requests cannot write after the gate opens.
  */
 const completeRelease = async (host: ArchiveHost, operation: ArchiveOperationRow) => {
   await dropLegacyCredentials(host, operation)
@@ -230,8 +228,7 @@ const completeRelease = async (host: ArchiveHost, operation: ArchiveOperationRow
   try {
     await host.counters.thaw(operation.operationId)
   } finally {
-    // The row is gone: this operation's in-process hold must end even when the thaw failed —
-    // the freeze it leaves behind is cleaned by `clearStaleFreezes`.
+    // A failed thaw cannot keep the process closed. A freeze grants nothing on its own.
     openProcessWrites(host.connection, operation.operationId)
   }
 }

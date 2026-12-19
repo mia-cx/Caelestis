@@ -1,5 +1,6 @@
 import { millis, seconds } from '@caelestis/shared'
 import { ACCOUNT_DEVICE_RETENTION_MS } from '../moderation/store.js'
+import { bestEffort } from '../status-read-model/port.js'
 import { ALARM_SCAN_INTERVAL_SECONDS } from '../telemetry/alarms/policy.js'
 import { type FetcherStores, fetchCanvasTiles } from '../telemetry/fetcher.js'
 import { PAINT_MISS_RETENTION_SECONDS, rescoreOwedPaintMisses } from '../telemetry/rescore.js'
@@ -23,8 +24,7 @@ export const JOBS = {
    */
   gc: { cron: '0 */6 * * *', every: SCAN_INTERVAL_MS },
   /**
-   * Finish the paint rescores template updates still owe. Its own cron, so it has an invocation's
-   * query budget to itself.
+   * Finish outstanding rescores and fold the painter history in the same hourly invocation.
    */
   rescore: { cron: '30 */1 * * *', every: HOUR },
   /** Render each published template's share GIF. */
@@ -54,7 +54,14 @@ export const portableJobs = (
       await scheduleAlarms()
     }
   },
-  rescore: (): Promise<void> => rescoreOwedPaintMisses(stores),
+  rescore: async (): Promise<void> => {
+    const credited = await rescoreOwedPaintMisses(stores)
+    const { statusReadModel } = stores
+    if (statusReadModel)
+      for (const season of credited)
+        await bestEffort(() => statusReadModel.notifyDashboardChange(season))
+    await stores.sql.foldPaintHistory(seconds(Math.floor(Date.now() / 1_000)))
+  },
   gc: async (): Promise<void> => {
     await Promise.all([
       stores.sql.regions.expireRegions(Date.now()),

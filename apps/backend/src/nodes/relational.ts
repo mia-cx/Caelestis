@@ -8,7 +8,15 @@ import { and, asc, eq, inArray, or, type SQL, sql } from 'drizzle-orm'
 import { violates } from '../adapters/constraint-violation.js'
 import { changedRows, type relationalDatabase } from '../adapters/relational-database.js'
 import { RelationalStore } from '../adapters/relational-store.js'
-import { contributions, nodes, templates, templateVersions, versionTiles } from '../db/schema.js'
+import {
+  contributions,
+  nodes,
+  painterTelemetryBuckets,
+  telemetryBuckets,
+  templates,
+  templateVersions,
+  versionTiles,
+} from '../db/schema.js'
 import { scopeWhere, surfaceOf } from '../db/scope.js'
 import {
   assertSameScope,
@@ -388,10 +396,10 @@ export class RelationalNodeStore extends RelationalStore implements NodeStore {
         .where(inArray(templates.id, subtreeTemplateIds)),
       this.database.delete(versionTiles).where(inArray(versionTiles.versionId, subtreeVersionIds)),
       this.database.delete(templateVersions).where(inArray(templateVersions.id, subtreeVersionIds)),
-      // Contributions enforce their template reference too, so they must leave before templates.
-      this.database
-        .delete(contributions)
-        .where(inArray(contributions.templateId, subtreeTemplateIds)),
+      // Misses and rescores cascade with the template. Delete its other paint records here.
+      ...[contributions, telemetryBuckets, painterTelemetryBuckets].map((table) =>
+        this.database.delete(table).where(inArray(table.templateId, subtreeTemplateIds)),
+      ),
       this.database.delete(templates).where(inArray(templates.id, subtreeTemplateIds)),
       // InnoDB checks `parent_id` row by row while one DELETE runs, so it can refuse a parent whose
       // child is still waiting in the same statement. Detaching the subtree first leaves nothing to

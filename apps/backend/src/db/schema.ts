@@ -471,6 +471,7 @@ export const presenceBans = sqliteTable('presence_bans', {
   browsers: text('browsers').notNull(),
 })
 
+/** Template pace before the cutover. Older cumulative rows can overlap finer tiers. */
 export const telemetryBuckets = sqliteTable(
   'telemetry_buckets',
   {
@@ -519,13 +520,8 @@ export const telemetryBuckets = sqliteTable(
 )
 
 /**
- * `telemetry_buckets` with a painter in the key: one painter's share of each folded bucket, on
- * the same ladder, so a dashboard draws a painter's rolling pace at the template's precision.
- *
- * Rows are additive. They are written per paint report under the `applied_events` claim, which is
- * what makes a plain `+ excluded` upsert exact, and the fold sums sources into the target in one
- * transaction with their removal. The template table replaces instead, because the counter shard
- * rewrites whole buckets; nothing rewrites these.
+ * The sole source of paint counters from the cutover onwards. Each event and each later credit adds to the original painter and
+ * window. A fold adds its sources to the next tier and removes them in the same transaction.
  */
 export const painterTelemetryBuckets = sqliteTable(
   'painter_telemetry_buckets',
@@ -539,8 +535,8 @@ export const painterTelemetryBuckets = sqliteTable(
     repairs: integer('repairs').notNull(),
   },
   (table) => [
-    // Painter last: every read and fold constrains template, tier and time and only then cares
-    // who painted, so the key has to seek on those three before it fans out per painter.
+    // The hourly fold finds expired windows across every template.
+    index('painter_buckets_fold_idx').on(table.resolution, table.bucketStartS),
     primaryKey({
       columns: [table.templateId, table.resolution, table.bucketStartS, table.wplaceUserId],
     }),
@@ -580,6 +576,45 @@ export const painterBucketCollection = sqliteTable(
   (table) => [check('painter_bucket_collection_single_row_check', sql`${table.id} = 1`)],
 )
 
+/** First UTC day whose five dashboard reads all come from painter buckets. */
+export const paintCutover = sqliteTable(
+  'paint_cutover',
+  {
+    id: integer('id').primaryKey(),
+    sinceS: integer('since_s').$type<Seconds>().notNull(),
+  },
+  (table) => [
+    check('paint_cutover_single_row_check', sql`${table.id} = 1`),
+    check('paint_cutover_day_check', sql`${table.sinceS} >= 0 AND ${table.sinceS} % 86400 = 0`),
+  ],
+)
+
+/**
+ * The rescore part of an applied event's audit trail. A claim can cover several parts of
+ * the same event. Keep the credited bucket and deltas even after gc removes its misses.
+ */
+export const paintRescores = sqliteTable(
+  'paint_rescores',
+  {
+    claimId: text('claim_id').notNull(),
+    eventId: text('event_id').notNull(),
+    templateId: text('template_id')
+      .notNull()
+      .references(() => templates.id, { onDelete: 'cascade' }),
+    wplaceUserId: integer('wplace_user_id').notNull(),
+    reportedWithToken: text('reported_with_token').notNull(),
+    occurredAtS: integer('occurred_at_s').$type<Seconds>().notNull(),
+    resolution: integer('resolution').notNull(),
+    added: integer('added').notNull(),
+    corrected: integer('corrected').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.claimId, table.eventId] }),
+    index('paint_rescores_event_idx').on(table.eventId),
+  ],
+)
+
+/** Daily reporter records supply pre-cutover contributions and leaderboards. */
 export const contributions = sqliteTable(
   'contributions',
   {
@@ -665,7 +700,7 @@ export const paintMisses = sqliteTable(
     part: integer('part').notNull(),
     /** The version these pixels were last scored against; a newer current version owes a rescore. */
     versionId: text('version_id').notNull(),
-    /** The painter, who is also the reporter: `contributions.reported_by_user_id` for this row. */
+    /** The account that painted and reported these pixels. */
     wplaceUserId: integer('wplace_user_id').notNull(),
     reportedWithToken: text('reported_with_token').notNull(),
     occurredAtS: integer('occurred_at_s').$type<Seconds>().notNull(),
@@ -688,24 +723,14 @@ export const paintMisses = sqliteTable(
   ],
 )
 
-/**
- * Paint event ids already applied, so a retried `PaintEvent.eventId` never double-counts. The
- * pending counters are purely additive (`placed = placed + excluded.placed`), so without this claim
- * replaying one captured event N times would multiply them by N.
- *
- * D1 stores the classification beside the claim and applies contribution increments in the same
- * batch. A retry replays that exact classification into the independently idempotent counter store.
- *
- * D1 retains the claim with the aggregate it protects. Pruning it would let an old retry increment
- * lifetime contributions again; the shorter-lived counter copy can expire with its time bucket.
- */
+/** The event claim lives as long as the credit it protects. */
 export const appliedEvents = sqliteTable(
   'applied_events',
   {
     eventId: text('event_id').primaryKey(),
     wplaceUserId: integer('wplace_user_id').notNull(),
     seenAtMs: integer('seen_at_ms').$type<Millis>().notNull(),
-    // Null only for claims created before classifications were persisted.
+    // The reporter and original bucket deltas let administrators trace and reverse a report.
     accountingJson: text('accounting_json'),
   },
   (table) => [

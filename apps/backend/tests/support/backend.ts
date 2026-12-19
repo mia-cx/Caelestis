@@ -3,7 +3,7 @@ import type { SqliteConnection } from '../../src/adapters/node/sqlite-connection
 import { createApp } from '../../src/app.js'
 import { hashToken } from '../../src/auth/tokens.js'
 import type { BackfillClients } from '../../src/backfill/port.js'
-import { openMemoryStores } from '../../src/node/memory-stores.js'
+import { type MemoryStores, openMemoryStores } from '../../src/node/memory-stores.js'
 import type { SqlStore } from '../../src/ports/sql-store.js'
 import { makeBackendContext } from '../../src/runtime/backend-runtime.js'
 import type { StatusReadModelPort } from '../../src/status-read-model/port.js'
@@ -13,6 +13,7 @@ export const adminToken = 'ADMIN-TEST-TOKEN'
 /** The app over the production stores on a private in-memory database. */
 export const createTestBackend = async (
   options: {
+    stores?: MemoryStores
     openAccess?: boolean
     bootstrapAdminToken?: string
     statusReadModel?: (sql: SqlStore) => StatusReadModelPort
@@ -20,8 +21,8 @@ export const createTestBackend = async (
     backfill?: BackfillClients
   } = {},
 ) => {
-  const stores = await openMemoryStores({ sql: options.sql })
-  const { sql, blobs, counters } = stores
+  const stores = options.stores ?? (await openMemoryStores({ sql: options.sql }))
+  const { sql, blobs } = stores
   const tokenHash = await hashToken(adminToken)
   await sql.insertAccessToken({
     tokenHash,
@@ -33,7 +34,6 @@ export const createTestBackend = async (
   const context = makeBackendContext(
     blobs,
     sql,
-    counters,
     options.statusReadModel?.(sql),
     options.backfill === undefined ? {} : { backfill: options.backfill },
   )

@@ -1,9 +1,7 @@
-import {
-  COUNTER_EXPIRES_AFTER_SECONDS,
-  type HistoryBucket,
-  type Seconds,
-  seconds,
-} from '@caelestis/shared'
+import { type HistoryBucket, HOUR_SECONDS, type Seconds, seconds } from '@caelestis/shared'
+
+/** Keep the same overlap with older servers that flush a minute after a 30-second grace period. */
+const REFRESH_SECONDS = HOUR_SECONDS + 90
 
 /** What the history routes answer: buckets on one grid, with that grid's width when bounded. */
 interface HistoryRead<Bucket extends HistoryBucket = HistoryBucket> {
@@ -43,11 +41,11 @@ export const refreshHistory = async <Read extends HistoryRead>(
   if (held === null || resolution === undefined)
     return { key, to, read: await read(from, undefined) }
 
-  // Counters stop changing once they expire. Writes delayed further, such as a backlog delivered
-  // after an outage, wait for the caller's next full read.
+  // Refresh recent reports on each tick. The hourly full read and each version change
+  // also pick up older late reports and rescored pixels.
   const tailStart = Math.max(
     from,
-    Math.floor((held.to - COUNTER_EXPIRES_AFTER_SECONDS) / resolution) * resolution,
+    Math.floor((held.to - REFRESH_SECONDS) / resolution) * resolution,
   )
   const tail = await read(tailStart, resolution)
   // The finer tiers have aged past the tail, so the tail would drop buckets the held read has.

@@ -16,7 +16,14 @@ import {
   tooManyIds,
   VERSION_TILE_ROWS_PER_INSERT,
 } from '../db/d1-limits.js'
-import { contributions, templates, templateVersions, versionTiles } from '../db/schema.js'
+import {
+  contributions,
+  painterTelemetryBuckets,
+  telemetryBuckets,
+  templates,
+  templateVersions,
+  versionTiles,
+} from '../db/schema.js'
 import { type DrawingScope, scopeWhere, surfaceOf } from '../db/scope.js'
 import { selectNode } from '../nodes/relational.js'
 import { assertSameScope, NodeNotFoundError } from '../nodes/store.js'
@@ -403,9 +410,9 @@ export class RelationalTemplateStore extends RelationalStore implements Template
         ),
       this.database.delete(versionTiles).where(inArray(versionTiles.versionId, claimedVersionIds)),
       this.database.delete(templateVersions).where(inArray(templateVersions.id, claimedVersionIds)),
-      this.database
-        .delete(contributions)
-        .where(inArray(contributions.templateId, claimedTemplateIds)),
+      ...[contributions, telemetryBuckets, painterTelemetryBuckets].map((table) =>
+        this.database.delete(table).where(inArray(table.templateId, claimedTemplateIds)),
+      ),
       this.database.delete(templates).where(claimedTemplate),
     ]
     const results = await this.database.batch(
@@ -491,8 +498,6 @@ export class RelationalTemplateStore extends RelationalStore implements Template
     if (distinct.length > MAX_IDS_PER_READ) {
       throw tooManyIds(distinct.length, 'filterPublishedTemplateIds')
     }
-    // Chunked like `readBuckets` for the same bound-parameter budget; membership is per-id, so
-    // concatenating chunk results loses nothing.
     const published = new Set<string>()
     for (const chunk of chunkRows(distinct, IDS_PER_STATEMENT)) {
       const rows = await this.database

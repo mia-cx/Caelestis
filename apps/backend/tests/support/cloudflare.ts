@@ -2,7 +2,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
-import { convertV4MiniflareOptions, Miniflare } from 'miniflare'
+import { convertV4MiniflareOptions, type DurableObjectStorageHandle, Miniflare } from 'miniflare'
 import { ARCHIVE_ADMIN, type Fetch } from './archive.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -36,11 +36,16 @@ export const openCloudflare = async (
   worker: string,
   outbound?: (request: Request) => Response | Promise<Response>,
   vars?: Readonly<Record<string, string>>,
+  beforePaintCutover?: (
+    db: Awaited<ReturnType<Miniflare['getD1Database']>>,
+    shard: DurableObjectStorageHandle,
+  ) => Promise<void>,
 ) => {
   const runtime = new Miniflare(
     convertV4MiniflareOptions({
       modules: true,
       script: worker,
+      unsafeInspectDurableObjects: beforePaintCutover !== undefined,
       compatibilityDate: '2026-08-03',
       compatibilityFlags: ['nodejs_compat'],
       d1Databases: ['DB'],
@@ -65,11 +70,17 @@ export const openCloudflare = async (
   )
   const database = await runtime.getD1Database('DB')
   const migrations = join(here, '../../migrations')
-  for (const file of (await readdir(migrations)).filter((name) => name.endsWith('.sql')).sort())
+  for (const file of (await readdir(migrations)).filter((name) => name.endsWith('.sql')).sort()) {
+    if (file.startsWith('0043_') && beforePaintCutover)
+      await beforePaintCutover(
+        database,
+        await runtime.unsafeGetDurableObjectStorage('', 'TelemetryShard', { name: 'telemetry' }),
+      )
     for (const statement of (await readFile(join(migrations, file), 'utf8')).split(
       '--> statement-breakpoint',
     ))
       if (statement.trim()) await database.prepare(statement).run()
+  }
   const fetch: Fetch = async (input, init) => {
     // Miniflare bundles its own undici, which cannot read Node's FormData. Serialize first.
     const request = new Request(input, init)

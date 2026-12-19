@@ -19,6 +19,13 @@ export interface TelemetryTarget extends ManifestTileRecord {
   readonly colourTotals?: readonly { readonly index: number; readonly total: number }[]
 }
 
+/** Unfinished artwork and the canvas generation to compare it with for one paint. */
+export interface PaintTarget extends ManifestTileRecord {
+  readonly bbox: PixelBounds
+  readonly canvasHash: string | null
+  readonly blobKey: string | null
+}
+
 export interface TileObservation {
   readonly season: number
   readonly tile: TileCoord
@@ -144,6 +151,13 @@ export const assertValidTileHistoryQuery = (query: TileHistoryQuery): void => {
 
 /** Canvas tiles as observed: current generation, history, and the template status it drives. */
 export interface TileStore {
+  /** Resolve the artwork and previous canvas for all reported tiles together. */
+  listPaintTargets(
+    season: number,
+    tiles: readonly TileCoord[],
+    includeUnpublished: boolean,
+  ): Promise<readonly PaintTarget[]>
+
   listTelemetryTargets(
     season: number,
     tile: TileCoord,

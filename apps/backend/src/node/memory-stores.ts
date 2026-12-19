@@ -1,11 +1,8 @@
 import { join } from 'node:path'
-import { type Millis, millis, uuidV7 } from '@caelestis/shared'
+import { millis, uuidV7 } from '@caelestis/shared'
 import { MemoryBlobStore } from '../adapters/memory/memory-blob-store.js'
-import { coordinatorDatabase } from '../adapters/node/coordinator-database.js'
-import { SqlCoordinatorStorage } from '../adapters/node/coordinator-storage.js'
 import { SqliteConnection } from '../adapters/node/sqlite-connection.js'
 import { relationalSqlStore } from '../adapters/relational-sql-store.js'
-import { TelemetryCoordinator } from '../coordination/telemetry.js'
 import type { SqlStore } from '../ports/sql-store.js'
 import type { TileBlobStore } from '../telemetry/blobs/store.js'
 import type {
@@ -29,22 +26,11 @@ export const openMemoryDatabase = (
 /**
  * The production stores over `openMemoryDatabase`, wired as `openNodeRuntime` wires them. Tests and
  * the client contract suites build their backend on this, so they exercise the SQL production
- * runs. `clock` drives the counter coordinator's time.
+ * runs.
  */
-export const openMemoryStores = async (
-  options: { clock?: (() => Millis) | undefined; sql?: SqlFactory | undefined } = {},
-) => {
+export const openMemoryStores = async (options: { sql?: SqlFactory | undefined } = {}) => {
   const { connection, sql, close } = openMemoryDatabase(options.sql)
-  const database = coordinatorDatabase(connection)
-  await SqlCoordinatorStorage.initialize(database)
-  const counters = new TelemetryCoordinator(
-    database,
-    new SqlCoordinatorStorage(database, 'telemetry'),
-    sql,
-    options.clock,
-  )
-  await counters.initialize()
-  return { connection, sql, counters, blobs: new MemoryBlobStore(), close }
+  return { connection, sql, blobs: new MemoryBlobStore(), close }
 }
 
 export type MemoryStores = Awaited<ReturnType<typeof openMemoryStores>>

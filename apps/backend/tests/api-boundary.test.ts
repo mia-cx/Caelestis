@@ -483,8 +483,7 @@ describe('backend API trust boundary', () => {
         String(wplaceUserId),
         millis(0),
         {
-          counters: [],
-          contributions: [],
+          reporterTokenHash: hash,
           painterBuckets: counts.map(([templateId, at, count]) => ({
             templateId,
             wplaceUserId,

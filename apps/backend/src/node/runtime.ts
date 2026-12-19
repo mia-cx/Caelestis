@@ -160,8 +160,9 @@ export const openNodeRuntime = async (
     const stores = portableStores(connection, objects)
     const { sql, blobs } = stores
     const server = serverInfo(config, serverId)
-    const counters = new TelemetryCoordinator(database, state({ kind: 'telemetry' }), sql)
+    const counters = new TelemetryCoordinator(database, connection)
     await counters.initialize()
+    await counters.recover()
     const readToken = await provisionReadToken(connection, sql, serverState, config.readToken)
     const scheduleAlarms = () => scheduleAlarmWakeup(sql, alarmState)
     const shards = lazily(
@@ -175,7 +176,6 @@ export const openNodeRuntime = async (
               season,
               sql,
               blobs,
-              () => counters,
               server,
               scheduleAlarms,
               (surface): Pick<PresenceRoom, 'closeCredential' | 'applyServerBans'> =>
@@ -255,7 +255,7 @@ export const openNodeRuntime = async (
       const actor = parseWoken(name)
       switch (actor?.kind) {
         case 'telemetry':
-          return counters.alarm()
+          return counters.recover()
         case 'alarms':
           return runAlarmWatcherCycle(backend.stores, alarmState, millis(Date.now()))
         case 'presence':

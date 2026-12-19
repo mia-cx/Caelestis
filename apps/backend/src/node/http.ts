@@ -46,8 +46,7 @@ export const createBackendHttp = (runtime: NodeRuntime, config: NodeConfig) => {
   }
 
   const metrics = async () => {
-    const [failures, dropped, jobs] = await Promise.all([
-      runtime.counters.readFlushFailureCount(),
+    const [dropped, jobs] = await Promise.all([
       runtime.counters.readDroppedLateCount(),
       runtime.scheduler.pending(),
     ])
@@ -57,7 +56,7 @@ export const createBackendHttp = (runtime: NodeRuntime, config: NodeConfig) => {
       runtime.capacity.eventLoopLag.read(),
     )
     return new Response(
-      `# TYPE caelestis_counter_flush_failures gauge\ncaelestis_counter_flush_failures ${failures}\n# TYPE caelestis_counter_dropped_deltas_total counter\ncaelestis_counter_dropped_deltas_total ${dropped}\n# TYPE caelestis_durable_jobs_pending gauge\ncaelestis_durable_jobs_pending ${jobs}\n${capacity}`,
+      `# TYPE caelestis_counter_dropped_deltas_total counter\ncaelestis_counter_dropped_deltas_total ${dropped}\n# TYPE caelestis_durable_jobs_pending gauge\ncaelestis_durable_jobs_pending ${jobs}\n${capacity}`,
       { headers: { 'content-type': 'text/plain; version=0.0.4' } },
     )
   }

@@ -59,6 +59,7 @@ const liveCoordinator = async () => {
   const { templateId } = (await created.json()) as { templateId: string }
 
   const database = coordinatorDatabase(store.connection)
+  await SqlCoordinatorStorage.initialize(database)
   const sockets: RecordingSocket[] = []
   const host: LiveHost<LiveSocket> = {
     storage: new SqlCoordinatorStorage(database, `season:${SEASON}`),
@@ -75,7 +76,6 @@ const liveCoordinator = async () => {
     SEASON,
     store.sql,
     store.blobs,
-    () => store.counters,
     { id: '00000000-0000-7000-8000-000000000000', name: 'Test server', auth: 'access_token' },
     async () => {},
     (surface) => noPresence(SEASON, surface),

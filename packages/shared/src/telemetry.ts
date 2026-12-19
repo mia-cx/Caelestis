@@ -436,14 +436,7 @@ export interface PainterHistoryResponse {
   readonly buckets: readonly PainterHistoryBucket[]
 }
 
-/**
- * One painter's day on one template.
- *
- * Already reduced across reporters: several clients report the same painter-day, and each carries
- * its own partial view, so the server takes the maximum per counter before serving anything — a
- * reporter that saw less of the day cannot disprove one that saw more. Summing these rows is
- * therefore safe; summing the underlying reporter rows never was.
- */
+/** One painter's day on one template, already summed across paint times and versions. */
 export interface ContributionDay extends PainterIdentity {
   readonly templateId: string
   /** UTC midnight, Unix seconds — the floor of the report time to 86400. */

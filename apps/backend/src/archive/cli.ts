@@ -6,7 +6,7 @@ import {
   ARCHIVE_LEASE_BUSY,
   ARCHIVE_NEXT_HEADER,
   ARCHIVE_ROUTE,
-  MAX_RESTORE_LINES,
+  RESTORE_BATCH_LINES,
 } from './wire.js'
 
 /**
@@ -200,9 +200,9 @@ export const importFromFile = async (client: ArchiveClient, file: string) => {
     if (index < next) continue
     batch.push(line)
     bytes += line.length
-    if (batch.length < MAX_RESTORE_LINES && bytes < BATCH_BYTES) continue
+    if (batch.length < RESTORE_BATCH_LINES && bytes < BATCH_BYTES) continue
     await send()
-    if (index % (MAX_RESTORE_LINES * 20) === 0) client.log?.(`Restored ${index} records`)
+    if (index % (RESTORE_BATCH_LINES * 20) === 0) client.log?.(`Restored ${index} records`)
   }
   await send()
   const activated = await json<{ sourceServerId: string; counts: Record<string, number> }>(

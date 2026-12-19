@@ -1,7 +1,7 @@
 import { Context, Effect } from 'effect'
 import { type BackfillClients, noBackfill } from '../backfill/port.js'
 import { type LiveSyncPort, noLiveSync } from '../live/port.js'
-import type { BlobStore, CounterStore, SqlStore } from '../ports/index.js'
+import type { BlobStore, SqlStore } from '../ports/index.js'
 import { noPresence, type PresenceRooms } from '../presence/port.js'
 import { DirectStatusReadModel, type StatusReadModelPort } from '../status-read-model/port.js'
 
@@ -11,10 +11,6 @@ export class BlobStoreService extends Context.Service<BlobStoreService, BlobStor
 
 export class SqlStoreService extends Context.Service<SqlStoreService, SqlStore>()(
   '@caelestis/backend/SqlStore',
-) {}
-
-export class CounterStoreService extends Context.Service<CounterStoreService, CounterStore>()(
-  '@caelestis/backend/CounterStore',
 ) {}
 
 export class StatusReadModelService extends Context.Service<
@@ -37,7 +33,6 @@ export class BackfillService extends Context.Service<BackfillService, BackfillCl
 export type BackendServices =
   | BlobStoreService
   | SqlStoreService
-  | CounterStoreService
   | StatusReadModelService
   | PresenceService
   | LiveSyncService
@@ -54,13 +49,11 @@ export interface HostPorts {
 export const makeBackendContext = (
   blobs: BlobStore,
   sql: SqlStore,
-  counters: CounterStore,
   statusReadModel: StatusReadModelPort = new DirectStatusReadModel(sql),
   host: HostPorts = {},
 ): BackendContext =>
   Context.make(BlobStoreService, blobs).pipe(
     Context.add(SqlStoreService, sql),
-    Context.add(CounterStoreService, counters),
     Context.add(StatusReadModelService, statusReadModel),
     Context.add(PresenceService, host.presence ?? noPresence),
     Context.add(LiveSyncService, host.liveSync ?? noLiveSync),

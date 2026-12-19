@@ -33,7 +33,6 @@ export type IngestStage =
   | 'historyFold'
   | 'latestTile'
   | 'apply'
-  | 'counters'
   | 'total'
   | 'select'
   | 'serialize'

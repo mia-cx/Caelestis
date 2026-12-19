@@ -9,8 +9,11 @@ export const ARCHIVE_ROUTE = '/admin/archive'
 /** Response header carrying the cursor of the next export page; absent on the last page. */
 export const ARCHIVE_NEXT_HEADER = 'caelestis-archive-next'
 
-/** One append stays inside a Worker request and a D1 batch. */
+/** The maximum accepted by the server, including older archive clients. */
 export const MAX_RESTORE_LINES = 500
+
+/** Leave room for authentication, lease, state, fence and old-archive cutover on D1 Free. */
+export const RESTORE_BATCH_LINES = 44
 
 /** The most record bytes one append may send. */
 export const MAX_RESTORE_MIB = 64

@@ -5,6 +5,8 @@ import { millis } from '@caelestis/shared'
 import { getTableName, is } from 'drizzle-orm'
 import { getTableConfig, SQLiteTable } from 'drizzle-orm/sqlite-core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { coordinatorDatabase } from '../src/adapters/node/coordinator-database.js'
+import { SqlCoordinatorStorage } from '../src/adapters/node/coordinator-storage.js'
 import {
   type ArchiveClient,
   discardImport,
@@ -17,6 +19,7 @@ import { ARCHIVE_GATE_CACHE_MILLISECONDS } from '../src/archive/fence.js'
 import { ARCHIVE_TABLES, chainLine, UNARCHIVED_TABLES } from '../src/archive/format.js'
 import { ARCHIVE_LEASE_BUSY } from '../src/archive/wire.js'
 import { hashToken } from '../src/auth/tokens.js'
+import { initializeCounterTables } from '../src/coordination/counter-tables.js'
 import * as schema from '../src/db/schema.js'
 import {
   ARCHIVE_ADMIN,
@@ -30,6 +33,7 @@ import {
   runningImport,
   seedServer,
 } from './support/archive.js'
+import { beforePaintCutover } from './support/paint-upgrade.js'
 
 type Server = Awaited<ReturnType<typeof openPortableServer>>
 const cleanups: Array<() => Promise<void>> = []
@@ -69,6 +73,44 @@ const exportServer = async (source: Server, file: string) => {
 
 // Each case opens two or three complete servers.
 describe('server archives', { timeout: 60_000 }, () => {
+  it('drains old pending minutes and an unacknowledged cumulative flush once before serving Node history', async () => {
+    const file = (await scratch())('old.sqlite')
+    const old = beforePaintCutover(file)
+    const db = coordinatorDatabase(old.connection)
+    await SqlCoordinatorStorage.initialize(db)
+    await initializeCounterTables(db)
+    const id = '01890f3e-7b2c-7abc-8def-012345678904'
+    // The second minute's flush committed before the old coordinator lost its reply.
+    await db.run('INSERT INTO telemetry_buckets VALUES (?1,60,0,2,1,0),(?1,60,60,5,4,0)', id)
+    await db.run('INSERT INTO retained_counters VALUES (?1,0,2,1,0),(?1,60,2,1,0)', id)
+    await db.run('INSERT INTO flush_batch VALUES (?1,60,5,4,0),(?1,120,4,3,1)', id)
+    await db.run(
+      'INSERT INTO pending_counters VALUES (?1,0,1,0,0),(?1,60,1,1,1),(?1,180,1,1,0)',
+      id,
+    )
+    await new SqlCoordinatorStorage(db, 'telemetry').setAlarm(0)
+    await old.close()
+    const target = await server({ env: { SQLITE_FILE: file } })
+    const check = async () => {
+      const response = await admin(
+        target,
+        `/telemetry/history?templateIds=${id}&from=0&to=240&resolution=60`,
+      )
+      expect(await response.json()).toMatchObject({
+        buckets: [
+          { placed: 3, correct: 1, repairs: 0 },
+          { placed: 6, correct: 5, repairs: 1 },
+          { placed: 4, correct: 3, repairs: 1 },
+          { placed: 1, correct: 1, repairs: 0 },
+        ],
+      })
+    }
+    await check()
+    await target.runtime.scheduler.tick()
+    await check()
+    for (const table of ['pending_counters', 'flush_batch'] as const)
+      expect(await target.runtime.counters.exportCounterRows(table, null, 10)).toEqual([])
+  })
   it('lists every table either in restore order or as deliberately excluded', () => {
     const tables = Object.values(schema)
       .filter((value) => is(value, SQLiteTable))
@@ -86,21 +128,27 @@ describe('server archives', { timeout: 60_000 }, () => {
       }
   })
 
-  it('restores a complete server into a new one with its revisions, counters, and imports', async () => {
+  it('restores a complete server into a new one with its revisions, paint credit, and imports', async () => {
     const file = await scratch()
     const source = await server()
+    await source.runtime.connection.prepare('UPDATE paint_cutover SET since_s = 86400').run()
     const seeded = await seedServer(source.fetch, source.api)
     await backfillState(source, seeded.templateId).put('job', runningImport(seeded.templateId))
     await backfillState(source, seeded.templateId).put('sample:v:1', { at: 1, correct: 2 })
     const manifest = await (await admin(source, '/manifest')).json()
-    const pending = await source.runtime.counters.readPending([seeded.templateId])
+    const query = { templateIds: [seeded.templateId], includeUnpublished: true }
+    const credit = await source.runtime.sql.readContributions(query)
+    expect(credit).toMatchObject([{ wplaceUserId: 42, placed: 1 }])
 
     const archive = await exportServer(source, file('source.ndjson'))
     const destination = await server()
     await importFromFile(archiveClient(destination.fetch, destination.api), file('source.ndjson'))
 
     expect(await (await admin(destination, '/manifest')).json()).toEqual(manifest)
-    expect(await destination.runtime.counters.readPending([seeded.templateId])).toEqual(pending)
+    expect(await destination.runtime.sql.readContributions(query)).toEqual(credit)
+    expect(
+      await destination.runtime.connection.prepare('SELECT since_s FROM paint_cutover').first(),
+    ).toEqual({ since_s: 86400 })
     const restored = backfillState(destination, seeded.templateId)
     expect(await restored.get('job')).toEqual(runningImport(seeded.templateId))
     expect(await restored.get('sample:v:1')).toEqual({ at: 1, correct: 2 })
@@ -250,6 +298,7 @@ describe('server archives', { timeout: 60_000 }, () => {
     const flaky: Fetch = async (input, init) => {
       if (!input.includes('/import/records')) return destination.fetch(input, init)
       posts += 1
+      expect(String(init?.body).trim().split('\n').length).toBeLessThanOrEqual(44)
       // The client stops for good after its first batch.
       if (mode === 'crash' && posts >= 2) throw new Error('crashed')
       const response = await destination.fetch(input, init)

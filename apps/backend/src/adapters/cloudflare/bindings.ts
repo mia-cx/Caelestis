@@ -51,8 +51,8 @@ export const cloudflareBindings = (env: Env) => {
 
 /** The stores a Durable Object writes through. Status reads go to each season's object. */
 export const cloudflareStores = (env: Env) => {
-  const { stores, counters, statusShard } = cloudflareBindings(env)
-  return { ...stores, counters, statusReadModel: new CoordinatedStatusReadModel(statusShard) }
+  const { stores, statusShard } = cloudflareBindings(env)
+  return { ...stores, statusReadModel: new CoordinatedStatusReadModel(statusShard) }
 }
 
 /** Each presence room's Durable Object, addressed by season and surface. */
