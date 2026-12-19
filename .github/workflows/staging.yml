@@ -2,7 +2,7 @@ name: Staging
 
 # Every push to main deploys main's product site, dashboard (/frontend), docs (/docs) and backend
 # (/backend) to staging.caelest.is, the Wplace modding guide to staging.build.wikiplace.live, and
-# the Wplace timelapse to staging.archive.caelest.is. Production deploys with each release
+# Wplace Museum to staging.wplace.museum. Production deploys with each release
 # (deploy.yml, and archiver-release.yml for the timelapse).
 on:
   push:
@@ -129,14 +129,14 @@ jobs:
         uses: ./.github/actions/timelapse-build
 
       # Staging is a second Worker on its own domain (wrangler.toml's staging env). Every response
-      # carries noindex, so search engines index only archive.caelest.is: static files through
+      # carries noindex to keep staging out of search. Static files get it through
       # _headers, and the Worker's own (the page and its cards) through the env's ROBOTS var.
       - name: Keep staging out of search
         run: |
-          printf '\n/*\n  X-Robots-Tag: noindex\n' >> apps/timelapse/.svelte-kit/cloudflare/_headers
+          printf '\n/*\n  X-Robots-Tag: noindex\n' >> apps/museum/.svelte-kit/cloudflare/_headers
 
       - name: Deploy the timelapse to staging
-        run: pnpm --dir apps/timelapse exec wrangler deploy --env staging
+        run: pnpm --dir apps/museum exec wrangler deploy --env staging
 
   apps:
     name: Deploy product site, frontend and backend to staging

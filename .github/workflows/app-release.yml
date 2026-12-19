@@ -93,7 +93,7 @@ jobs:
         id: pending
         run: |
           status="$RUNNER_TEMP/changeset-status.json"
-          node .github/scripts/release-scope.mjs apps pnpm changeset status --output="$status"
+          node .github/scripts/release-scope.mjs apps status --output="$status"
           echo "apps=$(jq '.releases | length > 0' "$status")" >> "$GITHUB_OUTPUT"
           for app in frontend backend; do
             if jq -e --arg name "@caelestis/$app" '.releases | any(.name == $name)' "$status" >/dev/null; then

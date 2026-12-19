@@ -1,4 +1,4 @@
-# @caelestis/timelapse
+# @caelestis/wplace-museum
 
 ## 0.2.0
 

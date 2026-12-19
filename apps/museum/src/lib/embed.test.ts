@@ -108,6 +108,16 @@ describe('oEmbed', () => {
     )
   })
 
+  it('embeds a www replay after the oEmbed endpoint redirects to the museum', () => {
+    const request = new URL('https://wplace.museum/oembed')
+    const replay = 'https://www.wplace.museum/?lat=1&lng=2&zoom=3'
+    request.searchParams.set('url', replay)
+    expect(oembed(request)?.html).toContain(
+      'https://wplace.museum/embed?lat=1&amp;lng=2&amp;zoom=3',
+    )
+    expect(ask(replay)).toBeUndefined()
+  })
+
   it.each([
     ['another site', 'https://example.com/?lat=1&lng=2'],
     ['another page of this one', `${ORIGIN}/start`],

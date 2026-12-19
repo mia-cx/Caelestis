@@ -198,7 +198,7 @@ Enable Smart Tiered Cache in the museum zone. Scope both Cache Rules to
 Keep HTTP errors out of the cache. A missing pack can become available on the next upload.
 Keep the default cache key so requests from different origins get their own CORS headers.
 
-Before switching the [player](../../apps/timelapse/src/lib/startup.ts), check the CDN certificate
+Before switching the [player](../../apps/museum/src/lib/startup.ts), check the CDN certificate
 and test both `https://wplace.museum` and `https://staging.wplace.museum` as the request's
 `Origin`. The bucket allows `GET`, `HEAD` and the `Range` header. Fetch `/manifest.json`,
 `/eralyon/manifest.json` and `/places/index.json`, then request a byte range from a pack
@@ -211,8 +211,8 @@ responses, a `206` with the requested `Content-Range` and a cache hit on a repea
 `ghcr.io/mia-cx/wplace-archive:<short git sha>`, with every binary but the player in
 `/usr/local/bin`. It reads its config from `/config/archive.toml` and keeps its store in `/data`.
 
-The archiver releases with the timelapse site, on its own Changesets pull request
-(`chore(release): version the archiver`). `@caelestis/timelapse` carries the version and
-changelog for both. Merging that pull request deploys archive.caelest.is, tags the image as
+The archiver releases with Wplace Museum on its own Changesets pull request
+(`chore(release): version the archiver`). `@caelestis/wplace-museum` carries the version and
+changelog for both. Merging that pull request deploys wplace.museum, tags the image as
 `ghcr.io/mia-cx/wplace-archive:v<version>`, and prints its digest in the run summary for the
-cluster to pin. Each push to `main` deploys the site to staging.archive.caelest.is.
+cluster to pin. Each push to `main` deploys the site to staging.wplace.museum.

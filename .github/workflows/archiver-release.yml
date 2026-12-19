@@ -1,11 +1,11 @@
 name: Archiver release
 
-# The Wplace archiver (tools/wplace-archive) and its timelapse site (apps/timelapse) release apart
-# from the apps. @caelestis/timelapse carries the version and changelog for both
-# (.github/scripts/archiver-changesets.mjs).
+# The Wplace archiver (tools/wplace-archive) and its timelapse site (apps/museum) release apart
+# from the apps. @caelestis/wplace-museum carries the version and changelog for both
+# (.github/scripts/release-scope.mjs).
 #
 # Each push to main keeps the archiver release pull request up to date with the pending archiver
-# Changesets. Merging it deploys archive.caelest.is, tags the archiver image with the version,
+# Changesets. Merging it deploys wplace.museum, tags the archiver image with the version,
 # publishes a GitHub release, and announces it in Discord. Re-run a failed release run to retry it;
 # each step but the announcement is idempotent, and a re-run announces again.
 on:
@@ -70,7 +70,7 @@ jobs:
         id: pending
         run: |
           status="$RUNNER_TEMP/changeset-status.json"
-          node .github/scripts/release-scope.mjs archiver pnpm changeset status --output="$status"
+          node .github/scripts/release-scope.mjs archiver status --output="$status"
           echo "pending=$(jq '.releases | length > 0' "$status")" >> "$GITHUB_OUTPUT"
 
       # Versioning deletes the pending Changesets, so read the issues they ship first.
@@ -90,20 +90,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ISSUES: ${{ steps.issues.outputs.pending }}
         run: |
-          node .github/scripts/release-scope.mjs archiver pnpm changeset version
-          version="$(jq -r .version apps/timelapse/package.json)"
+          node .github/scripts/release-scope.mjs archiver version
+          version="$(jq -r .version apps/museum/package.json)"
           node .github/scripts/prepare-app-release.mjs --app timelapse --output-dir "$RUNNER_TEMP/notes"
           body="$RUNNER_TEMP/body.md"
           {
-            printf 'Merging this deploys archive.caelest.is and tags the archiver image as `v%s`.\n\n' "$version"
-            printf '## @caelestis/timelapse@%s\n\n' "$version"
+            printf 'Merging this deploys wplace.museum and tags the archiver image as `v%s`.\n\n' "$version"
+            printf '## @caelestis/wplace-museum@%s\n\n' "$version"
             cat "$RUNNER_TEMP/notes/release-notes.md"
           } > "$body"
 
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git switch --force-create "$BRANCH"
-          git add .changeset apps/timelapse
+          git add .changeset apps/museum
           git commit --message "$TITLE"
           git push --force origin "$BRANCH"
 
@@ -190,7 +190,7 @@ jobs:
         uses: ./.github/actions/timelapse-build
 
       - name: Deploy the timelapse
-        run: pnpm --dir apps/timelapse exec wrangler deploy
+        run: pnpm --dir apps/museum exec wrangler deploy
 
       # Never the repository's latest release: the userscript's install links point there.
       - name: Create the GitHub release

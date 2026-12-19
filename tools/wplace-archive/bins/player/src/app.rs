@@ -8,7 +8,7 @@
 //! L forward (again: faster); K pauses; ← and → skip a second of viewing; [ and ] change the speed; H cycles the heatmap
 //! (none, activity, contested); G toggles the tile grid.
 //!
-//! The page around it draws the rest of the interface (`apps/timelapse`): it talks to the
+//! The page around it draws the rest of the interface (`apps/museum`): it talks to the
 //! player through [`commands`], setting the [`Layers`] and reading back the view, the layers
 //! and the heatmap's legend, and may put a basemap under the map, which shows through
 //! unpainted canvas.

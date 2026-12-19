@@ -1,4 +1,4 @@
-//! The browser entry point. `apps/timelapse` builds this crate with wasm-bindgen and calls
+//! The browser entry point. `apps/museum` builds this crate with wasm-bindgen and calls
 //! [`start`] from its page; the other bindings carry [`commands`] between the page and the
 //! player.
 

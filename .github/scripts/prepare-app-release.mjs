@@ -8,7 +8,8 @@ const VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/
 
 export const prepareAppRelease = ({ root, outputDirectory, app }) => {
   if (!APPS.has(app)) throw new Error(`unsupported release app: ${app}`)
-  const appDirectory = resolve(root, 'apps', app)
+  // Keep the museum's existing timelapse-v* release tags.
+  const appDirectory = resolve(root, 'apps', app === 'timelapse' ? 'museum' : app)
   const packageJson = JSON.parse(readFileSync(resolve(appDirectory, 'package.json'), 'utf8'))
   const version = packageJson.version
   if (typeof version !== 'string' || !VERSION.test(version) || version === '0.0.0') {

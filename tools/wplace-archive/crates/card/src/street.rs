@@ -1,6 +1,6 @@
 //! The street map under a card's art: OpenFreeMap's OpenMapTiles vector tiles
 //! (<https://tiles.openfreemap.org/planet>) drawn on the CPU as the player's street map draws
-//! them at night: OpenFreeMap's Liberty style as `darken` (apps/timelapse/src/lib/night.ts)
+//! them at night: OpenFreeMap's Liberty style as `darken` (apps/museum/src/lib/night.ts)
 //! turns it. It draws the land, water, landcover, parks, airports, roads, railways, buildings
 //! and borders at Liberty's widths for the card's zoom, without labels, icons, relief or 3D.
 //!

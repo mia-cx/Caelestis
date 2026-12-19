@@ -54,7 +54,7 @@ pub const FPS: f64 = 12.0;
 pub const MAX_FRAMES: usize = 360;
 /// Bound the encoded file to an eighth of the Worker's 128 MiB. X gets a separate still.
 pub const MAX_BYTES: usize = 16 << 20;
-/// The night theme's `background` (apps/timelapse/DESIGN.md), behind the art and through
+/// The night theme's `background` (apps/museum/DESIGN.md), behind the art and through
 /// unpainted canvas: the canvas looks best on it.
 const BACKGROUND: [u8; 3] = [0x14, 0x15, 0x18];
 /// Ranges in the same pack this close are fetched as one, as the player does.

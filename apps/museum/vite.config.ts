@@ -9,7 +9,7 @@ const PLAYER = 'static/player'
 const [build = ''] = existsSync(PLAYER) ? readdirSync(PLAYER) : []
 
 export default defineConfig({
-  plugins: [sveltekit({ adapter: adapter() })],
+  plugins: [sveltekit({ adapter: adapter({ config: 'wrangler.build.toml' }) })],
   define: { __PLAYER__: JSON.stringify(`/player/${build}`) },
   // Tests run outside workerd, so they get a stub with no bindings.
   resolve: process.env.VITEST
@@ -26,7 +26,7 @@ export default defineConfig({
   server: {
     proxy: {
       '/cdn': {
-        target: 'https://cdn.caelest.is',
+        target: 'https://cdn.wplace.museum',
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/cdn/, ''),
       },

@@ -13,7 +13,7 @@ pub enum Cover {
     Text,
 }
 
-/// The band's colour: the night `background` role (apps/timelapse/DESIGN.md) in either theme,
+/// The band's colour: the night `background` role (apps/museum/DESIGN.md) in either theme,
 /// so the white text reads.
 pub const BAND: [u8; 4] = {
     const DARK: Color32 = NIGHT.background;

@@ -24,7 +24,7 @@
       "!apps/frontend/src/app.css",
       "!apps/web/src/app.css",
       "!apps/web/static",
-      "!apps/timelapse/static/regions.json",
+      "!apps/museum/static/regions.json",
       "!deploy/helm/*/templates",
       "!tools/wplace-archive/chart/templates"
     ]

@@ -23,7 +23,7 @@ and its maintainer wherever it is shown:
 
 It is published beside the live timelapse, in the same bucket under `eralyon/`, so the web
 player reads it at `https://cdn.caelest.is/eralyon/`. The web player lists both sources, oldest
-first (`apps/timelapse/src/routes/+page.svelte`); a source with no manifest yet is left out,
+first (`apps/museum/src/routes/+page.svelte`); a source with no manifest yet is left out,
 so the player works before the backfill is published. The desktop player takes them the
 same way: `wpa-player <eralyon dir> <live dir>`.
 

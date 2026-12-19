@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { scopedConfig } from './release-scope.mjs'
+import { museumTarget, scopedConfig } from './release-scope.mjs'
 
 const SUMMARY_LIMIT = 200
 const DETAIL_LIMIT = 240
@@ -31,7 +31,7 @@ export const assertNoMixedPackageKinds = ({ content, ignoredPackages, path }) =>
   const hasVersioned = packages.some((name) => !ignoredPackages.has(name))
   if (hasIgnored && hasVersioned) {
     throw new Error(
-      `${path}: do not mix ignored packages with versioned apps; record the change against each affected app, in a separate Changeset for the timelapse`,
+      `${path}: do not mix ignored packages with versioned apps; give Wplace Museum a separate Changeset`,
     )
   }
 }
@@ -138,7 +138,7 @@ export const checkUserscriptReleaseNotes = ({ root, baseRef }) => {
     .sort()) {
     const path = `.changeset/${name}`
     const current = readFileSync(resolve(root, path), 'utf8')
-    assertNoMixedPackageKinds({ content: current, ignoredPackages, path })
+    assertNoMixedPackageKinds({ content: museumTarget(current), ignoredPackages, path })
     const base =
       baseRef === undefined || baseRef.length === 0 ? undefined : baseFile(root, baseRef, path)
     if (!validatePendingUserscriptChangeset({ current, base, path })) continue

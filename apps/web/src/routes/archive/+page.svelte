@@ -49,7 +49,7 @@
 
 <svelte:head>
   <link rel="preconnect" href={ARCHIVE_URL} />
-  <link rel="preconnect" href="https://cdn.caelest.is" crossorigin="anonymous" />
+  <link rel="preconnect" href="https://cdn.wplace.museum" crossorigin="anonymous" />
   {@html `<script type="application/ld+json">${structuredData}</script>`}
 </svelte:head>
 

@@ -8,7 +8,7 @@
 import type { Credit, Player } from './player.ts'
 
 /** The R2 bucket the archive publishes to, behind Cloudflare's cache. */
-export const ARCHIVE = 'https://cdn.caelest.is'
+export const ARCHIVE = 'https://cdn.wplace.museum'
 /** Where the page reads the archive: in dev, through the dev server's proxy to it
  * (vite.config.ts). */
 export const CDN = import.meta.env.DEV ? '/cdn' : ARCHIVE
