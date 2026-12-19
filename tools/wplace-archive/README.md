@@ -182,6 +182,31 @@ The canvas from before the archive started comes from Wplace Daily Archives: `wp
 converts Hugi-R's weekly snapshots into a timelapse under `eralyon/` in the same bucket,
 which the player plays first and credits. See [docs/backfill-eralyon.md](docs/backfill-eralyon.md).
 
+## Museum CDN
+
+`cdn.wplace.museum` and `cdn.caelest.is` are custom domains on the same R2 bucket,
+`wplace-timelapse`. Each has its own cache. The encoder publishes once.
+
+Enable Smart Tiered Cache in the museum zone. Scope both Cache Rules to
+`http.host eq "cdn.wplace.museum"` so they leave the player and its link previews alone.
+
+| Path ends in | Edge cache | Browser cache |
+| --- | --- | --- |
+| `.json` | 60 seconds | 60 seconds for manifests and the place index |
+| `.pack` | One year | Respect the immutable headers on the packs |
+
+Keep HTTP errors out of the cache. A missing pack can become available on the next upload.
+Keep the default cache key so requests from different origins get their own CORS headers.
+
+Before switching the [player](../../apps/timelapse/src/lib/startup.ts), check the CDN certificate
+and test both `https://wplace.museum` and `https://staging.wplace.museum` as the request's
+`Origin`. The bucket allows `GET`, `HEAD` and the `Range` header. Fetch `/manifest.json`,
+`/eralyon/manifest.json` and `/places/index.json`, then request a byte range from a pack
+each one names. Check for the matching `Access-Control-Allow-Origin` on both fresh and cached
+responses, a `206` with the requested `Content-Range` and a cache hit on a repeated read.
+
+## Release
+
 `scripts/build-image.sh [--push]` builds the container image,
 `ghcr.io/mia-cx/wplace-archive:<short git sha>`, with every binary but the player in
 `/usr/local/bin`. It reads its config from `/config/archive.toml` and keeps its store in `/data`.
