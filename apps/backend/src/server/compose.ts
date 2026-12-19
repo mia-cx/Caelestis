@@ -3,7 +3,6 @@ import type { SqlConnection } from '../adapters/sql-connection.js'
 import { createApp } from '../app.js'
 import type { CounterArchive } from '../archive/port.js'
 import type { LiveSyncPort } from '../live/port.js'
-import type { CounterStore } from '../ports/index.js'
 import type { PresenceRooms } from '../presence/port.js'
 import { makeBackendContext } from '../runtime/backend-runtime.js'
 import { CoordinatedStatusReadModel, type StatusShard } from '../status-read-model/shard.js'
@@ -24,7 +23,7 @@ export interface HostBindings {
   /** `portableStores(connection, objects)`, which the host's coordinators also write through. */
   readonly stores: PortableStores
   readonly serverId: string
-  readonly counters: CounterStore & CounterArchive
+  readonly counters: CounterArchive
   readonly statusShard: (season: number) => StatusShard
   readonly connectLive: LiveSyncPort['connect']
   readonly presenceRoom: PresenceRooms
@@ -36,8 +35,8 @@ export interface HostBindings {
 export const composeBackend = (host: HostBindings, config: ServerConfig) => {
   const { counters, presenceRoom, backfill, scheduleAlarms } = host
   const statusReadModel = new CoordinatedStatusReadModel(host.statusShard)
-  const stores = { ...host.stores, counters, statusReadModel }
-  const context = makeBackendContext(stores.blobs, stores.sql, counters, statusReadModel, {
+  const stores = { ...host.stores, statusReadModel }
+  const context = makeBackendContext(stores.blobs, stores.sql, statusReadModel, {
     presence: presenceRoom,
     liveSync: { connect: host.connectLive },
     backfill,

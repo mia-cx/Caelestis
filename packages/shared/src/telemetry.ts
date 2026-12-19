@@ -1,4 +1,4 @@
-import type { Manifest } from './manifest.js'
+import type { Manifest, ProgressWindow } from './manifest.js'
 import type { TemplateSurface } from './template-surface.js'
 import type { TileKey } from './tiles.js'
 import type { Millis, Seconds } from './time.js'
@@ -368,7 +368,12 @@ export interface HistoryBucket {
   readonly repairs: number
 }
 
-/** Folded pace history for a set of templates at one resolution over a half-open range. */
+/** A chart counts a bucket only when the whole interval fits its template's progress window. */
+export const bucketInProgressWindow = (bucket: HistoryBucket, window: ProgressWindow | undefined) =>
+  bucket.bucketStart >= (window?.start ?? -Infinity) &&
+  bucket.bucketStart + bucket.resolution <= (window?.end ?? Infinity)
+
+/** Folded pace history, with finer buckets where the selected grid crosses a boundary. */
 export interface HistoryResponse {
   /** Selected bucket width when the caller bounds granularity. */
   readonly resolution?: number
@@ -427,7 +432,7 @@ export interface PainterTotalsResponse {
   readonly painters: readonly PainterTotal[]
 }
 
-/** Per-painter pace history for a set of templates at one resolution over a half-open range. */
+/** Per-painter pace history, with the same boundary detail as template history. */
 export interface PainterHistoryResponse {
   /** Selected bucket width when the caller bounds granularity. */
   readonly resolution?: number
@@ -436,14 +441,7 @@ export interface PainterHistoryResponse {
   readonly buckets: readonly PainterHistoryBucket[]
 }
 
-/**
- * One painter's day on one template.
- *
- * Already reduced across reporters: several clients report the same painter-day, and each carries
- * its own partial view, so the server takes the maximum per counter before serving anything — a
- * reporter that saw less of the day cannot disprove one that saw more. Summing these rows is
- * therefore safe; summing the underlying reporter rows never was.
- */
+/** One painter's day on one template, already summed across paint times and versions. */
 export interface ContributionDay extends PainterIdentity {
   readonly templateId: string
   /** UTC midnight, Unix seconds — the floor of the report time to 86400. */

@@ -69,7 +69,6 @@ afterEach(() => {
 const createPublishedTemplate = async (backfillClients?: BackfillClients) => {
   const backend = await createTestBackend({
     openAccess: true,
-    clock: () => millis(fixtureNow * 1_000),
     ...(backfillClients === undefined ? {} : { backfillClients }),
   })
   const nodeResponse = await backend.app.fetch(
@@ -154,7 +153,6 @@ const seedTelemetry = async (
   )
   expect(painted.status).toBe(200)
   expect(await painted.json()).toMatchObject({ accepted: true, partial: false })
-  await backend.counters.alarm()
 
   const regression = await upload(
     new Uint8Array(1_000_000).fill(TRANSPARENT_INDEX),
@@ -576,7 +574,7 @@ describe('frontend API client against the built backend', () => {
     } satisfies Partial<ApiError>)
   })
 
-  it('lists a painter whose only placement follows the first capture in the same bucket', async () => {
+  it('keeps the picker’s first-capture overlap rule for historical paint only', async () => {
     const { backend, template } = await createPublishedTemplate()
     const firstCapture = fixtureNow - 570
     const paintAt = firstCapture + 10
@@ -585,6 +583,16 @@ describe('frontend API client against the built backend', () => {
 
     const ids = [template.templateId]
     const end = firstCapture + 301
+    const minute = firstCapture - (firstCapture % 60)
+    await expect(getPainterTotals(ids, minute, firstCapture)).resolves.toMatchObject({
+      painters: [{ wplaceUserId: 42, placed: 1 }],
+    })
+    await expect(getPainterTotals(ids, firstCapture, end)).resolves.toEqual({ painters: [] })
+
+    // Apply the upgrade boundary to the same minute. Historical ranges still use overlap.
+    await backend.connection
+      .prepare('UPDATE paint_cutover SET since_s = (SELECT since_s FROM historical_paint_end)')
+      .run()
     const { painters } = await getPainterTotals(ids, firstCapture, end)
     expect(painters).toMatchObject([
       { wplaceUserId: 42, displayName: 'Boundary Painter', placed: 1, correct: 1 },

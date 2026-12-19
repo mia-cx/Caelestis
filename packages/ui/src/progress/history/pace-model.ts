@@ -43,7 +43,9 @@ export const cumulativePlacements = (
 ): PacePoint[] => {
   const byStart = new Map<number, number>()
   for (const bucket of buckets) {
-    byStart.set(bucket.bucketStart, (byStart.get(bucket.bucketStart) ?? 0) + bucket.placed)
+    // Window boundaries and live refreshes can leave finer detail on the chart's grid.
+    const cell = Math.floor(bucket.bucketStart / resolution) * resolution
+    byStart.set(cell, (byStart.get(cell) ?? 0) + bucket.placed)
   }
   const filled: PacePoint[] = []
   let cumPlaced = 0
@@ -188,10 +190,7 @@ export const painterLines = (
 const observedBefore = (samples: readonly ObservedProgressSample[], to: number): boolean =>
   samples.some((sample) => sample.at < to)
 
-/**
- * Whether the plot has anything to show. Painter buckets are written per report while template
- * buckets wait for the counter flush, so the plot also opens when only painters have reported.
- */
+/** A painter line can arrive before the separate template pace request finishes. */
 export const hasActivity = (
   samples: readonly ObservedProgressSample[],
   buckets: readonly HistoryBucket[],
@@ -218,9 +217,15 @@ export const brushSeries = (
 ): PaceRatePoint[][] => {
   const { from, to, resolution } = range
   if (!observedBefore(samples, to)) {
+    // Like the picker, count every bucket the range touches: the first can begin before `from`.
+    const visible = buckets.filter(
+      (bucket) => bucket.bucketStart + bucket.resolution > from && bucket.bucketStart <= to,
+    )
+    const first = Math.floor(from / resolution) * resolution
+    const end = Math.ceil((to + 1) / resolution) * resolution
     return [
-      cumulativePlacements(buckets, resolution, from, to).map((point) => ({
-        t: point.t,
+      cumulativePlacements(visible, resolution, first, end).map((point) => ({
+        t: Math.max(from, point.t),
         v: point.cumPlaced,
       })),
     ]

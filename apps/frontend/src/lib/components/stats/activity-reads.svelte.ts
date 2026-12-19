@@ -1,4 +1,5 @@
 import {
+  DAY_SECONDS,
   type HistoryBucket,
   type HistoryResponse,
   HOUR_SECONDS,
@@ -31,6 +32,7 @@ const fullReadKey = (scope: string, end: number): string =>
 /** Placement history for a scope: the template buckets, who painted, and the chosen painters' lines. */
 export class ActivityReads {
   buckets = $state<readonly HistoryBucket[] | null>(null)
+  resolution = $state<number>()
   failed = $state(false)
   /** Who painted in the scope, leading first: the picker's list and the source of the default set. */
   painters = $state<readonly PainterTotal[]>([])
@@ -55,12 +57,14 @@ export class ActivityReads {
         this.buckets = null
       }
       this.failed = false
+      // Ask for the selected grid even on a full read. Its first bucket may be finer.
       refreshHistory(held, fullReadKey(key, to), from, to, (start, maxResolution) =>
-        getHistory(ids, start, to, maxResolution === undefined ? {} : { maxResolution }),
+        getHistory(ids, start, to, { maxResolution: maxResolution ?? DAY_SECONDS }),
       )
         .then((next) => {
           if (cancelled) return
           held = next
+          this.resolution = next.read.resolution ?? next.read.buckets[0]?.resolution
           this.buckets = next.read.buckets
         })
         .catch(() => {
@@ -87,8 +91,11 @@ export class ActivityReads {
       }
       if (rangeFrom === undefined) return
       const to = untrack(() => chartRange()?.to ?? rangeFrom) + 1
+      // From the history reads' own start, not the first capture: the server assigns a placement
+      // by the start of its retained bucket, and the first bucket can begin before the capture.
+      const from = Math.min(scope.from, rangeFrom)
       let cancelled = false
-      getPainterTotals(scope.templateIds, rangeFrom, to, {
+      getPainterTotals(scope.templateIds, from, to, {
         limit: MAX_PAINTER_OPTIONS,
         windows: templates.flatMap(({ id, progressWindow }) =>
           progressWindow === undefined ? [] : [{ id, ...progressWindow }],

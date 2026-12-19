@@ -2,8 +2,10 @@ import { join } from 'node:path'
 import { millis, seconds, WORLD_TEMPLATE_SURFACE } from '@caelestis/shared'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { coordinatorDatabase } from '../../src/adapters/node/coordinator-database.js'
+import { readMigrations } from '../../src/adapters/node/migrations.js'
 import { PostgresConnection } from '../../src/adapters/node/postgres-connection.js'
 import { relationalSqlStore } from '../../src/adapters/relational-sql-store.js'
+import { TelemetryCoordinator } from '../../src/coordination/telemetry.js'
 import { schedulerContract } from '../support/scheduler-contract.js'
 import {
   leaderboardContractExpected,
@@ -61,6 +63,36 @@ afterEach(async () => {
 })
 
 describe('external relational adapter contract', () => {
+  it('recovers a pending minute once and ignores a future bucket during the PostgreSQL upgrade', async () => {
+    if (!connection) throw new Error('Integration fixture did not open a database')
+    const counters = new TelemetryCoordinator(coordinatorDatabase(connection), connection)
+    await counters.initialize()
+    for (const migration of readMigrations(migrations)) {
+      if (migration.name.startsWith('0043_')) {
+        await connection.pool.query(`
+          INSERT INTO painter_telemetry_buckets (template_id,wplace_user_id,resolution,bucket_start_s,placed,correct,repairs)
+          VALUES ('mural',7,60,0,9,4,0), ('mural',7,60,4102358400,1,1,0);
+          INSERT INTO pending_counters VALUES ('mural',0,3,2,1);
+        `)
+      }
+      await connection.pool.query(migration.source)
+    }
+    await counters.recover()
+    await counters.recover()
+    const sql = relationalSqlStore(connection)
+    const range = {
+      templateIds: ['mural'],
+      fromSeconds: seconds(0),
+      toSeconds: seconds(4102358460),
+    }
+    expect(await sql.readBuckets({ ...range, resolution: 60 })).toMatchObject([
+      { placed: 3, correct: 2, repairs: 1 },
+    ])
+    expect(await sql.readPainterTotals({ ...range, windows: new Map() }, 1)).toMatchObject([
+      { placed: 9 },
+    ])
+  })
+
   it('fences concurrent durable jobs on the selected database', async () => {
     if (connection === undefined) throw new Error('Integration fixture did not open a database')
     await schedulerContract(coordinatorDatabase(connection))
@@ -68,7 +100,7 @@ describe('external relational adapter contract', () => {
   it('ranks the leaderboard from reporter-reduced painter days in the selected real database', async () => {
     if (connection === undefined) throw new Error('Integration fixture did not open a database')
     await connection.migrate(migrations)
-    expect(await runLeaderboardContract(relationalSqlStore(connection))).toEqual(
+    expect(await runLeaderboardContract(relationalSqlStore(connection), connection)).toEqual(
       leaderboardContractExpected,
     )
   })

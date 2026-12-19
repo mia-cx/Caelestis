@@ -4,6 +4,7 @@ import {
   cloudflareConfig,
   durablePresenceRooms,
 } from './adapters/cloudflare/bindings.js'
+import { recoverPaintCounters } from './adapters/cloudflare/do-counter-store.js'
 import { forwardingObject } from './adapters/cloudflare/forwarding-object.js'
 import { receiveStatusLive } from './adapters/cloudflare/live-connect.js'
 import { durableLiveHost } from './adapters/cloudflare/live-host.js'
@@ -25,12 +26,13 @@ export class StatusReadModelObject extends forwardingObject<Coordinator>()(
   protected readonly target: Coordinator
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
+    // A hibernating live painter can resume before the first HTTP request.
+    void ctx.blockConcurrencyWhile(() => recoverPaintCounters(env))
     const season = parseStatusShardName(ctx.id.name ?? '')
     if (season === null) throw new Error(`Status shard name ${ctx.id.name} names no season`)
     const config = cloudflareConfig(env)
     const {
       stores: { sql, blobs },
-      counters,
     } = cloudflareBindings(env)
     const rooms = durablePresenceRooms(env)
     this.target = new StatusCoordinator(
@@ -38,7 +40,6 @@ export class StatusReadModelObject extends forwardingObject<Coordinator>()(
       season,
       sql,
       blobs,
-      () => counters,
       serverInfo(config, config.serverId),
       () => alarmWatcher(env).schedule(),
       (surface) => rooms(season, surface),

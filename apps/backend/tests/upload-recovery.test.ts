@@ -8,7 +8,7 @@ import { readMismatchMask } from '../src/telemetry/queries.js'
 import { authorized, createTestBackend } from './support/backend.js'
 
 it('recovers a failed object upload, preserving each reporter observation without duplicating stored bytes', async () => {
-  const { app, sql, blobs, counters } = await createTestBackend()
+  const { app, sql, blobs } = await createTestBackend()
   const form = new FormData()
   form.set('png', new File([await encodeIndexedPng(2, 1, new Uint8Array([1, 2]))], 'art.png'))
   form.set('name', 'Recovery')
@@ -35,7 +35,7 @@ it('recovers a failed object upload, preserving each reporter observation withou
       return blobs.get(...args)
     }
   }
-  const runtime = createBackendRuntime(makeBackendContext(new RecoveringObjects(), sql, counters))
+  const runtime = createBackendRuntime(makeBackendContext(new RecoveringObjects(), sql))
   const pixels = new Uint8Array(1_000_000).fill(TRANSPARENT_INDEX)
   pixels.set([1, 3])
   const bytes = await encodeIndexedPng(1000, 1000, pixels)

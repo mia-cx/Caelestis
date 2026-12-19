@@ -3,7 +3,7 @@
  * suites. Exported as `@caelestis/backend/testing`; importing the built package keeps the backend's
  * own compiler environment out of client test runners.
  */
-import { type Millis, millis, type Scope } from '@caelestis/shared'
+import { millis, type Scope } from '@caelestis/shared'
 import { createApp } from './app.js'
 import { hashToken } from './auth/tokens.js'
 import type { BackfillClients, BackfillStorage } from './backfill/port.js'
@@ -18,18 +18,16 @@ export interface TestBackendOptions {
   /** Access tokens to seed, by secret. The first one is recorded as the creator of all of them. */
   readonly tokens?: Readonly<Record<string, Scope>>
   readonly openAccess?: boolean
-  readonly clock?: () => Millis
   readonly backfillClients?: BackfillClients
 }
 
 export const createTestBackend = async ({
   tokens = {},
   openAccess = false,
-  clock,
   backfillClients,
 }: TestBackendOptions = {}) => {
-  const stores = await openMemoryStores({ clock })
-  const { sql, blobs, counters } = stores
+  const stores = await openMemoryStores()
+  const { sql, blobs } = stores
   const seeded = await Promise.all(
     Object.entries(tokens).map(async ([token, scope]) => ({
       tokenHash: await hashToken(token),
@@ -49,7 +47,6 @@ export const createTestBackend = async ({
     makeBackendContext(
       blobs,
       sql,
-      counters,
       undefined,
       backfillClients === undefined ? {} : { backfill: backfillClients },
     ),

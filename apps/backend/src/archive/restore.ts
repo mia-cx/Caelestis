@@ -1,7 +1,8 @@
-import { sha256Hex } from '@caelestis/shared'
+import { COUNTER_GRACE_SECONDS, sha256Hex } from '@caelestis/shared'
 import { validateObjectKey } from '@caelestis/storage'
 import type { SqlStatement } from '../adapters/sql-connection.js'
 import { COUNTER_ARCHIVE_TABLES, type CounterArchiveTable } from '../coordination/counter-tables.js'
+import { D1_MAX_BOUND_PARAMETERS, D1_MAX_VALUE_BYTES } from '../db/d1-limits.js'
 import { causes } from '../runtime/errors.js'
 import { ArchiveError, isArchiveError } from './errors.js'
 import {
@@ -42,7 +43,6 @@ import {
 import {
   type ArchiveLease,
   type ArchiveOperationRow,
-  advanceOperation,
   archiveFence,
   readArchiveOperation,
 } from './operation-row.js'
@@ -52,6 +52,15 @@ import { MAX_RESTORE_LINES } from './wire.js'
 const DISCARD_PAGE = 128
 /** Backfill ids one discard call verifies in its final pass; the rest resume on the next call. */
 const DISCARD_VERIFY_PAGE = 500
+
+// Old archives can supply more rows after 0043 ran. Count and checksum the records,
+// but apply the migration's clock grace before they can move the cutover.
+const paintTimestamps = new Map([
+  ['telemetry_buckets', 'bucket_start_s'],
+  ['painter_telemetry_buckets', 'bucket_start_s'],
+  ['contributions', 'day_s'],
+  ['paint_misses', 'occurred_at_s'],
+])
 
 interface RestoreState {
   readonly archiveId: string
@@ -331,7 +340,23 @@ const appendRestoreHeld = async (
   let chain = state.chain
   let ended = state.ended
   const counts: Record<string, number> = { ...state.counts }
+  // D1 is the only adapter without transactions.
+  const d1 = !('transaction' in host.connection)
   const statements: SqlStatement[] = []
+  // Pack adjacent rows of the same shape. Older clients send up to 500 records at once.
+  let pending:
+    | { insert: string; tuple: string; conflict: string; values: unknown[]; rows: number }
+    | undefined
+  const flushRows = () => {
+    if (!pending) return
+    const { insert, tuple, conflict, values, rows } = pending
+    statements.push(
+      host.connection
+        .prepare(insert + Array(rows).fill(tuple).join(', ') + conflict)
+        .bind(...values),
+    )
+    pending = undefined
+  }
   // Coordinator state is grouped so a request makes one call per table or template.
   const counterRows = new Map<CounterArchiveTable, Readonly<Record<string, string | number>>[]>()
   const backfillPages = new Map<string, [string, unknown][]>()
@@ -339,6 +364,18 @@ const appendRestoreHeld = async (
     const at = position + index
     if (ended) throw new ArchiveError(`Archive record ${at} follows the end record.`)
     const record = parseArchiveLine(line, at)
+    if (d1 && (record.kind === 'row' || record.kind === 'link')) {
+      for (const [name, value] of Object.entries(record.values)) {
+        if (
+          typeof value === 'string' &&
+          new TextEncoder().encode(value).byteLength > D1_MAX_VALUE_BYTES
+        )
+          throw new ArchiveError(
+            `Archive record ${at} exceeds D1's 2 MB limit for ${record.table}.${name}.`,
+            413,
+          )
+      }
+    }
     if (record.kind === 'end') {
       if (record.chain !== chain)
         throw new ArchiveError(
@@ -367,21 +404,39 @@ const appendRestoreHeld = async (
           throw new ArchiveError(`Archive record ${at} names undeclared table ${record.table}.`)
         const names = Object.keys(record.values)
         const values = rowValues(table, state, record.values, at)
-        const updates = names.filter((name) => !table.key.includes(name))
-        statements.push(
-          host.connection
-            .prepare(
-              `INSERT INTO ${quoted(table.name)} (${names.map(quoted).join(', ')}) VALUES (${names.map(() => '?').join(', ')})${
-                table.seeded
-                  ? ` ON CONFLICT (${table.key.map(quoted).join(', ')}) DO UPDATE SET ${updates.map((name) => `${quoted(name)} = excluded.${quoted(name)}`).join(', ')}`
-                  : ''
-              }`,
-            )
-            .bind(...values),
+        const timestamp = paintTimestamps.get(table.name)
+        if (
+          state.tables.paint_cutover === undefined &&
+          timestamp &&
+          Number(record.values[timestamp]) > Math.floor(Date.now() / 1000) + COUNTER_GRACE_SECONDS
         )
+          break
+        const updates = names.filter((name) => !table.key.includes(name))
+        const insert = `INSERT INTO ${quoted(table.name)} (${names.map(quoted).join(', ')}) VALUES `
+        if (
+          !pending ||
+          pending.insert !== insert ||
+          pending.values.length + values.length > D1_MAX_BOUND_PARAMETERS ||
+          table.seeded
+        ) {
+          flushRows()
+          const conflict = table.seeded
+            ? ` ON CONFLICT (${table.key.map(quoted).join(', ')}) DO UPDATE SET ${updates.map((name) => `${quoted(name)} = excluded.${quoted(name)}`).join(', ')}`
+            : ''
+          pending = {
+            insert,
+            tuple: `(${names.map(() => '?').join(', ')})`,
+            conflict,
+            values: [],
+            rows: 0,
+          }
+        }
+        pending.values.push(...values)
+        pending.rows++
         break
       }
       case 'link': {
+        flushRows()
         const table = archiveTable(record.table)
         if (table === undefined || table.deferred.length === 0)
           throw new ArchiveError(
@@ -442,6 +497,14 @@ const appendRestoreHeld = async (
     }
   }
 
+  flushRows()
+  if (ended && state.tables.paint_cutover === undefined)
+    statements.push(
+      host.connection.prepare(
+        'UPDATE paint_cutover SET since_s = (SELECT since_s FROM historical_paint_end) WHERE id = 1',
+      ),
+    )
+
   // Counter and backfill writes are idempotent; each is checked against the call's deadline,
   // and counters also against the operation's own grant, so a stale call cannot repopulate.
   try {
@@ -464,8 +527,10 @@ const appendRestoreHeld = async (
   // the lease is still this call's — a stale call commits nothing, rows included.
   try {
     await host.connection.batch([
-      archiveFence(host.connection, operation, lease),
-      advanceOperation(host.connection, operation, JSON.stringify(nextState), next),
+      archiveFence(host.connection, operation, lease, {
+        stateJson: JSON.stringify(nextState),
+        position: next,
+      }),
       ...statements,
     ])
   } catch (cause) {
@@ -595,6 +660,11 @@ const discardRestoreHeld = async (
         })
         return false
       }
+      // A discarded archive's seeded boundary must not govern paint on the empty server.
+      await host.connection.batch([
+        archiveFence(host.connection, operation, lease),
+        host.connection.prepare('UPDATE paint_cutover SET since_s = 0 WHERE id = 1'),
+      ])
       if (!(await releaseServer(host, operation))) throw changedError()
       return true
     }
@@ -650,24 +720,16 @@ const discardRestoreHeld = async (
         break
       case 'rows': {
         const { table } = step
-        const keys = await host.connection
-          .prepare(
-            `SELECT ${table.key.map(quoted).join(', ')} FROM ${quoted(table.name)} LIMIT ${DISCARD_PAGE}`,
-          )
-          .all<Record<string, unknown>>()
-        if (keys.results.length === 0) break
+        const key = table.key.map(quoted).join(', ')
+        const name = quoted(table.name)
         checkArchiveDeadline(lease)
-        await host.connection.batch([
+        const [, deleted] = await host.connection.batch([
           archiveFence(host.connection, operation, lease),
-          ...keys.results.map((row) =>
-            host.connection
-              .prepare(
-                `DELETE FROM ${quoted(table.name)} WHERE ${table.key.map((name) => `${quoted(name)} = ?`).join(' AND ')}`,
-              )
-              .bind(...table.key.map((name) => row[name])),
+          host.connection.prepare(
+            `DELETE FROM ${name} WHERE (${key}) IN (SELECT ${key} FROM ${name} LIMIT ${DISCARD_PAGE})`,
           ),
         ])
-        next = progress
+        if (deleted?.meta.changes) next = progress
         break
       }
       case 'objects': {

@@ -1,6 +1,6 @@
 <script lang="ts">
   import * as m from '@caelestis/i18n/messages'
-  import { archiveContributionDays, DAY_SECONDS, emptyProgress, type HistoryBucket, HOUR_SECONDS, inProgressWindow, mergeObservedProgress, type Progress, revisionKey, sumProgress, type Template } from '@caelestis/shared'
+  import { archiveContributionDays, bucketInProgressWindow, DAY_SECONDS, emptyProgress, type HistoryBucket, HOUR_SECONDS, inProgressWindow, mergeObservedProgress, type Progress, revisionKey, sumProgress, type Template } from '@caelestis/shared'
   import { completionPace, type TimeWindow } from '@caelestis/ui/progress-history'
   import Select from '#lib/components/Select.svelte'
   import { STORAGE_KEYS } from '#lib/deployment.js'
@@ -57,11 +57,8 @@
   const activity = new ActivityReads(scope, selection, () => chartRange)
   const community = new Community(scope)
   const progressWindows = $derived(new Map(templates.map(({ id, progressWindow }) => [id, progressWindow])))
-  const inBucketWindow = (bucket: HistoryBucket): boolean => {
-    const window = progressWindows.get(bucket.templateId)
-    return bucket.bucketStart >= (window?.start ?? -Infinity) &&
-      bucket.bucketStart + bucket.resolution <= (window?.end ?? Infinity)
-  }
+  const inBucketWindow = (bucket: HistoryBucket) =>
+    bucketInProgressWindow(bucket, progressWindows.get(bucket.templateId))
   const progressBuckets = $derived(activity.buckets?.filter(inBucketWindow) ?? [])
   const painterHistories = $derived(activity.painterHistories.map(({ window, history }) => ({
     window,
@@ -180,7 +177,7 @@
       <ProgressPaceChart
         samples={recordedObservations}
         buckets={progressBuckets}
-        resolution={activity.buckets[0]?.resolution ?? EMPTY_HISTORY_RESOLUTION}
+        resolution={activity.resolution ?? EMPTY_HISTORY_RESOLUTION}
         from={chartRange.from}
         to={chartRange.to}
         paces={selection}

@@ -21,7 +21,8 @@ export default {
         if (statement.trim()) await env.DB.prepare(statement).run()
       return new Response(null, { status: 204 })
     }
-    const sql = relationalSqlStore(d1Connection(env.DB))
+    const connection = d1Connection(env.DB)
+    const sql = relationalSqlStore(connection)
     const createdAt = millis(100)
     for (const tokenHash of ['b'.repeat(64), 'a'.repeat(64)])
       await sql.insertAccessToken({
@@ -43,7 +44,7 @@ export default {
       tokenHashes: (await sql.listAccessTokens()).map((token) => token.tokenHash),
       settings: await sql.readServerSettings(),
       nodeTemplate: await runNodeTemplateContract(sql),
-      leaderboard: await runLeaderboardContract(sql),
+      leaderboard: await runLeaderboardContract(sql, connection),
       regionRenewal: await runRegionRenewalContract(sql),
       serverBans: await runServerBanContract(sql),
       paintMisses: await runPaintMissContract(sql),

@@ -5,8 +5,11 @@
  * ceilings; the code counts statements and parameters against them instead.
  */
 
+/** Maximum size of one bound value, in bytes. */
+export const D1_MAX_VALUE_BYTES = 2_000_000
+
 /** Bound parameters one D1 statement accepts. */
-const D1_MAX_BOUND_PARAMETERS = 100
+export const D1_MAX_BOUND_PARAMETERS = 100
 
 /** Ids one `IN (...)` statement binds: the parameter budget less room for its other bindings. */
 export const IDS_PER_STATEMENT = D1_MAX_BOUND_PARAMETERS - 10
@@ -22,15 +25,6 @@ export const MAX_IDS_PER_READ = IDS_PER_STATEMENT * ID_STATEMENTS_PER_READ
 
 export const tooManyIds = (count: number, method: string): Error =>
   new Error(`${method} accepts at most ${MAX_IDS_PER_READ} ids per call; received ${count}`)
-
-/** Bucket rows one counter flush writes, each its own statement in one batch, within the 50. */
-export const FLUSH_BATCH_LIMIT = 40
-
-// A flush folds the templates its buckets name in one statement per tier, binding every id, so a
-// full flush batch must fit one id statement.
-if (FLUSH_BATCH_LIMIT > IDS_PER_STATEMENT) {
-  throw new Error('FLUSH_BATCH_LIMIT must not exceed IDS_PER_STATEMENT')
-}
 
 /*
  * Rows per multi-row statement, each under D1_MAX_BOUND_PARAMETERS. Multi-row writes keep a large

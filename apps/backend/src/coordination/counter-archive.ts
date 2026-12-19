@@ -26,8 +26,8 @@ export const exportCounterRows = (
 }
 
 /**
- * Advance `operationId`'s counter state. The row appears as importing for an operation that never
- * opened, so a discard or release of a restore that crashed before its first hold still closes.
+ * Advance the state even for a restore that crashed before its first hold. No delayed
+ * import can reopen it after discard or release.
  */
 export const moveCounterOperation = async (
   database: CoordinatorDatabase,
@@ -35,14 +35,11 @@ export const moveCounterOperation = async (
   to: CounterOperationState,
 ): Promise<void> => {
   await database.run(
-    'INSERT INTO counter_archive_operation (operation_id, state) VALUES (?1, ?2) ON CONFLICT DO NOTHING',
+    `INSERT INTO counter_archive_operation (operation_id, state) VALUES (?1, ?2)
+     ON CONFLICT(operation_id) DO UPDATE SET state = excluded.state
+     WHERE counter_archive_operation.state < excluded.state`,
     operationId,
-    COUNTER_OPERATION.importing,
-  )
-  await database.run(
-    'UPDATE counter_archive_operation SET state = ?1 WHERE operation_id = ?2 AND state < ?1',
     to,
-    operationId,
   )
 }
 

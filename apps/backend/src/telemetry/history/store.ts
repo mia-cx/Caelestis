@@ -6,13 +6,13 @@ import type {
   Seconds,
 } from '@caelestis/shared'
 import { MAX_IDS_PER_READ, tooManyIds } from '../../db/d1-limits.js'
-import type { CounterDelta } from '../../ports/counter-store.js'
 import type { PainterTelemetryBucket, TelemetryBucket } from './ladder.js'
 
 export interface BucketQuery {
   readonly templateIds: readonly string[]
-  /** The ladder tiers to read; several retained tiers make a lossless server-side read. */
-  readonly resolutions: readonly number[]
+  /** Combine tiers on this grid. Historical overlaps use the coarsest visible tier. */
+  readonly resolution: number
+  readonly exact?: boolean
   readonly fromSeconds: Seconds
   readonly toSeconds: Seconds
 }
@@ -22,7 +22,8 @@ export interface PainterBucketQuery extends BucketQuery {
   readonly wplaceUserIds: readonly number[]
 }
 
-export interface PainterTotalsQuery extends BucketQuery {
+export interface PainterTotalsQuery
+  extends Pick<BucketQuery, 'templateIds' | 'fromSeconds' | 'toSeconds'> {
   readonly windows: ReadonlyMap<string, ProgressWindow>
 }
 
@@ -86,26 +87,12 @@ export const compareContributionDays = (left: ContributionDay, right: Contributi
   return left.day - right.day || left.wplaceUserId - right.wplaceUserId
 }
 
-export interface ContributionDelta {
-  readonly templateId: string
-  readonly wplaceUserId: number
-  readonly day: Seconds
-  readonly reportedWithToken: string
-  readonly reportedByUserId: number
-  readonly placed: number
-  readonly correct: number
-  readonly repairs: number
-}
-
-/** The immutable classification both stores replay for one paint event. */
+/** The reporter and the painter's share of each template, claimed once per paint. */
 export interface PaintEventAccounting {
-  readonly counters: readonly CounterDelta[]
-  readonly contributions: readonly ContributionDelta[]
-  /**
-   * The painter's share of each template's counters at the ladder tier the paint's window had
-   * reached when it was applied. Absent on classifications stored before painter buckets existed.
-   */
-  readonly painterBuckets?: readonly PainterTelemetryBucket[]
+  readonly reporterTokenHash: string
+  /** Original time for a late report whose template and painter tiers differ. */
+  readonly occurredAt?: Seconds
+  readonly painterBuckets: readonly PainterTelemetryBucket[]
 }
 
 /**
@@ -121,8 +108,8 @@ export type MissedPixel = readonly [
   placed: 0 | 1,
 ]
 
-/** Statements one `creditPaintMisses` call spends, however many credits it carries. */
-export const CREDIT_STATEMENTS = 5
+/** Claim, audit, painter bucket, two historical projections and the D1 archive fence. */
+export const CREDIT_STATEMENTS = 6
 
 /** Most credits one `creditPaintMisses` call carries. */
 export const CREDITS_PER_CALL = 40
@@ -148,7 +135,6 @@ export interface PaintMiss {
   readonly templateId: string
   /** The version these pixels were last scored against. */
   readonly versionId: string
-  /** The painter, who reported it: the paint's `contributions` row is keyed by this id twice. */
   readonly wplaceUserId: number
   readonly reportedWithToken: string
   readonly occurredAt: Seconds
@@ -169,27 +155,13 @@ export interface MissCredit {
   readonly remaining: readonly MissedPixel[]
 }
 
-export interface PaintEventApplication {
-  readonly applied: boolean
-  /** Null identifies a pre-cutover claim whose original classification was never stored. */
-  readonly accounting: PaintEventAccounting | null
-}
-
-/**
- * Telemetry history: template and painter buckets on the decay ladder, per-painter contributions,
- * and the leaderboard over them. The system of record; the counter store in front of it is a
- * write-absorption buffer.
- */
+/** From the cutover on, all paint reads sum the same additive painter buckets. */
 export interface HistoryStore {
-  /**
-   * Write one counter flush's folded bucket totals with replace semantics, then fold the touched
-   * templates' template and painter buckets up the ladder.
-   *
-   * Idempotent on `(templateId, resolution, bucketStart)`: a retried flush rewrites each bucket's
-   * cumulative total and never double-counts. Painter buckets are written per paint rather than
-   * flushed, but they age on the same ladder, so the flush that folds a template folds its painters.
-   */
-  appendAndFold(buckets: readonly TelemetryBucket[], now: Seconds): Promise<void>
+  /** Coarsest tier up to the age-based target that preserves progress window boundaries. */
+  paintResolution(at: Seconds, target: number): Promise<number>
+
+  /** Fold complete post-cutover windows without changing any painter's credit. */
+  foldPaintHistory(now: Seconds): Promise<void>
 
   /**
    * Folded buckets for a set of templates at the queried tiers over a half-open range, ordered by
@@ -223,31 +195,20 @@ export interface HistoryStore {
   readPainterNames(wplaceUserIds: readonly number[]): Promise<ReadonlyMap<number, string>>
 
   /**
-   * Per-painter-per-day contributions, reduced across reporters before anything sums them.
-   *
-   * `(wplace_user_id, template_id, day_s)` is deliberately not unique — every member of an alliance
-   * reports, so several rows describe one painter's day. This read collapses them with the maximum
-   * of each counter, because a reporter that saw less of a day cannot disprove one that saw more,
-   * and returns rows a caller may then sum freely. Summing raw reporter rows would multiply a
-   * painter's credit by their reporter count.
-   *
+   * One row per painter, template and UTC day, including historical day-only credit.
    * `displayName` falls back to the user id, so a painter seen only through another member's
    * reports still has a label. Ordered by `compareContributionDays`.
    */
   readContributions(query: ContributionQuery): Promise<readonly ContributionDay[]>
 
   /**
-   * The `limit` leading painters over the same reduced rows `readContributions` returns: correct,
+   * The `limit` leading painters over the same days `readContributions` returns: correct,
    * then placed, both descending, with the painter id as a stable tiebreak. `activeDays` counts
    * distinct days across templates.
    */
   readLeaderboard(query: ContributionQuery, limit: number): Promise<readonly LeaderboardEntry[]>
 
-  /**
-   * Atomically store one classification and apply its contributions, then replay it on retries.
-   * The paint's misses are kept beside it in the same batch, so only the first application keeps
-   * them; they stay out of the stored classification, which a retry only replays to counters.
-   */
+  /** Claim and credit a paint with its misses atomically. False for an already claimed event. */
   applyPaintEvent(
     eventId: string,
     wplaceUserId: number,
@@ -255,7 +216,7 @@ export interface HistoryStore {
     seenAt: Millis,
     accounting: PaintEventAccounting,
     misses?: readonly PaintMiss[],
-  ): Promise<PaintEventApplication>
+  ): Promise<boolean>
 
   /**
    * Up to `limit` of a template's misses still owed a rescore by `versionId`: not yet scored
@@ -272,13 +233,12 @@ export interface HistoryStore {
    * Apply up to `CREDITS_PER_CALL` credits, and `CREDIT_BYTES_PER_CALL` of them, for one template
    * in `CREDIT_STATEMENTS` statements:
    * each row keeps only the pixels left over and takes the version that scored it, and its wanted
-   * pixels are added to its paint's contribution row and painter bucket. A credit holds only while
+   * pixels are added to its paint's original bucket. A credit holds only while
    * its version is the template's current one and its row is as it was read, so a concurrent or
    * superseded rescore changes nothing and no pixel is ever credited twice; the count of credits
-   * passed over comes back, for the caller to read again. Template buckets are not touched: the
-   * counter flush owns them by replacement.
+   * passed over comes back alongside whether this call credited any pixels.
    */
-  creditPaintMisses(credits: readonly MissCredit[]): Promise<number>
+  creditPaintMisses(credits: readonly MissCredit[]): Promise<{ lost: number; credited: boolean }>
 
   /** Templates holding misses last scored against a version that is no longer current. */
   listStaleMissTemplates(): Promise<readonly string[]>

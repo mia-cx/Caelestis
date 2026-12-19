@@ -6,8 +6,8 @@ import {
   type TemplateRecipe,
   WORLD_TEMPLATE_SURFACE,
 } from '@caelestis/shared'
+import type { SqlConnection } from '../../src/adapters/sql-connection.js'
 import type { SqlStore } from '../../src/ports/sql-store.js'
-import type { ContributionDelta } from '../../src/telemetry/history/store.js'
 
 const ids = {
   root: '01890f3e-7b2c-7abc-8def-012345678901',
@@ -174,8 +174,17 @@ const firstDay = seconds(20_000 * 86_400)
 const secondDay = seconds(firstDay + 86_400)
 
 export const leaderboardContractExpected = {
-  // Painter 20 ties painter 10 on correct pixels and leads on placed ones. Two reporters saw
-  // painter 10's first day; the larger view of each counter wins rather than their sum.
+  beforeFold: { exact: 4, adaptive: 4, minute: 2, reverse: 7 },
+  pace: [
+    {
+      templateId: leaderboardIds.published,
+      resolution: 300,
+      bucketStart: firstDay,
+      placed: 14,
+      correct: 10,
+      repairs: 2,
+    },
+  ],
   season: [
     {
       wplaceUserId: 20,
@@ -219,8 +228,8 @@ export const leaderboardContractExpected = {
   ],
 } as const
 
-/** Rank painters through any production SqlStore adapter, reporter reduction included. */
-export const runLeaderboardContract = async (sql: SqlStore) => {
+/** Rank painters across two UTC days through any production SqlStore adapter. */
+export const runLeaderboardContract = async (sql: SqlStore, connection: SqlConnection) => {
   for (const [index, [templateId, versionId]] of (
     [
       [leaderboardIds.published, leaderboardIds.publishedVersion],
@@ -235,45 +244,81 @@ export const runLeaderboardContract = async (sql: SqlStore) => {
     if (templateId !== leaderboardIds.draft)
       await sql.updateTemplate(templateId, { publishedAt: millis(1_500) }, millis(1_500))
   }
-  const contribution = (
+  const bucket = (
     templateId: string,
     wplaceUserId: number,
-    day: Seconds,
-    reportedByUserId: number,
+    bucketStart: Seconds,
     [placed, correct, repairs]: readonly [number, number, number],
-  ) => ({
-    templateId,
-    wplaceUserId,
-    day,
-    reportedWithToken: 'c'.repeat(64),
-    reportedByUserId,
-    placed,
-    correct,
-    repairs,
-  })
+  ) => ({ templateId, wplaceUserId, bucketStart, resolution: 60, placed, correct, repairs })
   const paint = (
-    eventId: string,
     wplaceUserId: number,
     displayName: string,
-    contributions: readonly ContributionDelta[],
+    painterBuckets: ReturnType<typeof bucket>[],
   ) =>
-    sql.applyPaintEvent(eventId, wplaceUserId, displayName, millis(1_000), {
-      counters: [],
-      contributions,
+    sql.applyPaintEvent(`paint-${wplaceUserId}`, wplaceUserId, displayName, millis(1_000), {
+      reporterTokenHash: 'c'.repeat(64),
+      painterBuckets,
     })
-  await paint('paint-10', 10, 'Ten', [
-    contribution(leaderboardIds.published, 10, firstDay, 10, [5, 4, 1]),
-    contribution(leaderboardIds.published, 10, firstDay, 11, [3, 3, 2]),
-    contribution(leaderboardIds.other, 10, secondDay, 10, [2, 2, 0]),
+  await paint(10, 'Ten', [
+    bucket(leaderboardIds.published, 10, firstDay, [2, 2, 1]),
+    bucket(leaderboardIds.other, 10, secondDay, [2, 2, 0]),
   ])
-  await paint('paint-20', 20, 'Twenty', [
-    contribution(leaderboardIds.published, 20, firstDay, 20, [9, 6, 0]),
-    contribution(leaderboardIds.draft, 20, secondDay, 20, [50, 50, 0]),
+  // Upgrade a partly covered day. Two reporters saw four placements and two repairs
+  // between them. The timed row already accounts for two of the placements.
+  const template = leaderboardIds.published
+  await connection.batch([
+    connection
+      .prepare(`INSERT INTO contributions (
+      template_id, wplace_user_id, day_s, reported_with_token, reported_by_user_id, placed, correct, repairs
+    ) VALUES (?, 10, ?, ?, 10, 4, 3, 1), (?, 10, ?, ?, 11, 3, 2, 2), (?, 20, ?, ?, 20, 0, 0, 0)`)
+      .bind(template, firstDay, hash, template, firstDay, hash, template, firstDay - 86400, hash),
+    connection
+      .prepare(
+        'INSERT INTO telemetry_buckets (template_id, resolution, bucket_start_s, placed, correct, repairs) VALUES (?, 300, ?, 4, 3, 2), (?, 60, ?, 2, 2, 1), (?, 60, ?, 7, 5, 1)',
+      )
+      .bind(template, firstDay, template, firstDay, leaderboardIds.other, firstDay),
+    connection
+      .prepare(`INSERT INTO painter_telemetry_buckets
+      (template_id, wplace_user_id, resolution, bucket_start_s, placed, correct, repairs)
+      VALUES (?, 10, 21600, ?, 0, 0, 0)`)
+      .bind(leaderboardIds.other, firstDay),
+    connection.prepare('UPDATE paint_cutover SET since_s = ?').bind(secondDay),
   ])
-  await paint('paint-30', 30, 'Thirty', [
-    contribution(leaderboardIds.other, 30, firstDay, 30, [1, 1, 0]),
+  const pace = async (id: string, resolution: number, exact = true) =>
+    (
+      await sql.readBuckets({
+        templateIds: [id],
+        resolution,
+        exact,
+        fromSeconds: firstDay,
+        toSeconds: secondDay,
+      })
+    )[0]?.placed
+  const beforeFold = {
+    exact: await pace(template, 300),
+    adaptive: await pace(template, 300, false),
+    minute: await pace(template, 60),
+    reverse: await pace(leaderboardIds.other, 60),
+  }
+  await sql.applyPaintEvent('late', 10, 'Ten', millis(2_000), {
+    reporterTokenHash: hash,
+    painterBuckets: [bucket(template, 10, firstDay, [1, 1, 0])],
+  })
+  await paint(20, 'Twenty', [
+    bucket(leaderboardIds.published, 20, firstDay, [9, 6, 0]),
+    bucket(leaderboardIds.draft, 20, secondDay, [50, 50, 0]),
   ])
+  await paint(30, 'Thirty', [bucket(leaderboardIds.other, 30, firstDay, [1, 1, 0])])
+  await sql.foldPaintHistory(seconds(firstDay + 7 * 3_600))
   return {
+    beforeFold,
+    pace: await sql.readBuckets({
+      templateIds: [template],
+      resolution: 300,
+      exact: true,
+      fromSeconds: firstDay,
+      toSeconds: secondDay,
+    }),
     season: await sql.readLeaderboard({ season: 1, includeUnpublished: false }, 2),
     draftsFromSecondDay: await sql.readLeaderboard(
       {
@@ -403,6 +448,7 @@ const missAt = seconds(missDay + 125)
 type Pixel = [number, number, number, number, number, 0 | 1]
 
 export const paintMissContractExpected = {
+  targets: [missIds.template],
   // The first paint: three wrong colours in one part, and a hole in the next.
   stored: [
     [
@@ -453,6 +499,14 @@ export const paintMissContractExpected = {
 export const runPaintMissContract = async (sql: SqlStore) => {
   const bbox = { minX: 0, minY: 0, maxX: 5, maxY: 1 }
   await sql.createTemplate(version(missIds.template, missIds.version, null, bbox))
+  const targets = await sql.listPaintTargets(
+    1,
+    [
+      { x: 0, y: 0 },
+      { x: 1, y: 0 },
+    ],
+    true,
+  )
   const miss = (eventId: string, part: number, occurredAt: Seconds, pixels: Pixel[]) => ({
     templateId: missIds.template,
     eventId,
@@ -475,17 +529,7 @@ export const runPaintMissContract = async (sql: SqlStore) => {
       'Forty',
       millis(1_000),
       {
-        counters: [],
-        contributions: [
-          {
-            templateId: missIds.template,
-            wplaceUserId: 40,
-            day: missDay,
-            reportedWithToken: 'c'.repeat(64),
-            reportedByUserId: 40,
-            ...counts,
-          },
-        ],
+        reporterTokenHash: 'c'.repeat(64),
         painterBuckets: [
           {
             templateId: missIds.template,
@@ -511,7 +555,7 @@ export const runPaintMissContract = async (sql: SqlStore) => {
       40,
       'Forty',
       millis(1_000),
-      { counters: [], contributions: [] },
+      { reporterTokenHash: 'c'.repeat(64), painterBuckets: [] },
       [miss(eventId, 0, at, [[...pixel] as Pixel])],
     )
   const owed = () => sql.readPaintMisses(missIds.template, missIds.nextVersion, 10)
@@ -550,7 +594,7 @@ export const runPaintMissContract = async (sql: SqlStore) => {
   const painterBuckets = await sql.readPainterBuckets({
     templateIds: [missIds.template],
     wplaceUserIds: [40],
-    resolutions: [60, 300, 900, 3_600, 21_600],
+    resolution: 60,
     fromSeconds: missDay,
     toSeconds: seconds(missDay + 86_400),
   })
@@ -563,9 +607,12 @@ export const runPaintMissContract = async (sql: SqlStore) => {
     stored: [wrongRow.pixels, holeRow.pixels],
     stale,
     keptOwed,
-    lost,
+    lost: lost.map((result) => result.lost),
     remaining,
     contribution: { placed: contribution?.placed, correct: contribution?.correct },
+    targets: targets
+      .filter((target) => target.templateId === missIds.template)
+      .map((target) => target.templateId),
     painterBuckets: painterBuckets.map(({ resolution, bucketStart, placed, correct }) => ({
       resolution,
       bucketStart,
