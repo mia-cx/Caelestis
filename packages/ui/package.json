@@ -57,6 +57,7 @@
     "clean": "rm -rf dist .turbo"
   },
   "dependencies": {
+    "@caelestis/i18n": "workspace:*",
     "@caelestis/shared": "workspace:*",
     "@iconify-icons/material-symbols": "2.0.13",
     "@iconify-icons/pixelarticons": "2.0.0",

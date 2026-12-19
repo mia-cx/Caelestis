@@ -1,3 +1,4 @@
+import '../locale.js'
 import { type ExtensionSettingsModel, registerCaelestisUi } from '@caelestis/ui/elements'
 import { userscriptVersion } from '../client-metrics.js'
 import { applyGlobalSettingsIntent, globalSettingsModel } from '../global-settings.js'

@@ -1,0 +1,9 @@
+{
+  "$schema": "https://inlang.com/schema/project-settings",
+  "baseLocale": "en",
+  "locales": ["en", "de", "es", "fr", "it", "ja", "pl", "pt", "ru", "uk", "vi", "zh"],
+  "modules": ["https://cdn.jsdelivr.net/npm/@inlang/plugin-message-format@4.6.4/dist/index.js"],
+  "plugin.inlang.messageFormat": {
+    "pathPattern": "./messages/{locale}.json"
+  }
+}

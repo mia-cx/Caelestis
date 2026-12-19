@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import Choices from '../foundations/Choices.svelte'
   import SettingRow from '../foundations/SettingRow.svelte'
   import SliderRow from '../foundations/SliderRow.svelte'
@@ -44,16 +45,16 @@
   } = $props()
 
   const UNITS: readonly { readonly id: MarkerUnit; readonly label: string }[] = [
-    { id: 'screen', label: 'Screen pixels' },
-    { id: 'art', label: 'Art pixels' },
+    { id: 'screen', label: m.appearance_unit_screen() },
+    { id: 'art', label: m.appearance_unit_art() },
   ]
-  const SHAPE_NAMES: Record<MarkerShape, string> = { polygon: 'Polygon', star: 'Star', cross: 'Cross', sprite: 'Sprite' }
+  const SHAPE_NAMES: Record<MarkerShape, string> = { polygon: m.appearance_shape_polygon(), star: m.appearance_shape_star(), cross: m.appearance_shape_cross(), sprite: m.appearance_shape_sprite() }
   /** Each shape drawn as itself; the sprite as a framed picture, since it is whatever image is chosen. */
   const SHAPES: readonly { readonly id: MarkerShape; readonly label: string; readonly path: string }[] = [
-    { id: 'polygon', label: 'Polygon', path: 'M8 1.5L13.6 4.75V11.25L8 14.5L2.4 11.25V4.75Z' },
-    { id: 'star', label: 'Star', path: 'M8 1.5L9.7 6.15L14.66 6.34L10.76 9.4L12.11 14.16L8 11.4L3.89 14.16L5.24 9.4L1.34 6.34L6.3 6.15Z' },
-    { id: 'cross', label: 'Cross', path: 'M6.5 2h3v4.5H14v3H9.5V14h-3V9.5H2v-3h4.5z' },
-    { id: 'sprite', label: 'Sprite', path: 'M1.5 2.5h13v11h-13zM3 4v8h10V4zM4 11l2.5-3.5 2 2.5 1.5-1.5 2 2.5zM10 5h2v2h-2z' },
+    { id: 'polygon', label: SHAPE_NAMES.polygon, path: 'M8 1.5L13.6 4.75V11.25L8 14.5L2.4 11.25V4.75Z' },
+    { id: 'star', label: SHAPE_NAMES.star, path: 'M8 1.5L9.7 6.15L14.66 6.34L10.76 9.4L12.11 14.16L8 11.4L3.89 14.16L5.24 9.4L1.34 6.34L6.3 6.15Z' },
+    { id: 'cross', label: SHAPE_NAMES.cross, path: 'M6.5 2h3v4.5H14v3H9.5V14h-3V9.5H2v-3h4.5z' },
+    { id: 'sprite', label: SHAPE_NAMES.sprite, path: 'M1.5 2.5h13v11h-13zM3 4v8h10V4zM4 11l2.5-3.5 2 2.5 1.5-1.5 2 2.5zM10 5h2v2h-2z' },
   ]
 
   let open = $state({ shape: false, fill: false, position: false })
@@ -84,18 +85,24 @@
   const shapeSummary = $derived.by((): string => {
     switch (style.shape) {
       case 'sprite':
-        return `${style.sprite === null ? 'Sparkle' : 'Image'} · ${n(style.size)} px`
+        return style.sprite === null
+          ? m.appearance_summary_sparkle({ size: n(style.size) })
+          : m.appearance_summary_image({ size: n(style.size) })
       case 'polygon':
-        return `${style.sides} sides · ${style.splitSize ? `${n(style.width)} × ${n(style.height)}` : n(style.size)} px`
+        return m.appearance_summary_polygon({ sides: style.sides, size: style.splitSize ? `${n(style.width)} × ${n(style.height)}` : n(style.size) })
       case 'star':
-        return `${style.points} points · ${n(style.outerRadius)} / ${n(style.innerRadius)} px`
+        return m.appearance_summary_star({ points: style.points, outer: n(style.outerRadius), inner: n(style.innerRadius) })
       case 'cross':
-        return `${style.arms} arms · ${n(style.length)} × ${n(style.thickness)} px`
+        return m.appearance_summary_cross({ arms: style.arms, length: n(style.length), thickness: n(style.thickness) })
     }
   })
-  const fillSummary = $derived(
-    `${kind === 'template' ? 'Template colours' : style.colour} · ${Math.round(style.opacity * 100)}%${style.outline ? ' · outlined' : ''}`,
-  )
+  const fillSummary = $derived.by(() => {
+    const colour = kind === 'template' ? m.appearance_template_colours() : style.colour
+    const opacity = Math.round(style.opacity * 100)
+    return style.outline
+      ? m.appearance_summary_fill_outlined({ colour, opacity })
+      : m.appearance_summary_fill({ colour, opacity })
+  })
   const positionSummary = $derived(`${n(style.rotation)}° · ${n(style.offsetX)}, ${n(style.offsetY)} px`)
 
   let picker = $state<HTMLInputElement>()
@@ -141,19 +148,19 @@
   </SettingRow>
 {/snippet}
 
-{@render units('unit', 'Measured in', off, style.unit === 'art' ? 'Grows as the map zooms in.' : 'The same size at any zoom.')}
-<SettingRow label="Shape" {compact} depth={0} disabled={off} reset={{ atDefault: style.shape === fallback.shape, onReset: () => set('shape', fallback.shape) }}>
+{@render units('unit', m.appearance_marker_unit(), off, style.unit === 'art' ? m.appearance_unit_art_hint() : m.appearance_unit_screen_hint())}
+<SettingRow label={m.appearance_marker_shape()} {compact} depth={0} disabled={off} reset={{ atDefault: style.shape === fallback.shape, onReset: () => set('shape', fallback.shape) }}>
   {#snippet children()}
-    <Choices label="Shape" options={SHAPES} active={style.shape} disabled={off} onChoose={(shape) => set('shape', shape)} />
+    <Choices label={m.appearance_marker_shape()} options={SHAPES} active={style.shape} disabled={off} onChoose={(shape) => set('shape', shape)} />
   {/snippet}
 </SettingRow>
 
 <Subsection title={SHAPE_NAMES[style.shape]} summary={shapeSummary} open={open.shape} disabled={off} {compact} onToggle={() => { open.shape = !open.shape }}>
   {#if style.shape === 'sprite'}
-    <SettingRow label="Image" hint="PNG or SVG, recoloured to the marker colour." {compact} depth={0} disabled={off} reset={{ atDefault: style.sprite === fallback.sprite, onReset: () => set('sprite', fallback.sprite) }}>
+    <SettingRow label={m.appearance_marker_sprite()} hint={m.appearance_sprite_hint()} {compact} depth={0} disabled={off} reset={{ atDefault: style.sprite === fallback.sprite, onReset: () => set('sprite', fallback.sprite) }}>
       {#snippet children()}
         <canvas class="thumb" bind:this={thumb} aria-hidden="true"></canvas>
-        <button type="button" class="pick caelestis-bevel" disabled={off} onclick={() => picker?.click()}>Choose…</button>
+        <button type="button" class="pick caelestis-bevel" disabled={off} onclick={() => picker?.click()}>{m.appearance_sprite_choose()}</button>
         <input class="file" type="file" accept="image/png,image/svg+xml" tabindex="-1" aria-hidden="true" bind:this={picker} onchange={chooseSprite} />
       {/snippet}
     </SettingRow>
@@ -166,9 +173,9 @@
         {@render number(key)}
       {/if}
       {#if key === 'sides'}
-        <SettingRow label="Separate width and height" {compact} depth={0} disabled={off} reset={{ atDefault: style.splitSize === fallback.splitSize, onReset: () => set('splitSize', fallback.splitSize) }}>
+        <SettingRow label={m.appearance_marker_split_size()} {compact} depth={0} disabled={off} reset={{ atDefault: style.splitSize === fallback.splitSize, onReset: () => set('splitSize', fallback.splitSize) }}>
           {#snippet children()}
-            <Toggle label="Separate width and height" checked={style.splitSize} disabled={off} {compact} onChange={(value) => set('splitSize', value)} />
+            <Toggle label={m.appearance_marker_split_size()} checked={style.splitSize} disabled={off} {compact} onChange={(value) => set('splitSize', value)} />
           {/snippet}
         </SettingRow>
       {/if}
@@ -176,29 +183,29 @@
   {/if}
 </Subsection>
 
-<Subsection title="Fill and outline" summary={fillSummary} open={open.fill} disabled={off} {compact} onToggle={() => { open.fill = !open.fill }}>
+<Subsection title={m.appearance_fill_and_outline()} summary={fillSummary} open={open.fill} disabled={off} {compact} onToggle={() => { open.fill = !open.fill }}>
   {#if kind === 'template'}
-    <SettingRow label="Colour" {compact} depth={0} disabled={off} reset="empty">
-      {#snippet children()}<span class="note">Each pixel's template colour</span>{/snippet}
+    <SettingRow label={m.appearance_marker_colour()} {compact} depth={0} disabled={off} reset="empty">
+      {#snippet children()}<span class="note">{m.appearance_template_colour_note()}</span>{/snippet}
     </SettingRow>
   {:else}
-    <SettingRow label="Colour" {compact} depth={0} disabled={off} reset={{ atDefault: style.colour === fallback.colour, onReset: () => set('colour', fallback.colour) }}>
+    <SettingRow label={m.appearance_marker_colour()} {compact} depth={0} disabled={off} reset={{ atDefault: style.colour === fallback.colour, onReset: () => set('colour', fallback.colour) }}>
       {#snippet children()}
-        <ColourInput label={`${kind} marker colour`} value={style.colour} disabled={off} onPreview={(value) => onIntent({ type: 'preview-marker', kind, key: 'colour', value })} onCommit={(value) => onIntent({ type: 'commit-marker', kind, key: 'colour', value })} onOpenChange={(value) => onIntent({ type: 'picker', open: value })} />
+        <ColourInput label={m.appearance_marker_colour_label({ kind })} value={style.colour} disabled={off} onPreview={(value) => onIntent({ type: 'preview-marker', kind, key: 'colour', value })} onCommit={(value) => onIntent({ type: 'commit-marker', kind, key: 'colour', value })} onOpenChange={(value) => onIntent({ type: 'picker', open: value })} />
       {/snippet}
     </SettingRow>
   {/if}
   {@render number('opacity')}
-  <SettingRow label="Contrast outline" {compact} depth={0} disabled={off} reset={{ atDefault: style.outline === fallback.outline, onReset: () => set('outline', fallback.outline) }}>
+  <SettingRow label={m.appearance_marker_outline()} {compact} depth={0} disabled={off} reset={{ atDefault: style.outline === fallback.outline, onReset: () => set('outline', fallback.outline) }}>
     {#snippet children()}
-      <Toggle label="Contrast outline" checked={style.outline} disabled={off} {compact} onChange={(value) => set('outline', value)} />
+      <Toggle label={m.appearance_marker_outline()} checked={style.outline} disabled={off} {compact} onChange={(value) => set('outline', value)} />
     {/snippet}
   </SettingRow>
-  {@render units('outlineUnit', 'Outline measured in', off || !style.outline)}
+  {@render units('outlineUnit', m.appearance_marker_outline_unit(), off || !style.outline)}
   {@render number('outlineThickness', !style.outline)}
 </Subsection>
 
-<Subsection title="Position" summary={positionSummary} open={open.position} disabled={off} {compact} onToggle={() => { open.position = !open.position }}>
+<Subsection title={m.appearance_position()} summary={positionSummary} open={open.position} disabled={off} {compact} onToggle={() => { open.position = !open.position }}>
   {@render number('rotation')}
   {@render number('offsetX')}
   {@render number('offsetY')}

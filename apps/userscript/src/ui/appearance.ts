@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { type TemplateSurface, TRANSPARENT_INDEX, WPLACE_PALETTE } from '@caelestis/shared'
 import type {
   AppearanceEditorIntent,
@@ -34,6 +35,7 @@ import {
 import { hiddenColoursFor } from '../templates/colour-filter.js'
 import {
   activeColourPreset,
+  COLOUR_PRESETS,
   type ColourPresetId,
   hiddenForPreset,
 } from '../templates/colour-presets.js'
@@ -46,13 +48,6 @@ import type { AppearanceUpdater } from './overlay-appearance-state.js'
  * values in its overlay menu. Both build the same model and read the same intents; only where a
  * change is kept differs.
  */
-
-const COLOUR_PRESETS: readonly (readonly [ColourPresetId, string])[] = [
-  ['all', 'All'],
-  ['free', 'Free'],
-  ['premium', 'Premium'],
-  ['owned', 'Owned'],
-]
 
 const isColourPreset = (id: string): id is ColourPresetId =>
   COLOUR_PRESETS.some(([preset]) => preset === id)
@@ -93,7 +88,7 @@ export const appearanceEditorModel = ({
     })),
     colourPresets: COLOUR_PRESETS.map(([id, label]) => ({
       id,
-      label,
+      label: label(),
       active: id === activePreset,
       ...(id === 'owned' && ownedUnknown ? { disabled: true } : {}),
     })),
@@ -113,7 +108,11 @@ export const appearanceEditorModel = ({
 /** How a refusal names a setting: "mismatch marker size", "only under", "dimOthers". */
 export const appearanceLabel = (setting: AppearanceSetting): string => {
   const marker = markerSettingOf(setting)
-  if (marker !== null) return `${marker.kind} marker ${MARKER_LABELS[marker.key].toLowerCase()}`
+  if (marker !== null)
+    return m.appearance_marker_setting({
+      kind: marker.kind,
+      setting: MARKER_LABELS[marker.key]().toLowerCase(),
+    })
   return setting === 'unpaintedLimit' || setting === 'otherOpacity'
     ? kindSliderLabel(setting).toLowerCase()
     : setting
