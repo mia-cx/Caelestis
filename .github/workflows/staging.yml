@@ -127,6 +127,8 @@ jobs:
 
       - name: Build the timelapse
         uses: ./.github/actions/timelapse-build
+        env:
+          VITE_MUSEUM_ORIGIN: https://staging.wplace.museum
 
       # Staging is a second Worker on its own domain (wrangler.toml's staging env). Every response
       # carries noindex to keep staging out of search. Static files get it through

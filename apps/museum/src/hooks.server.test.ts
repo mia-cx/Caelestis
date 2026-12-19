@@ -17,8 +17,8 @@ async function serveCard() {
 afterEach(() => delete env.ROBOTS)
 
 describe('the Worker', () => {
-  it('links the map to the introduction before JavaScript runs on a mirror', async () => {
-    const event = { url: new URL('https://wplace.caelest.is/'), route: { id: '/' } }
+  it('keeps the introduction and share preview on staging with a public canonical URL', async () => {
+    const event = { url: new URL('https://staging.wplace.museum/'), route: { id: '/' } }
     const response = await handle({
       event: event as RequestEvent,
       resolve: async (_, options) => {
@@ -30,6 +30,10 @@ describe('the Worker', () => {
     expect(page).toContain('<link rel="canonical" href="https://wplace.museum/"')
     expect(page).toMatch(/<h1>Wplace Museum/)
     expect(page).toContain('href="/about"')
+    expect(page).toContain('property="og:image" content="https://staging.wplace.museum/social.png"')
+    const embed = page.match(/<script id="discord:component-embed"[^>]*>(.*?)<\/script>/)?.[1]
+    expect(embed).toContain('https://staging.wplace.museum/social.png')
+    expect(embed).toContain('"url":"https://staging.wplace.museum/"')
   })
 
   it('keeps staging out of search, cards included', async () => {

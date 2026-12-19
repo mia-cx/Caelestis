@@ -16,7 +16,7 @@ const PRELOADS = `<link rel="preconnect" href="${CDN}" crossorigin />
     <link rel="modulepreload" href="${__PLAYER__}/wpa_player.js" />
     <link rel="preload" href="${__PLAYER__}/wpa_player_bg.wasm" as="fetch" type="application/wasm" crossorigin />`
 
-// Mirrors serve the same two pages. Only share previews follow the exact replay URL.
+// Search points at the public site even when a preview uses another host.
 const HOME = 'https://wplace.museum/'
 const site = { '@type': 'WebSite', name: MUSEUM, url: HOME }
 const application = {
@@ -58,6 +58,8 @@ const MAP_HEAD =
       }
     </style>`
 const ABOUT_URL = `${HOME}about`
+// The static introduction has no request host at build time.
+const aboutShare = new URL('/about', import.meta.env.VITE_MUSEUM_ORIGIN || HOME)
 const ABOUT_HEAD =
   pageHead(ABOUT, ABOUT_URL, {
     '@type': 'AboutPage',
@@ -66,7 +68,7 @@ const ABOUT_HEAD =
     description: ABOUT.description,
     about: application,
     isPartOf: site,
-  }) + metaTags(ABOUT, new URL(ABOUT_URL))
+  }) + metaTags(ABOUT, aboutShare)
 
 // The keyboard link to the introduction doubles as the fallback without JavaScript.
 const MAP_INTRO = `<header id="map-intro">
@@ -98,8 +100,7 @@ export const handle: Handle = async ({ event, resolve }) => {
     transformPageChunk: async ({ html }) => {
       let head = ''
       if (link) {
-        const url = event.url.search ? event.url : new URL(HOME)
-        head = MAP_HEAD + metaTags(preview(link, await live), url)
+        head = MAP_HEAD + metaTags(preview(link, await live), event.url)
       } else if (event.route.id === '/about') {
         head = ABOUT_HEAD
       } else if (event.route.id === '/embed') {
