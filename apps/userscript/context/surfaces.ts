@@ -1,7 +1,13 @@
 import { WORLD_TEMPLATE_SURFACE } from '@caelestis/shared'
 import { startUserscript } from '../src/main.js'
+import { connectServer } from '../src/server-connections.js'
 import { addLocalTemplate } from '../src/templates/template-edits.js'
-import { openTemplateStudio } from '../src/ui/template-studio.js'
+import { toggleShortcutHelp } from '../src/ui/shortcut-help.js'
+import {
+  closeTemplateStudio,
+  isTemplateStudioOpen,
+  openTemplateStudio,
+} from '../src/ui/template-studio.js'
 
 declare global {
   // Installed by the capture build's message module (scripts/context/page.mjs).
@@ -139,24 +145,63 @@ const menuItems = () =>
   )
 
 /**
- * Opens a menu with `open`, then chooses each item named in `items` in turn, reopening the menu for
- * each, and snaps what it opened as `prefix/<item>`. Only items that open a surface belong in
- * `items`: the rest act on the template, download a file, or leave the panel.
+ * Menu items that open nothing to see: downloads, a file picker, the studio (snapped on its own),
+ * and canvas captures that wait on Wplace's map.
  */
-const walkMenu = async (prefix: string, open: () => Promise<void>, items: readonly string[]) => {
-  for (const name of items) {
+const UNSEEN_ITEMS = new Set([
+  'menu_export_wplace',
+  'menu_export_png',
+  'menu_export_zip',
+  'menu_back_up',
+  'menu_import_template',
+  'menu_restore_backup',
+  'menu_create_from_image',
+  'menu_fly_to',
+])
+
+/** Items that end a row's menu walk, in this order; every other item sorts before them. */
+const LAST_ITEMS = ['menu_rename', 'menu_delete']
+
+/**
+ * Opens a menu with `open`, snaps it as `prefix`, then chooses each of its items in turn, reopening
+ * the menu for each, and snaps what the item opened as `prefix/<item>`.
+ */
+const walkMenu = async (prefix: string, open: () => Promise<void>) => {
+  await open()
+  await snap(prefix)
+  const names = menuItems()
+    .map((item, index) => nameOf(item, index))
+    .filter((name) => !UNSEEN_ITEMS.has(name))
+    // Last: the inline name field Rename opens keeps the menu from opening again, and a deleted
+    // row has no menu at all.
+    .sort((left, right) => LAST_ITEMS.indexOf(left) - LAST_ITEMS.indexOf(right))
+  await caelestisContext.press('Escape')
+  for (const name of names) {
     await surface(`${prefix}/${name}`, async () => {
       await open()
       const item = menuItems().find((candidate, index) => nameOf(candidate, index) === name)
-      if (!item)
-        throw new Error(`Not in the menu; it has ${menuItems().map((c, i) => nameOf(c, i))}`)
+      if (!item) throw new Error('The item left the menu')
       await caelestisContext.click(item)
       await wait(300)
       await snap(`${prefix}/${name}`)
     })
     // Close whatever the item opened, and the menu if it stayed.
     for (let presses = 0; presses < 3; presses++) await caelestisContext.press('Escape')
+    if (isTemplateStudioOpen()) closeTemplateStudio()
   }
+}
+
+/** The tree row named exactly `text`, or the one showing message `key`. */
+const treeRow = (match: { readonly text?: string; readonly key?: string }) => {
+  const row = deepAll('[role="treeitem"]').find((item) =>
+    match.key
+      ? caelestisContext.keysIn(item).includes(match.key)
+      : [...item.querySelectorAll('*')].some(
+          (part) => part.children.length === 0 && part.textContent?.trim() === match.text,
+        ),
+  )
+  if (!row) throw new Error(`No tree row shows ${match.text ?? match.key}`)
+  return row
 }
 
 const snap = (name: string) => caelestisContext.snap(`userscript/${name}`)
@@ -197,10 +242,21 @@ const sampleImage = async (): Promise<Blob> => {
   return canvas.convertToBlob({ type: 'image/png' })
 }
 
-const runContextSurfaces = async () => {
+/** The seeded backend the capture driver serves, and its administrator token. */
+interface Backend {
+  readonly server: string
+  readonly token: string
+}
+
+const runContextSurfaces = async ({ server, token }: Backend) => {
   startUserscript()
   await wait(1500)
   await snap('rails')
+  await surface('server', async () => {
+    const outcome = await connectServer(server, token)
+    if (outcome.kind !== 'connected') throw new Error(`The backend was ${outcome.kind}`)
+    await wait(1500)
+  })
   await surface('templates', async () => {
     await addLocalTemplate(template('context-sunrise', 'Sunrise', 40, 24))
     await addLocalTemplate(template('context-lighthouse', 'Lighthouse', 16, 48))
@@ -209,32 +265,17 @@ const runContextSurfaces = async () => {
     await click('rail_panel_button')
     await snap('panel')
   })
-  await surface('tree-menu', async () => {
-    const [row] = deepAll('[role="treeitem"]').filter((item) =>
-      item.textContent?.includes('Sunrise'),
+  const rows = {
+    template: { text: 'Sunrise' },
+    local: { key: 'tree_local_root' },
+    server: { text: 'Test server' },
+    'server-folder': { text: 'Harbour' },
+    'server-template': { text: 'Sunrise over the bay' },
+  }
+  for (const [name, match] of Object.entries(rows))
+    await surface(`menu/${name}`, () =>
+      walkMenu(`tree/${name}-menu`, () => caelestisContext.click(treeRow(match), 'right')),
     )
-    if (!row) throw new Error('No template row')
-    await caelestisContext.click(row, 'right')
-    await snap('tree/menu')
-    await caelestisContext.press('Escape')
-    await walkMenu('tree/menu', () => caelestisContext.click(row, 'right'), [
-      'menu_move',
-      'menu_copy_to_server',
-      'menu_update_area',
-      'menu_edit_tags',
-      'menu_delete',
-      // Last: the inline name field it opens keeps the menu from opening again.
-      'menu_rename',
-    ])
-    const [folder] = deepAll('[role="treeitem"]').filter((item) =>
-      caelestisContext.keysIn(item).includes('tree_local_root'),
-    )
-    if (folder)
-      await walkMenu('tree/folder-menu', () => caelestisContext.click(folder, 'right'), [
-        'menu_new_folder',
-        'tags_manage',
-      ])
-  })
   await surface('rails', async () => {
     const rails = deepAll('caelestis-rail-control').flatMap((control) =>
       [...(control.shadowRoot?.querySelectorAll<HTMLElement>('button') ?? [])].filter(
@@ -256,6 +297,21 @@ const runContextSurfaces = async () => {
       // A toggle that stayed on would change the surfaces after it.
       if (button.getAttribute('aria-pressed') === 'true') await caelestisContext.click(button)
     }
+  })
+  await surface('tree-toolbar', async () => {
+    for (const key of ['tree_filter_templates', 'tree_sort_templates']) {
+      const [button] = caelestisContext.findAll(key)
+      if (!button) continue
+      await caelestisContext.click(button)
+      await snap(`tree/${key}`)
+      await caelestisContext.press('Escape')
+    }
+  })
+  await surface('shortcut-help', async () => {
+    toggleShortcutHelp()
+    await wait(300)
+    await snap('shortcut-help')
+    toggleShortcutHelp()
   })
   await surface('progress', async () => {
     await click('tree_view_progress')

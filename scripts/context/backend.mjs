@@ -19,6 +19,9 @@ const TEMPLATES = [
   { name: 'Harbour banner', width: 64, height: 16, published: false },
 ]
 
+/** Where clients that take an origin-only address look for the backend (`BACKEND_MOUNT`). */
+const MOUNT = '/backend'
+
 /** Serves `app` (a fetch handler) on 127.0.0.1 and resolves to its origin and `close`. */
 const serve = (app) =>
   new Promise((resolve) => {
@@ -48,7 +51,10 @@ const serve = (app) =>
     })
   })
 
-/** Starts the seeded backend. */
+/**
+ * Starts the seeded backend. `url` serves it over HTTP; `fetch` answers a request directly, for a
+ * tab that intercepts its requests. Either takes paths with or without the `/backend` mount.
+ */
 export const startBackend = async () => {
   const { createTestBackend } = await load('@caelestis/backend/testing')
   const { encodeIndexedPng } = await load('@caelestis/shared')
@@ -79,5 +85,12 @@ export const startBackend = async () => {
     const { templateId } = await admin('/admin/templates', { method: 'POST', body: form })
     if (published) await admin(`/admin/templates/${templateId}`, json({ published }, 'PATCH'))
   }
-  return serve(app)
+  const mounted = {
+    fetch: (request) => {
+      const url = new URL(request.url)
+      if (url.pathname.startsWith(`${MOUNT}/`)) url.pathname = url.pathname.slice(MOUNT.length)
+      return app.fetch(new Request(url, request))
+    },
+  }
+  return { ...(await serve(mounted)), fetch: mounted.fetch }
 }

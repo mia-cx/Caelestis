@@ -11,6 +11,8 @@ import { toImageBox } from './markers.mjs'
 
 /** The screen every surface renders on: 1280×800 CSS pixels, shot at twice that. */
 export const SCREEN = { width: 1280, height: 800, deviceScaleFactor: 2, mobile: false }
+/** How long one CDP command may take, in milliseconds. */
+const CALL_TIMEOUT = 60_000
 /** The tallest page `snapPage` shoots whole, in CSS pixels. */
 const MAX_PAGE = 3000
 const EXECUTABLE =
@@ -116,15 +118,16 @@ export const openTab = async (endpoint, output, screen = SCREEN) => {
   const listeners = new Map()
   let sequence = 0
   let sessionId
-  const call = (method, params = {}, session = sessionId) =>
+  /** Sends `method` to the tab (or, with `session` null, the browser), failing after `timeout` ms. */
+  const call = (method, params = {}, session = sessionId, timeout = CALL_TIMEOUT) =>
     new Promise((resolve, reject) => {
       const id = ++sequence
-      const timeout = setTimeout(() => {
+      const timer = setTimeout(() => {
         calls.delete(id)
         reject(new Error(`CDP ${method} timed out`))
-      }, 60000)
+      }, timeout)
       calls.set(id, (response) => {
-        clearTimeout(timeout)
+        clearTimeout(timer)
         calls.delete(id)
         if (response.error) reject(new Error(`${method}: ${response.error.message}`))
         else resolve(response.result)
@@ -133,12 +136,14 @@ export const openTab = async (endpoint, output, screen = SCREEN) => {
         JSON.stringify({ id, method, params, ...(session ? { sessionId: session } : {}) }),
       )
     })
-  const evaluate = async (expression) => {
-    const result = await call('Runtime.evaluate', {
-      expression,
-      awaitPromise: true,
-      returnByValue: true,
-    })
+  /** Runs `expression` in the page and resolves to its value; a surface script may take `timeout`. */
+  const evaluate = async (expression, timeout = CALL_TIMEOUT) => {
+    const result = await call(
+      'Runtime.evaluate',
+      { expression, awaitPromise: true, returnByValue: true },
+      sessionId,
+      timeout,
+    )
     if (result.exceptionDetails)
       throw new Error(
         result.exceptionDetails.exception?.description ?? result.exceptionDetails.text,
