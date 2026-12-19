@@ -575,9 +575,7 @@ test('a pending note stays immutable and describes one atomic app change', () =>
 })
 
 test('the app and archiver releases each version only their own pending Changesets', (t) => {
-  const changesetCli = fileURLToPath(
-    new URL('../../node_modules/@changesets/cli/bin.js', import.meta.url),
-  )
+  const scope = fileURLToPath(new URL('./release-scope.mjs', import.meta.url))
   const config = JSON.parse(
     readFileSync(new URL('../../.changeset/config.json', import.meta.url), 'utf8'),
   )
@@ -610,26 +608,21 @@ test('the app and archiver releases each version only their own pending Changese
       ['--patch', '@caelestis/frontend', 'App.'],
       ['--patch', '@caelestis/wplace-museum', 'Archiver.'],
     ]) {
-      execFileSync(process.execPath, [changesetCli, 'add', bump, name, '-m', summary], {
+      execFileSync(process.execPath, [scope, 'all', 'add', bump, name, '-m', summary], {
         cwd: root,
         stdio: 'pipe',
       })
     }
     return root
   }
-  const scope = fileURLToPath(new URL('./release-scope.mjs', import.meta.url))
   // Versions as the release does, then checks the shared config came back as it was.
   const version = (root, side) => {
     const config = join(root, '.changeset', 'config.json')
     const shared = readFileSync(config, 'utf8')
-    const run = spawnSync(
-      process.execPath,
-      [scope, side, process.execPath, changesetCli, 'version'],
-      {
-        cwd: root,
-        encoding: 'utf8',
-      },
-    )
+    const run = spawnSync(process.execPath, [scope, side, 'version'], {
+      cwd: root,
+      encoding: 'utf8',
+    })
     assert.equal(readFileSync(config, 'utf8'), shared)
     return run.status
   }
@@ -645,6 +638,20 @@ test('the app and archiver releases each version only their own pending Changese
 
   // Whichever release runs first must leave the other's Changeset, and its notes, pending.
   const appFirst = workspace()
+  // The ref already contains the old minor note. Only the patch added since then should count.
+  const git = (...args) => execFileSync('git', args, { cwd: appFirst, stdio: 'pipe' })
+  git('init', '-b', 'main')
+  git('add', '.changeset/legacy.md')
+  git('-c', 'user.name=Test', '-c', 'user.email=t@t', 'commit', '--no-gpg-sign', '-m', 'base')
+  git('add', '.changeset')
+  const report = join(appFirst, 'status.json')
+  execFileSync(process.execPath, [scope, 'all', 'status', '--since', 'HEAD', '--output', report], {
+    cwd: appFirst,
+    stdio: 'pipe',
+  })
+  const { releases } = JSON.parse(readFileSync(report, 'utf8'))
+  assert.equal(releases.find((r) => r.name === '@caelestis/wplace-museum')?.newVersion, '0.2.1')
+
   assert.equal(version(appFirst, 'apps'), 0)
   assert.equal(readFileSync(join(appFirst, '.changeset', 'legacy.md'), 'utf8'), legacy)
   assert.deepEqual(state(appFirst), {

@@ -27,11 +27,11 @@
     "lint": "biome check .",
     "format": "biome check --write .",
     "clean": "turbo clean && rm -rf node_modules",
-    "changeset": "node .github/scripts/release-scope.mjs all changeset",
+    "changeset": "node .github/scripts/release-scope.mjs all",
     "inject": "pnpm --filter @caelestis/userscript inject",
     "inject:watch": "pnpm --filter @caelestis/userscript inject:watch",
     "browser": "pnpm --filter @caelestis/userscript browser",
-    "release:version": "node .github/scripts/release-scope.mjs apps changeset version",
+    "release:version": "node .github/scripts/release-scope.mjs apps version",
     "test:release": "node .github/scripts/check-userscript-release-notes.mjs && node --test .github/scripts/*.test.mjs"
   },
   "devDependencies": {
