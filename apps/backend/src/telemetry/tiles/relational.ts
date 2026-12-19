@@ -104,11 +104,15 @@ export class RelationalTileStore extends RelationalStore implements TileStore {
           canvas.sha256 AS "canvasHash",
           (SELECT MIN(blob_key) FROM tile_blob_objects WHERE sha256 = canvas.sha256 AND state = 'active') AS "blobKey"
         FROM painted AS p
-        JOIN version_tiles AS chunk ON chunk.tile_x = p.x AND chunk.tile_y = p.y
+        -- CROSS JOIN makes SQLite and D1 loop over the painted tiles and seek each one on
+        -- version_tiles_tile_idx; left to choose, SQLite scans every artwork tile and rescans the
+        -- painted list per row. PostgreSQL plans it as an inner join either way.
+        CROSS JOIN version_tiles AS chunk
         JOIN template_versions AS v ON v.id = chunk.version_id
         JOIN templates AS t ON t.id = v.template_id AND t.current_version_id = v.id
         LEFT JOIN canvas_tiles AS canvas ON canvas.season = t.season AND canvas.tile_x = p.x AND canvas.tile_y = p.y
-        WHERE t.season = ? AND t.surface_kind = 'world' AND t.alliance_id IS NULL
+        WHERE chunk.tile_x = p.x AND chunk.tile_y = p.y
+          AND t.season = ? AND t.surface_kind = 'world' AND t.alliance_id IS NULL
           AND t.finished_at_ms IS NULL ${includeUnpublished ? '' : 'AND t.published_at IS NOT NULL'}
       `)
         .bind(JSON.stringify(page.map(({ x, y }) => ({ x, y }))), season)
