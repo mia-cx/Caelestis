@@ -211,14 +211,16 @@ export const openTab = async (endpoint, output, screen = SCREEN) => {
   ])
   socket.addEventListener('message', ({ data }) => {
     const message = JSON.parse(data)
-    // Each map holds only functions, so `has` is the whole check.
     if (message.id !== undefined) {
-      if (calls.has(message.id)) calls.get(message.id)(message)
+      const respond = calls.get(message.id)
+      if (typeof respond === 'function') respond(message)
     } else if (message.method === 'Runtime.bindingCalled') {
       const { name, payload } = message.params
-      if (bindings.has(name)) void bindings.get(name)(payload)
-    } else if (listeners.has(message.method)) {
-      listeners.get(message.method)(message.params)
+      const handle = bindings.get(name)
+      if (typeof handle === 'function') void handle(payload)
+    } else {
+      const listener = listeners.get(message.method)
+      if (typeof listener === 'function') listener(message.params)
     }
   })
   const { targetId } = await call('Target.createTarget', { url: 'about:blank' })
