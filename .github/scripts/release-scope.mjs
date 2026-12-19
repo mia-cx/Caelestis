@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { closeSync, constants, openSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -36,6 +36,22 @@ const prepareMuseumNotes = (pending) => {
   }
 }
 
+const restoreMuseumNote = (file, note) => {
+  let fd
+  try {
+    fd = openSync(file, constants.O_WRONLY | constants.O_TRUNC)
+  } catch (error) {
+    // Changesets removes notes it consumes during versioning.
+    if (error.code === 'ENOENT') return
+    throw error
+  }
+  try {
+    writeFileSync(fd, note)
+  } finally {
+    closeSync(fd)
+  }
+}
+
 /** The Changesets config that versions only `release`'s packages. */
 export const scopedConfig = (config, release) => {
   if (release === 'archiver')
@@ -61,10 +77,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       process.exitCode = status ?? 1
     } finally {
       if (release !== 'all') writeFileSync(path, original)
-      // A successful version command removes the notes it consumed.
-      for (const [file, note] of pending) {
-        if (existsSync(file)) writeFileSync(file, note)
-      }
+      for (const [file, note] of pending) restoreMuseumNote(file, note)
     }
   }
 }
