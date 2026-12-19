@@ -118,6 +118,39 @@ const everywhere = (placed: number, correct: number) => ({
 })
 
 describe('paint credit across template versions', () => {
+  it('keeps reporter maxima without counting a correction twice after migration', async () => {
+    const server = await createTestBackend()
+    const templateId = await create(server, 1, 2)
+    const now = Math.floor(Date.now() / 1_000)
+    const day = now - (now % DAY)
+    const minute = now - (now % 60)
+    await paint(server, '01890f3e-7b2c-7abc-8def-0123456789a5', 3, 4, now)
+    const { connection } = server
+    await connection.batch([
+      connection.prepare(
+        'UPDATE painter_telemetry_buckets SET placed = 5, correct = 3, repairs = 2',
+      ),
+      connection
+        .prepare(`INSERT INTO contributions (
+        template_id, wplace_user_id, day_s, reported_with_token, reported_by_user_id, placed, correct, repairs
+      ) VALUES (?, 7, ?, ?, 7, 5, 3, 2), (?, 7, ?, ?, 8, 4, 4, 4)`)
+        .bind(templateId, day, 'a'.repeat(64), templateId, day, 'b'.repeat(64)),
+      connection
+        .prepare('INSERT INTO telemetry_buckets VALUES (?, 60, ?, 5, 4, 4)')
+        .bind(templateId, minute),
+      connection.prepare('INSERT INTO legacy_paint SELECT * FROM unbucketed_paint'),
+    ])
+    const query = { templateIds: [templateId], includeUnpublished: true }
+    expect(await server.sql.readContributions(query)).toMatchObject([
+      { placed: 5, correct: 4, repairs: 4 },
+    ])
+    await update(server, templateId, 3, 4)
+    expect(await credit(server, templateId)).toEqual(everywhere(5, 5))
+    expect(await server.sql.readLeaderboard(query, 1)).toMatchObject([
+      { placed: 5, correct: 5, repairs: 4 },
+    ])
+  })
+
   it('ignores a report beyond the clock grace period, including its later credits', async () => {
     const server = await createTestBackend()
     const templateId = await create(server, 1, 2)

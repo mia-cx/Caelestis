@@ -174,6 +174,7 @@ const firstDay = seconds(20_000 * 86_400)
 const secondDay = seconds(firstDay + 86_400)
 
 export const leaderboardContractExpected = {
+  beforeFold: { exact: 4, adaptive: 4, minute: 2, reverse: 7 },
   pace: [
     {
       templateId: leaderboardIds.published,
@@ -273,11 +274,32 @@ export const runLeaderboardContract = async (sql: SqlStore, connection: SqlConne
       .bind(template, firstDay, hash, template, firstDay, hash, template, secondDay, hash),
     connection
       .prepare(
-        'INSERT INTO telemetry_buckets (template_id, resolution, bucket_start_s, placed, correct, repairs) VALUES (?, 300, ?, 4, 3, 2), (?, 60, ?, 2, 2, 1)',
+        'INSERT INTO telemetry_buckets (template_id, resolution, bucket_start_s, placed, correct, repairs) VALUES (?, 300, ?, 4, 3, 2), (?, 60, ?, 2, 2, 1), (?, 60, ?, 7, 5, 1)',
       )
-      .bind(template, firstDay, template, firstDay),
+      .bind(template, firstDay, template, firstDay, leaderboardIds.other, firstDay),
+    connection
+      .prepare(`INSERT INTO painter_telemetry_buckets
+      (template_id, wplace_user_id, resolution, bucket_start_s, placed, correct, repairs)
+      VALUES (?, 10, 21600, ?, 0, 0, 0)`)
+      .bind(leaderboardIds.other, firstDay),
     connection.prepare('INSERT INTO legacy_paint SELECT * FROM unbucketed_paint'),
   ])
+  const pace = async (id: string, resolution: number, exact = true) =>
+    (
+      await sql.readBuckets({
+        templateIds: [id],
+        resolution,
+        exact,
+        fromSeconds: firstDay,
+        toSeconds: secondDay,
+      })
+    )[0]?.placed
+  const beforeFold = {
+    exact: await pace(template, 300),
+    adaptive: await pace(template, 300, false),
+    minute: await pace(template, 60),
+    reverse: await pace(leaderboardIds.other, 60),
+  }
   await sql.applyPaintEvent('late', 10, 'Ten', millis(2_000), {
     reporterTokenHash: hash,
     painterBuckets: [bucket(template, 10, firstDay, [1, 1, 0])],
@@ -289,6 +311,7 @@ export const runLeaderboardContract = async (sql: SqlStore, connection: SqlConne
   await paint(30, 'Thirty', [bucket(leaderboardIds.other, 30, firstDay, [1, 1, 0])])
   await sql.foldPaintHistory(seconds(firstDay + 7 * 3_600))
   return {
+    beforeFold,
     pace: await sql.readBuckets({
       templateIds: [template],
       resolution: 300,

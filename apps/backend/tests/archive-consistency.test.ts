@@ -1,8 +1,11 @@
+import { join } from 'node:path'
 import { millis, seconds, sha256Hex } from '@caelestis/shared'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MemoryBlobStore } from '../src/adapters/memory/memory-blob-store.js'
 import { coordinatorDatabase } from '../src/adapters/node/coordinator-database.js'
 import { SqlCoordinatorStorage } from '../src/adapters/node/coordinator-storage.js'
+import { readMigrations } from '../src/adapters/node/migrations.js'
+import { SqliteConnection } from '../src/adapters/node/sqlite-connection.js'
 import { relationalSqlStore } from '../src/adapters/relational-sql-store.js'
 import type {
   SqlConnection,
@@ -597,9 +600,18 @@ describe('archive request fencing', () => {
   }
 
   it('rebuilds history after an upgrade mid-restore within the D1 Free budget', async () => {
-    const { opened, coordinator } = await relationalStore()
-    const { connection, sql } = opened
-    const host = hostFor(opened, coordinator)
+    const connection = new SqliteConnection(':memory:')
+    closes.push(async () => connection.close())
+    const migrations = readMigrations(join(import.meta.dirname, '../migrations'))
+    const upgrade = migrations.find((file) => file.name === '0043_legacy_paint.sql')
+    if (!upgrade) throw new Error('Missing migration 0043')
+    for (const file of migrations) {
+      if (file === upgrade) break
+      connection.sqlite.exec(file.source)
+    }
+    const coordinator = new TelemetryCoordinator(coordinatorDatabase(connection))
+    await coordinator.initialize()
+    const host = hostFor({ connection }, coordinator)
     const bucket = {
       template_id: 'mural',
       resolution: 60,
@@ -617,7 +629,7 @@ describe('archive request fencing', () => {
     )
     await appendRestore(host, 1, first)
     // Startup ran 0043 before the painter rows arrived. Only the first minute will still need legacy credit.
-    await connection.prepare('INSERT INTO legacy_paint SELECT * FROM unbucketed_paint').run()
+    connection.sqlite.exec(upgrade.source)
     const last = Array.from({ length: 43 }, (_, index) =>
       JSON.stringify({
         kind: 'row',
@@ -644,6 +656,7 @@ describe('archive request fencing', () => {
     // Leave one statement for authentication with a stored admin token.
     expect(queries.mock.calls.length).toBeLessThanOrEqual(49)
     queries.mockRestore()
+    const sql = relationalSqlStore(connection)
     expect(
       await sql.readBuckets({
         templateIds: ['mural'],

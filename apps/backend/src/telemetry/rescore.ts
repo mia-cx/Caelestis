@@ -133,8 +133,8 @@ const byBytes = (credits: readonly MissCredit[]): MissCredit[][] => {
   return calls
 }
 
-/** Leave nine statements for the four fold pairs and their archive fence, plus the listing. */
-const JOB_RESCORE_STATEMENTS = 39
+/** Leave thirteen statements for four three-statement folds and their archive fence, plus the listing. */
+const JOB_RESCORE_STATEMENTS = 35
 
 /** Finish every rescore a version still owes, within one invocation's statement budget. */
 export const rescoreOwedPaintMisses = async (ports: {

@@ -121,19 +121,18 @@ const recordPaintPromise = async (
       ...total,
     })
   }
-  const misses = [...missed].flatMap(
-    ([templateId, { versionId, pixels }]): PaintMiss[] =>
-      Array.from({ length: Math.ceil(pixels.length / MISSED_PIXELS_PER_ROW) }, (_, part) => ({
-        templateId,
-        eventId: event.eventId,
-        part,
-        versionId,
-        wplaceUserId: event.wplaceUserId,
-        reportedWithToken: reporterTokenHash,
-        occurredAt: event.ts,
-        painterResolution,
-        pixels: pixels.slice(part * MISSED_PIXELS_PER_ROW, (part + 1) * MISSED_PIXELS_PER_ROW),
-      })),
+  const misses = [...missed].flatMap(([templateId, { versionId, pixels }]): PaintMiss[] =>
+    Array.from({ length: Math.ceil(pixels.length / MISSED_PIXELS_PER_ROW) }, (_, part) => ({
+      templateId,
+      eventId: event.eventId,
+      part,
+      versionId,
+      wplaceUserId: event.wplaceUserId,
+      reportedWithToken: reporterTokenHash,
+      occurredAt: event.ts,
+      painterResolution,
+      pixels: pixels.slice(part * MISSED_PIXELS_PER_ROW, (part + 1) * MISSED_PIXELS_PER_ROW),
+    })),
   )
   const applied = await ingestTimings.timed('paint', 'apply', () =>
     ports.sql.applyPaintEvent(

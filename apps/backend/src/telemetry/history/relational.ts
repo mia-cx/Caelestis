@@ -346,7 +346,7 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
   }
 
   async foldPaintHistory(now: Seconds): Promise<void> {
-    // All four insert/delete pairs share a transaction and a single D1 archive fence. The
+    // All four folds share a transaction and a single D1 archive fence. The
     // target may already contain late reports. Only source rows are removed.
     const statements = TELEMETRY_DECAY_EDGES.flatMap((edge) => {
       const cutoff = targetWindowStart(foldCutoff(edge, now), edge)
@@ -382,6 +382,10 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
         this.client
           .prepare(`DELETE FROM painter_telemetry_buckets WHERE ${eligible}`)
           .bind(edge.source, cutoff),
+        // Exact reads can now see the painter rows that the upgrade had to supply.
+        this.client
+          .prepare(`DELETE FROM legacy_paint WHERE grid = 0 AND ${eligible}`)
+          .bind(edge.target, cutoff),
       ]
     })
     await this.client.batch(statements)
@@ -390,6 +394,15 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
   // One JSON binding per id list keeps even 3,600 templates plus 50 painters under D1's cap.
   #ids() {
     return `SELECT ${this.syntax.jsonField('id', 'text')} FROM ${this.syntax.jsonEach}`
+  }
+
+  // A later correction can also be one of the successes another reporter already saw.
+  // Bound each day or time bucket before adding it to a wider leaderboard total.
+  #counts() {
+    const { least } = this.syntax
+    return `SUM(placed) AS placed,
+      ${least}(SUM(placed), SUM(correct)) AS correct,
+      ${least}(SUM(placed), SUM(correct), SUM(repairs)) AS repairs`
   }
 
   /** Sum every share on the requested grid, including a late row beside an unfolded finer one. */
@@ -404,10 +417,11 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
       .prepare(`
       SELECT template_id AS "templateId"${painter}, CAST(? AS BIGINT) AS resolution,
         bucket_start_s - bucket_start_s % CAST(? AS BIGINT) AS "bucketStart",
-        SUM(placed) AS placed, SUM(correct) AS correct, SUM(repairs) AS repairs
+        ${this.#counts()}
       FROM paint_history
       WHERE template_id IN (${this.#ids()})
         AND resolution ${query.exact ? '=' : '<='} ?
+        AND (grid IS NULL OR grid = ?${query.exact ? ' OR grid = 0' : ''})
         AND bucket_start_s >= ? AND bucket_start_s < ?
         ${filter}
       GROUP BY template_id${painters === undefined ? '' : ', wplace_user_id'}, "bucketStart"
@@ -417,6 +431,7 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
         resolution,
         resolution,
         JSON.stringify(ids.map((id) => ({ id }))),
+        resolution,
         resolution,
         query.exact ? fromSeconds : Math.ceil(fromSeconds / resolution) * resolution,
         toSeconds,
@@ -534,7 +549,7 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
     return {
       bindings,
       sql: `SELECT b.template_id, b.wplace_user_id, ${day} AS day_s,
-        SUM(b.placed) AS placed, SUM(b.correct) AS correct, SUM(b.repairs) AS repairs
+        ${this.#counts()}
       FROM paint_history AS b JOIN templates AS t ON t.id = b.template_id
       WHERE ${filters.join(' AND ')}
       GROUP BY b.template_id, b.wplace_user_id, ${day}

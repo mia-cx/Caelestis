@@ -577,14 +577,15 @@ export const painterBucketCollection = sqliteTable(
 )
 
 /**
- * History that predates timed painter reports, at its original precision. UTC days name a
- * painter. Template pace has no painter (-1). Both exclude credit already in painter buckets.
- * The migration retains the original reporter rows for attribution and server archives.
+ * The part of a historical read missing from timed painter reports. UTC days name a painter.
+ * Template pace (-1) depends on the requested grid because old template tiers overlapped.
+ * Grid zero supplements exact reads until finer painter rows reach that tier.
  */
 export const legacyPaint = sqliteTable(
   'legacy_paint',
   {
     templateId: text('template_id').notNull(),
+    grid: integer('grid').notNull(),
     resolution: integer('resolution').notNull(),
     bucketStartS: integer('bucket_start_s').$type<Seconds>().notNull(),
     wplaceUserId: integer('wplace_user_id').notNull(),
@@ -593,8 +594,17 @@ export const legacyPaint = sqliteTable(
     repairs: integer('repairs').notNull(),
   },
   (table) => [
+    index('legacy_paint_fold_idx')
+      .on(table.resolution, table.bucketStartS)
+      .where(sql`${table.grid} = 0`),
     primaryKey({
-      columns: [table.templateId, table.resolution, table.bucketStartS, table.wplaceUserId],
+      columns: [
+        table.templateId,
+        table.grid,
+        table.resolution,
+        table.bucketStartS,
+        table.wplaceUserId,
+      ],
     }),
   ],
 )

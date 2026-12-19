@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "5e7e57e4-bd5f-4b7d-9418-e56225c81960",
+  "id": "57cb79d8-0a7c-4a21-8a7b-a34c75fd4200",
   "prevId": "957de639-1827-4ff7-8938-bc6e62189ba9",
   "tables": {
     "access_tokens": {
@@ -552,6 +552,13 @@
           "notNull": true,
           "autoincrement": false
         },
+        "grid": {
+          "name": "grid",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
         "resolution": {
           "name": "resolution",
           "type": "integer",
@@ -595,17 +602,28 @@
           "autoincrement": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "legacy_paint_fold_idx": {
+          "name": "legacy_paint_fold_idx",
+          "columns": [
+            "resolution",
+            "bucket_start_s"
+          ],
+          "isUnique": false,
+          "where": "\"legacy_paint\".\"grid\" = 0"
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {
-        "legacy_paint_template_id_resolution_bucket_start_s_wplace_user_id_pk": {
+        "legacy_paint_template_id_grid_resolution_bucket_start_s_wplace_user_id_pk": {
           "columns": [
             "template_id",
+            "grid",
             "resolution",
             "bucket_start_s",
             "wplace_user_id"
           ],
-          "name": "legacy_paint_template_id_resolution_bucket_start_s_wplace_user_id_pk"
+          "name": "legacy_paint_template_id_grid_resolution_bucket_start_s_wplace_user_id_pk"
         }
       },
       "uniqueConstraints": {},
