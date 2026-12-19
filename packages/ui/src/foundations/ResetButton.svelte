@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import Icon from './Icon.svelte'
 
   /**
@@ -25,8 +26,8 @@
   <button
     type="button"
     disabled={disabled || atDefault}
-    aria-label={`Reset ${label.toLowerCase()}`}
-    title={`Reset ${label.toLowerCase()}`}
+    aria-label={m.reset_setting({ setting: label.toLowerCase() })}
+    title={m.reset_setting({ setting: label.toLowerCase() })}
     onclick={onReset}
   ><Icon name="reset" size="0.75rem" /></button>
 {/if}

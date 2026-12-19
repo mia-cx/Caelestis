@@ -1,4 +1,5 @@
 <script lang="ts" generics="C extends GridCurve">
+  import * as m from '@caelestis/i18n/messages'
   import type { ColourChannel } from '../ditherette.js'
   import Button from '../../foundations/Button.svelte'
   import { channelInfo, channelLabel } from './catalog.js'
@@ -115,7 +116,7 @@
   viewBox="0 0 {WIDTH} {HEIGHT}"
   preserveAspectRatio="none"
   role="group"
-  aria-label="Curve grid: {channelLabel(curve.x)} across, {channelLabel(curve.x2)} up"
+  aria-label={m.studio_curve_grid_label({ across: channelLabel(curve.x), up: channelLabel(curve.x2) })}
   onpointerdown={press}
   onpointermove={drag}
   onpointerup={() => (dragging = undefined)}
@@ -141,7 +142,7 @@
         height="8"
         tabindex="0"
         role="button"
-        aria-label="{channelLabel(curve.x)} {position(curve.x, x)}, {channelLabel(curve.x2)} {position(curve.x2, y)}: {valueLabel.toLowerCase()} {toByte(cell)}"
+        aria-label={m.studio_curve_grid_cell({ x: channelLabel(curve.x), xPosition: position(curve.x, x), y: channelLabel(curve.x2), yPosition: position(curve.x2, y), value: valueLabel.toLowerCase(), amount: toByte(cell) })}
         aria-pressed={rowIndex === row && columnIndex === column}
         class="cell"
         class:active={rowIndex === row && columnIndex === column}
@@ -179,7 +180,7 @@
       onchange={(event) => set(Number(event.currentTarget.value) / BYTE)}
     />
   </label>
-  <Button label="Remove column" size="small" disabled={!canRemoveColumn(curve, column)} onclick={() => onChange(removeColumn(curve, column))} />
+  <Button label={m.studio_curve_remove_column()} size="small" disabled={!canRemoveColumn(curve, column)} onclick={() => onChange(removeColumn(curve, column))} />
 </div>
 
 <style>

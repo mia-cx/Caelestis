@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import {
   createWorkClient,
   isTemplateClaim,
@@ -65,8 +66,7 @@ export const workSectionModel = (surface: TemplateSurface, changed: () => void) 
       if (needsRender) changed()
     })
   }
-  if (identityChecked && identity === null)
-    errors.push('Wplace identity unavailable. Sign in, then retry.')
+  if (identityChecked && identity === null) errors.push(m.work_identity_unavailable())
   let canShowOthers = false
   for (const server of getState().servers) {
     const contents = admittedManifest(server, surface)
@@ -187,7 +187,7 @@ export const claimTemplate = async (
   await loadAccount()
   const actor = accountIdentity()
   if (!isWorkIdentity(actor)) {
-    showToast('Sign in to Wplace before claiming a template.', 'warning')
+    showToast(m.work_sign_in(), 'warning')
     return
   }
   const surface = target.surface
@@ -211,7 +211,7 @@ export const claimTemplate = async (
         localClaims: release ? remaining : [...remaining, { templateId, claimant: actor }],
       })
     ) {
-      showToast('Could not save the local claim.', 'error')
+      showToast(m.work_local_claim_failed(), 'error')
       return
     }
     changed()
@@ -232,9 +232,7 @@ export const claimTemplate = async (
       if (signal.aborted) return
       if (!collection.canClaim || (person !== undefined && !collection.canPlan)) {
         showToast(
-          person === undefined
-            ? 'A report or admin token is required to claim templates on this server.'
-            : 'An admin token is required to assign claims.',
+          person === undefined ? m.work_needs_report_token() : m.work_needs_admin_token(),
           'warning',
         )
         return

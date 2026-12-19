@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import {
   sameTemplateSurface,
   type TemplateSurface,
@@ -576,10 +577,10 @@ export const replaceLocalArtwork = async (
         isDeletingLocal(expected.id) ||
         previewOriginFor(expected.id) !== null
       ) {
-        throw new Error('That template changed during the update. Try again.')
+        throw new Error(m.update_artwork_changed())
       }
       if (expected.origin !== 'local' || isPendingImage(expected)) {
-        throw new Error('Finish placing this local template before updating it.')
+        throw new Error(m.edits_local_placing())
       }
       return expected
     }
@@ -601,15 +602,11 @@ export const replaceLocalArtwork = async (
       true,
     )
     if (result.status === 'limit') {
-      throw new Error(
-        'Local version history is full. Remove an unused local template to free its history, then try again.',
-      )
+      throw new Error(m.edits_history_full())
     }
     if (result.status !== 'saved') {
       throw new Error(
-        result.status === 'conflict'
-          ? 'Another tab changed this template. Reload before trying again.'
-          : 'Could not save the new version in this browser. Check available storage and try again.',
+        result.status === 'conflict' ? m.edits_other_tab() : m.edits_version_save_failed(),
       )
     }
     // The old pixels go; the new ones stay in memory only if the budget allows, like any load.

@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { sameTemplateSurface, type TemplateSurface } from '@caelestis/shared'
 import { isScopeVisible, type ServerConnection, serverTemplatePreference } from '../settings.js'
 import {
@@ -64,9 +65,9 @@ export const loadCopyPixels = async (copy: TemplateCopy): Promise<SparsePixels> 
       pixels = cutPixels(copy.width, copy.height, indices)
     }
   }
-  if (pixels === null) throw new Error('Could not load this server template. Try again.')
+  if (pixels === null) throw new Error(m.copies_load_failed())
   if (templateById(copy.id)?.artwork !== copy.artwork) {
-    throw new Error('That template changed while it was loading. Try again.')
+    throw new Error(m.restore_changed())
   }
   // Queued behind metadata updates and judged by the live row, so a download that started while
   // the template was public cannot write it back after unpublishing cleared the disk.

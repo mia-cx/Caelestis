@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { isDeletingLocal } from '../templates/catalog.js'
 import { movingId } from '../templates/move.js'
 import { isLeasedLocal } from '../templates/template-edits.js'
@@ -47,13 +48,13 @@ export const holdDeleting = holdIn(deleting)
 export const holdUpdating = holdIn(updating)
 
 /**
- * The refusal for starting `action` (such as "copying it") on a template being placed, or null
- * when it is free to start.
+ * The refusal for copying a template, or replacing another from it, while it is being placed, or
+ * null when it is free to start.
  */
 export const busyRefusal = (
   template: { readonly id: string; readonly name: string },
-  action: string,
+  action: 'copy' | 'replace',
 ): string | null =>
   templateBusy(template.id, 'placing')
-    ? `Finish placing “${template.name}” before ${action}.`
+    ? m.template_busy_placing({ name: template.name, action })
     : null

@@ -4,6 +4,7 @@
 </script>
 
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import type { Snippet } from 'svelte'
   import Icon from '../foundations/Icon.svelte'
 
@@ -16,7 +17,7 @@
 
 <button type="button" class="more" aria-expanded={open} aria-controls="{id}-more" onclick={() => (shown[name] = !open)}>
   <Icon name={open ? 'expandLess' : 'expandMore'} size="1rem" />
-  {open ? 'Fewer options' : 'More options'}
+  {open ? m.studio_fewer_options() : m.studio_more_options()}
 </button>
 {#if open}
   <div class="options" id="{id}-more">{@render children()}</div>

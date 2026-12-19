@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import {
   activeLayout,
   addLayout,
@@ -188,7 +189,7 @@ const saveLibrary = (next: LayoutLibrary, before: LayoutLibrary): void => {
     storeValue(ACTIVE_KEY, next.active)
   } catch (error) {
     log(`layouts not saved: ${errorText(error)}`)
-    showAmbientToast('Could not save the layouts.', 'error')
+    showAmbientToast(m.layout_save_failed(), 'error')
   }
 }
 

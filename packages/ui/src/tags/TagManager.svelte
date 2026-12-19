@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import { tagName, tagNameKey } from '@caelestis/shared'
   import Button from '../foundations/Button.svelte'
   import Icon from '../foundations/Icon.svelte'
@@ -19,9 +20,9 @@
   $effect(() => { savedRevision; draft = ''; editing = null; deleting = null; validation = '' })
   const save = (value: string, id?: string): void => {
     const name = tagName(value)
-    if (name === null) { validation = 'Use 1–64 characters without control characters.'; return }
+    if (name === null) { validation = m.tags_name_invalid(); return }
     if (model.tags.some((tag) => tag.id !== id && tagNameKey(tag.name) === tagNameKey(name))) {
-      validation = 'A tag with that name already exists.'; return
+      validation = m.tags_name_taken(); return
     }
     validation = ''
     emit(id === undefined ? { type: 'create', name } : { type: 'rename', id, name })
@@ -32,40 +33,40 @@
 <Modal open={model.open} labelledby="tag-title" describedby="tag-owner" onClose={() => emit({ type: 'close' })} onClosed={() => emit({ type: 'closed' })}>
   <div class="content">
     <header>
-      <div><h2 id="tag-title">{model.targetName === undefined ? 'Manage tags' : `Tags for ${model.targetName}`}</h2><p id="tag-owner">{model.owner}</p></div>
-      <Button label="Close tags" size="small" kind="ghost" iconOnly onclick={() => emit({ type: 'close' })}><Icon name="close" /></Button>
+      <div><h2 id="tag-title">{model.targetName === undefined ? m.tags_manage() : m.tags_for({ name: model.targetName })}</h2><p id="tag-owner">{model.owner}</p></div>
+      <Button label={m.tags_close()} size="small" kind="ghost" iconOnly onclick={() => emit({ type: 'close' })}><Icon name="close" /></Button>
     </header>
     <div class="body" aria-busy={disabled}>
-      {#if model.loading}<p role="status">Loading tags…</p>{/if}
-      {#if model.error}<div class="error" role="alert"><span>{model.error}</span><Button label="Reload tags" size="small" disabled={model.busy || model.loading} onclick={() => emit({ type: 'retry' })} /></div>{/if}
+      {#if model.loading}<p role="status">{m.tags_loading()}</p>{/if}
+      {#if model.error}<div class="error" role="alert"><span>{model.error}</span><Button label={m.tags_reload()} size="small" disabled={model.busy || model.loading} onclick={() => emit({ type: 'retry' })} /></div>{/if}
       {#if validation}<p class="error" role="alert">{validation}</p>{/if}
-      {#if !model.loading && model.tags.length === 0 && !model.error}<p class="empty">No tags yet.</p>{/if}
-      <ul aria-label="Tags">
+      {#if !model.loading && model.tags.length === 0 && !model.error}<p class="empty">{m.tags_empty()}</p>{/if}
+      <ul aria-label={m.tags_title()}>
         {#each sorted as tag (tag.id)}
           <li>
             {#if editing === tag.id}
               <form class="row" onsubmit={(event) => { event.preventDefault(); save(rename, tag.id) }}>
-                <input class="caelestis-field" use:focusInput aria-label={`Rename ${tag.name}`} bind:value={rename} maxlength="64" disabled={disabled} onkeydown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); editing = null; validation = '' } }} />
-                <Button label="Save" size="small" disabled={disabled} onclick={() => save(rename, tag.id)} />
-                <Button label="Cancel rename" size="small" kind="ghost" disabled={disabled} onclick={() => { editing = null; validation = '' }} />
+                <input class="caelestis-field" use:focusInput aria-label={m.tags_rename_name({ name: tag.name })} bind:value={rename} maxlength="64" disabled={disabled} onkeydown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); editing = null; validation = '' } }} />
+                <Button label={m.common_save()} size="small" disabled={disabled} onclick={() => save(rename, tag.id)} />
+                <Button label={m.tags_cancel_rename()} size="small" kind="ghost" disabled={disabled} onclick={() => { editing = null; validation = '' }} />
               </form>
             {:else if deleting === tag.id}
-              <div class="delete"><p>Remove “{tag.name}” from every template and folder?</p><div class="row"><Button label="Delete tag" size="small" kind="danger" disabled={disabled} onclick={() => emit({ type: 'delete', id: tag.id })} /><Button label="Cancel" size="small" kind="ghost" disabled={disabled} onclick={() => deleting = null} /></div></div>
+              <div class="delete"><p>{m.tags_delete_confirm({ name: tag.name })}</p><div class="row"><Button label={m.tags_delete()} size="small" kind="danger" disabled={disabled} onclick={() => emit({ type: 'delete', id: tag.id })} /><Button label={m.common_cancel()} size="small" kind="ghost" disabled={disabled} onclick={() => deleting = null} /></div></div>
             {:else}
               <div class="row">
                 {#if model.targetName !== undefined}<label><Checkbox checked={model.selected.includes(tag.id)} {disabled} onChange={(attached) => emit({ type: 'assign', id: tag.id, attached })} /><span>{tag.name}</span></label>{:else}<span class="name">{tag.name}</span>{/if}
-                <Button label={`Rename ${tag.name}`} title="Rename tag" size="small" kind="ghost" iconOnly disabled={disabled} onclick={() => { editing = tag.id; rename = tag.name; validation = '' }}><Icon name="rename" /></Button>
-                <Button label={`Delete ${tag.name}`} title="Delete tag" size="small" kind="danger-ghost" iconOnly disabled={disabled} onclick={() => { deleting = tag.id; validation = '' }}><Icon name="trash" /></Button>
+                <Button label={m.tags_rename_name({ name: tag.name })} title={m.tags_rename()} size="small" kind="ghost" iconOnly disabled={disabled} onclick={() => { editing = tag.id; rename = tag.name; validation = '' }}><Icon name="rename" /></Button>
+                <Button label={m.tags_delete_name({ name: tag.name })} title={m.tags_delete()} size="small" kind="danger-ghost" iconOnly disabled={disabled} onclick={() => { deleting = tag.id; validation = '' }}><Icon name="trash" /></Button>
               </div>
             {/if}
           </li>
         {/each}
       </ul>
       <form class="create" onsubmit={(event) => { event.preventDefault(); save(draft) }}>
-        <input class="caelestis-field" aria-label="New tag name" placeholder="New tag" bind:value={draft} maxlength="64" disabled={disabled} />
-        <Button label="Create tag" size="small" kind="primary" disabled={disabled || draft.trim() === ''} onclick={() => save(draft)} />
+        <input class="caelestis-field" aria-label={m.tags_new_name()} placeholder={m.tags_new()} bind:value={draft} maxlength="64" disabled={disabled} />
+        <Button label={m.tags_create()} size="small" kind="primary" disabled={disabled || draft.trim() === ''} onclick={() => save(draft)} />
       </form>
-      {#if model.busy}<p class="saving" role="status">Saving…</p>{/if}
+      {#if model.busy}<p class="saving" role="status">{m.common_saving()}</p>{/if}
     </div>
   </div>
 </Modal>

@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { type AlarmKind, WORLD_PIXELS } from '@caelestis/shared'
 import {
   hasRefreshedServer,
@@ -89,9 +90,9 @@ const descendantAlarms = (
 /** Trouble with the connection itself, said in words under its root. */
 const connectionNotice = (ctx: TreeContext, server: ServerConnection): void => {
   if (server.status === 'unreachable') {
-    ctx.output.notice(`Could not be reached. ${server.error ?? ''}`.trim(), 1)
+    ctx.output.notice(m.tree_server_unreachable({ reason: server.error ?? '' }).trim(), 1)
   } else if (server.status === 'needs-token') {
-    ctx.output.notice('Needs an access token — add it in settings.', 1)
+    ctx.output.notice(m.tree_server_needs_token(), 1)
   }
 }
 
@@ -208,7 +209,7 @@ const serverSource = (
               : WORLD_PIXELS - template.bbox.minX + template.bbox.maxX,
           height: template.bbox.maxY - template.bbox.minY,
           ...(drawn?.version === template.version ? previewArt(drawn) : {}),
-          ownership: `Server · ${server.info?.name ?? server.url}`,
+          ownership: m.tree_ownership_server({ server: server.info?.name ?? server.url }),
         },
         createdAt: template.updatedAt,
         updatedAt: template.updatedAt,
@@ -324,10 +325,13 @@ export const renderServerCategory = (ctx: TreeContext, server: ServerConnection)
       void refreshServerSnapshot(server, rerender)
     }
     if (isServerRefreshing(server)) {
-      output.notice(surface.kind === 'world' ? 'Loading folders…' : 'Loading templates…', 1)
+      output.notice(
+        surface.kind === 'world' ? m.tree_loading_folders() : m.tree_loading_templates(),
+        1,
+      )
     } else if (surface.kind === 'world') {
-      output.notice(serverSnapshotError(server) ?? 'Could not load this server.', 1, [], {
-        label: 'Retry',
+      output.notice(serverSnapshotError(server) ?? m.tree_server_load_failed(), 1, [], {
+        label: m.common_retry(),
         run: () => void refreshServerSnapshot(server, rerender, true),
       })
     }
@@ -340,13 +344,13 @@ export const renderServerCategory = (ctx: TreeContext, server: ServerConnection)
     serverSource(ctx, server, rows, root, alarms, historyOf),
   )
   if (matched === null) return false
-  if (ctx.needle !== '' && !matched) output.notice('No matches.', 1)
+  if (ctx.needle !== '' && !matched) output.notice(m.tree_no_matches(), 1)
   else if (rows.nodes.length === 0 && rows.templates.length === 0)
-    output.notice('No templates published yet.', 1)
+    output.notice(m.tree_server_empty(), 1)
   const refreshError = serverSnapshotError(server)
   if (server.status === 'connected' && refreshError !== undefined) {
     output.notice(refreshError, 1, [], {
-      label: 'Retry',
+      label: m.common_retry(),
       run: () => void refreshServerSnapshot(server, rerender, true),
     })
   }

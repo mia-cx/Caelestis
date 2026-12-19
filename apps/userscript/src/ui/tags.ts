@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import type { TagManagerIntent } from '@caelestis/ui/elements'
 import { refreshAllianceManifest } from '../alliance-server-sync.js'
 import { refreshServerSnapshot } from '../application/tree-server-state.js'
@@ -25,7 +26,7 @@ export const openTagManager = (target: TreeTarget, rerender: () => void): void =
   let reloadPending = false
   const checkConnection = (): void => {
     if (server !== null && !isCurrentServerConnection(server))
-      throw new Error('The server connection changed. Close and reopen tags.')
+      throw new Error(m.tags_connection_changed())
   }
   const read = async (): Promise<void> => {
     checkConnection()
@@ -51,18 +52,17 @@ export const openTagManager = (target: TreeTarget, rerender: () => void): void =
     dialog.update({ tags: result.tags, selected: result.selected, ready: true })
   }
   const failure = (error: unknown): string =>
-    server === null ? errorText(error) : networkFailureText(error, 'reload tags')
+    server === null ? errorText(error) : networkFailureText(error, 'tags')
   const refreshTemplates = async (): Promise<void> => {
     if (server === null) return
     checkConnection()
     if (target.surface.kind !== 'world') {
       const result = await refreshAllianceManifest(server, target.surface)
       if (result.status === 'failed' || result.status === 'skipped')
-        throw new Error('The alliance template list could not refresh. Reload tags to retry.')
+        throw new Error(m.tags_alliance_refresh_failed())
     }
     const result = await refreshServerSnapshot(server, rerender, true)
-    if (result.status !== 'admitted')
-      throw new Error('The template list could not refresh. Reload tags to retry.')
+    if (result.status !== 'admitted') throw new Error(m.tags_refresh_failed())
     refreshPending = false
   }
   const reload = async (): Promise<void> => {
@@ -91,7 +91,7 @@ export const openTagManager = (target: TreeTarget, rerender: () => void): void =
     try {
       checkConnection()
       if (intent.type === 'assign' && templateId === undefined && folderId === undefined)
-        throw new Error('Select a template or folder to assign tags.')
+        throw new Error(m.tags_select_target())
       const mutation =
         intent.type !== 'assign'
           ? intent
@@ -120,7 +120,9 @@ export const openTagManager = (target: TreeTarget, rerender: () => void): void =
     'caelestis-tag-manager',
     {
       owner:
-        server === null ? 'Local · This browser' : `${server.info?.name ?? server.url} · Server`,
+        server === null
+          ? m.tags_owner_local()
+          : m.tags_owner_server({ server: server.info?.name ?? server.url }),
       ...(templateId === undefined && folderId === undefined ? {} : { targetName: target.name }),
       tags: [],
       selected: [],

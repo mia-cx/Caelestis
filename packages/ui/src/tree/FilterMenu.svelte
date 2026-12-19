@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import MenuStyles from '../foundations/MenuStyles.svelte'
   import { EMPTY_TEMPLATE_FILTERS, TEMPLATE_FILTER_OPTIONS, templateFilterCount, type TemplateFilterCategory, type TemplateFilters } from '@caelestis/shared'
   import Icon from '../foundations/Icon.svelte'
@@ -15,12 +16,24 @@
   } = $props()
   const menuId = $props.id()
   const categories: readonly TemplateFilterCategory[] = ['source', 'visibility', 'claims', 'lifecycle', 'alarm']
-  const labels = { source: 'Source', visibility: 'Visibility', lifecycle: 'Lifecycle', alarm: 'Alarms', claims: 'Claims' }
+  const labels = { source: m.tree_filter_source(), visibility: m.tree_filter_visibility(), lifecycle: m.tree_filter_lifecycle(), alarm: m.tree_filter_alarms(), claims: m.claim_bar_claims() }
+  /** Each choice in the reader's language; @caelestis/shared keeps the choices themselves. */
+  const CHOICE_LABELS: { readonly [Category in TemplateFilterCategory]: Record<keyof (typeof TEMPLATE_FILTER_OPTIONS)[Category], string> } = {
+    source: { local: m.tree_filter_local(), server: m.tree_filter_server() },
+    visibility: { visible: m.tree_filter_visible(), hidden: m.layout_hidden() },
+    claims: { mine: m.tree_filter_mine(), claimed: m.tree_filter_claimed(), unclaimed: m.tree_filter_unclaimed() },
+    lifecycle: { active: m.tree_filter_active(), finished: m.template_finished(), frozen: m.template_frozen() },
+    alarm: { regression: m.alarm_regression(), 'sustained-griefing': m.alarm_sustained_griefing(), none: m.tree_filter_no_alarm() },
+  }
+  const choiceLabel = <Category extends TemplateFilterCategory>(
+    category: Category,
+    choice: keyof (typeof TEMPLATE_FILTER_OPTIONS)[Category],
+  ): string => CHOICE_LABELS[category][choice]
   let trigger: HTMLButtonElement
   let menu: HTMLDivElement
   let open = $state(false)
   const count = $derived(templateFilterCount(filters))
-  const label = $derived(`Filter templates${count === 0 ? '' : `: ${count} selected`}`)
+  const label = $derived(count === 0 ? m.tree_filter_templates() : m.tree_filter_templates_selected({ count }))
 
   const close = (restoreFocus = false): void => {
     menu?.hidePopover()
@@ -55,10 +68,10 @@
   <Icon name="filter" />
   {#if count > 0}<span class="badge caelestis-badge" aria-hidden="true">{count}</span>{/if}
 </button>
-<div bind:this={menu} id={menuId} class="filter-menu caelestis-menu caelestis-dropdown" popover="auto" role="dialog" aria-label="Filter templates" tabindex="-1" onbeforetoggle={(event) => open = event.newState === 'open'} onkeydown={keydown} onfocusout={(event) => { if (event.relatedTarget instanceof Node && event.relatedTarget !== trigger && !menu.contains(event.relatedTarget)) close() }}>
+<div bind:this={menu} id={menuId} class="filter-menu caelestis-menu caelestis-dropdown" popover="auto" role="dialog" aria-label={m.tree_filter_templates()} tabindex="-1" onbeforetoggle={(event) => open = event.newState === 'open'} onkeydown={keydown} onfocusout={(event) => { if (event.relatedTarget instanceof Node && event.relatedTarget !== trigger && !menu.contains(event.relatedTarget)) close() }}>
   <div class="heading">
-    <span class="title">Filters</span>
-    <button class="clear" type="button" aria-label="Clear filters" disabled={count === 0} onclick={clear}>Clear</button>
+    <span class="title">{m.tree_filters()}</span>
+    <button class="clear" type="button" aria-label={m.tree_filters_clear()} disabled={count === 0} onclick={clear}>{m.tree_filters_clear_short()}</button>
   </div>
   <TagFilter options={tagOptions} selected={filters.tags} active={open} onChange={(tags) => onFilter({ ...filters, tags })} />
   {#each categories as category}
@@ -68,7 +81,7 @@
         {#each options(category) as choice}
           <label class="choice caelestis-menu-item">
             <Checkbox checked={(filters[category] as readonly string[]).includes(choice)} onChange={() => toggle(category, choice)} />
-            <span>{TEMPLATE_FILTER_OPTIONS[category][choice]}</span>
+            <span>{choiceLabel(category, choice)}</span>
           </label>
         {/each}
       </fieldset>

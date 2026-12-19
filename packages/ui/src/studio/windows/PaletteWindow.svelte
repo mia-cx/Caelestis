@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import Icon from '../../foundations/Icon.svelte'
   import type { StudioPaletteScope, TemplateStudioIntent, TemplateStudioModel } from '../model.js'
   import Segmented from '../Segmented.svelte'
@@ -7,10 +8,10 @@
   let { model, onIntent }: { model: TemplateStudioModel; onIntent: (intent: TemplateStudioIntent) => void } = $props()
 
   const SCOPES: readonly { id: StudioPaletteScope; label: string }[] = [
-    { id: 'all', label: 'All' },
-    { id: 'free', label: 'Free' },
-    { id: 'premium', label: 'Premium' },
-    { id: 'owned', label: 'Owned' },
+    { id: 'all', label: m.appearance_colours_all() },
+    { id: 'free', label: m.appearance_colours_free() },
+    { id: 'premium', label: m.appearance_colours_premium() },
+    { id: 'owned', label: m.appearance_colours_owned() },
   ]
   const selected = $derived(model.palette.colours.filter((colour) => colour.selected))
   const used = $derived(model.palette.colours.filter((colour) => colour.pixels > 0).length)
@@ -18,26 +19,26 @@
 
 <fieldset disabled={model.pending}>
   <Segmented
-    label="Colour presets"
+    label={m.appearance_colour_presets()}
     value={model.palette.scope}
     options={SCOPES.map((scope) =>
       scope.id === 'owned' && !model.palette.ownedKnown
-        ? { ...scope, disabled: true, title: 'Log in to Wplace to use your colours' }
+        ? { ...scope, disabled: true, title: m.studio_owned_log_in() }
         : scope,
     )}
     onChange={(scope) => onIntent({ type: 'scope', scope })}
   />
-  <div class="swatches" role="group" aria-label="Colours the template uses">
+  <div class="swatches" role="group" aria-label={m.studio_palette_colours()}>
     {#each model.palette.colours as colour (colour.index)}
-      {@const detail = colour.pixels > 0 ? `${colour.pixels.toLocaleString()} px` : colour.selected ? 'unused' : 'off'}
+      {@const detail = colour.pixels > 0 ? `${colour.pixels.toLocaleString()} px` : colour.selected ? m.studio_palette_unused() : m.studio_palette_off()}
       <button
         type="button"
         class="swatch"
         data-on={colour.selected}
         style:background={colour.hex}
-        aria-label="{colour.name}, {colour.kind}, {detail}"
+        aria-label={m.studio_palette_colour_detail({ colour: m.appearance_colour_label({ name: colour.name, kind: colour.kind }), detail })}
         aria-pressed={colour.selected}
-        title="{colour.name} · {colour.kind} · {detail}"
+        title={m.studio_palette_colour_title({ colour: m.appearance_colour_title({ name: colour.name, kind: colour.kind }), detail })}
         disabled={colour.selected && selected.length === 1}
         onclick={() => onIntent({ type: 'colour', index: colour.index, selected: !colour.selected })}
       >
@@ -45,7 +46,7 @@
       </button>
     {/each}
   </div>
-  <p class="hint summary">{selected.length} of {model.palette.colours.length} colours{#if model.source !== null}, {used} in use{/if}</p>
+  <p class="hint summary">{model.source === null ? m.studio_palette_summary({ selected: selected.length, total: model.palette.colours.length }) : m.studio_palette_summary_used({ selected: selected.length, total: model.palette.colours.length, used })}</p>
 
 </fieldset>
 

@@ -1,0 +1,30 @@
+{
+  "name": "@caelestis/i18n",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./messages": {
+      "types": "./dist/messages.d.ts",
+      "default": "./dist/messages.js"
+    },
+    "./runtime": {
+      "types": "./dist/runtime.d.ts",
+      "default": "./dist/runtime.js"
+    },
+    "./translated": {
+      "types": "./dist/translated.d.ts",
+      "default": "./dist/translated.js"
+    }
+  },
+  "scripts": {
+    "build": "paraglide-js compile --project ./project.inlang --outdir ./dist --output-structure locale-modules --strategy preferredLanguage baseLocale --emit-ts-declarations --no-emit-readme --silent && node translated.mjs",
+    "clean": "rm -rf dist .turbo",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "@inlang/paraglide-js": "2.29.3",
+    "@inlang/plugin-message-format": "4.6.4",
+    "typescript": "^7.0.2"
+  }
+}

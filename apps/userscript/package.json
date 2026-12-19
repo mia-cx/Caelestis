@@ -17,6 +17,7 @@
     "browser:relaunch": "node chromium.mjs --relaunch"
   },
   "dependencies": {
+    "@caelestis/i18n": "workspace:*",
     "@caelestis/shared": "workspace:*",
     "@caelestis/ui": "workspace:*",
     "ditherette": "1.0.3",

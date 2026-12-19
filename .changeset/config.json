@@ -9,6 +9,7 @@
   "updateInternalDependencies": "patch",
   "ignore": [
     "@caelestis/docs",
+    "@caelestis/i18n",
     "@caelestis/shared",
     "@caelestis/social",
     "@caelestis/storage",

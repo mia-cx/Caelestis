@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import type { TemplateSurface } from '@caelestis/shared'
 import type { ServerConnection } from '../settings.js'
 import type { PlacedTemplate } from '../templates/catalog.js'
@@ -20,18 +21,23 @@ export type ExportFormat = 'wplace' | 'png'
 export interface FolderExport {
   readonly file: Blob | null
   readonly templates: number
-  /** Each template left out, as `“name” reason`. */
+  /** Why each template was left out, naming it. */
   readonly skipped: readonly string[]
 }
 
-const asFile = async (template: PlacedTemplate, format: ExportFormat): Promise<Blob | string> => {
+const asFile = async (
+  template: PlacedTemplate,
+  name: string,
+  format: ExportFormat,
+): Promise<Blob | string> => {
   // A template that was never placed has no origin to export yet.
-  if (!template.everPlaced || templateBusy(template.id, 'placing')) return 'was never placed'
+  if (!template.everPlaced || templateBusy(template.id, 'placing'))
+    return m.export_never_placed({ name })
   const file =
     format === 'png'
       ? await templateAsPng(template)
       : await templateAsWplace(template, await authoringOf(template))
-  return file ?? 'changed while it was exported'
+  return file ?? m.export_changed_named({ name })
 }
 
 /**
@@ -47,8 +53,8 @@ export const exportFolder = async (
 ): Promise<FolderExport> => {
   const environment = await environmentContents(server, surface)
   const contents = folderId === null ? environment : folderContents(environment, folderId)
-  const written = await writeContents(contents, `.${format}`, (template) =>
-    asFile(template, format),
+  const written = await writeContents(contents, `.${format}`, (template, name) =>
+    asFile(template, name, format),
   )
   return {
     file: written.templates.length === 0 ? null : await zipArchive(written.files),

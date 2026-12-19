@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import type { TemplateSurface } from '@caelestis/shared'
 import { allianceFullscreenActionGroup, allianceFullscreenHeader } from '../wplace-dom.js'
 
@@ -53,11 +54,11 @@ export class PanelSessions {
 export const panelTitle = (surface: TemplateSurface): string => {
   switch (surface.kind) {
     case 'alliance-headquarters':
-      return 'Headquarters overlays'
+      return m.panel_title_headquarters()
     case 'alliance-picture':
-      return 'Picture overlays'
+      return m.panel_title_picture()
     case 'alliance-banner':
-      return 'Banner overlays'
+      return m.panel_title_banner()
     case 'world':
       return 'Caelestis'
   }

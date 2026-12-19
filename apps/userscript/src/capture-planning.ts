@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import {
   type ArenaPixel,
   arenaToWorld,
@@ -90,7 +91,7 @@ export const proposalLabel = (
   map: TerritoryMap,
   team: TerritoryTeam,
   wall: readonly ArenaPixel[],
-  lead = 'Into',
+  own = false,
 ): string => {
   const counts = new Map<number, number>()
   let edge = false
@@ -102,11 +103,10 @@ export const proposalLabel = (
   }
   const [enemy] =
     [...counts].filter(([owner]) => owner !== NO_TEAM).sort((a, b) => b[1] - a[1])[0] ?? []
-  const name =
-    enemy === undefined
-      ? 'open ground'
-      : (TERRITORY_TEAMS[enemy as TerritoryTeam]?.key ?? 'open ground')
-  return `${lead} ${name}${edge ? ', on the canvas edge' : ''}`
+  const target = m.capture_team({
+    team: enemy === undefined ? '' : (TERRITORY_TEAMS[enemy as TerritoryTeam]?.key ?? ''),
+  })
+  return m.capture_proposal({ own: String(own), target, edge: String(edge) })
 }
 
 /**
@@ -132,7 +132,7 @@ const drawnProposal = (
   const wall = toWorld(plan.wall)
   const area = enclosedArea(map, team, [wall], outcome.map)
   return {
-    label: proposalLabel(map, team, plan.wall, 'Your wall into'),
+    label: proposalLabel(map, team, plan.wall, true),
     gained: outcome.gained,
     pixels: outcome.painted + outcome.refused,
     wall,

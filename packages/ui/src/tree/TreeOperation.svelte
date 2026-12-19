@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import type { TemplateTreeIntent, TreeOperationModel } from './model.js'
 
   /** The banner for a host operation waiting on the user, such as choosing where a move goes. */
@@ -24,7 +25,7 @@
   {#if operation.note !== undefined}<small>{operation.note}</small>{/if}
   <div class="actions">
     {#if operation.cancellable !== false}
-      <button type="button" onclick={() => emit({ type: 'tree-operation-cancel', operationId: operation.id })}>Cancel</button>
+      <button type="button" onclick={() => emit({ type: 'tree-operation-cancel', operationId: operation.id })}>{m.common_cancel()}</button>
     {/if}
     {#if operation.confirmLabel !== undefined}
       <button class="primary" type="button" disabled={operation.pending === true || operation.options?.length === 0} onclick={() => emit({ type: 'tree-operation-confirm', operationId: operation.id, value: selection })}>{operation.confirmLabel}</button>

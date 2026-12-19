@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { assignShortcutBinding, currentShortcutPlatform } from '@caelestis/shared'
 import type { SettingsIntent, SettingsModel } from '@caelestis/ui/elements'
 import { prefetchAccessTokens } from '../application/token-inventory.js'
@@ -63,7 +64,7 @@ let addServerMessage: string | undefined
 let profileStatus: string | undefined
 
 const formatBytes = (value: number | null): string => {
-  if (value === null) return 'Unavailable'
+  if (value === null) return m.profile_unavailable()
   if (value < 1024) return `${value} B`
   const units = ['KiB', 'MiB', 'GiB']
   let amount = value / 1024
@@ -144,53 +145,53 @@ export const settingsModel = (): SettingsModel => {
       ? {}
       : {
           profile: {
-            note: 'CPU and GPU cover measured Caelestis work. Frame timing, long tasks and heap cover the whole tab.',
+            note: m.profile_note(),
             metrics: [
               {
                 id: 'main',
-                label: 'Measured CPU',
+                label: m.profile_measured_cpu(),
                 value: `${snapshot.cpu.main.dutyPercent.toFixed(2)}%`,
               },
               {
                 id: 'worker',
-                label: 'Worker CPU',
+                label: m.profile_worker_cpu(),
                 value: `${snapshot.cpu.worker.dutyPercent.toFixed(2)}%`,
               },
               {
                 id: 'gpu',
-                label: 'Overlay GPU',
+                label: m.profile_overlay_gpu(),
                 value:
                   snapshot.gpu.supported === false
-                    ? 'Unavailable'
+                    ? m.profile_unavailable()
                     : snapshot.gpu.count === 0
-                      ? 'Waiting for a frame'
+                      ? m.profile_waiting_for_frame()
                       : formatMilliseconds(snapshot.gpu.averageMs),
               },
               {
                 id: 'buffers',
-                label: 'Known buffers',
+                label: m.profile_known_buffers(),
                 value: formatBytes(snapshot.memory.knownTotalBytes),
               },
               {
                 id: 'heap',
-                label: 'Page JS heap',
+                label: m.profile_page_heap(),
                 value: formatBytes(snapshot.memory.pageUsedJSHeapBytes),
               },
               {
                 id: 'frames',
-                label: 'Frame p95',
+                label: m.profile_frame_p95(),
                 value:
                   snapshot.frames.count === 0
-                    ? 'Waiting for a frame'
+                    ? m.profile_waiting_for_frame()
                     : `${formatMilliseconds(snapshot.frames.p95Ms)} · ${snapshot.frames.estimatedFps?.toFixed(0) ?? '0'} fps`,
               },
               {
                 id: 'long-tasks',
-                label: 'Page long tasks',
+                label: m.profile_long_tasks(),
                 value: !snapshot.longTasks.supported
-                  ? 'Unsupported'
+                  ? m.profile_unsupported()
                   : !snapshot.longTasks.observing
-                    ? 'Observer unavailable'
+                    ? m.profile_observer_unavailable()
                     : `${snapshot.longTasks.count} · ${formatMilliseconds(snapshot.longTasks.totalMs)}`,
               },
             ],
@@ -226,12 +227,12 @@ export const setSettingsVisible = (visible: boolean): void => {
   }
 }
 
-const SERVER_LIMIT_MESSAGE = `Already connected to ${MAX_CONNECTED_SERVERS} servers. Disconnect one first.`
+const serverLimitMessage = (): string => m.server_limit({ max: MAX_CONNECTED_SERVERS })
 
 const addServer = async (value: string): Promise<void> => {
   if (addServerPending) return
   addServerPending = true
-  addServerMessage = 'Connecting…'
+  addServerMessage = m.server_connecting()
   refreshSettings()
   try {
     const outcome = await connectServer(value, null)
@@ -242,17 +243,19 @@ const addServer = async (value: string): Promise<void> => {
       case 'superseded':
         break
       case 'already':
-        addServerMessage = `${outcome.server.url} is already connected.`
+        addServerMessage = m.server_already_connected({ url: outcome.server.url })
         break
       case 'busy':
-        addServerMessage = `${outcome.disconnecting ? 'Still disconnecting' : 'Still connecting to'} ${outcome.url}. Try again in a moment.`
+        addServerMessage = outcome.disconnecting
+          ? m.server_still_disconnecting_url({ url: outcome.url })
+          : m.server_still_connecting_url({ url: outcome.url })
         break
       case 'unreachable':
       case 'refused':
-        addServerMessage = `Could not reach ${outcome.server.url}. Check the address and that the server allows this origin.`
+        addServerMessage = m.server_unreachable_add({ url: outcome.server.url })
         break
       case 'full':
-        addServerMessage = SERVER_LIMIT_MESSAGE
+        addServerMessage = serverLimitMessage()
         break
     }
   } finally {
@@ -264,7 +267,7 @@ const addServer = async (value: string): Promise<void> => {
 const updateServerToken = async (url: string, token: string): Promise<void> => {
   if (serverByUrl(url) === undefined || pendingServers.has(url)) return
   pendingServers.add(url)
-  settingsMessages.set(url, 'Checking…')
+  settingsMessages.set(url, m.server_checking())
   refreshSettings()
   try {
     const outcome = await connectServer(url, token)
@@ -281,19 +284,18 @@ const updateServerToken = async (url: string, token: string): Promise<void> => {
       case 'busy':
         settingsMessages.set(
           url,
-          `${outcome.disconnecting ? 'Still disconnecting' : 'Still connecting'}. Try again in a moment.`,
+          outcome.disconnecting ? m.server_still_disconnecting() : m.server_still_connecting(),
         )
         break
       case 'refused':
-        settingsMessages.set(
-          url,
-          'That token was not accepted. Ask whoever runs the server for a current one.',
-        )
+        settingsMessages.set(url, m.server_token_refused())
         break
       case 'unreachable':
         settingsMessages.set(
           url,
-          `Could not reach the server. ${outcome.server.error ?? ''}`.trim(),
+          outcome.server.error === undefined
+            ? m.server_unreachable()
+            : m.server_unreachable_error({ error: outcome.server.error }),
         )
         break
     }
@@ -327,31 +329,28 @@ export const openInviteFromLocation = async (): Promise<void> => {
   )
   switch (outcome?.kind) {
     case 'malformed':
-      showAmbientToast("That invite link isn't valid.", 'error')
+      showAmbientToast(m.invite_invalid(), 'error')
       break
     case 'busy':
-      showAmbientToast(
-        `Still connecting to ${outcome.url}. Open the invite again in a moment.`,
-        'error',
-      )
+      showAmbientToast(m.invite_busy({ url: outcome.url }), 'error')
       break
     case 'already':
-      showAmbientToast(`Already connected to ${serverLabel(outcome.server)}.`, 'info')
+      showAmbientToast(m.invite_already({ server: serverLabel(outcome.server) }), 'info')
       break
     case 'connected':
-      showAmbientToast(`Connected to ${serverLabel(outcome.server)}.`, 'info')
+      showAmbientToast(m.invite_connected({ server: serverLabel(outcome.server) }), 'info')
       break
     case 'full':
-      showAmbientToast(SERVER_LIMIT_MESSAGE, 'error')
+      showAmbientToast(serverLimitMessage(), 'error')
       break
     case 'refused':
-      showAmbientToast(`${outcome.server.url} didn't accept the invite's token.`, 'error')
+      showAmbientToast(m.invite_refused({ url: outcome.server.url }), 'error')
       break
     case 'unreachable':
-      showAmbientToast(`Could not reach ${outcome.server.url}.`, 'error')
+      showAmbientToast(m.invite_unreachable({ url: outcome.server.url }), 'error')
       break
     case 'superseded':
-      showAmbientToast('The invite was cancelled because the server was disconnected.', 'info')
+      showAmbientToast(m.invite_superseded(), 'info')
       break
   }
   refreshSettings()
@@ -365,23 +364,23 @@ const moveSettings = async (
   if (other === null) return
   const importing = direction === 'import-from-other-build'
   const confirmed = await requestConfirmation({
-    title: importing ? `Import from the ${other}?` : `Send to the ${other}?`,
-    body: importing
-      ? `Your servers and settings here are replaced with the ${other}'s. Wplace then reloads.`
-      : `The ${other}'s servers and settings are replaced with the ones here.`,
-    note: 'Templates stay as they are; both share them.',
-    confirmLabel: importing ? 'Import' : 'Send',
+    title: importing
+      ? m.build_import_title({ build: other })
+      : m.build_send_title({ build: other }),
+    body: importing ? m.build_import_body({ build: other }) : m.build_send_body({ build: other }),
+    note: m.build_move_note(),
+    confirmLabel: importing ? m.build_import() : m.build_send(),
   })
   if (!confirmed) return
   try {
     if (importing) await importFromOtherBuild()
     else {
       await sendToOtherBuild()
-      showToast(`Sent to the ${other}.`)
+      showToast(m.build_sent({ build: other }))
     }
   } catch (error) {
     showToast(
-      importing ? `Could not import from the ${other}.` : `Could not send to the ${other}.`,
+      importing ? m.build_import_failed({ build: other }) : m.build_send_failed({ build: other }),
       'error',
     )
     log('moving settings failed', String(error))
@@ -484,22 +483,22 @@ export const handleSettingsIntent = (intent: SettingsIntent): void => {
       break
     case 'reset-profile':
       resetProfile()
-      profileStatus = 'Reset'
+      profileStatus = m.profile_reset()
       refreshSettings()
       break
     case 'copy-profile':
       if (navigator.clipboard === undefined) {
-        profileStatus = 'Clipboard unavailable'
+        profileStatus = m.profile_clipboard_unavailable()
         refreshSettings()
         break
       }
       void navigator.clipboard.writeText(profileReport()).then(
         () => {
-          profileStatus = 'Copied'
+          profileStatus = m.profile_copied()
           refreshSettings()
         },
         () => {
-          profileStatus = 'Clipboard unavailable'
+          profileStatus = m.profile_clipboard_unavailable()
           refreshSettings()
         },
       )

@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { localFolderChainVisible } from '../local-folders.js'
 import { getState, isScopeVisible } from '../settings.js'
 import { isTemplateVisible, type PlacedTemplate } from '../templates/catalog.js'
@@ -48,6 +49,6 @@ export const hiddenNotice = (target: TreeTarget, template?: PlacedTemplate): str
       : [isTemplateVisible(template), isTemplateVisible({ ...template, visible: true })]
   if (drawn) return null
   return parentDrawn
-    ? `“${target.name}” is hidden. Show it first.`
-    : `“${target.name}” is in a hidden folder. Show the folder first.`
+    ? m.tree_target_hidden({ name: target.name })
+    : m.tree_target_in_hidden_folder({ name: target.name })
 }

@@ -5,6 +5,7 @@ RUN npm install --global pnpm@12.3.4
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY apps/backend/package.json apps/backend/package.json
 COPY apps/frontend/package.json apps/frontend/package.json
+COPY packages/i18n/package.json packages/i18n/package.json
 COPY packages/shared/package.json packages/shared/package.json
 COPY packages/social/package.json packages/social/package.json
 COPY packages/storage/package.json packages/storage/package.json
@@ -13,6 +14,7 @@ COPY packages/wire-schema/package.json packages/wire-schema/package.json
 RUN pnpm install --frozen-lockfile --ignore-scripts
 COPY apps/backend apps/backend
 COPY apps/frontend apps/frontend
+COPY packages/i18n packages/i18n
 COPY packages/shared packages/shared
 COPY packages/social packages/social
 COPY packages/storage packages/storage

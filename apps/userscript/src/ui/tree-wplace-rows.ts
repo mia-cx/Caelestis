@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { isScopeVisible, setScopeVisible } from '../settings.js'
 import { isTemplateVisible } from '../templates/catalog.js'
 import { copyWplaceTemplate, NATIVE_ALLIANCE_TREE_KEY } from '../templates/native-alliance.js'
@@ -67,7 +68,7 @@ const renderReadOnlyRoot = (
 
 const copyAction = (ctx: TreeContext, id: string): RowAction => ({
   icon: 'download',
-  label: 'Copy to Local',
+  label: m.tree_copy_to_local(),
   run: () => {
     void copyWplaceTemplate(id).then(ctx.rerender, (error) => reportTreeError(String(error)))
   },
@@ -165,7 +166,7 @@ export const renderEventRows = (ctx: TreeContext): boolean => {
   return renderReadOnlyRoot(
     ctx,
     OFFICIAL_EVENTS_TREE_KEY,
-    'Events',
+    m.tree_events_root(),
     serverScopeKey(WPLACE_OWNER_URL.event),
     source,
   )

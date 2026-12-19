@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import { type DateValue, parseDate, today } from '@internationalized/date'
   import { type DateRange, RangeCalendar } from 'bits-ui'
   import { untrack } from 'svelte'
@@ -35,18 +36,18 @@
 <Modal open={model.open} labelledby="progress-dates-title" describedby="progress-dates-note" onClose={() => emit({ type: 'close' })} onClosed={() => emit({ type: 'closed' })}>
   <form onsubmit={save}>
     <header>
-      <h2 id="progress-dates-title">Progress dates</h2>
-      <Button label="Close progress dates" kind="ghost" size="small" iconOnly onclick={() => emit({ type: 'close' })}><Icon name="close" /></Button>
+      <h2 id="progress-dates-title">{m.progress_dates_title()}</h2>
+      <Button label={m.progress_dates_close()} kind="ghost" size="small" iconOnly onclick={() => emit({ type: 'close' })}><Icon name="close" /></Button>
     </header>
     <div class="body">
       <strong class="name">{model.name}</strong>
       <dl class="range">
-        {#each [{ label: 'Start', date: start, clear: clearStart }, { label: 'End', date: end, clear: clearEnd }] as bound (bound.label)}
+        {#each [{ label: m.progress_dates_start(), clearLabel: m.progress_dates_clear_start(), date: start, clear: clearStart }, { label: m.progress_dates_end(), clearLabel: m.progress_dates_clear_end(), date: end, clear: clearEnd }] as bound (bound.label)}
           <div class="bound">
             <dt>{bound.label}</dt>
             <dd>
-              <span class:open={bound.date === undefined}>{format(bound.date) ?? 'None'}</span>
-              {#if bound.date !== undefined}<Button label="Clear {bound.label.toLowerCase()} date" kind="ghost" size="small" iconOnly disabled={model.busy} onclick={bound.clear}><Icon name="close" /></Button>{/if}
+              <span class:open={bound.date === undefined}>{format(bound.date) ?? m.progress_dates_none()}</span>
+              {#if bound.date !== undefined}<Button label={bound.clearLabel} kind="ghost" size="small" iconOnly disabled={model.busy} onclick={bound.clear}><Icon name="close" /></Button>{/if}
             </dd>
           </div>
         {/each}
@@ -57,9 +58,9 @@
         bind:value={range} onStartValueChange={(date) => (picking = date)}>
         {#snippet children({ months, weekdays })}
           <RangeCalendar.Header class="calendar-header">
-            <RangeCalendar.PrevButton class="calendar-nav" aria-label="Previous month"><Icon name="chevronLeft" /></RangeCalendar.PrevButton>
+            <RangeCalendar.PrevButton class="calendar-nav" aria-label={m.calendar_previous_month()}><Icon name="chevronLeft" /></RangeCalendar.PrevButton>
             <RangeCalendar.Heading class="calendar-heading" />
-            <RangeCalendar.NextButton class="calendar-nav" aria-label="Next month"><Icon name="chevronRight" /></RangeCalendar.NextButton>
+            <RangeCalendar.NextButton class="calendar-nav" aria-label={m.calendar_next_month()}><Icon name="chevronRight" /></RangeCalendar.NextButton>
           </RangeCalendar.Header>
           {#each months as month (month.value.toString())}
             <RangeCalendar.Grid class="calendar-grid">
@@ -83,14 +84,14 @@
       </RangeCalendar.Root>
       {/key}
       <p id="progress-dates-note" class="note">
-        Progress counts only between these dates, in UTC, through the whole end date.
-        {model.folder ? 'Templates in this folder use them unless they set their own.' : 'Leave a date empty to use the folder’s.'}
+        {m.progress_dates_note()}
+        {model.folder ? m.progress_dates_note_folder() : m.progress_dates_note_template()}
       </p>
       {#if model.error}<p class="error" role="alert">{model.error}</p>{/if}
     </div>
     <footer>
-      <Button label="Cancel" disabled={model.busy} onclick={() => emit({ type: 'close' })} />
-      <Button label={model.busy ? 'Saving…' : 'Save'} kind="primary" type="submit" disabled={model.busy} />
+      <Button label={m.common_cancel()} disabled={model.busy} onclick={() => emit({ type: 'close' })} />
+      <Button label={model.busy ? m.common_saving() : m.common_save()} kind="primary" type="submit" disabled={model.busy} />
     </footer>
   </form>
 </Modal>

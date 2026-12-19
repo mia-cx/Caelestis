@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import Logo from '../brand/Logo.svelte'
   import Icon from '../foundations/Icon.svelte'
   import type { RailControlModel } from './model.js'
@@ -34,7 +35,7 @@
   {#if model.icon === 'logo'}<Logo />{:else}<Icon name={model.icon} size="1.25rem" />{/if}
   {#if caption !== ''}<span aria-hidden="true">{caption}</span>{/if}
   {#if model.badge !== undefined && model.badge > 0}
-    <span class="badge" aria-label={`${model.badge} new alarms`}>{model.badge}</span>
+    <span class="badge" aria-label={m.rail_new_alarms({ count: model.badge })}>{model.badge}</span>
   {/if}
 </button>
 

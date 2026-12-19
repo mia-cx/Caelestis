@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { sameTemplateSurface } from '@caelestis/shared'
 import {
   localFolderChainVisible,
@@ -39,7 +40,7 @@ const dropInLocal =
         return await ctx.callbacks.onDropInLocal(draggedKey, folderId)
       case 'local-template':
         if (!(await setTemplateFolder(dragged.id, folderId))) {
-          reportTreeError('Could not move that template into the folder.')
+          reportTreeError(m.tree_local_move_failed())
           ctx.rerender()
           return null
         }
@@ -47,7 +48,7 @@ const dropInLocal =
         return draggedKey
       case 'local-folder':
         if (!moveLocalFolder(dragged.id, folderId)) {
-          reportTreeError('Could not save that folder move.')
+          reportTreeError(m.tree_local_folder_move_failed())
           return null
         }
         return draggedKey
@@ -140,7 +141,7 @@ export const renderLocalCategory = (ctx: TreeContext): boolean => {
           width: template.width,
           height: template.height,
           ...previewArt(template),
-          ownership: 'Local',
+          ownership: m.tree_local_root(),
         },
         filterFacts: {
           source: 'local',
@@ -167,22 +168,22 @@ export const renderLocalCategory = (ctx: TreeContext): boolean => {
   const source = groupedTreeSource(entries)
   const matched = renderCategoryRows(ctx, root, source)
   if (matched === null) return false
-  if (ctx.needle !== '' && !matched) ctx.output.notice('No matches.', 1)
-  else if (mine.length === 0) ctx.output.notice('No local templates yet.', 1)
+  if (ctx.needle !== '' && !matched) ctx.output.notice(m.tree_no_matches(), 1)
+  else if (mine.length === 0) ctx.output.notice(m.tree_local_empty(), 1)
   // The hover action exists too, but an empty state is where someone is actually looking for the
   // way in, so it gets a visible button.
   ctx.output.action(
     'local-import',
     1,
-    'Import a template',
-    surface.kind === 'world' ? 'A .wplace file, a Blue Marble export, or an image' : 'An image',
+    m.tree_import_a_template(),
+    surface.kind === 'world' ? m.tree_import_hint_world() : m.tree_import_hint_image(),
     () =>
       callbacks.onImportTemplate({
         server: null,
         surface,
         nodeId: null,
         key: LOCAL_ROOT_KEY,
-        name: 'Local',
+        name: m.tree_local_root(),
       }),
   )
   return true

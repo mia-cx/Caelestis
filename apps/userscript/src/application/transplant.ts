@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { type TemplateSurface, WORLD_TEMPLATE_SURFACE } from '@caelestis/shared'
 import { errorText } from '../error-text.js'
 import {
@@ -37,7 +38,6 @@ import {
   setTemplateFolder,
 } from '../templates/template-edits.js'
 import { serverTemplateKey } from '../tree-keys.js'
-import { plural } from './plural.js'
 import { transferAuthoring } from './template-authoring.js'
 import { templateBusy } from './template-busy.js'
 import {
@@ -119,8 +119,8 @@ const serverBranch = async (
     return {
       error:
         listed.status === 'unreachable'
-          ? 'Could not ask the source server for its current folders.'
-          : 'Cannot use the source folders while connected server data exceeds the client safety limits.',
+          ? m.transplant_source_unreachable()
+          : m.transplant_source_not_admitted(),
     }
   }
   const { nodes } = listed
@@ -261,22 +261,16 @@ const transferBranch = async (
       : await serverBranch(source.server, source.nodeId, surface)
   if (branch !== null && 'error' in branch) return refused(branch.error)
   if (branch === null) {
-    return refused(
-      'Some templates in that folder have not finished loading yet — try again in a moment.',
-    )
+    return refused(m.transplant_still_loading())
   }
   if (destination.kind === 'local') {
     const described = branch.folders.find((folder) => folder.description !== undefined)
     if (described !== undefined) {
-      return refused(
-        `“${described.name}” has a server description that Local folders cannot preserve.`,
-      )
+      return refused(m.transplant_description_unsupported({ name: described.name }))
     }
     const wrapped = branch.templates.find(({ template }) => !canCopyAsLocalTemplate(template))
     if (wrapped !== undefined) {
-      return refused(
-        `“${wrapped.template.name}” wraps across the world edge and cannot be moved into Local yet.`,
-      )
+      return refused(m.transplant_wraps({ name: wrapped.template.name }))
     }
   }
 
@@ -308,7 +302,7 @@ const transferBranch = async (
     )
   }
   const templateChanged = (carried: CarriedTemplate): string =>
-    `The source version of “${carried.template.name}” changed, so the move stopped before the next write.`
+    m.transplant_template_changed({ name: carried.template.name })
   const sourceFolderIds = new Set(branch.folders.map((folder) => folder.id))
   const sourceTemplateIds = new Set(branch.templates.map((carried) => carried.sourceId))
   let checkedLocalFolders: readonly LocalFolder[] | null = null
@@ -350,9 +344,8 @@ const transferBranch = async (
     )
   }
 
-  const branchChanged = `The source branch “${branch.name}” changed, so the move stopped before the next write.`
-  const connectionChanged =
-    'A server connection changed during the move, so it stopped before the next write.'
+  const branchChanged = m.transplant_branch_changed({ name: branch.name })
+  const connectionChanged = m.transplant_connection_changed()
   /** Every stop here is an error: a branch move that stops part way needs tidying by hand. */
   const stopUnless = (
     { checkpoint }: TransferSteps,
@@ -410,7 +403,7 @@ const transferBranch = async (
       }
 
       if (!addLocalFolders(madeLocally)) {
-        throw refuse(`That branch has more folders than Local can hold (${MAX_LOCAL_FOLDERS}).`)
+        throw refuse(m.transplant_too_many_folders({ max: MAX_LOCAL_FOLDERS }))
       }
       // `addLocalFolders` notifies the tree, which makes this new skeleton visible while templates
       // are copied one at a time. Pin every new folder synchronously before the first await, so
@@ -419,7 +412,7 @@ const transferBranch = async (
       for (const folder of madeLocally) {
         const release = leaseLocalFolder(folder.id)
         if (release === null) {
-          throw refuse(`The new Local folder “${folder.name}” could not be kept for the move.`)
+          throw refuse(m.transplant_folder_not_kept({ name: folder.name }))
         }
         steps.hold(release)
       }
@@ -431,11 +424,11 @@ const transferBranch = async (
         if (destination.kind === 'server') {
           stopUnless(steps, { source: branchChanged, connection: connectionChanged })
           const png = await templateAsPng(template)
-          if (png === null) throw refuse(`Could not encode “${template.name}”.`)
+          if (png === null) throw refuse(m.transplant_encode_failed({ name: template.name }))
           const authoring = await transferAuthoring(template)
           if ('message' in authoring) throw refuse(authoring.message)
           if (!isCurrentTemplate(template) || templateBusy(template.id, 'placing')) {
-            throw refuse(`“${template.name}” changed while it was being copied.`)
+            throw refuse(m.transplant_changed_while_copying({ name: template.name }))
           }
           if (!sourceTemplateIsCurrent(carried)) throw refuse(templateChanged(carried))
           stopUnless(steps, { connection: connectionChanged })
@@ -457,9 +450,7 @@ const transferBranch = async (
               published: true,
             })
             if (!patched.ok) {
-              throw refuse(
-                `Copied “${template.name}” as a draft, but could not publish it at the destination.`,
-              )
+              throw refuse(m.transplant_publish_failed({ name: template.name }))
             }
           }
           templates.push({
@@ -477,15 +468,17 @@ const transferBranch = async (
           try {
             copied = await copyAsLocalTemplate(template, newTemplateId(), authoring.authoring)
           } catch (error) {
-            throw refuse(`Could not copy “${template.name}” into Local: ${errorText(error)}`)
+            throw refuse(
+              m.transplant_local_copy_failed({ name: template.name, reason: errorText(error) }),
+            )
           }
           const release = leaseLocalTemplate(copied.id)
           if (release === null) {
-            throw refuse(`Copied “${template.name}”, but could not keep the new Local copy.`)
+            throw refuse(m.transplant_local_copy_not_kept({ name: template.name }))
           }
           steps.hold(release)
           if (!(await setTemplateFolder(copied.id, target))) {
-            throw refuse(`Copied “${template.name}”, but could not put it in its Local folder.`)
+            throw refuse(m.transplant_local_folder_failed({ name: template.name }))
           }
         }
         // The source can advance while the destination write itself awaits. Stop before beginning
@@ -503,9 +496,7 @@ const transferBranch = async (
       stopUnless(steps, { connection: connectionChanged })
       await refreshEditedSurface(destination.server, surface, rerender)
       if (!(await destinationIsAdmitted(destination.server, copied, surface))) {
-        throw refuse(
-          'Copied the branch, but its destination could not be admitted, so the source was kept.',
-        )
+        throw refuse(m.transplant_destination_not_admitted())
       }
       stopUnless(steps, { source: branchChanged, connection: connectionChanged })
     },
@@ -521,7 +512,7 @@ const transferBranch = async (
             updatedAt: revision.updatedAt,
           })
           if (!removed.ok) {
-            throw refuse(`Copied, but could not remove “${carried.template.name}” from the source.`)
+            throw refuse(m.transplant_source_template_kept({ name: carried.template.name }))
           }
         }
         // Deepest first, because a server refuses to delete a node that still holds anything.
@@ -530,23 +521,21 @@ const transferBranch = async (
           const removed = await deleteNodeOnServer(source.server, folder.id)
           if (!removed.ok) {
             throw refuse(
-              `Moved the templates, but could not remove source folder “${folder.name}”: ${removed.message}`,
+              m.transplant_source_folder_kept({ name: folder.name, reason: removed.message }),
             )
           }
         }
       } else {
         stopUnless(steps, { connection: connectionChanged })
-        const foldersChanged = `Copied, but Local source folder “${branch.name}” changed and was kept.`
+        const foldersChanged = m.transplant_local_folder_changed({ name: branch.name })
         if (!sourceFoldersAreCurrent()) throw refuse(foldersChanged)
         for (const carried of branch.templates) {
           if (!sourceFoldersAreCurrent()) throw refuse(foldersChanged)
           if (!sourceTemplateIsCurrent(carried)) {
-            throw refuse(
-              `Copied, but “${carried.template.name}” changed at the source and was kept.`,
-            )
+            throw refuse(m.transplant_local_template_changed({ name: carried.template.name }))
           }
           if (!(await removeLocalTemplate(carried.sourceId))) {
-            throw refuse(`Copied, but could not remove “${carried.template.name}” from Local.`)
+            throw refuse(m.transplant_local_template_kept({ name: carried.template.name }))
           }
         }
         if (!sourceFoldersAreCurrent()) throw refuse(foldersChanged)
@@ -558,17 +547,17 @@ const transferBranch = async (
               sourceFolderIds.has(template.folderId),
           )
         ) {
-          throw refuse(
-            `Moved the original templates, but Local source folder “${branch.name}” received new content and was kept.`,
-          )
+          throw refuse(m.transplant_local_folder_new_content({ name: branch.name }))
         }
         if (!removeLocalFolders(sourceFolderIds)) {
-          throw refuse(
-            `Moved the templates, but could not remove Local source folder “${branch.name}”.`,
-          )
+          throw refuse(m.transplant_local_folder_kept({ name: branch.name }))
         }
       }
-      return `Moved “${branch.name}” — ${plural(copied.folders, 'folder')}, ${plural(copied.copiedTemplates, 'template')}.`
+      return m.transplant_moved({
+        name: branch.name,
+        folders: copied.folders,
+        templates: copied.copiedTemplates,
+      })
     },
   })
 }
@@ -596,12 +585,12 @@ export const transplant = async (
   surface: TemplateSurface = WORLD_TEMPLATE_SURFACE,
 ): Promise<TransferResult> => {
   const key = sourceKey(source)
-  if (activeSources.has(key)) return refused('That folder is already being moved.')
+  if (activeSources.has(key)) return refused(m.transplant_already_moving())
   const releaseDestination =
     destination.kind === 'local' && destination.folderId !== null
       ? leaseLocalFolder(destination.folderId)
       : undefined
-  if (releaseDestination === null) return refused('The destination Local folder no longer exists.')
+  if (releaseDestination === null) return refused(m.transplant_destination_gone())
   activeSources.add(key)
   try {
     const result = await transferBranch(source, destination, surface, rerender)

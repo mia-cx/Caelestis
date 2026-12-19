@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import { onDestroy } from 'svelte'
   import { drawPreview, type PreviewZoom } from './marker-scene.js'
   import { onSpriteLoad } from './sprite.js'
@@ -17,8 +18,8 @@
   }: { kind: MarkerKind; title: string; template: MarkerStyle; style: MarkerStyle; on: boolean } = $props()
 
   const ZOOMS: readonly (readonly [PreviewZoom, string])[] = [
-    ['out', 'Zoomed out'],
-    ['in', 'Zoomed in'],
+    ['out', m.appearance_preview_zoomed_out()],
+    ['in', m.appearance_preview_zoomed_in()],
   ]
   const canvases: Partial<Record<PreviewZoom, HTMLCanvasElement>> = $state({})
   let loaded = $state(0)
@@ -44,7 +45,7 @@
 <div class="previews">
   {#each ZOOMS as [zoom, caption] (zoom)}
     <figure>
-      <canvas bind:this={canvases[zoom]} {@attach resized} aria-label={`${title}, ${caption.toLowerCase()}`}></canvas>
+      <canvas bind:this={canvases[zoom]} {@attach resized} aria-label={m.appearance_preview_label({ title, zoom: caption.toLowerCase() })}></canvas>
       <figcaption>{caption}</figcaption>
     </figure>
   {/each}

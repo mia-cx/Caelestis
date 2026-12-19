@@ -35,6 +35,7 @@
 </script>
 
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import { onDestroy, tick } from 'svelte'
   import { commitOnGestureEnd } from '../foundations/gesture.js'
 
@@ -189,11 +190,11 @@
       class="sv caelestis-cp-sv"
       tabindex="0"
       role="slider"
-      aria-label="Saturation and brightness"
+      aria-label={m.colour_picker_saturation_brightness()}
       aria-valuemin="0"
       aria-valuemax="100"
       aria-valuenow={Math.round(hsv.s * 100)}
-      aria-valuetext={`saturation ${Math.round(hsv.s * 100)}%, brightness ${Math.round(hsv.v * 100)}%`}
+      aria-valuetext={m.colour_picker_saturation_brightness_value({ saturation: Math.round(hsv.s * 100), brightness: Math.round(hsv.v * 100) })}
       style:background={squareBackground}
       onpointerdown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); event.currentTarget.focus(); fromPoint(event) }}
       onpointermove={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) fromPoint(event) }}
@@ -208,7 +209,7 @@
       min="0"
       max="360"
       step="1"
-      aria-label="Hue"
+      aria-label={m.colour_picker_hue()}
       value={Math.round(hsv.h)}
       oninput={(event) => preview({ ...hsv, h: Number(event.currentTarget.value) })}
       {@attach commitOnGestureEnd(commit)}
@@ -217,7 +218,7 @@
       <span class="preview" style:background={current}></span>
       <input
         class="hex caelestis-field"
-        aria-label="Hex value"
+        aria-label={m.colour_picker_hex()}
         value={hex}
         spellcheck="false"
         oninput={(event) => {

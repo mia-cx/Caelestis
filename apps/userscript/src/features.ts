@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import type { SettingsFeatureGroupModel } from '@caelestis/ui/elements'
 import { startCaptureRuns } from './capture-runs.js'
 import { startClaims } from './claims.js'
@@ -46,6 +47,12 @@ type FeatureGroup = 'Map' | 'Markers' | 'Painting' | 'Charges'
 
 /** The groups, in the order the Features page lists them. */
 const GROUPS: readonly FeatureGroup[] = ['Map', 'Markers', 'Painting', 'Charges']
+const GROUP_LABELS: Record<FeatureGroup, () => string> = {
+  Map: m.settings_map,
+  Markers: m.feature_group_markers,
+  Painting: m.shortcuts_category_painting,
+  Charges: m.feature_group_charges,
+}
 
 /** Features drawn by a renderer that is always there, which asks `featureOn` every frame. */
 const drawnByRenderer = (): Stop => {
@@ -56,35 +63,41 @@ const drawnByRenderer = (): Stop => {
 // Each `start` calls its import rather than naming it: the settings view reads this list, which
 // closes an import cycle, and a bare name read while that cycle evaluates would not be set yet.
 export const FEATURES = [
-  { id: 'tile-borders', label: 'Tile borders', group: 'Map', on: true, start: drawnByRenderer },
+  {
+    id: 'tile-borders',
+    label: m.settings_tile_borders(),
+    group: 'Map',
+    on: true,
+    start: drawnByRenderer,
+  },
   {
     id: 'hide-painted-art',
-    label: 'Hide art outside templates',
-    hint: "A switch that hides Wplace's art around your templates while you draw.",
+    label: m.feature_hide_painted_art(),
+    hint: m.feature_hide_painted_art_hint(),
     group: 'Map',
     on: true,
     start: drawnByRenderer,
   },
   {
     id: 'other-painters',
-    label: 'Other painters',
+    label: m.settings_page_painters(),
     group: 'Map',
     on: true,
     start: () => startOtherPainters(),
   },
-  { id: 'claims', label: 'Claims', group: 'Map', on: true, start: () => startClaims() },
+  { id: 'claims', label: m.claim_bar_claims(), group: 'Map', on: true, start: () => startClaims() },
   {
     id: 'capture-lobby',
-    label: 'Capture lobby',
-    hint: 'The lobby card for territory event captures.',
+    label: m.capture_lobby(),
+    hint: m.feature_capture_lobby_hint(),
     group: 'Map',
     on: true,
     start: () => startCaptureRuns(),
   },
   {
     id: 'measure',
-    label: 'Measure',
-    hint: 'Drag across the map to measure a distance.',
+    label: m.feature_measure(),
+    hint: m.feature_measure_hint(),
     group: 'Map',
     on: true,
     // Idle until its button is pressed; switched off, a measurement in progress ends.
@@ -92,96 +105,96 @@ export const FEATURES = [
   },
   {
     id: 'friends',
-    label: 'Friends',
-    hint: "Your friends list, and their notes in Wplace's pixel card.",
+    label: m.friends_title(),
+    hint: m.feature_friends_hint(),
     group: 'Map',
     on: true,
     start: () => startFriends(),
   },
   {
     id: 'finish-calendar',
-    label: 'Finish calendar',
-    hint: 'A month calendar of when each server template finishes at its pace.',
+    label: m.finish_calendar_label(),
+    hint: m.feature_finish_calendar_hint(),
     group: 'Map',
     on: true,
     start: () => startFinishCalendar(),
   },
   {
     id: 'selected-colour',
-    label: 'Selected colour',
+    label: m.feature_selected_colour(),
     group: 'Markers',
     on: true,
     start: drawnByRenderer,
   },
   {
     id: 'mismatch-markers',
-    label: 'Mismatch markers',
+    label: m.appearance_mismatch_markers(),
     group: 'Markers',
     on: true,
     start: drawnByRenderer,
   },
   {
     id: 'target-markers',
-    label: 'Target markers',
+    label: m.appearance_target_markers(),
     group: 'Markers',
     on: true,
     start: drawnByRenderer,
   },
   {
     id: 'overflow-markers',
-    label: 'Overflow markers',
+    label: m.appearance_overflow_markers(),
     group: 'Markers',
     on: true,
     start: drawnByRenderer,
   },
   {
     id: 'colour-picker',
-    label: 'Pick from templates',
-    hint: "Wplace's colour picker and a middle click read the template's colour.",
+    label: m.feature_colour_picker(),
+    hint: m.feature_colour_picker_hint(),
     group: 'Painting',
     on: true,
     start: () => startColourPicker(),
   },
   {
     id: 'shift-paint',
-    label: 'Shift paint',
-    hint: 'Hold Shift to paint only pixels a template still needs.',
+    label: m.feature_shift_paint(),
+    hint: m.feature_shift_paint_hint(),
     group: 'Painting',
     on: true,
     start: () => startShiftPaint(),
   },
   {
     id: 'palette-progress',
-    label: 'Palette progress',
-    hint: "Pixels left in each colour, on Wplace's palette.",
+    label: m.feature_palette_progress(),
+    hint: m.feature_palette_progress_hint(),
     group: 'Painting',
     on: true,
     start: () => startPaintPaletteProgress(),
   },
   {
     id: 'event-erase',
-    label: 'Event Erase button',
+    label: m.feature_event_erase(),
     group: 'Painting',
     on: true,
     start: () => startEventErase(),
   },
   {
     id: 'keyboard-shortcuts',
-    label: 'Keyboard shortcuts',
+    label: m.shortcut_help_title(),
     group: 'Painting',
     on: true,
     start: () => installKeyboardShortcuts(),
   },
   {
     id: 'charge-countdown',
-    label: 'Charge countdown',
+    label: m.feature_charge_countdown(),
     group: 'Charges',
     on: true,
     start: () => startChargeForecast(),
   },
   {
     id: 'level-calculator',
-    label: 'Level calculator',
+    label: m.feature_level_calculator(),
     group: 'Charges',
     on: true,
     start: () => startLevelCalculator(),
@@ -229,7 +242,7 @@ export const startFeatures = (): void => {
 /** The Features page: every feature under its group, with its switch. */
 export const featureSettingsModel = (): readonly SettingsFeatureGroupModel[] =>
   GROUPS.map((group) => ({
-    label: group,
+    label: GROUP_LABELS[group](),
     features: FEATURES.filter((feature) => feature.group === group).map((feature) => ({
       id: feature.id,
       label: feature.label,

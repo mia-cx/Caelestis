@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { sameTemplateSurface } from '@caelestis/shared'
 import { log, warn } from '../debug.js'
 import { notifyListeners } from '../listeners.js'
@@ -281,7 +282,7 @@ export const reconcileConflict = async (id: string, verifyPixels = false): Promi
 export const loadLocalPixels = async (template: LocalTemplate): Promise<SparsePixels> => {
   const loaded = await loadTemplate(template.id, MAX_RESIDENT_PIXELS)
   if (loaded.status === 'unavailable') {
-    throw new Error('Could not read this template from browser storage. Try again.')
+    throw new Error(m.restore_read_failed())
   }
   const current = templateById(template.id)
   const stored = loaded.status === 'loaded' ? storedTemplateOrNull(loaded.template) : null
@@ -290,7 +291,7 @@ export const loadLocalPixels = async (template: LocalTemplate): Promise<SparsePi
   }
   // Disk no longer holds what this tab shows: another tab or Wplace changed it. Take the winner.
   await reconcileConflict(template.id, true)
-  throw new Error('That template changed while it was loading. Try again.')
+  throw new Error(m.restore_changed())
 }
 
 /** Retry restore once a blocked IndexedDB open settles. */

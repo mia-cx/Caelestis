@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { sameTemplateSurface, type TemplateSurface } from '@caelestis/shared'
 import { navigateAllianceArtboardTo } from '../alliance-navigation.js'
 import { activeAllianceSurface } from '../alliance-surface.js'
@@ -43,7 +44,7 @@ export const goToLocalTemplate = (templateId: string): void => {
     return
   }
   if (template.source === 'image' && !template.everPlaced) {
-    showToast(`“${template.name}” has not been placed yet.`, 'warning')
+    showToast(m.tree_not_placed({ name: template.name }), 'warning')
     return
   }
   navigateTo(centreOf(template))

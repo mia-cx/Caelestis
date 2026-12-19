@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import type { TemplateSurface } from '@caelestis/shared'
 import { refreshAllianceManifest } from '../alliance-server-sync.js'
 import type { ServerNodesResult } from '../server-api.js'
@@ -63,6 +64,4 @@ export const retryOptimisticMutation = async (
 }
 
 export const serverNodesFailure = (result: Exclude<ServerNodesResult, { status: 'ok' }>): string =>
-  result.status === 'unreachable'
-    ? 'Could not ask that server for its current folders.'
-    : 'Cannot use those folders while connected server data exceeds the client safety limits.'
+  result.status === 'unreachable' ? m.tree_server_folders_unreachable() : m.tree_copy_not_admitted()

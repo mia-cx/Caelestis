@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { MAX_TEMPLATE_SOURCE_BYTES, parseTemplateRecipe, sha256Hex } from '@caelestis/shared'
 import { errorText } from '../error-text.js'
 import { serverByUrl } from '../server-connections.js'
@@ -22,20 +23,21 @@ export const readServerAuthoring = async (
 ): Promise<TemplateAuthoring | null> => {
   const recipeRead = await serverGet(server, `/recipes/${versionId}`, 'json')
   if (recipeRead.response.status === 404) return null
-  if (!recipeRead.response.ok) throw new Error(`Server said ${recipeRead.response.status}.`)
+  if (!recipeRead.response.ok)
+    throw new Error(m.server_api_status({ status: recipeRead.response.status }))
   const body = recipeRead.body
   const recipe = parseTemplateRecipe(
     typeof body === 'object' && body !== null && 'recipe' in body ? body.recipe : null,
   )
-  if (recipe === null) throw new Error('The server returned an unreadable recipe.')
+  if (recipe === null) throw new Error(m.authoring_unreadable_recipe())
   const source = await serverGet(server, `/sources/${recipe.source.sha256}`, 'bytes')
-  if (!source.response.ok) throw new Error(`Server said ${source.response.status}.`)
+  if (!source.response.ok) throw new Error(m.server_api_status({ status: source.response.status }))
   const bytes = source.body
   if (
     bytes.byteLength > MAX_TEMPLATE_SOURCE_BYTES ||
     (await sha256Hex(bytes)) !== recipe.source.sha256
   )
-    throw new Error('The server returned a source that does not match its recipe.')
+    throw new Error(m.authoring_source_mismatch())
   // A version's chunks are the artwork its recipe produced, so these indices are that artwork.
   return {
     source: new Blob([bytes], { type: 'image/png' }),
@@ -70,7 +72,7 @@ export const transferAuthoring = async (
     return { authoring: await authoringOf(template) }
   } catch (error) {
     return {
-      message: `Could not read the source image of “${template.name}”: ${errorText(error)}`,
+      message: m.authoring_read_failed({ name: template.name, reason: errorText(error) }),
     }
   }
 }
