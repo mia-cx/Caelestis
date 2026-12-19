@@ -191,17 +191,25 @@ const walkMenu = async (prefix: string, open: () => Promise<void>) => {
   }
 }
 
-/** The tree row named exactly `text`, or the one showing message `key`. */
-const treeRow = (match: { readonly text?: string; readonly key?: string }) => {
-  const row = deepAll('[role="treeitem"]').find((item) =>
-    match.key
-      ? caelestisContext.keysIn(item).includes(match.key)
-      : [...item.querySelectorAll('*')].some(
-          (part) => part.children.length === 0 && part.textContent?.trim() === match.text,
-        ),
-  )
-  if (!row) throw new Error(`No tree row shows ${match.text ?? match.key}`)
-  return row
+/**
+ * The tree row named exactly `text`, or the one showing message `key`, waiting up to two seconds
+ * for it: the tree remounts its rows after the template studio closes.
+ */
+const treeRow = async (match: { readonly text?: string; readonly key?: string }) => {
+  const deadline = performance.now() + 2000
+  for (;;) {
+    const row = deepAll('[role="treeitem"]').find((item) =>
+      match.key
+        ? caelestisContext.keysIn(item).includes(match.key)
+        : [...item.querySelectorAll('*')].some(
+            (part) => part.children.length === 0 && part.textContent?.trim() === match.text,
+          ),
+    )
+    if (row) return row
+    if (performance.now() > deadline)
+      throw new Error(`No tree row shows ${match.text ?? match.key}`)
+    await wait(50)
+  }
 }
 
 const snap = (name: string) => caelestisContext.snap(`userscript/${name}`)
@@ -274,7 +282,9 @@ const runContextSurfaces = async ({ server, token }: Backend) => {
   }
   for (const [name, match] of Object.entries(rows))
     await surface(`menu/${name}`, () =>
-      walkMenu(`tree/${name}-menu`, () => caelestisContext.click(treeRow(match), 'right')),
+      walkMenu(`tree/${name}-menu`, async () =>
+        caelestisContext.click(await treeRow(match), 'right'),
+      ),
     )
   await surface('rails', async () => {
     const rails = deepAll('caelestis-rail-control').flatMap((control) =>
@@ -314,9 +324,18 @@ const runContextSurfaces = async ({ server, token }: Backend) => {
     toggleShortcutHelp()
   })
   await surface('progress', async () => {
-    await click('tree_view_progress')
-    await snap('tree/progress')
-    await click('tree_progress_close')
+    // The docked panel has no grid view, and progress lives in the grid's toolbar.
+    await click('panel_pop_out')
+    await click('tree_view_grid')
+    try {
+      await click('tree_view_progress')
+      await snap('tree/progress')
+      await click('tree_progress_close')
+    } finally {
+      // The settings walk after this expects the tree view in the docked panel.
+      await click('tree_view_tree')
+      await click('panel_return_to_sidebar')
+    }
   })
   await surface('settings', async () => {
     await click('panel_settings')

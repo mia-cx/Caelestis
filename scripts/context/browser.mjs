@@ -4,9 +4,9 @@
  */
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { toImageBox } from './markers.mjs'
 
 /** The screen every surface renders on: 1280×800 CSS pixels, shot at twice that. */
@@ -71,12 +71,30 @@ export const launchBrowser = async () => {
 }
 
 /**
+ * Removes what an earlier capture wrote to `dir`, and nothing else. Refuses a directory that holds
+ * files of its own, so a mistyped path never loses work.
+ */
+const clearOutput = async (dir) => {
+  const files = await readdir(dir)
+  if (files.length === 0) return
+  if (!files.includes('manifest.json'))
+    throw new Error(`${dir} holds files a capture didn't write. Pick an empty or new directory.`)
+  const { screenshots } = JSON.parse(await readFile(join(dir, 'manifest.json'), 'utf8'))
+  const written = [
+    ...screenshots.map((shot) => basename(shot.file)),
+    'manifest.json',
+    'uncovered.txt',
+  ]
+  await Promise.all(written.map((file) => rm(join(dir, file), { force: true })))
+}
+
+/**
  * Collects the screenshots and their messages into `dir`. `add` takes what a tab's `contextShot`
  * binding reported, with its PNG; `finish` writes `manifest.json`.
  */
 export const createOutput = async (dir, commit) => {
-  await rm(dir, { recursive: true, force: true })
   await mkdir(dir, { recursive: true })
+  await clearOutput(dir)
   const screenshots = []
   return {
     screenshots,
@@ -193,16 +211,14 @@ export const openTab = async (endpoint, output, screen = SCREEN) => {
   ])
   socket.addEventListener('message', ({ data }) => {
     const message = JSON.parse(data)
+    // Each map holds only functions, so `has` is the whole check.
     if (message.id !== undefined) {
-      const respond = calls.get(message.id)
-      if (typeof respond === 'function') respond(message)
+      if (calls.has(message.id)) calls.get(message.id)(message)
     } else if (message.method === 'Runtime.bindingCalled') {
       const { name, payload } = message.params
-      const handle = bindings.get(name)
-      if (typeof handle === 'function') void handle(payload)
-    } else {
-      const listener = listeners.get(message.method)
-      if (typeof listener === 'function') listener(message.params)
+      if (bindings.has(name)) void bindings.get(name)(payload)
+    } else if (listeners.has(message.method)) {
+      listeners.get(message.method)(message.params)
     }
   })
   const { targetId } = await call('Target.createTarget', { url: 'about:blank' })

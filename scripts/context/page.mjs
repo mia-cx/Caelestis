@@ -57,13 +57,23 @@ const union = (rects) => {
   return { x: left, y: top, width: right - left, height: bottom - top }
 }
 
+/** The closed dropdown that draws `node`'s option itself, if `node` is in one. */
+const closedSelect = (node) => {
+  const option = node.parentElement?.closest('option')
+  const select = option?.closest('select')
+  if (option && select && select.size <= 1 && !select.multiple && !select.matches(':open'))
+    return { option, select }
+  return null
+}
+
+/** The element that shows text starting at `start`: a closed dropdown for its chosen option. */
+const spanElement = (start) => closedSelect(start.node)?.select ?? start.node.parentElement
+
 /** Where a message spanning text from `start` to `end` shows, in viewport CSS pixels. */
 const spanBox = (start, end) => {
-  const option = start.node.parentElement?.closest('option')
-  const select = option?.closest('select')
   // A closed dropdown draws its chosen option itself; the option's text has no box of its own.
-  if (option && select && select.size <= 1 && !select.multiple && !select.matches(':open'))
-    return option.selected ? select.getBoundingClientRect() : null
+  const closed = closedSelect(start.node)
+  if (closed) return closed.option.selected ? union([closed.select.getBoundingClientRect()]) : null
   const range = document.createRange()
   if (start.node.getRootNode() === end.node.getRootNode()) {
     range.setStart(start.node, start.offset)
@@ -137,7 +147,7 @@ const collect = (keys, clipElement) => {
     messages.push(message)
   }
   for (const { index, start, end } of pairMarkers(marks))
-    place(index, start.node.parentElement, spanBox(start, end))
+    place(index, spanElement(start), spanBox(start, end))
   for (const { index, element } of placed)
     place(index, element, union([element.getBoundingClientRect()]))
   return {
