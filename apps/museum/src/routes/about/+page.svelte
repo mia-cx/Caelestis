@@ -1,5 +1,6 @@
 <script lang="ts">
   import * as m from '@caelestis/i18n/messages'
+  import { Sentence, slot } from '@caelestis/ui/sentence'
   import { PixelStyles } from '@caelestis/ui/styles'
   import Divider from '../../lib/Divider.svelte'
   import MapCredits from '../../lib/MapCredits.svelte'
@@ -85,18 +86,33 @@
 
   <section>
     <h2>{m.museum_about_find_title()}</h2>
-    <p><a href="/">{m.museum_about_open_map()}</a> {m.museum_about_find_body()}</p>
+    {#snippet map()}<a href="/">{m.museum_about_open_map()}</a>{/snippet}
+    <p><Sentence text={m.museum_about_find_body({ map: slot('map') })} elements={{ map }} /></p>
     <h2>{m.museum_about_timelapse_title()}</h2>
     <p>{m.museum_about_timelapse_body()}</p>
   </section>
 
   <footer>
+    {#snippet wplaceLink()}<a href="https://wplace.live/">Wplace</a>{/snippet}
+    {#snippet eralyon()}<a href={history.url}>Eralyon</a>{/snippet}
+    {#snippet eralyonMaintainer()}<a href={history.maintainerUrl}>{history.maintainer}</a>{/snippet}
+    {#snippet samuel()}<a href="https://github.com/samuelscheit/wplace-archive">Samuel Scheit</a>{/snippet}
+    {#snippet snowpity()}<a href="https://archive.snowpity.lol/">Snowpity</a>{/snippet}
+    {#snippet murolem()}<a href="https://github.com/murolem/wplace-archives">murolem</a>{/snippet}
+    {#snippet compact()}<a href="https://github.com/bczhc/wplace-diffs">{m.museum_credits_compact()}</a>{/snippet}
     <p class="credits">
-      {m.museum_credits_record()} <a href="https://wplace.live/">Wplace</a> {m.museum_credits_snapshots()} <a href={history.url}>Eralyon</a> (<a href={history.maintainerUrl}>{history.maintainer}</a>),
-      <a href="https://github.com/samuelscheit/wplace-archive">Samuel Scheit</a>,
-      <a href="https://archive.snowpity.lol/">Snowpity</a> {m.museum_credits_and()}
-      <a href="https://github.com/murolem/wplace-archives">murolem</a>
-      ({m.museum_credits_via()} <a href="https://github.com/bczhc/wplace-diffs">{m.museum_credits_compact()}</a>).
+      <Sentence
+        text={m.museum_credits({
+          wplace: slot('wplace'),
+          eralyon: slot('eralyon'),
+          eralyonMaintainer: slot('eralyonMaintainer'),
+          samuel: slot('samuel'),
+          snowpity: slot('snowpity'),
+          murolem: slot('murolem'),
+          compact: slot('compact'),
+        })}
+        elements={{ wplace: wplaceLink, eralyon, eralyonMaintainer, samuel, snowpity, murolem, compact }}
+      />
     </p>
   </footer>
 </main>
