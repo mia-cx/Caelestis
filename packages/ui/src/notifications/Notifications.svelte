@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import { flushSync } from 'svelte'
   import Button from '../foundations/Button.svelte'
   import Icon from '../foundations/Icon.svelte'
@@ -70,7 +71,7 @@
 </script>
 
 {#snippet toastItem(toast: ToastModel, behind: number)}
-  {@const dismissLabel = toast.kind === 'error' ? 'Dismiss error' : 'Dismiss notification'}
+  {@const dismissLabel = toast.kind === 'error' ? m.notifications_dismiss_error() : m.notifications_dismiss()}
   <div class="toast caelestis-surface {toast.kind}" out:toastOut>
     <Icon name={KIND_ICON[toast.kind]} class="kind" />
     <span class="message">{toast.message}</span>
@@ -81,7 +82,7 @@
         </a>
       {/if}
       {#if behind > 0}
-        <Button label="+{behind} more" kind="ghost" size="small" onclick={() => (expanded = true)} />
+        <Button label={m.notifications_more({ count: behind })} kind="ghost" size="small" onclick={() => (expanded = true)} />
       {/if}
       <Button label={dismissLabel} kind="ghost" size="small" iconOnly onclick={() => onIntent?.({ type: 'dismiss-toast', id: toast.id })}>
         <Icon name="close" />
@@ -101,8 +102,8 @@
 <div class="toasts" class:listed>
   {#if listed}
     <div class="list-header">
-      <span>{stack.length} notifications</span>
-      <Button label="Show less" kind="ghost" size="small" onclick={() => (expanded = false)} />
+      <span>{m.notifications_count({ count: stack.length })}</span>
+      <Button label={m.notifications_show_less()} kind="ghost" size="small" onclick={() => (expanded = false)} />
     </div>
     {#each stack as toast (toast.id)}{@render toastItem(toast, 0)}{/each}
   {:else if top !== undefined}
@@ -116,18 +117,18 @@
 </div>
 
 {#if secret !== null}
-  {@const tokenCopyLabel = secret.copyStatus === 'copied' ? 'Copied token' : secret.copyStatus === 'unavailable' ? 'Select token' : 'Copy token'}
-  {@const inviteCopyLabel = secret.inviteCopyStatus === 'copied' ? 'Copied link' : secret.inviteCopyStatus === 'unavailable' ? 'Select link' : 'Copy invite link'}
+  {@const tokenCopyLabel = secret.copyStatus === 'copied' ? m.secret_token_copied() : secret.copyStatus === 'unavailable' ? m.secret_token_select() : m.secret_token_copy()}
+  {@const inviteCopyLabel = secret.inviteCopyStatus === 'copied' ? m.secret_link_copied() : secret.inviteCopyStatus === 'unavailable' ? m.secret_link_select() : m.secret_link_copy()}
   <Modal open={secretOpen} labelledby="secret-title" initialFocus={copySecret} onClosed={() => (secret = null)}>
     <div class="dialog-box token-box">
-      <header><h2 id="secret-title">Access token created</h2></header>
+      <header><h2 id="secret-title">{m.secret_title()}</h2></header>
       <div class="dialog-body">
-        <p class="lead">For {secret.label}.</p>
-        <p class="note">Copy the token or invite link before closing.</p>
+        <p class="lead">{m.secret_for({ label: secret.label })}</p>
+        <p class="note">{m.secret_note()}</p>
         <div class="secret-value">
-          <label for="access-token-value">Access token</label>
+          <label for="access-token-value">{m.secret_token()}</label>
           <div class="secret-row">
-            <input id="access-token-value" bind:this={secretField} class="secret caelestis-field" aria-label="Access token" readonly value={secret.value} onfocus={(event) => event.currentTarget.select()} />
+            <input id="access-token-value" bind:this={secretField} class="secret caelestis-field" aria-label={m.secret_token()} readonly value={secret.value} onfocus={(event) => event.currentTarget.select()} />
             <span class="copy" aria-live="polite"><Button bind:element={copySecret} label={tokenCopyLabel} kind={copyKind(secret.copyStatus)} onclick={() => {
               if (model.oneTimeSecret?.copyStatus === 'unavailable') { secretField?.focus(); secretField?.select() }
               else onIntent?.({ type: 'copy-one-time-secret', id: model.oneTimeSecret?.id ?? '' })
@@ -136,9 +137,9 @@
         </div>
         {#if secret.inviteUrl !== undefined}
           <div class="secret-value">
-            <label for="invite-link-value">Invite link</label>
+            <label for="invite-link-value">{m.secret_invite_link()}</label>
             <div class="secret-row">
-              <input id="invite-link-value" bind:this={inviteField} class="secret caelestis-field" aria-label="Invite link" readonly value={secret.inviteUrl} onfocus={(event) => event.currentTarget.select()} />
+              <input id="invite-link-value" bind:this={inviteField} class="secret caelestis-field" aria-label={m.secret_invite_link()} readonly value={secret.inviteUrl} onfocus={(event) => event.currentTarget.select()} />
               <span class="copy" aria-live="polite"><Button label={inviteCopyLabel} kind={copyKind(secret.inviteCopyStatus)} onclick={() => {
                 if (model.oneTimeSecret?.inviteCopyStatus === 'unavailable') { inviteField?.focus(); inviteField?.select() }
                 else onIntent?.({ type: 'copy-one-time-invite', id: model.oneTimeSecret?.id ?? '' })
@@ -147,7 +148,7 @@
           </div>
         {/if}
         <div class="dialog-actions">
-          <Button label="Done" onclick={resolveSecret} />
+          <Button label={m.common_done()} onclick={resolveSecret} />
         </div>
       </div>
     </div>
@@ -162,7 +163,7 @@
         <p class="lead">{confirm.body}</p>
         <p class="note">{confirm.note}</p>
         <div class="dialog-actions">
-          <Button label="Cancel" onclick={() => answer(false)} />
+          <Button label={m.common_cancel()} onclick={() => answer(false)} />
           <Button bind:element={confirmButton} label={confirm.confirmLabel} kind="danger" onclick={() => answer(true)} />
         </div>
       </div>

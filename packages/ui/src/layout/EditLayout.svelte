@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import { isMenuDock, type ItemSize, type LayoutRect, pressMotion } from '@caelestis/shared'
   import Button from '../foundations/Button.svelte'
   import Choices from '../foundations/Choices.svelte'
@@ -12,7 +13,7 @@
 
   /** Overflow carets point away from their dock. */
   const CARET = { down: 'expandMore', up: 'expandLess', left: 'chevronLeft', right: 'chevronRight' } as const
-  const SIZE_NAMES: Readonly<Record<ItemSize, string>> = { s: 'Small', m: 'Medium', l: 'Large' }
+  const SIZE_NAMES: Readonly<Record<ItemSize, string>> = { s: m.layout_size_small(), m: m.layout_size_medium(), l: m.layout_size_large() }
   /** Holding an item this long without moving opens its size and Hide. */
   const LONG_PRESS_MS = 500
   /** Space between a popover and what it opens from, and from the viewport's edge. */
@@ -222,30 +223,30 @@
 
   {#each model.overflow as dock (dock.dock)}
     <div class="overflow" style={box(dock.rect)} role="presentation" onclick={() => onIntent({ type: 'overflow', dock: dock.dock })}>
-      <RailControl model={{ icon: CARET[dock.side], label: 'More', popup: 'menu', expanded: dock.open, pressed: dock.open }} />
+      <RailControl model={{ icon: CARET[dock.side], label: m.layout_more(), popup: 'menu', expanded: dock.open, pressed: dock.open }} />
     </div>
   {/each}
 
   {#if model.editing}
-    <section class="bar caelestis-menu" aria-label="Edit layout">
+    <section class="bar caelestis-menu" aria-label={m.layout_edit()}>
       {#if model.layouts !== undefined}
         {@const layouts = model.layouts}
-        <h2>Layout</h2>
+        <h2>{m.layout_title()}</h2>
         <div class="layouts">
           <select
             class="caelestis-select"
-            aria-label="Layout"
+            aria-label={m.layout_title()}
             value={layouts.active}
             onchange={(event) => onIntent({ type: 'layout-switch', id: event.currentTarget.value })}
           >
             {#each layouts.items as layout (layout.id)}<option value={layout.id}>{layout.name}</option>{/each}
           </select>
-          <Button label="New layout" kind="ghost" size="small" iconOnly onclick={() => onIntent({ type: 'layout-new' })}><Icon name="add" /></Button>
-          <Button label="Duplicate layout" kind="ghost" size="small" iconOnly onclick={() => onIntent({ type: 'layout-duplicate' })}><Icon name="duplicate" /></Button>
-          <Button label="Delete layout" kind="danger-ghost" size="small" iconOnly disabled={layouts.items.length === 1} onclick={() => onIntent({ type: 'layout-delete' })}><Icon name="trash" /></Button>
+          <Button label={m.layout_new()} kind="ghost" size="small" iconOnly onclick={() => onIntent({ type: 'layout-new' })}><Icon name="add" /></Button>
+          <Button label={m.layout_duplicate()} kind="ghost" size="small" iconOnly onclick={() => onIntent({ type: 'layout-duplicate' })}><Icon name="duplicate" /></Button>
+          <Button label={m.layout_delete()} kind="danger-ghost" size="small" iconOnly disabled={layouts.items.length === 1} onclick={() => onIntent({ type: 'layout-delete' })}><Icon name="trash" /></Button>
         </div>
         <label class="name">
-          <span>Name</span>
+          <span>{m.layout_name()}</span>
           <!-- Keys never get past edit layout, so the name commits as it's typed. -->
           <input
             class="caelestis-field caelestis-field-look"
@@ -254,18 +255,18 @@
           />
         </label>
       {/if}
-      <h2>Hidden</h2>
+      <h2>{m.layout_hidden()}</h2>
       <div class="tray" class:target={model.trayTarget} bind:this={tray}>
         {#each model.hidden as chip (chip.id)}
           <button type="button" class="chip caelestis-bevel" onpointerdown={(event) => press(event, chip.id, 'chip')} onmousedown={keepFocus}>{chip.label}</button>
         {:else}
-          <span class="empty">Drag here to hide</span>
+          <span class="empty">{m.layout_drag_to_hide()}</span>
         {/each}
       </div>
       <div class="actions">
-        <Button label="Reset" kind="ghost" size="small" onclick={() => onIntent({ type: 'reset' })} />
-        <Button label="Cancel" size="small" onclick={() => onIntent({ type: 'cancel' })} />
-        <Button label="Done" kind="primary" size="small" onclick={() => onIntent({ type: 'done' })} />
+        <Button label={m.common_reset()} kind="ghost" size="small" onclick={() => onIntent({ type: 'reset' })} />
+        <Button label={m.common_cancel()} size="small" onclick={() => onIntent({ type: 'cancel' })} />
+        <Button label={m.common_done()} kind="primary" size="small" onclick={() => onIntent({ type: 'done' })} />
       </div>
     </section>
 
@@ -274,19 +275,19 @@
       <div class="pop caelestis-menu" role="dialog" tabindex="-1" aria-label={item.label} bind:this={toolbar} onmousedown={keepFocus}>
         <strong>{item.label}</strong>
         <Choices
-          label="Size"
+          label={m.layout_size()}
           options={(['s', 'm', 'l'] as const).map((size) => ({ id: size, label: size.toUpperCase(), title: SIZE_NAMES[size], disabled: !item.sizes.includes(size) }))}
           active={item.size}
           onChoose={(size) => onIntent({ type: 'size', id: item.id, size })}
         />
         {#if item.hideable}
-          <Button label="Hide" kind="ghost" size="small" onclick={() => onIntent({ type: 'hide', id: item.id })} />
+          <Button label={m.layout_hide()} kind="ghost" size="small" onclick={() => onIntent({ type: 'hide', id: item.id })} />
         {/if}
       </div>
     {/if}
 
     {#if model.overflowMenu !== undefined}
-      <div class="pop caelestis-menu" role="dialog" aria-label="More" bind:this={overflowMenu}>
+      <div class="pop caelestis-menu" role="dialog" aria-label={m.layout_more()} bind:this={overflowMenu}>
         {#each model.overflowMenu.items as chip (chip.id)}
           <button type="button" class="chip caelestis-bevel" onpointerdown={(event) => press(event, chip.id, 'chip')} onmousedown={keepFocus}>{chip.label}</button>
         {/each}

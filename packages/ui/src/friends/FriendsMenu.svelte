@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import { tick, untrack } from 'svelte'
   import Button from '../foundations/Button.svelte'
   import Icon from '../foundations/Icon.svelte'
@@ -142,11 +143,11 @@
     const id = form.known ? form.id : typedId()
     const name = form.known ? form.name : nameText.trim()
     if (id === null || !Number.isSafeInteger(id) || id <= 0) {
-      problem = 'Enter their Wplace ID: the number after # in their pixel card.'
+      problem = m.friends_problem_id()
       return
     }
     if (name === '') {
-      problem = 'Enter their name.'
+      problem = m.friends_problem_name()
       return
     }
     const { note, tags } = form
@@ -180,40 +181,40 @@
   class="friends caelestis-menu caelestis-dropdown"
   popover="manual"
   role="dialog"
-  aria-label="Friends"
+  aria-label={m.friends_title()}
   tabindex="-1"
   onkeydown={keydown}
 >
   {#if form === null}
     <header>
-      <h2>Friends</h2>
-      <Button label="Import Friends book CSV" size="small" kind="ghost" iconOnly onclick={() => fileInput.click()}><Icon name="uploadFile" /></Button>
-      <Button label="Export Friends book CSV" size="small" kind="ghost" iconOnly disabled={model.friends.length === 0} onclick={() => onIntent({ type: 'export' })}><Icon name="download" /></Button>
-      <Button label="Add friend" size="small" kind="ghost" iconOnly onclick={() => openForm({ id: null, name: '', note: '', tags: '', known: false })}><Icon name="addFriend" /></Button>
+      <h2>{m.friends_title()}</h2>
+      <Button label={m.friends_import()} size="small" kind="ghost" iconOnly onclick={() => fileInput.click()}><Icon name="uploadFile" /></Button>
+      <Button label={m.friends_export()} size="small" kind="ghost" iconOnly disabled={model.friends.length === 0} onclick={() => onIntent({ type: 'export' })}><Icon name="download" /></Button>
+      <Button label={m.friends_add()} size="small" kind="ghost" iconOnly onclick={() => openForm({ id: null, name: '', note: '', tags: '', known: false })}><Icon name="addFriend" /></Button>
     </header>
     {#if model.importError}<p class="problem" role="alert">{model.importError}</p>{/if}
     {#if model.friends.length === 0}
       <div class="empty">
-        <p>No friends yet. Click a pixel to add whoever painted it.</p>
-        <Button label="Import Friends book CSV" size="small" onclick={() => fileInput.click()} />
+        <p>{m.friends_empty()}</p>
+        <Button label={m.friends_import()} size="small" onclick={() => fileInput.click()} />
       </div>
     {:else}
-      <input class="search caelestis-field" type="search" placeholder="Search friends" aria-label="Search friends" bind:value={query} />
+      <input class="search caelestis-field" type="search" placeholder={m.friends_search()} aria-label={m.friends_search()} bind:value={query} />
       {#if shown.length === 0}
-        <p class="empty">No friends match “{query.trim()}”.</p>
+        <p class="empty">{m.friends_no_match({ query: query.trim() })}</p>
       {:else}
-        <ul aria-label="Friends">
+        <ul aria-label={m.friends_title()}>
           {#each shown as friend (friend.id)}
             <li>
-              <p class="who"><span class="name">{friend.name}</span> <span class="muted">#{friend.id}</span>{#if friend.allianceName}<span class="muted alliance">{friend.allianceName}</span>{/if}{#if !friend.synced}<span class="unsynced caelestis-badge">Not synced</span>{/if}</p>
+              <p class="who"><span class="name">{friend.name}</span> <span class="muted">#{friend.id}</span>{#if friend.allianceName}<span class="muted alliance">{friend.allianceName}</span>{/if}{#if !friend.synced}<span class="unsynced caelestis-badge">{m.friends_not_synced()}</span>{/if}</p>
               <div class="actions">
                 {#if friend.located}
-                  <Button label={`Fly to ${friend.name}'s last pixel`} title="Fly to last pixel" size="small" kind="ghost" iconOnly onclick={() => onIntent({ type: 'fly', id: friend.id })}><Icon name="flyTo" /></Button>
+                  <Button label={m.friends_fly_to({ name: friend.name })} title={m.friends_fly_to_title()} size="small" kind="ghost" iconOnly onclick={() => onIntent({ type: 'fly', id: friend.id })}><Icon name="flyTo" /></Button>
                 {/if}
-                <Button label={`Edit ${friend.name}`} title="Edit" size="small" kind="ghost" iconOnly onclick={() => openForm({ ...friend, tags: friend.tags.join(', '), known: true })}><Icon name="rename" /></Button>
+                <Button label={m.friends_edit_name({ name: friend.name })} title={m.friends_edit_title()} size="small" kind="ghost" iconOnly onclick={() => openForm({ ...friend, tags: friend.tags.join(', '), known: true })}><Icon name="rename" /></Button>
               </div>
               {#if friend.tags.length > 0}
-                <p class="tags">{#each friend.tags as tag (tag)}<button type="button" class="tag caelestis-badge" title={`Show friends tagged ${tag}`} onclick={() => (query = tag)}>{tag}</button>{/each}</p>
+                <p class="tags">{#each friend.tags as tag (tag)}<button type="button" class="tag caelestis-badge" title={m.friends_show_tagged({ tag })} onclick={() => (query = tag)}>{tag}</button>{/each}</p>
               {/if}
               {#if friend.note}<p class="note">{friend.note}</p>{/if}
             </li>
@@ -224,29 +225,29 @@
   {:else}
     <form onsubmit={save} novalidate>
       <header>
-        <Button label="Back to friends" size="small" kind="ghost" iconOnly onclick={backToList}><Icon name="arrowBack" /></Button>
-        <h2>{form.known ? form.name : existing ? 'Edit friend' : 'Add friend'}{#if form.known}{" "}<span class="muted">#{form.id}</span>{/if}</h2>
+        <Button label={m.friends_back()} size="small" kind="ghost" iconOnly onclick={backToList}><Icon name="arrowBack" /></Button>
+        <h2>{form.known ? form.name : existing ? m.friends_edit() : m.friends_add()}{#if form.known}{" "}<span class="muted">#{form.id}</span>{/if}</h2>
       </header>
       {#if !form.known}
-        <label>Wplace ID<input class="caelestis-field" inputmode="numeric" autocomplete="off" bind:value={idText} onchange={editTypedFriend} /></label>
-        <label>Name<input class="caelestis-field" maxlength={model.limits.name} autocomplete="off" bind:value={nameText} /></label>
+        <label>{m.friends_field_id()}<input class="caelestis-field" inputmode="numeric" autocomplete="off" bind:value={idText} onchange={editTypedFriend} /></label>
+        <label>{m.friends_field_name()}<input class="caelestis-field" maxlength={model.limits.name} autocomplete="off" bind:value={nameText} /></label>
       {/if}
-      <label>Note<textarea class="caelestis-field" rows="3" maxlength={model.limits.note} bind:value={form.note}></textarea></label>
-      <label>Tags<input class="caelestis-field" placeholder="crew, griefer" autocomplete="off" bind:value={form.tags} /></label>
+      <label>{m.friends_field_note()}<textarea class="caelestis-field" rows="3" maxlength={model.limits.note} bind:value={form.note}></textarea></label>
+      <label>{m.friends_field_tags()}<input class="caelestis-field" placeholder={m.friends_field_tags_placeholder()} autocomplete="off" bind:value={form.tags} /></label>
       {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
       {#if confirming}
         <div class="confirm">
-          <p>Remove {form.known ? form.name : nameText} from your friends?</p>
+          <p>{m.friends_remove_confirm({ name: form.known ? form.name : nameText })}</p>
           <div class="row">
-            <Button label="Remove friend" size="small" kind="danger" onclick={remove} />
-            <Button label="Cancel" size="small" kind="ghost" onclick={() => (confirming = false)} />
+            <Button label={m.friends_remove_friend()} size="small" kind="danger" onclick={remove} />
+            <Button label={m.common_cancel()} size="small" kind="ghost" onclick={() => (confirming = false)} />
           </div>
         </div>
       {:else}
         <div class="row">
-          <Button type="submit" label={existing ? 'Save changes' : 'Add friend'} size="small" kind="primary" />
-          <Button label="Cancel" size="small" kind="ghost" onclick={backToList} />
-          {#if existing}<span class="end"><Button label="Remove" size="small" kind="danger-ghost" onclick={() => (confirming = true)} /></span>{/if}
+          <Button type="submit" label={existing ? m.friends_save_changes() : m.friends_add()} size="small" kind="primary" />
+          <Button label={m.common_cancel()} size="small" kind="ghost" onclick={backToList} />
+          {#if existing}<span class="end"><Button label={m.friends_remove()} size="small" kind="danger-ghost" onclick={() => (confirming = true)} /></span>{/if}
         </div>
       {/if}
     </form>

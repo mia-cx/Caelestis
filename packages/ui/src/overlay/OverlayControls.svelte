@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import { onMount } from 'svelte'
   import AppearanceEditor from '../appearance/AppearanceEditor.svelte'
   import Button from '../foundations/Button.svelte'
@@ -33,7 +34,7 @@
   }
 </script>
 
-<div bind:this={root} class="dialog caelestis-panel-surface" role="dialog" aria-label={`${model.name} display options`} tabindex="-1" onkeydown={onKeydown} onfocusin={(event) => emit({ type: 'focus', control: controlKey(event.target) })}>
+<div bind:this={root} class="dialog caelestis-panel-surface" role="dialog" aria-label={m.overlay_display_options({ name: model.name })} tabindex="-1" onkeydown={onKeydown} onfocusin={(event) => emit({ type: 'focus', control: controlKey(event.target) })}>
   <header>
     <div class="title">
       <strong title={model.name}>{model.name}</strong>
@@ -41,7 +42,7 @@
         {#if model.lifecycle !== undefined}<TemplateState compact {...model.lifecycle} />{/if}
       </span>
     </div>
-    <Button label="Close" kind="ghost" size="compact" iconOnly bind:element={closeButton} onclick={() => emit({ type: 'close' })}><Icon name="close" /></Button>
+    <Button label={m.common_close()} kind="ghost" size="compact" iconOnly bind:element={closeButton} onclick={() => emit({ type: 'close' })}><Icon name="close" /></Button>
   </header>
 
   {#each model.failures as failure (failure.id)}
@@ -51,8 +52,8 @@
   <AppearanceEditor model={model.appearance} onIntent={onAppearance} />
   {#if model.updateArtwork !== undefined}
     <div class="artwork-action">
-      <Button label="Use canvas artwork" kind="ghost" size="small" disabled={model.updateArtwork.disabled || model.updateArtwork.pending} onclick={() => emit({ type: 'update-artwork' })}>
-        {model.updateArtwork.pending ? 'Updating…' : 'Use canvas artwork'}
+      <Button label={m.overlay_use_canvas_artwork()} kind="ghost" size="small" disabled={model.updateArtwork.disabled || model.updateArtwork.pending} onclick={() => emit({ type: 'update-artwork' })}>
+        {model.updateArtwork.pending ? m.overlay_updating() : m.overlay_use_canvas_artwork()}
       </Button>
     </div>
   {/if}
