@@ -353,10 +353,21 @@ Both name wplace.museum as their preferred host. The map's first keyboard link o
 the introduction and also works without JavaScript. The same link is in the map menu.
 Shared views keep their own preview URL, image and time range.
 
-The introduction to Wplace Museum at `/about` opens on the same spot in Kyoto in
-August 2025 and April 2026. The divider works across the whole picture. In the player,
+The introduction opens on the museum gardens at dusk. **Visit the museum** leads
+straight to the map. Scrolling towards Kyoto brings on nightfall in browsers with
+scroll timelines. Reduced motion keeps the scene at dusk.
+
+The [layered scene](../../brand/museum/Entrance.aseprite) uses Wplace's 63 paints
+at their game indices, with transparency at 63. Export each frame as a lossless
+WebP with the four top layers hidden. The two FalseType words and the gallery
+ornaments export separately so the title can stack on phones. For the share image,
+show both words at dusk, crop to 600 × 315 at (180, 168) and double with nearest
+neighbour scaling.
+
+The gallery compares the same spot in Kyoto in August 2025 and April 2026.
+The divider works across the whole picture. In the player,
 only its handle and line take the drag, so a drag anywhere else pans both sides.
-The page ships both pictures and their credits in the initial HTML. The caption describes
+The page ships both pictures and their credits in the initial HTML. The footer describes
 the museum's own recording and links to each archive in the collection. The player
 credits the source of the historical snapshots on screen. The page loads the player
 only when someone visits the museum or opens the Kyoto comparison on the map.
