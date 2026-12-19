@@ -31,6 +31,8 @@ const workers = vi.hoisted(() => ({ env: {} as App.HostEnv }))
 vi.mock('cloudflare:workers', () => workers)
 const pageState = vi.hoisted(() => ({ params: {} as Record<string, string> }))
 vi.mock('$app/state', () => ({ page: pageState }))
+// A catalog with Japanese translated and German still empty.
+vi.mock('@caelestis/i18n/translated', () => ({ translatedLocales: ['en', 'ja'] }))
 vi.mock('#lib/state/app.svelte.js', async (original) => {
   const { appState } = await import('./fixtures')
   return {
@@ -156,7 +158,7 @@ describe('server-side read boundaries', () => {
     expect(resolve).not.toHaveBeenCalled()
   })
 
-  it('renders each page in the language its own request asks for', async () => {
+  it('renders each page in the translated language its own request asks for', async () => {
     const page = async (acceptLanguage: string) => {
       const event = requestEvent('https://frontend.test/', vi.fn<typeof fetch>(), {
         headers: { 'accept-language': acceptLanguage },
@@ -177,7 +179,7 @@ describe('server-side read boundaries', () => {
     }
 
     expect(await Promise.all([page('de-DE,de;q=0.9'), page('ja,en;q=0.5')])).toEqual([
-      ['<html lang="de">de', 'Accept-Language'],
+      ['<html lang="en">en', 'Accept-Language'],
       ['<html lang="ja">ja', 'Accept-Language'],
     ])
   })
