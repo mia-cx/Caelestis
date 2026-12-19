@@ -108,31 +108,48 @@ export interface PaintEventAccounting {
   readonly painterBuckets?: readonly PainterTelemetryBucket[]
 }
 
-/** A wrongly coloured pixel: its tile, its place in that tile, and the palette index painted. */
+/**
+ * A pixel a version did not credit: its tile, its place in that tile, the palette index painted,
+ * and 1 when the paint counted it as placed (a wrong colour on the artwork) or 0 (on a hole).
+ */
 export type MissedPixel = readonly [
   tileX: number,
   tileY: number,
   x: number,
   y: number,
   colour: number,
+  placed: 0 | 1,
 ]
 
-/** One paint's misses on one template, kept so a later version can credit the ones it wants. */
-export interface PaintMiss {
+/** Where a template's stored misses are in their read order: a page resumes after it. */
+export interface PaintMissKey {
   readonly eventId: string
+  readonly part: number
+}
+
+/** Part of one paint's misses on one template, kept so a later version can credit what it wants. */
+export interface PaintMiss extends PaintMissKey {
   readonly templateId: string
+  /** The version these pixels were last scored against. */
+  readonly versionId: string
   /** The painter, who reported it: the paint's `contributions` row is keyed by this id twice. */
   readonly wplaceUserId: number
+  readonly reportedWithToken: string
   readonly occurredAt: Seconds
   /** The painter-bucket tier the paint's share landed at. */
   readonly painterResolution: number
   readonly pixels: readonly MissedPixel[]
 }
 
-/** How many of a miss's pixels a new version wants, and the pixels it leaves for later versions. */
+/** What one version makes of a stored miss: the pixels it wants, and the rest for later versions. */
 export interface MissCredit {
   readonly miss: PaintMiss
-  readonly credited: number
+  /** The version that scored it; the row is stamped with it whether or not it wanted anything. */
+  readonly versionId: string
+  /** Wanted pixels the paint already counted as placed: they become correct. */
+  readonly corrected: number
+  /** Wanted pixels on what was a hole: they become placed and correct. */
+  readonly added: number
   readonly remaining: readonly MissedPixel[]
 }
 
@@ -224,16 +241,27 @@ export interface HistoryStore {
     misses?: readonly PaintMiss[],
   ): Promise<PaintEventApplication>
 
-  /** Every stored miss on a template, for its newest version to rescore. */
-  readPaintMisses(templateId: string): Promise<readonly PaintMiss[]>
+  /** Up to `limit` of a template's stored misses after `after`, in key order. */
+  readPaintMisses(
+    templateId: string,
+    after: PaintMissKey | null,
+    limit: number,
+  ): Promise<readonly PaintMiss[]>
 
   /**
-   * Add each credit to its paint's contribution row and painter bucket, and keep only the pixels
-   * left over. A miss changed since it was read, as by a concurrent rescore, is passed over whole,
-   * so no pixel is ever credited twice. Template buckets are not touched: the counter flush owns
-   * them by replacement, and the pace they draw counts placements, which a credit leaves alone.
+   * Add each credit to its paint's contribution row and painter bucket, keep only the pixels left
+   * over, and stamp the row with the version that scored it. A miss changed since it was read, as
+   * by a concurrent rescore, is passed over whole, so no pixel is ever credited twice; the count of
+   * those comes back, for the caller to read them again. Template buckets are not touched: the
+   * counter flush owns them by replacement.
    */
-  creditPaintMisses(credits: readonly MissCredit[]): Promise<void>
+  creditPaintMisses(credits: readonly MissCredit[], now: Seconds): Promise<number>
+
+  /** Templates holding misses last scored against a version that is no longer current. */
+  listStaleMissTemplates(): Promise<readonly string[]>
+
+  /** Forget misses painted before `before`: an update that late no longer credits them. */
+  prunePaintMisses(before: Seconds): Promise<void>
 
   rememberPainter(wplaceUserId: number, displayName: string, seenAt: Millis): Promise<void>
 }

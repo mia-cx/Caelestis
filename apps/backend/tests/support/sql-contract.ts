@@ -394,44 +394,61 @@ export const runServerBanContract = async (sql: SqlStore) => {
 const missIds = {
   template: '01890f3e-7b2c-7abc-8def-0123456789e1',
   version: '01890f3e-7b2c-7abc-8def-0123456789e2',
+  /** A later version: its id only stamps the rows it scored. */
+  nextVersion: '01890f3e-7b2c-7abc-8def-0123456789e3',
 }
 const missDay = seconds(20_100 * 86_400)
 const missAt = seconds(missDay + 125)
 
+type Pixel = [number, number, number, number, number, 0 | 1]
+
 export const paintMissContractExpected = {
+  // Three wrong colours in one part, and a hole in the next.
   stored: [
-    [0, 0, 1, 0, 5],
-    [0, 0, 2, 0, 6],
-    [0, 0, 3, 0, 7],
+    [
+      [0, 0, 1, 0, 5, 1],
+      [0, 0, 2, 0, 6, 1],
+      [0, 0, 3, 0, 7, 1],
+    ],
+    [[0, 0, 4, 0, 8, 0]],
   ],
-  remaining: [[0, 0, 3, 0, 7]],
-  contribution: { placed: 4, correct: 3 },
-  painterBucket: { placed: 4, correct: 3 },
+  // The fresh credits claim their rows; the stale copy of the first loses.
+  lost: [0, 1],
+  remaining: [{ part: 0, versionId: missIds.nextVersion, pixels: [[0, 0, 3, 0, 7, 1]] }],
+  // Two wrong colours become correct, and the filled hole becomes placed and correct.
+  contribution: { placed: 5, correct: 4 },
+  painterBucket: { placed: 5, correct: 4 },
+  stale: true,
+  pruned: 0,
 } as const
 
 /**
- * Keep a paint's misses once, credit two of them, then try a stale copy of the same misses, as a
- * concurrent rescore would hold, through any adapter. The stale credit must change nothing.
+ * Keep a paint's misses once, credit two wrong colours and a filled hole, then try a stale copy of
+ * the first row, as a concurrent rescore would hold it, through any adapter. The stale credit must
+ * change nothing and come back as lost.
  */
 export const runPaintMissContract = async (sql: SqlStore) => {
   await sql.createTemplate(
-    version(missIds.template, missIds.version, null, { minX: 0, minY: 0, maxX: 4, maxY: 1 }),
+    version(missIds.template, missIds.version, null, { minX: 0, minY: 0, maxX: 5, maxY: 1 }),
   )
-  const pixels = paintMissContractExpected.stored.map(
-    (pixel) => [...pixel] as [number, number, number, number, number],
+  const parts = paintMissContractExpected.stored.map((pixels) =>
+    pixels.map((pixel) => [...pixel] as Pixel),
   )
-  const miss = {
-    eventId: 'paint-miss-1',
+  const misses = parts.map((pixels, part) => ({
     templateId: missIds.template,
+    eventId: 'paint-miss-1',
+    part,
+    versionId: missIds.version,
     wplaceUserId: 40,
+    reportedWithToken: 'c'.repeat(64),
     occurredAt: missAt,
     painterResolution: 60,
     pixels,
-  }
+  }))
   const counts = { placed: 4, correct: 1, repairs: 0 }
   const apply = () =>
     sql.applyPaintEvent(
-      miss.eventId,
+      'paint-miss-1',
       40,
       'Forty',
       millis(1_000),
@@ -457,15 +474,29 @@ export const runPaintMissContract = async (sql: SqlStore) => {
           },
         ],
       },
-      [miss],
+      misses,
     )
   await apply()
   // A retried paint keeps nothing twice.
   await apply()
-  const [stored] = await sql.readPaintMisses(missIds.template)
-  if (stored === undefined) throw new Error('the paint kept no misses')
-  await sql.creditPaintMisses([{ miss: stored, credited: 2, remaining: pixels.slice(2) }])
-  await sql.creditPaintMisses([{ miss: stored, credited: 3, remaining: [] }])
+  const [first, hole] = await sql.readPaintMisses(missIds.template, null, 10)
+  if (first === undefined || hole === undefined) throw new Error('the paint kept too few misses')
+  // Scored right after the paint, so a hole's new placement lands on the minute tier too.
+  const now = seconds(missAt + 60)
+  const credit = { versionId: missIds.nextVersion }
+  const lost = [
+    await sql.creditPaintMisses(
+      [
+        { ...credit, miss: first, corrected: 2, added: 0, remaining: first.pixels.slice(2) },
+        { ...credit, miss: hole, corrected: 0, added: 1, remaining: [] },
+      ],
+      now,
+    ),
+    await sql.creditPaintMisses(
+      [{ ...credit, miss: first, corrected: 3, added: 0, remaining: [] }],
+      now,
+    ),
+  ]
   const [contribution] = await sql.readContributions({
     templateIds: [missIds.template],
     fromSeconds: missDay,
@@ -479,10 +510,19 @@ export const runPaintMissContract = async (sql: SqlStore) => {
     fromSeconds: missDay,
     toSeconds: seconds(missDay + 86_400),
   })
+  const remaining = (await sql.readPaintMisses(missIds.template, null, 10)).map(
+    ({ part, versionId, pixels }) => ({ part, versionId, pixels }),
+  )
+  // The rows were stamped with a version the template does not have, so they are owed a rescore.
+  const stale = (await sql.listStaleMissTemplates()).includes(missIds.template)
+  await sql.prunePaintMisses(seconds(missAt + 1))
   return {
-    stored: stored.pixels,
-    remaining: (await sql.readPaintMisses(missIds.template)).flatMap((left) => left.pixels),
+    stored: [first.pixels, hole.pixels],
+    lost,
+    remaining,
     contribution: { placed: contribution?.placed, correct: contribution?.correct },
     painterBucket: { placed: painterBucket?.placed, correct: painterBucket?.correct },
+    stale,
+    pruned: (await sql.readPaintMisses(missIds.template, null, 10)).length,
   }
 }

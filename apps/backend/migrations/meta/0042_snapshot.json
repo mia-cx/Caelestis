@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "1dd91eac-e823-464f-8dbf-72a068e8b621",
+  "id": "75e17c68-068c-49ea-84fa-f1377a494514",
   "prevId": "73690cad-9e79-4c56-bf3f-ab887c4d5e70",
   "tables": {
     "access_tokens": {
@@ -755,6 +755,13 @@
     "paint_misses": {
       "name": "paint_misses",
       "columns": {
+        "template_id": {
+          "name": "template_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
         "event_id": {
           "name": "event_id",
           "type": "text",
@@ -762,8 +769,15 @@
           "notNull": true,
           "autoincrement": false
         },
-        "template_id": {
-          "name": "template_id",
+        "part": {
+          "name": "part",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "version_id": {
+          "name": "version_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
@@ -772,6 +786,13 @@
         "wplace_user_id": {
           "name": "wplace_user_id",
           "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "reported_with_token": {
+          "name": "reported_with_token",
+          "type": "text",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
@@ -799,10 +820,10 @@
         }
       },
       "indexes": {
-        "paint_misses_template_idx": {
-          "name": "paint_misses_template_idx",
+        "paint_misses_occurred_at_idx": {
+          "name": "paint_misses_occurred_at_idx",
           "columns": [
-            "template_id"
+            "occurred_at_s"
           ],
           "isUnique": false
         }
@@ -823,12 +844,13 @@
         }
       },
       "compositePrimaryKeys": {
-        "paint_misses_event_id_template_id_pk": {
+        "paint_misses_template_id_event_id_part_pk": {
           "columns": [
+            "template_id",
             "event_id",
-            "template_id"
+            "part"
           ],
-          "name": "paint_misses_event_id_template_id_pk"
+          "name": "paint_misses_template_id_event_id_part_pk"
         }
       },
       "uniqueConstraints": {},

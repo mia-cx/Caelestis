@@ -6,7 +6,21 @@ import {
   type Seconds,
   seconds,
 } from '@caelestis/shared'
-import { and, asc, desc, eq, gte, inArray, isNotNull, lt, type SQL, sql } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNotNull,
+  lt,
+  ne,
+  or,
+  type SQL,
+  sql,
+} from 'drizzle-orm'
 import { RelationalStore } from '../../adapters/relational-store.js'
 import type { SqlStatement } from '../../adapters/sql-connection.js'
 import { IDS_PER_STATEMENT, MAX_IDS_PER_READ, tooManyIds } from '../../db/d1-limits.js'
@@ -27,6 +41,7 @@ import {
   compareBuckets,
   comparePainterBuckets,
   type PainterTelemetryBucket,
+  painterBucketResolution,
   TELEMETRY_DECAY_EDGES,
   type TelemetryBucket,
 } from './ladder.js'
@@ -45,6 +60,7 @@ import {
   type PainterTotalRow,
   type PainterTotalsQuery,
   type PaintMiss,
+  type PaintMissKey,
   painterLabel,
 } from './store.js'
 
@@ -198,32 +214,31 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
           .bind(JSON.stringify(painterBuckets)),
       )
     }
-    if (misses.length > 0) {
-      // A miss implies a placement, so the painter bucket insert above changed rows and this
-      // statement still follows the claim.
+    // One statement per part keeps every bound value far below D1's 2 MB limit. Each follows a
+    // statement that changed rows exactly when the claim did, so all of them follow the claim.
+    for (const miss of misses)
       statements.push(
         this.client
           .prepare(
             `INSERT INTO paint_misses (
-               event_id, template_id, wplace_user_id, occurred_at_s, painter_resolution, pixels
+               template_id, event_id, part, version_id, wplace_user_id, reported_with_token,
+               occurred_at_s, painter_resolution, pixels
              )
-             SELECT
-               ${this.syntax.jsonField('eventId', 'text')},
-               ${this.syntax.jsonField('templateId', 'text')},
-               ${this.syntax.jsonField('wplaceUserId')},
-               ${this.syntax.jsonField('occurredAt')},
-               ${this.syntax.jsonField('painterResolution')},
-               ${this.syntax.jsonField('pixels', 'text')}
-             FROM ${this.syntax.jsonEach}
+             SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
              WHERE ${this.syntax.previousChanged}`,
           )
           .bind(
-            JSON.stringify(
-              misses.map((miss) => ({ ...miss, pixels: JSON.stringify(miss.pixels) })),
-            ),
+            miss.templateId,
+            miss.eventId,
+            miss.part,
+            miss.versionId,
+            miss.wplaceUserId,
+            miss.reportedWithToken,
+            miss.occurredAt,
+            miss.painterResolution,
+            JSON.stringify(miss.pixels),
           ),
       )
-    }
     statements.push(
       this.client
         .prepare(upsertPainter(this.syntax.previousChanged))
@@ -250,87 +265,166 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
     await this.client.prepare(upsertPainter('1 = 1')).bind(wplaceUserId, displayName, seenAt).run()
   }
 
-  async readPaintMisses(templateId: string): Promise<readonly PaintMiss[]> {
+  async readPaintMisses(
+    templateId: string,
+    after: PaintMissKey | null,
+    limit: number,
+  ): Promise<readonly PaintMiss[]> {
     const rows = await this.database
       .select()
       .from(paintMisses)
-      .where(eq(paintMisses.templateId, templateId))
-      .orderBy(asc(paintMisses.eventId))
+      .where(
+        and(
+          eq(paintMisses.templateId, templateId),
+          after === null
+            ? undefined
+            : or(
+                gt(paintMisses.eventId, after.eventId),
+                and(eq(paintMisses.eventId, after.eventId), gt(paintMisses.part, after.part)),
+              ),
+        ),
+      )
+      .orderBy(asc(paintMisses.eventId), asc(paintMisses.part))
+      .limit(limit)
     return rows.map((row) => ({
-      eventId: row.eventId,
       templateId: row.templateId,
+      eventId: row.eventId,
+      part: row.part,
+      versionId: row.versionId,
       wplaceUserId: row.wplaceUserId,
+      reportedWithToken: row.reportedWithToken,
       occurredAt: seconds(row.occurredAtS),
       painterResolution: row.painterResolution,
       pixels: JSON.parse(row.pixels) as MissedPixel[],
     }))
   }
 
-  async creditPaintMisses(credits: readonly MissCredit[]): Promise<void> {
+  async creditPaintMisses(credits: readonly MissCredit[], now: Seconds): Promise<number> {
     const least = this.syntax.least
     const changed = this.syntax.previousChanged
+    let lost = 0
     for (let offset = 0; offset < credits.length; offset += CREDITS_PER_BATCH) {
-      const statements = credits
-        .slice(offset, offset + CREDITS_PER_BATCH)
-        .filter(({ credited }) => credited > 0)
-        .flatMap(({ miss, credited, remaining }): SqlStatement[] => {
-          const { eventId, templateId, wplaceUserId, occurredAt, painterResolution } = miss
-          const day = Math.floor(occurredAt / DAY_SECONDS) * DAY_SECONDS
-          // The exact pixels read are the guard: a concurrent rescore that got there first changed
-          // them, and every statement after this one then changes nothing.
-          const claim =
-            remaining.length === 0
-              ? this.client
-                  .prepare(
-                    `DELETE FROM paint_misses
-                     WHERE event_id = ? AND template_id = ? AND pixels = ?`,
-                  )
-                  .bind(eventId, templateId, JSON.stringify(miss.pixels))
-              : this.client
-                  .prepare(
-                    `UPDATE paint_misses SET pixels = ?
-                     WHERE event_id = ? AND template_id = ? AND pixels = ?`,
-                  )
-                  .bind(JSON.stringify(remaining), eventId, templateId, JSON.stringify(miss.pixels))
-          // Each miss was placed and not correct in its paint's row, so the sum stays within
-          // `placed`; the bound only keeps a damaged row from failing the whole batch.
-          const contribution = this.client
-            .prepare(
-              `UPDATE contributions SET correct = ${least}(placed, correct + ?)
-               WHERE wplace_user_id = ? AND template_id = ? AND day_s = ?
-                 AND reported_by_user_id = ? AND ${changed}`,
-            )
-            .bind(credited, wplaceUserId, templateId, day, wplaceUserId)
-          // Folds only ever move a painter's share to a coarser tier, so the finest row covering the
-          // paint at or above the tier it landed at is the row that holds it now.
-          const covering = `template_id = ? AND wplace_user_id = ?
-            AND bucket_start_s <= ? AND bucket_start_s + resolution > ?`
-          const painterBucket = this.client
-            .prepare(
-              `UPDATE painter_telemetry_buckets SET correct = ${least}(placed, correct + ?)
-               WHERE ${covering}
-                 AND resolution = (
-                   SELECT MIN(resolution) FROM painter_telemetry_buckets
-                   WHERE ${covering} AND resolution >= ?
-                 )
-                 AND ${changed}`,
-            )
-            .bind(
-              credited,
-              templateId,
-              wplaceUserId,
-              occurredAt,
-              occurredAt,
-              templateId,
-              wplaceUserId,
-              occurredAt,
-              occurredAt,
-              painterResolution,
-            )
-          return [claim, contribution, painterBucket]
-        })
-      if (statements.length > 0) await this.client.batch(statements)
+      const claims: number[] = []
+      const statements: SqlStatement[] = []
+      for (const credit of credits.slice(offset, offset + CREDITS_PER_BATCH)) {
+        claims.push(statements.length)
+        statements.push(...this.#creditStatements(credit, now, least, changed))
+      }
+      const results = await this.client.batch(statements)
+      lost += claims.filter((index) => Number(results[index]?.meta.changes) === 0).length
     }
+    return lost
+  }
+
+  /**
+   * One credit's statements, claim first. The claim matches only the exact pixels and version that
+   * were read, so a concurrent rescore that got there first leaves it unchanged, and every
+   * statement after it is guarded on the one before, each of which changes a row whenever the
+   * claim did.
+   */
+  #creditStatements(
+    { miss, versionId, corrected, added, remaining }: MissCredit,
+    now: Seconds,
+    least: string,
+    changed: string,
+  ): SqlStatement[] {
+    const { templateId, eventId, part, wplaceUserId, occurredAt, painterResolution } = miss
+    const read = [templateId, eventId, part, JSON.stringify(miss.pixels), miss.versionId]
+    const where = `template_id = ? AND event_id = ? AND part = ? AND pixels = ? AND version_id = ?`
+    const claim =
+      remaining.length === 0
+        ? this.client.prepare(`DELETE FROM paint_misses WHERE ${where}`).bind(...read)
+        : this.client
+            .prepare(`UPDATE paint_misses SET pixels = ?, version_id = ? WHERE ${where}`)
+            .bind(JSON.stringify(remaining), versionId, ...read)
+    if (corrected + added === 0) return [claim]
+    // A paint that placed nothing on the artwork kept no contribution row, so a hole it filled
+    // inserts one. A corrected pixel was placed and not correct in the row, so `correct` stays
+    // within `placed`; the bound only keeps a damaged row from failing the whole batch.
+    const contribution = this.client
+      .prepare(
+        `INSERT INTO contributions (
+           wplace_user_id, template_id, day_s, reported_with_token, reported_by_user_id,
+           placed, correct, repairs
+         )
+         SELECT ?, ?, ?, ?, ?, ?, ?, 0
+         WHERE ${changed}
+         ON CONFLICT(wplace_user_id, template_id, day_s, reported_by_user_id) DO UPDATE SET
+           placed = contributions.placed + ?,
+           correct = ${least}(contributions.placed + ?, contributions.correct + ?)`,
+      )
+      .bind(
+        wplaceUserId,
+        templateId,
+        Math.floor(occurredAt / DAY_SECONDS) * DAY_SECONDS,
+        miss.reportedWithToken,
+        wplaceUserId,
+        added,
+        added,
+        added,
+        added,
+        corrected + added,
+      )
+    const statements = [claim, contribution]
+    if (added > 0) {
+      // New placements land where a late report of this paint would: the tier its window reached.
+      const resolution = painterBucketResolution(occurredAt, now)
+      statements.push(
+        this.client
+          .prepare(
+            `INSERT INTO painter_telemetry_buckets (
+               template_id, wplace_user_id, resolution, bucket_start_s, placed, correct, repairs
+             )
+             SELECT ?, ?, ?, ?, ?, ?, 0
+             WHERE ${changed}
+             ON CONFLICT(template_id, wplace_user_id, resolution, bucket_start_s) DO UPDATE SET
+               placed = painter_telemetry_buckets.placed + excluded.placed,
+               correct = painter_telemetry_buckets.correct + excluded.correct`,
+          )
+          .bind(
+            templateId,
+            wplaceUserId,
+            resolution,
+            Math.floor(occurredAt / resolution) * resolution,
+            added,
+            added,
+          ),
+      )
+    }
+    if (corrected > 0) {
+      // Folds only ever move a painter's share to a coarser tier, so the finest row covering the
+      // paint at or above the tier it landed at is the row that holds it now.
+      const covering = `template_id = ? AND wplace_user_id = ?
+        AND bucket_start_s <= ? AND bucket_start_s + resolution > ?`
+      const at = [templateId, wplaceUserId, occurredAt, occurredAt]
+      statements.push(
+        this.client
+          .prepare(
+            `UPDATE painter_telemetry_buckets SET correct = ${least}(placed, correct + ?)
+             WHERE ${covering}
+               AND resolution = (
+                 SELECT MIN(resolution) FROM painter_telemetry_buckets
+                 WHERE ${covering} AND resolution >= ?
+               )
+               AND ${changed}`,
+          )
+          .bind(corrected, ...at, ...at, painterResolution),
+      )
+    }
+    return statements
+  }
+
+  async listStaleMissTemplates(): Promise<readonly string[]> {
+    const rows = await this.database
+      .selectDistinct({ templateId: paintMisses.templateId })
+      .from(paintMisses)
+      .innerJoin(templates, eq(templates.id, paintMisses.templateId))
+      .where(ne(paintMisses.versionId, templates.currentVersionId))
+    return rows.map(({ templateId }) => templateId)
+  }
+
+  async prunePaintMisses(before: Seconds): Promise<void> {
+    await this.database.delete(paintMisses).where(lt(paintMisses.occurredAtS, before))
   }
 
   async appendAndFold(buckets: readonly TelemetryBucket[], now: Seconds): Promise<void> {

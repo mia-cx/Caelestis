@@ -647,30 +647,39 @@ export const contributions = sqliteTable(
 )
 
 /**
- * Pixels a paint report placed on a template's artwork in a colour that version did not want.
- * Painters often paint a new design first and update the template to it afterwards, so every new
- * version rescores these and credits the pixels it wants to the original painter, day and painter
- * bucket. Credited pixels leave the row; the rest wait for a later version. Earlier versions'
- * counts are never rewritten, only added to.
+ * Pixels a paint report put inside a template's bounds that the version it was scored against did
+ * not credit: a wrong colour on the artwork, or any colour on a transparent hole in it. Painters
+ * often paint a new design first and update the template to it afterwards, so every new version
+ * rescores these and credits the pixels it wants to the original painter, day and painter bucket.
+ * Credited pixels leave the row; the rest wait for a later version, for `PAINT_MISS_RETENTION`.
+ * Earlier versions' counts are never rewritten, only added to.
  */
 export const paintMisses = sqliteTable(
   'paint_misses',
   {
-    eventId: text('event_id').notNull(),
     templateId: text('template_id')
       .notNull()
       .references(() => templates.id, { onDelete: 'cascade' }),
+    eventId: text('event_id').notNull(),
+    /** One paint's pixels split across rows, so no row outgrows D1's 2 MB value limit. */
+    part: integer('part').notNull(),
+    /** The version these pixels were last scored against; a newer current version owes a rescore. */
+    versionId: text('version_id').notNull(),
     /** The painter, who is also the reporter: `contributions.reported_by_user_id` for this row. */
     wplaceUserId: integer('wplace_user_id').notNull(),
+    reportedWithToken: text('reported_with_token').notNull(),
     occurredAtS: integer('occurred_at_s').$type<Seconds>().notNull(),
     /** The painter-bucket tier the paint's share landed at, where a credit looks for it first. */
     painterResolution: integer('painter_resolution').notNull(),
-    /** JSON `[tileX, tileY, x, y, paletteIndex][]`: each pixel's tile, its place in it, its colour. */
+    /**
+     * JSON `[tileX, tileY, x, y, paletteIndex, placed][]`: each pixel's tile, its place in it, its
+     * colour, and 1 when the paint already counted it as placed (a wrong colour) or 0 (a hole).
+     */
     pixels: text('pixels').notNull(),
   },
   (table) => [
-    primaryKey({ columns: [table.eventId, table.templateId] }),
-    index('paint_misses_template_idx').on(table.templateId),
+    primaryKey({ columns: [table.templateId, table.eventId, table.part] }),
+    index('paint_misses_occurred_at_idx').on(table.occurredAtS),
   ],
 )
 

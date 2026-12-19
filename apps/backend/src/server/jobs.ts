@@ -1,7 +1,8 @@
-import { millis } from '@caelestis/shared'
+import { millis, seconds } from '@caelestis/shared'
 import { ACCOUNT_DEVICE_RETENTION_MS } from '../moderation/store.js'
 import { ALARM_SCAN_INTERVAL_SECONDS } from '../telemetry/alarms/policy.js'
 import { type FetcherStores, fetchCanvasTiles } from '../telemetry/fetcher.js'
+import { PAINT_MISS_RETENTION_SECONDS, rescorePaintMisses } from '../telemetry/rescore.js'
 import { runTileBlobGc } from '../telemetry/tile-blobs.js'
 import type { ServerConfig } from './config.js'
 
@@ -15,7 +16,10 @@ const DAY = 24 * 60 * 60 * 1_000
 export const JOBS = {
   /** Refetch template tiles and their surroundings, so timelapses keep moving. */
   mirror: { cron: '0 */6 * * *', every: SCAN_INTERVAL_MS },
-  /** Expire region claims, drop month-old moderation sightings, and reclaim unreferenced tile blobs. */
+  /**
+   * Expire region claims, drop month-old moderation sightings, reclaim unreferenced tile blobs, and
+   * finish owed paint rescores.
+   */
   gc: { cron: '0 */6 * * *', every: SCAN_INTERVAL_MS },
   /** Render each published template's share GIF. */
   social: { cron: '37 7 * * *', every: DAY },
@@ -28,6 +32,18 @@ export const JOB_NAMES = Object.keys(JOBS) as readonly JobName[]
 /** The jobs a Worker cron trigger starts. */
 export const jobsAt = (cron: string): readonly JobName[] =>
   JOB_NAMES.filter((name) => JOBS[name].cron === cron)
+
+/**
+ * Forget misses too old to credit, then finish every rescore a version still owes: one that
+ * failed, or that a paint's own retry could not complete.
+ */
+const creditStalePaintMisses = async (stores: FetcherStores): Promise<void> => {
+  await stores.sql.prunePaintMisses(
+    seconds(Math.floor(Date.now() / 1_000) - PAINT_MISS_RETENTION_SECONDS),
+  )
+  for (const templateId of await stores.sql.listStaleMissTemplates())
+    await rescorePaintMisses(stores, templateId)
+}
 
 /** The jobs both hosts run the same way. Social refresh renders per host. */
 export const portableJobs = (
@@ -49,6 +65,7 @@ export const portableJobs = (
       stores.sql.regions.expireRegions(Date.now()),
       stores.sql.pruneAccountDevices(millis(Date.now() - ACCOUNT_DEVICE_RETENTION_MS)),
       runTileBlobGc(stores, { mode: config.tileGc }),
+      creditStalePaintMisses(stores),
     ])
   },
 })

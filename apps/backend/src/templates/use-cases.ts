@@ -211,12 +211,9 @@ export const replaceTemplateVersion = (input: {
         ...(input.authoring === undefined ? {} : { authoring: input.authoring }),
       }),
     )
-    // The new artwork is committed either way; a failed rescore leaves its misses for the next.
+    // The new artwork is committed either way; the gc job retries a rescore that fails.
     yield* Effect.promise(() =>
-      bestEffort(async () => {
-        const version = await sql.readTemplateVersion(stored.versionId)
-        if (version !== null) await rescorePaintMisses({ blobs, sql }, version)
-      }),
+      bestEffort(() => rescorePaintMisses({ blobs, sql }, stored.templateId)),
     )
     yield* afterTemplateChange(existing, 'pixels')
     return stored

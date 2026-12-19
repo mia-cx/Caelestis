@@ -18,13 +18,18 @@ import {
 } from '../runtime/backend-runtime.js'
 import { type StorageError, storage } from '../runtime/errors.js'
 import { bestEffort } from '../status-read-model/port.js'
+import type { TemplateStore } from '../templates/store.js'
 import type { TileBlobStore } from './blobs/store.js'
 import { readDecodedCanvas, readTargetChunk } from './classification.js'
 import { type PainterTelemetryBucket, painterBucketResolution } from './history/ladder.js'
 import type { ContributionDelta, HistoryStore, MissedPixel, PaintMiss } from './history/store.js'
+import { rescorePaintMisses } from './rescore.js'
 import type { TileStore } from './tiles/store.js'
 
 const SECONDS_PER_DAY = 86_400
+
+/** Pixels per stored miss row: about 130 kB of JSON, far below D1's 2 MB value limit. */
+const MISSED_PIXELS_PER_ROW = 4_096
 
 const dayOf = (timestamp: Seconds): Seconds =>
   seconds(Math.floor(timestamp / SECONDS_PER_DAY) * SECONDS_PER_DAY)
@@ -32,7 +37,7 @@ const dayOf = (timestamp: Seconds): Seconds =>
 const recordPaintPromise = async (
   ports: {
     readonly blobs: BlobStore
-    readonly sql: HistoryStore & TileStore & TileBlobStore
+    readonly sql: HistoryStore & TemplateStore & TileStore & TileBlobStore
     readonly counters: CounterStore
   },
   event: PaintEvent,
@@ -53,7 +58,8 @@ const recordPaintPromise = async (
   }
 
   const totals = new Map<string, { placed: number; correct: number; repairs: number }>()
-  const missed = new Map<string, MissedPixel[]>()
+  /** Each template's uncredited pixels, and the version that left them uncredited. */
+  const missed = new Map<string, { versionId: string; pixels: MissedPixel[] }>()
   for (const paintedTile of event.tiles) {
     const tile = { x: paintedTile.x, y: paintedTile.y }
     const targets = (
@@ -73,7 +79,7 @@ const recordPaintPromise = async (
       if (chunk === null) continue
       const { rect, indices } = chunk
       const total = totals.get(target.templateId) ?? { placed: 0, correct: 0, repairs: 0 }
-      const misses = missed.get(target.templateId) ?? []
+      const misses = missed.get(target.templateId) ?? { versionId: target.versionId, pixels: [] }
       for (let index = 0; index < paintedTile.pixels.x.length; index += 1) {
         const x = paintedTile.pixels.x[index] ?? -1
         const y = paintedTile.pixels.y[index] ?? -1
@@ -85,11 +91,15 @@ const recordPaintPromise = async (
         )
           continue
         const wanted = indices[(y - rect.top) * rect.width + (x - rect.left)] ?? TRANSPARENT_INDEX
-        if (wanted === TRANSPARENT_INDEX) continue
         const painted = paletteIndexFromWplace(paintedTile.pixels.colors[index] ?? 0)
+        if (wanted === TRANSPARENT_INDEX) {
+          // A hole in this version, which a later one may fill: kept, but no placement yet.
+          if (painted !== TRANSPARENT_INDEX) misses.pixels.push([tile.x, tile.y, x, y, painted, 0])
+          continue
+        }
         total.placed++
         if (painted !== wanted) {
-          misses.push([tile.x, tile.y, x, y, painted])
+          misses.pixels.push([tile.x, tile.y, x, y, painted, 1])
           continue
         }
         total.correct++
@@ -97,9 +107,8 @@ const recordPaintPromise = async (
         if (before !== TRANSPARENT_INDEX && before !== wanted) total.repairs++
       }
       // A paint that placed nothing on this template's artwork is no activity on it.
-      if (total.placed === 0) continue
-      totals.set(target.templateId, total)
-      missed.set(target.templateId, misses)
+      if (total.placed > 0) totals.set(target.templateId, total)
+      if (misses.pixels.length > 0) missed.set(target.templateId, misses)
     }
     ingestTimings.record('paint', 'classify', performance.now() - classifyStartedAt)
   }
@@ -128,19 +137,18 @@ const recordPaintPromise = async (
       ...total,
     })
   }
-  const misses = [...missed].flatMap(([templateId, pixels]): PaintMiss[] =>
-    pixels.length === 0
-      ? []
-      : [
-          {
-            eventId: event.eventId,
-            templateId,
-            wplaceUserId: event.wplaceUserId,
-            occurredAt: event.ts,
-            painterResolution,
-            pixels,
-          },
-        ],
+  const misses = [...missed].flatMap(([templateId, { versionId, pixels }]): PaintMiss[] =>
+    Array.from({ length: Math.ceil(pixels.length / MISSED_PIXELS_PER_ROW) }, (_, part) => ({
+      templateId,
+      eventId: event.eventId,
+      part,
+      versionId,
+      wplaceUserId: event.wplaceUserId,
+      reportedWithToken: reporterTokenHash,
+      occurredAt: event.ts,
+      painterResolution,
+      pixels: pixels.slice(part * MISSED_PIXELS_PER_ROW, (part + 1) * MISSED_PIXELS_PER_ROW),
+    })),
   )
   const application = await ingestTimings.timed('paint', 'apply', () =>
     ports.sql.applyPaintEvent(
@@ -157,6 +165,14 @@ const recordPaintPromise = async (
   await ingestTimings.timed('paint', 'counters', () =>
     ports.counters.record(accounting.counters, event.eventId),
   )
+  if (application.applied && missed.size > 0) {
+    // A version published while this paint was scored may have rescored before these misses
+    // existed. Rescoring here covers that; the gc job retries a rescore that fails.
+    const heads = await ports.sql.readTemplateHeads([...missed.keys()])
+    for (const { id, currentVersionId } of heads)
+      if (currentVersionId !== null && currentVersionId !== missed.get(id)?.versionId)
+        await bestEffort(() => rescorePaintMisses(ports, id))
+  }
   return application.applied ? 'recorded' : 'duplicate'
 }
 
