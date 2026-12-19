@@ -1,4 +1,4 @@
-import { plural } from '../application/plural.js'
+import * as m from '@caelestis/i18n/messages'
 import { serverDestinations } from '../application/server-destinations.js'
 import { busyRefusal } from '../application/template-busy.js'
 import { copyCurrentLocalTemplateToServer } from '../application/transfer.js'
@@ -49,7 +49,7 @@ export const copyToServer = async (
     (server) => server.isAdmin && (onlyServerUrl === undefined || server.url === onlyServerUrl),
   )
   if (targets.length === 0) {
-    showToast('No server here accepts uploads — you need an admin code on one.', 'warning')
+    showToast(m.tree_copy_no_admin(), 'warning')
     return
   }
 
@@ -61,7 +61,7 @@ export const copyToServer = async (
   let setupTimedOut = false
   const setupId = showOperation(
     {
-      label: `Finding destinations for “${template.name}”…`,
+      label: m.tree_copy_finding({ name: template.name }),
       pending: true,
       cancellable: true,
     },
@@ -93,9 +93,7 @@ export const copyToServer = async (
   if (setupController.signal.aborted) {
     if (!setupCancelled && isOperationOpen(setupId)) {
       showToast(
-        setupTimedOut
-          ? 'Finding server folders took too long. Try Copy again.'
-          : 'Copy setup stopped because a server connection changed.',
+        setupTimedOut ? m.tree_copy_timed_out() : m.tree_copy_connection_changed(),
         'warning',
       )
     }
@@ -125,10 +123,10 @@ export const copyToServer = async (
     closeOperation(setupId)
     showToast(
       unreachable > 0
-        ? 'Could not ask any of those servers where their folders are.'
+        ? m.tree_copy_unreachable()
         : notAdmitted > 0
-          ? 'Cannot use those folders while connected server data exceeds the client safety limits.'
-          : 'No upload destination is available.',
+          ? m.tree_copy_not_admitted()
+          : m.tree_copy_no_destination(),
       unreachable > 0 || notAdmitted > 0 ? 'error' : 'warning',
     )
     return
@@ -136,19 +134,19 @@ export const copyToServer = async (
 
   let note: string | undefined
   if (available > offered) {
-    note = `Showing the first ${offered} of ${available} folders.`
+    note = m.tree_destinations_truncated({ shown: offered, total: available })
   } else if (unreachable > 0) {
-    note = `${plural(unreachable, 'server')} could not be asked.`
+    note = m.tree_copy_servers_unasked({ count: unreachable })
   }
 
   let cancelled = false
   let id = ''
   id = showOperation(
     {
-      label: `Copy “${template.name}” to:`,
+      label: m.tree_copy_to({ name: template.name }),
       options,
       ...(note === undefined ? {} : { note }),
-      confirmLabel: 'Copy',
+      confirmLabel: m.tree_copy(),
     },
     rerender,
     {
@@ -165,12 +163,12 @@ export const copyToServer = async (
         if (server === undefined || encodedNodeId === undefined) return
         const nodeId = encodedNodeId === '' ? null : encodedNodeId
         // This dialog stays open while the map is used, so a placement may have started since.
-        const busy = busyRefusal(template, 'copying it')
+        const busy = busyRefusal(template, 'copy')
         if (busy !== null) {
           showToast(busy, 'warning')
           return
         }
-        updateOperation(id, { label: 'Encoding…', pending: true })
+        updateOperation(id, { label: m.tree_encoding(), pending: true })
         void runWhileBusy(`template:copy:${templateId}`, async () => {
           const result = await copyCurrentLocalTemplateToServer(
             templateId,
@@ -182,7 +180,7 @@ export const copyToServer = async (
               beforeUpload: (png) => {
                 if (cancelled || !isOperationOpen(id)) return false
                 updateOperation(id, {
-                  label: `Uploading ${Math.round(png.size / 1024)} KB…`,
+                  label: m.tree_uploading({ kilobytes: Math.round(png.size / 1024) }),
                   cancellable: false,
                 })
                 return true
@@ -197,7 +195,7 @@ export const copyToServer = async (
           }
           if (!result.ok && result.retryable === true) {
             updateOperation(id, {
-              label: `Copy “${template.name}” to:`,
+              label: m.tree_copy_to({ name: template.name }),
               pending: false,
               cancellable: true,
             })
@@ -205,7 +203,8 @@ export const copyToServer = async (
             return
           }
           closeOperation(id)
-          if (result.ok) showToast(`Copied “${template.name}” to ${serverLabel(server)}.`)
+          if (result.ok)
+            showToast(m.tree_copied({ name: template.name, server: serverLabel(server) }))
           else showToast(result.message, 'error')
         })
       },

@@ -186,7 +186,7 @@ export const dropOnServerNode = async (
     if (local === undefined) return null
     // The refusal the Copy dialog makes: a drag onto a server folder is the same upload by another
     // gesture.
-    const busy = busyRefusal(local, 'copying it')
+    const busy = busyRefusal(local, 'copy')
     if (busy !== null) {
       showToast(busy, 'warning')
       return null
