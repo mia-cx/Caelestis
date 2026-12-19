@@ -212,6 +212,56 @@ describe('paint credit across template versions', () => {
     expect(await credit(server, templateId)).toEqual(everywhere(2 * paints, 2 * paints))
   })
 
+  it('credits a paint whose misses outgrow one bound value across several calls', async () => {
+    const server = await createTestBackend()
+    // 102,400 pixels: their stored misses bind about 1.85 MB, past one call's share of D1's 2 MB.
+    const [width, height] = [256, 400]
+    const solid = async (index: number) => {
+      const body = new FormData()
+      const png = await encodeIndexedPng(width, height, new Uint8Array(width * height).fill(index))
+      body.set('png', new File([new Uint8Array(png)], 'art.png'))
+      body.set('originX', '0')
+      body.set('originY', '0')
+      return body
+    }
+    const body = await solid(1)
+    body.set('season', '3')
+    body.set('name', 'Large')
+    const created = await server.app.fetch(authorized('/admin/templates', { method: 'POST', body }))
+    expect(created.status).toBe(201)
+    const { templateId } = (await created.json()) as { templateId: string }
+    const xs = Array.from({ length: width * height }, (_, index) => index % width)
+    const ys = Array.from({ length: width * height }, (_, index) => Math.floor(index / width))
+    const painted = await server.app.fetch(
+      authorized('/telemetry/paints', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          eventId: '01890f3e-7b2c-7abc-8def-0123456789f2',
+          wplaceUserId: 7,
+          displayName: 'Painter',
+          season: 3,
+          ts: Math.floor(Date.now() / 1_000),
+          tiles: [{ x: 0, y: 0, pixels: { x: xs, y: ys, colors: xs.map(() => 3) } }],
+          painted: xs.length,
+        }),
+      }),
+    )
+    expect(painted.status).toBe(200)
+
+    const updated = await server.app.fetch(
+      authorized(`/admin/templates/${templateId}/versions`, {
+        method: 'POST',
+        body: await solid(2),
+      }),
+    )
+    expect(updated.status).toBe(201)
+    expect((await credit(server, templateId)).contributions).toEqual({
+      placed: width * height,
+      correct: width * height,
+    })
+  })
+
   it('finishes a failed rescore on the next rescore job', async () => {
     let failing = false
     class FailingRescore extends RelationalHistoryStore {

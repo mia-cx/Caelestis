@@ -3,8 +3,10 @@ import type { BlobStore } from '../ports/index.js'
 import type { TemplateStore } from '../templates/store.js'
 import { readTargetChunk } from './classification.js'
 import {
+  CREDIT_BYTES_PER_CALL,
   CREDIT_STATEMENTS,
   CREDITS_PER_CALL,
+  creditBytes,
   type HistoryStore,
   type MissCredit,
   type MissedPixel,
@@ -84,7 +86,7 @@ export const rescorePaintMisses = async (
   let lostRounds = 0
   // Each round reads the rows still owed, so rows another run finished drop out on their own.
   while (budget.left >= 1 + CREDIT_STATEMENTS) {
-    budget.left -= 1 + CREDIT_STATEMENTS
+    budget.left -= 1
     const page = await ports.sql.readPaintMisses(templateId, version.versionId, CREDITS_PER_CALL)
     if (page.length === 0) return
     const credits = page.map((miss): MissCredit => {
@@ -97,7 +99,14 @@ export const rescorePaintMisses = async (
         remaining: wanted.length === 0 ? miss.pixels : miss.pixels.filter((pixel) => !wants(pixel)),
       }
     })
-    if ((await ports.sql.creditPaintMisses(credits)) === 0) continue
+    let lost = 0
+    for (const call of byBytes(credits)) {
+      // What the budget cannot reach stays owed, for the next round or the hourly job.
+      if (budget.left < CREDIT_STATEMENTS) return
+      budget.left -= CREDIT_STATEMENTS
+      lost += await ports.sql.creditPaintMisses(call)
+    }
+    if (lost === 0) continue
     // Some rows changed first. A newer version owns what is left; otherwise read again.
     const head = await ports.sql.readTemplate(templateId)
     budget.left -= 1
@@ -105,6 +114,22 @@ export const rescorePaintMisses = async (
     if (++lostRounds === MAX_LOST_ROUNDS)
       throw new Error(`rescoring ${templateId} kept losing to concurrent rescores`)
   }
+}
+
+/** Credits in key order, split into calls that each bind at most `CREDIT_BYTES_PER_CALL`. */
+const byBytes = (credits: readonly MissCredit[]): MissCredit[][] => {
+  const calls: MissCredit[][] = []
+  let size = Number.POSITIVE_INFINITY
+  for (const credit of credits) {
+    const bytes = creditBytes(credit)
+    if (size + bytes > CREDIT_BYTES_PER_CALL) {
+      calls.push([])
+      size = 0
+    }
+    calls.at(-1)?.push(credit)
+    size += bytes
+  }
+  return calls
 }
 
 /**

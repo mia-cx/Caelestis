@@ -35,8 +35,10 @@ import {
   assertValidContributionQuery,
   type BucketQuery,
   type ContributionQuery,
+  CREDIT_BYTES_PER_CALL,
   CREDITS_PER_CALL,
   compareContributionDays,
+  creditBytes,
   type HistoryStore,
   MAX_PAINTER_HISTORY_IDS,
   type MissCredit,
@@ -307,8 +309,11 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
   async creditPaintMisses(credits: readonly MissCredit[]): Promise<number> {
     const [first] = credits
     if (first === undefined) return 0
-    if (credits.length > CREDITS_PER_CALL)
-      throw new Error(`creditPaintMisses takes at most ${CREDITS_PER_CALL} credits a call`)
+    const bytes = credits.reduce((total, credit) => total + creditBytes(credit), 0)
+    if (credits.length > CREDITS_PER_CALL || bytes > CREDIT_BYTES_PER_CALL)
+      throw new Error(
+        `creditPaintMisses takes at most ${CREDITS_PER_CALL} credits and ${CREDIT_BYTES_PER_CALL} bytes a call; received ${credits.length} and ${bytes}`,
+      )
     const { templateId } = first.miss
     const { versionId } = first
     const claimId = crypto.randomUUID()

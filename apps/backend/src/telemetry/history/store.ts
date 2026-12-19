@@ -127,6 +127,19 @@ export const CREDIT_STATEMENTS = 5
 /** Most credits one `creditPaintMisses` call carries. */
 export const CREDITS_PER_CALL = 40
 
+/**
+ * Most bytes of credits one `creditPaintMisses` call binds, as `creditBytes` counts them: the call
+ * binds them as one value, and D1 refuses values over 2 MB.
+ */
+export const CREDIT_BYTES_PER_CALL = 1_500_000
+
+/** Room in a credit's bound JSON for everything but its pixels: ids, counts and keys. */
+const CREDIT_OVERHEAD_BYTES = 256
+
+/** What one credit adds to a call's bound value: the pixels it read and the pixels it keeps. */
+export const creditBytes = ({ miss, remaining }: MissCredit): number =>
+  JSON.stringify(miss.pixels).length + JSON.stringify(remaining).length + CREDIT_OVERHEAD_BYTES
+
 /** Part of one paint's misses on one template, kept so a later version can credit what it wants. */
 export interface PaintMiss {
   readonly eventId: string
@@ -256,7 +269,8 @@ export interface HistoryStore {
   ): Promise<readonly PaintMiss[]>
 
   /**
-   * Apply up to `CREDITS_PER_CALL` credits for one template in `CREDIT_STATEMENTS` statements:
+   * Apply up to `CREDITS_PER_CALL` credits, and `CREDIT_BYTES_PER_CALL` of them, for one template
+   * in `CREDIT_STATEMENTS` statements:
    * each row keeps only the pixels left over and takes the version that scored it, and its wanted
    * pixels are added to its paint's contribution row and painter bucket. A credit holds only while
    * its version is the template's current one and its row is as it was read, so a concurrent or
