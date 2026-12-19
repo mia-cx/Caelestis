@@ -43,7 +43,9 @@ export const cumulativePlacements = (
 ): PacePoint[] => {
   const byStart = new Map<number, number>()
   for (const bucket of buckets) {
-    byStart.set(bucket.bucketStart, (byStart.get(bucket.bucketStart) ?? 0) + bucket.placed)
+    // Window boundaries and live refreshes can leave finer detail on the chart's grid.
+    const cell = Math.floor(bucket.bucketStart / resolution) * resolution
+    byStart.set(cell, (byStart.get(cell) ?? 0) + bucket.placed)
   }
   const filled: PacePoint[] = []
   let cumPlaced = 0
@@ -215,9 +217,15 @@ export const brushSeries = (
 ): PaceRatePoint[][] => {
   const { from, to, resolution } = range
   if (!observedBefore(samples, to)) {
+    // The picker includes both capture times. Filter by start before grouping partial cells.
+    const visible = buckets.filter(
+      (bucket) => bucket.bucketStart >= from && bucket.bucketStart <= to,
+    )
+    const first = Math.floor(from / resolution) * resolution
+    const end = Math.ceil((to + 1) / resolution) * resolution
     return [
-      cumulativePlacements(buckets, resolution, from, to).map((point) => ({
-        t: point.t,
+      cumulativePlacements(visible, resolution, first, end).map((point) => ({
+        t: Math.max(from, point.t),
         v: point.cumPlaced,
       })),
     ]

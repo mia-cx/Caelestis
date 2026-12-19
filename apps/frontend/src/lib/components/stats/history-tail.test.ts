@@ -1,4 +1,5 @@
-import { type HistoryBucket, seconds } from '@caelestis/shared'
+import { bucketInProgressWindow, type HistoryBucket, seconds } from '@caelestis/shared'
+import { brushSeries, cumulativePlacements } from '@caelestis/ui/progress-history'
 import { expect, it, vi } from 'vitest'
 import { refreshHistory } from './history-tail'
 
@@ -16,7 +17,7 @@ const bucket = (
   repairs: 0,
 })
 
-it('folds a finer tail read onto the full read grid, rereading every bucket the server can still change', async () => {
+it('counts refreshed detail on the chart grid only after filtering the progress window', async () => {
   const full = vi.fn().mockResolvedValue({
     buckets: [
       bucket('a', 900, 0, 5),
@@ -43,16 +44,18 @@ it('folds a finer tail read onto the full read grid, rereading every bucket the 
   const next = await refreshHistory(held, 'scope', 0, 9_000, tail)
 
   expect(tail).toHaveBeenCalledWith(2_700, 900)
-  expect(next.read.buckets).toEqual(
-    expect.arrayContaining([
-      bucket('a', 900, 0, 5),
-      bucket('a', 900, 5_400, 5),
-      bucket('a', 900, 6_300, 5),
-      bucket('b', 900, 6_300, 1),
-      bucket('a', 900, 7_200, 7),
-    ]),
+  const window = { start: seconds(5_700), end: seconds(7_200) }
+  const visible = next.read.buckets.filter((row: HistoryBucket) =>
+    bucketInProgressWindow(row, window),
   )
-  expect(next.read.buckets).toHaveLength(5)
+  expect(cumulativePlacements(visible, 900, 5_400, 7_200)).toEqual([
+    { t: 5_400, cumPlaced: 3 },
+    { t: 6_300, cumPlaced: 9 },
+  ])
+  expect(cumulativePlacements(next.read.buckets, 900, 0, 9_000).at(-1)?.cumPlaced).toBe(23)
+  // The brush counts a bucket starting in the range even when the last capture cuts through it.
+  const [brush] = brushSeries([], [], visible, { from: 5_700, to: 5_850, resolution: 900 })
+  expect(brush?.at(-1)?.v).toBe(3)
 })
 
 it('reads the whole range again when the server no longer covers the tail at a fine enough tier', async () => {

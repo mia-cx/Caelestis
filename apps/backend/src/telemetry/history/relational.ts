@@ -56,7 +56,7 @@ const EMPTIED = '[]'
 const FINEST_TIER = LADDER_RESOLUTIONS[0] ?? 60
 
 // The picker requires whole buckets. A template can inherit either bound from a folder
-// or sibling. Ingest and folding must both keep detail across every such boundary.
+// or sibling. Ingest, folding and reads must keep detail across every such boundary.
 const fitsProgressWindows = (start: string, tier: number) => `${start} NOT IN (
   SELECT boundary - boundary % ${tier} FROM (
     SELECT progress_start_seconds AS boundary FROM templates
@@ -542,10 +542,10 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
     const range = (storedTier: boolean) => `template_id IN (SELECT id FROM requested)
       AND resolution ${storedTier ? '=' : '<='} ?
       AND bucket_start_s >= ? AND bucket_start_s < ?`
-    // Historical reads clipped the source rows at the raw upper bound. New pages own
-    // complete output cells by their start, including detail later in the final cell.
-    const start = Math.ceil(fromSeconds / resolution) * resolution
-    const end = Math.ceil(toSeconds / resolution) * resolution
+    // Historical reads start on the grid. New pages select by stored start, like the
+    // picker, and keep detail where grouping would move a bucket before the page.
+    const gridStart = Math.ceil(fromSeconds / resolution) * resolution
+    const cell = 'bucket_start_s - bucket_start_s % CAST(? AS BIGINT)'
     const historical = painters === undefined ? 'telemetry_buckets' : 'painter_telemetry_buckets'
     // Nested tiers are aligned. A preceding wider row covers a finer one exactly when
     // its end is past the finer start. Filter the source interval before coalescing.
@@ -560,31 +560,35 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
       WITH requested(id) AS (${this.#ids()}),
       ${painters === undefined ? '' : `requested_painters(id) AS (SELECT ${this.syntax.jsonField('id')} FROM ${this.syntax.jsonEach}),`}
       buckets AS (
-        SELECT template_id${key}, bucket_start_s, placed, correct, repairs, ${covered} AS covered_until
+        SELECT template_id${key}, bucket_start_s, placed, correct, repairs, ${covered} AS covered_until,
+          CAST(? AS BIGINT) AS tier
         FROM ${historical} WHERE ${range(!!exact)} AND bucket_start_s < ${CUTOVER} ${filter}
         UNION ALL
-        SELECT template_id${key}, bucket_start_s, placed, correct, repairs, NULL
+        SELECT template_id${key}, bucket_start_s, placed, correct, repairs, NULL,
+          CASE WHEN bucket_start_s >= ? AND ${fitsProgressWindows(cell, resolution)}
+            THEN CAST(? AS BIGINT) ELSE resolution END
         FROM painter_telemetry_buckets WHERE ${range(false)} AND bucket_start_s >= ${CUTOVER}
           AND placed > 0 ${filter}
       )
       SELECT template_id AS "templateId"${painters === undefined ? '' : ', wplace_user_id AS "wplaceUserId"'},
-        CAST(? AS BIGINT) AS resolution,
-        bucket_start_s - bucket_start_s % CAST(? AS BIGINT) AS "bucketStart",
+        tier AS resolution, bucket_start_s - bucket_start_s % tier AS "bucketStart",
         SUM(placed) AS placed, SUM(correct) AS correct, SUM(repairs) AS repairs
       FROM buckets WHERE covered_until IS NULL OR bucket_start_s >= covered_until
-      GROUP BY template_id${key}, "bucketStart"
+      GROUP BY template_id${key}, tier, "bucketStart"
     `)
       .bind(
         JSON.stringify(ids.map((id) => ({ id }))),
         ...(painters === undefined ? [] : [JSON.stringify(painters.map((id) => ({ id })))]),
         resolution,
-        start,
+        resolution,
+        gridStart,
         toSeconds,
-        resolution,
-        start,
-        end,
+        gridStart,
         resolution,
         resolution,
+        resolution,
+        fromSeconds,
+        toSeconds,
       )
   }
 
@@ -652,12 +656,12 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
         AND bucket.bucket_start_s < window_bounds.end_s
         AND bucket.bucket_start_s + bucket.resolution > ?
         AND (window_bounds.cap_s IS NULL OR bucket.bucket_start_s + bucket.resolution <= window_bounds.cap_s)
-      WHERE bucket.placed > 0 OR bucket.bucket_start_s < ${CUTOVER}
+      WHERE bucket.bucket_start_s < ${CUTOVER} OR (bucket.placed > 0 AND bucket.bucket_start_s >= ?)
       GROUP BY bucket.wplace_user_id
       ORDER BY correct DESC, placed DESC, bucket.wplace_user_id
       LIMIT ?
     `)
-      .bind(JSON.stringify(windows), query.fromSeconds, limit)
+      .bind(JSON.stringify(windows), query.fromSeconds, query.fromSeconds, limit)
       .all<PainterTotalRow>()
     return results.map(numericCounts)
   }

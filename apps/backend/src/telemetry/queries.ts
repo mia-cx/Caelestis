@@ -302,7 +302,7 @@ export const readPainterHistory = (input: {
 
 /**
  * Who painted in a range and how much, leading first: the list a dashboard picks painters from.
- * Sum retained buckets that overlap the requested range and fit inside their template's window.
+ * Sum whole buckets in the template's window. Historical ranges use overlap, newer ones use start.
  * The database returns one bounded list rather than every retained row.
  */
 export const readPainterTotals = (input: {

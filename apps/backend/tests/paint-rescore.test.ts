@@ -1,7 +1,10 @@
 import {
+  bucketInProgressWindow,
   encodeIndexedPng,
+  type HistoryResponse,
   type Millis,
   millis,
+  type PainterTotalsResponse,
   seconds,
   TRANSPARENT_INDEX,
   WORLD_TEMPLATE_SURFACE,
@@ -245,9 +248,15 @@ describe('paint credit across template versions', () => {
     await paint(server, '01890f3e-7b2c-7abc-8def-0123456789a3', 1, 3, start + 120)
     const range = `templateIds=${templateId}&from=${start}&to=${start + 600}`
     const check = async () => {
-      expect(await read(server, `/telemetry/history?${range}`)).toMatchObject({
-        buckets: [{ placed: 2 }],
-      })
+      for (const route of ['history', 'painter-history']) {
+        const { buckets } = await read<HistoryResponse>(
+          server,
+          `/telemetry/${route}?${range}&painters=7`,
+        )
+        expect(
+          buckets.filter((bucket) => bucketInProgressWindow(bucket, progressWindow)),
+        ).toMatchObject([{ placed: 2 }])
+      }
       expect(
         await read(
           server,
@@ -271,22 +280,32 @@ describe('paint credit across template versions', () => {
     }
   })
 
-  it('assigns the whole new grid cell to one page on both history endpoints', async () => {
+  it('assigns paint to the same page in the picker and both histories by retained bucket start', async () => {
     const { server, templateId, start, clock } = await upgraded()
     clock.mockReturnValue((start + 120) * 1000)
     await paint(server, '01890f3e-7b2c-7abc-8def-0123456789a2', 1, 2, start + 120)
     clock.mockReturnValue((start + 7 * 3600) * 1000)
-    for (const route of ['history', 'painter-history']) {
-      const page = async (from: number, to: number) =>
-        (
-          await read<{ buckets: unknown[] }>(
-            server,
-            `/telemetry/${route}?templateIds=${templateId}&painters=7&from=${start + from}&to=${start + to}&maxResolution=300`,
-          )
-        ).buckets
-      const full = await page(0, 600)
-      expect(full).toMatchObject([{ bucketStart: start, placed: 2 }])
-      expect([...(await page(0, 90)), ...(await page(90, 600))]).toEqual(full)
+    // Split before the minute, then through it. An overlap check would count it twice.
+    for (const [from, to, expected] of [
+      [0, 90, 0],
+      [90, 600, 2],
+      [0, 150, 2],
+      [150, 600, 0],
+    ] as const) {
+      const range = `templateIds=${templateId}&from=${start + from}&to=${start + to}`
+      const { painters } = await read<PainterTotalsResponse>(
+        server,
+        `/telemetry/painters?${range}&limit=10`,
+      )
+      const placed = painters[0]?.placed ?? 0
+      expect(placed).toBe(expected)
+      for (const route of ['history', 'painter-history']) {
+        const { buckets } = await read<HistoryResponse>(
+          server,
+          `/telemetry/${route}?${range}&painters=7&maxResolution=300`,
+        )
+        expect(buckets.reduce((sum, bucket) => sum + bucket.placed, 0)).toBe(placed)
+      }
     }
   })
 

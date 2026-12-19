@@ -283,7 +283,7 @@ describe('SqlStore contract', () => {
     expect(await picker()).toEqual(expected)
   })
 
-  it('omits a grid bucket starting before an unaligned history range', async () => {
+  it('keeps in-range minutes at the start of an unaligned history range', async () => {
     const sql = await store()
     await sql.applyPaintEvent('minute', 42, 'Mia', millis(120_000), {
       reporterTokenHash: hash,
@@ -303,10 +303,12 @@ describe('SqlStore contract', () => {
       fromSeconds: seconds(61),
       toSeconds: seconds(600),
     }
-    expect(await sql.readBuckets(query)).toMatchObject([{ bucketStart: 300 }])
-    expect(await sql.readPainterBuckets({ ...query, wplaceUserIds: [42] })).toMatchObject([
-      { bucketStart: 300 },
-    ])
+    const expected = [
+      { bucketStart: 120, resolution: 60 },
+      { bucketStart: 300, resolution: 300 },
+    ]
+    expect(await sql.readBuckets(query)).toMatchObject(expected)
+    expect(await sql.readPainterBuckets({ ...query, wplaceUserIds: [42] })).toMatchObject(expected)
   })
 
   it('renews many owners in one call, matching credential and painter together', async () => {
