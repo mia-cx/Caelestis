@@ -1,6 +1,14 @@
 <script lang="ts" module>
   /** An overlay the Layers menu switches, in every map mode. */
-  export type Overlay = { name: string; key: string; on: boolean; onToggle: () => void }
+  export type Overlay = {
+    name: string
+    key: string
+    on: boolean
+    onToggle: () => void
+    /** Its whole tooltip in each state, so translations keep the name's own case and grammar. */
+    show: string
+    hide: string
+  }
 </script>
 
 <script lang="ts">
@@ -119,9 +127,7 @@
   {#if open}
     <div class="panel caelestis-surface" id="layers-panel">
       {#each overlays as overlay (overlay.key)}
-        <label class="row" title={overlay.on
-            ? m.layers_hide_overlay({ name: overlay.name.toLowerCase(), key: overlay.key })
-            : m.layers_show_overlay({ name: overlay.name.toLowerCase(), key: overlay.key })}>
+        <label class="row" title={overlay.on ? overlay.hide : overlay.show}>
           <span class="name">{overlay.name}</span>
           <kbd>{overlay.key}</kbd>
           <Switch checked={overlay.on} onchange={overlay.onToggle} />

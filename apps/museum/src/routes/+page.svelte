@@ -587,8 +587,26 @@
         {regionOpacity}
         onRegionOpacity={(opacity) => (regionOpacity = opacity)}
         overlays={[
-          ...(basemap ? [{ name: m.export_street_map(), key: 'B', on: basemapOn, onToggle: toggleBasemap }] : []),
-          { name: m.museum_tile_grid(), key: 'G', on: layers.grid, onToggle: () => setLayers({ ...layers, grid: !layers.grid }) },
+          ...(basemap
+            ? [
+                {
+                  name: m.export_street_map(),
+                  key: 'B',
+                  on: basemapOn,
+                  onToggle: toggleBasemap,
+                  show: m.layers_show_street_map({ key: 'B' }),
+                  hide: m.layers_hide_street_map({ key: 'B' }),
+                },
+              ]
+            : []),
+          {
+            name: m.museum_tile_grid(),
+            key: 'G',
+            on: layers.grid,
+            onToggle: () => setLayers({ ...layers, grid: !layers.grid }),
+            show: m.layers_show_tile_grid({ key: 'G' }),
+            hide: m.layers_hide_tile_grid({ key: 'G' }),
+          },
         ]}
         {greyscale}
         onGreyscale={basemap && pickGreyscale}
