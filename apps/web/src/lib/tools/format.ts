@@ -1,3 +1,5 @@
+import * as m from '@caelestis/i18n/messages'
+
 const MINUTE_MS = 60_000
 const HOUR_MINUTES = 60
 const DAY_MINUTES = 24 * HOUR_MINUTES
@@ -13,8 +15,8 @@ const UNITS = [
   ['minute', 1],
 ] as const
 
-const count = (value: number, unit: string): string =>
-  `${value.toLocaleString('en')} ${unit}${value === 1 ? '' : 's'}`
+const count = (value: number, unit: (typeof UNITS)[number][0]): string =>
+  m.tools_duration_part({ count: value, unit })
 
 /**
  * A duration in years, months, days and hours, rounded up: "1 year 2 months 3 days 4 hours".
@@ -22,7 +24,7 @@ const count = (value: number, unit: string): string =>
  * hours.
  */
 export const duration = (ms: number): string => {
-  if (!Number.isFinite(ms)) return 'Never'
+  if (!Number.isFinite(ms)) return m.tools_duration_never()
   const minutes = Math.ceil(ms / MINUTE_MS)
   const long = minutes >= DAY_MINUTES
   const units = long ? UNITS.slice(0, -1) : UNITS

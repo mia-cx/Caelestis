@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import { discordComponentEmbed, discordEmbedScript } from '@caelestis/social/discord'
   import Seo from '#lib/Seo.svelte'
   import { ARCHIVE_PATH, DASHBOARD_PATH, DOCS_PATH, INSTALL_GUIDE, SITE_URL } from '#lib/site.js'
@@ -8,22 +9,23 @@
   import Story from '#lib/story/Story.svelte'
   import card from '../../static/social.png'
 
-  const title = 'Caelestis · Wplace overlay, dithering, and alliance drafts'
-  const description =
-    'Free, open-source Wplace extension. Style your overlay, spot wrong pixels zoomed out, build templates where you will paint them, and draft live with your alliance.'
+  const title = $derived(m.home_seo_title())
+  const description = $derived(m.home_seo_description())
   const url = `${SITE_URL}/`
-  const discordEmbed = discordComponentEmbed(
-    {
-      title,
-      description,
-      url,
-      image: `${SITE_URL}${card}`,
-      imageAlt: 'Caelestis — Stop squinting at your Wplace overlay. A pixel moon and stars.',
-    },
-    'Open Caelestis',
+  const discordEmbed = $derived(
+    discordComponentEmbed(
+      {
+        title,
+        description,
+        url,
+        image: `${SITE_URL}${card}`,
+        imageAlt: m.home_card_alt(),
+      },
+      m.home_open(),
+    ),
   )
 
-  const structuredData = JSON.stringify({
+  const structuredData = $derived(JSON.stringify({
     '@context': 'https://schema.org',
     '@type': 'SoftwareApplication',
     name: 'Caelestis',
@@ -32,7 +34,7 @@
     applicationCategory: 'BrowserApplication',
     operatingSystem: 'Chrome, Firefox',
     offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' },
-  }).replace(/</g, '\\u003c')
+  }).replace(/</g, '\\u003c'))
 
 
   $effect(() => attachDeck(window))
@@ -45,62 +47,54 @@
 </svelte:head>
 
 {#snippet hero()}
-  <h1 class="text-hero lg:text-hero-lg">Stop squinting at your Wplace overlay</h1>
+  <h1 class="text-hero lg:text-hero-lg">{m.home_hero_title()}</h1>
   <p class="max-w-[40rem]">
-    Style your overlay, spot wrong pixels zoomed all the way out, build templates where you'll paint
-    them, and draft live with your alliance.
+    {m.home_hero_body()}
   </p>
   <StoreBadges />
   <p class="text-muted">
-    Not on Chrome or Firefox? <a href={INSTALL_GUIDE}>Install the userscript.</a>
+    {m.home_other_browsers()} <a href={INSTALL_GUIDE}>{m.home_install_userscript()}</a>
   </p>
-  <SlideNav next={{ href: '#sky', label: 'Try it out' }} />
+  <SlideNav next={{ href: '#sky', label: m.home_try_it() }} />
 {/snippet}
 
 {#snippet markers()}
-  <h2 class="text-lg lg:text-xl">Spot a wrong pixel zoomed all the way out</h2>
+  <h2 class="text-lg lg:text-xl">{m.home_markers_title()}</h2>
   <p>
-    Magenta crosshairs mark wrong-colour pixels and stay the same size on screen at every zoom, so
-    griefers cannot hide. Mark only the work left for your selected colour, dim the other colours,
-    and jump to the next unfinished pixel.
+    {m.home_markers_body()}
   </p>
-  <p class="text-muted">Drag to look around, scroll to zoom, and click to paint the stars.</p>
+  <p class="text-muted">{m.home_markers_hint()}</p>
   <SlideNav
-    previous={{ href: '#moon', label: 'Back to your moon' }}
-    next={{ href: '#friends', label: 'Watch your friends paint' }}
+    previous={{ href: '#moon', label: m.home_back_moon() }}
+    next={{ href: '#friends', label: m.home_next_friends() }}
   />
 {/snippet}
 
 {#snippet friends()}
-  <h2 class="text-lg lg:text-xl">See where your friends are painting</h2>
+  <h2 class="text-lg lg:text-xl">{m.home_friends_title()}</h2>
   <p>
-    Share templates, draw claims, and see where other painters are viewing and what they have
-    drafted live on an open-source alliance server. Run it with Docker or on Cloudflare, toggle
-    presence, tile sharing, and activity reports separately, and check per-colour progress, painting
-    pace, contributions, and timelapses on the web dashboard.
+    {m.home_friends_body()}
   </p>
-  <p class="text-muted">Drag and scroll to look around the map for other painters.</p>
-  <a href={DASHBOARD_PATH}>Open the demo dashboard</a>
+  <p class="text-muted">{m.home_friends_hint()}</p>
+  <a href={DASHBOARD_PATH}>{m.home_open_demo()}</a>
   <SlideNav
-    previous={{ href: '#sky', label: 'Back to the sky' }}
-    next={{ href: '#studio', label: 'Turn a picture into pixels' }}
+    previous={{ href: '#sky', label: m.home_back_sky() }}
+    next={{ href: '#studio', label: m.home_next_studio() }}
   />
 {/snippet}
 
 {#snippet studio()}
-  <h2 class="text-lg lg:text-xl">Build your template where you'll paint it</h2>
+  <h2 class="text-lg lg:text-xl">{m.home_studio_title()}</h2>
   <p>
-    Crop, scale, adjust levels and curves, and pick from several dithering algorithms against the
-    Wplace palette in the template studio. Caelestis imports PNGs, Blue Marble exports, and .wplace
-    files at their saved positions, and reads your Wplace personal and alliance templates.
+    {m.home_studio_body()}
   </p>
   <p class="text-muted">
-    Drag the map to look around and the planet to place it, pull a corner to resize it, and change how it dithers in the studio.
+    {m.home_studio_hint()}
   </p>
-  <a href="{DOCS_PATH}use-caelestis/template-studio/">Read the template studio guide</a>
+  <a href="{DOCS_PATH}use-caelestis/template-studio/">{m.home_studio_guide()}</a>
   <SlideNav
-    previous={{ href: '#friends', label: 'Back to your friends' }}
-    next={{ href: '#install', label: 'Get Caelestis' }}
+    previous={{ href: '#friends', label: m.home_back_friends() }}
+    next={{ href: '#install', label: m.home_next_install() }}
   />
 {/snippet}
 
@@ -118,16 +112,15 @@
   data-slide
   class="container mx-auto flex min-h-dvh flex-col items-start justify-center gap-6 px-4 sm:px-8"
 >
-  <h2 class="text-xl">Install Caelestis before your charges refill</h2>
+  <h2 class="text-xl">{m.home_install_title()}</h2>
   <p class="max-w-[36rem]">
-    Caelestis is a free, open-source community project with no ads, and Wplace does not make or
-    endorse it.
+    {m.home_install_body()}
   </p>
   <StoreBadges />
   <p class="max-w-[36rem] text-muted">
-    Wondering about your Wplace account? <a href="/safe/">Read whether Caelestis is safe to use.</a>
-    Using another overlay? <a href="/compare/">See how Wplace overlays compare.</a>
-    Want to rewind Wplace or make a timelapse? <a href={ARCHIVE_PATH}>Explore Wplace Museum.</a>
+    {m.home_safety_question()} <a href="/safe/">{m.home_safety_link()}</a>
+    {m.home_compare_question()} <a href="/compare/">{m.home_compare_link()}</a>
+    {m.home_museum_question()} <a href={ARCHIVE_PATH}>{m.home_museum_link()}</a>
   </p>
-  <SlideNav previous={{ href: '#moon', label: 'Back to the start' }} />
+  <SlideNav previous={{ href: '#moon', label: m.home_back_start() }} />
 </section>
