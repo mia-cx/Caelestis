@@ -635,21 +635,22 @@ describe('archive request fencing', () => {
       values: { ...bucket, template_id: 'é'.repeat(1_000_001) },
     })
     await expect(appendRestore(host, 1, [oversized])).rejects.toThrow("D1's 2 MB limit")
-    // Mixing table shapes prevents packing. A refusal must leave the same position retryable.
-    const mixed = Array.from({ length: 46 }, (_, index) =>
+    // An installed CLI can send 500 mixed rows on Workers Paid. Alternating table shapes
+    // prevents packing so the database has to accept more than the Free plan allows.
+    const mixed = Array.from({ length: 500 }, (_, index) =>
       JSON.stringify({
         kind: 'row',
         table: index % 2 === 0 ? 'telemetry_buckets' : 'painter_telemetry_buckets',
         values: {
           ...bucket,
-          bucket_start_s: index * 60,
+          bucket_start_s: (index + 500) * 60,
           ...(index % 2 === 0 ? {} : { wplace_user_id: 7 }),
         },
       }),
     )
-    await expect(appendRestore(host, 1, mixed)).rejects.toThrow('D1 Free allows 45 per append')
+    expect(await appendRestore(host, 1, mixed)).toEqual({ position: 501, ended: false })
     const queries = vi.spyOn(connection, 'execute')
-    await appendRestore(host, 1, first)
+    await appendRestore(host, 501, first)
     expect(queries.mock.calls.length).toBeLessThanOrEqual(49)
     expect(queries.mock.calls.every(([, , args]) => args.length <= 100)).toBe(true)
     // Startup ran 0043 before the painter rows arrived. Pace stays at seven for both minutes.
@@ -666,17 +667,17 @@ describe('archive request fencing', () => {
       }),
     )
     let chain = ARCHIVE_CHAIN_SEED
-    for (const line of [...first, ...last]) chain = await chainLine(chain, line)
+    for (const line of [...mixed, ...first, ...last]) chain = await chainLine(chain, line)
     const end = JSON.stringify({
       kind: 'end',
       chain,
       counts: {
-        'row:telemetry_buckets': 500,
-        'row:painter_telemetry_buckets': 499,
+        'row:telemetry_buckets': 750,
+        'row:painter_telemetry_buckets': 749,
       },
     })
     queries.mockClear()
-    expect(await appendRestore(host, 501, [...last, end])).toEqual({ position: 1001, ended: true })
+    expect(await appendRestore(host, 1001, [...last, end])).toEqual({ position: 1501, ended: true })
     expect(queries.mock.calls.every(([, , args]) => args.length <= 100)).toBe(true)
     // Leave one statement for authentication with a stored admin token.
     expect(queries.mock.calls.length).toBeLessThanOrEqual(49)

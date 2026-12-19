@@ -47,10 +47,8 @@ import {
   readArchiveOperation,
 } from './operation-row.js'
 import type { ArchiveHost } from './port.js'
-import { MAX_RESTORE_LINES, RESTORE_BATCH_LINES } from './wire.js'
+import { MAX_RESTORE_LINES } from './wire.js'
 
-/** Reserve authentication, both lease operations, reading the operation and the fence. */
-const D1_APPEND_WRITES = 50 - 5
 const DISCARD_PAGE = 128
 /** Backfill ids one discard call verifies in its final pass; the rest resume on the next call. */
 const DISCARD_VERIFY_PAGE = 500
@@ -489,11 +487,6 @@ const appendRestoreHeld = async (
       host.connection.prepare(
         'UPDATE paint_cutover SET since_s = (SELECT since_s FROM historical_paint_end) WHERE id = 1',
       ),
-    )
-  if (d1 && statements.length > D1_APPEND_WRITES)
-    throw new ArchiveError(
-      `This batch needs ${statements.length} database writes. D1 Free allows ${D1_APPEND_WRITES} per append. Resume with at most ${RESTORE_BATCH_LINES} lines at a time.`,
-      413,
     )
 
   // Counter and backfill writes are idempotent; each is checked against the call's deadline,
