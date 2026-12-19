@@ -14,7 +14,7 @@ use wpa_codec::manifest::{Activity, FORMAT, MANIFEST, Manifest, PageIndex, TileB
 use wpa_codec::{PAGE_SAMPLES, SegmentWriter};
 use wpa_player::camera::Camera;
 use wpa_player::gpu::Slots;
-use wpa_player::loader::Loader;
+use wpa_player::loader::{Fetched, Loader};
 use common::{Server, wait_until};
 use wpa_player::pages::{Beyond, Pages};
 use wpa_player::playback::Lead;
@@ -143,6 +143,117 @@ fn a_page_still_loading_draws_from_the_top_page() {
     // Once its own level loads, it draws itself.
     screen.settle(&mut pages, &mut loader, &view, 2_000);
     assert_eq!(screen.up(&view, page), Some(0));
+}
+
+/// The first frame after a handoff must cover the view even with detail still in flight.
+#[test]
+fn a_new_recording_can_draw_as_soon_as_it_takes_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let page = PageId::new(0, 5, 5);
+    let view = view_of(page);
+    write_manifest(dir.path(), 1_000);
+    write_page(dir.path(), TOP_PAGE, 1_000);
+    write_page(dir.path(), PageId::new(3, 0, 0), 1_000);
+    write_page(dir.path(), page, 1_000);
+    let detail = segment_path(page, 0);
+    let server = Server::new(dir.path().to_owned(), move |path| path == detail);
+    server.holding(true);
+    let mut loader = Loader::new(&server.url, || {});
+    loader.manifest();
+    let mut pages = pages_for(SCREEN);
+    let mut screen = Screen::default();
+    wait_until("the incoming recording can take over", || {
+        for fetched in loader.drain() {
+            assert_eq!(pages.receive(fetched), None);
+        }
+        pages.prepare_handoff(&view, TILES, 2_000, &mut loader)
+    });
+    screen.draw(&mut pages, &mut loader, &view, 2_000);
+    server.holding(false);
+    assert_eq!(screen.up(&view, page), Some(u32::from(TOP)));
+    assert_eq!(screen.pages[&TOP_PAGE][0], 2);
+    screen.settle(&mut pages, &mut loader, &view, 2_000);
+    assert_eq!(screen.up(&view, page), Some(0));
+}
+
+/// An unavailable overview must neither clear the old image while detail loads nor
+/// leave it on screen forever when the new view has no history.
+#[test]
+fn a_missing_overview_waits_for_detail_or_a_confirmed_empty_view() {
+    let dir = tempfile::tempdir().unwrap();
+    let page = PageId::new(0, 5, 5);
+    write_manifest(dir.path(), 1_000);
+    write_page(dir.path(), page, 1_000);
+    for (overview, target) in [
+        (Err(anyhow::anyhow!("offline")), page),
+        (Ok(None), PageId::new(0, 9, 9)),
+    ] {
+        let view = view_of(target);
+        let mut loader = Loader::new(dir.path().to_str().unwrap(), || {});
+        loader.manifest();
+        let mut pages = pages_for(SCREEN);
+        let retry = overview.is_err();
+        pages.receive(Fetched::Index(TOP_PAGE, overview));
+        assert!(!pages.prepare_handoff(&view, TILES, 2_000, &mut loader));
+        assert_eq!(pages.next_frame().is_some(), retry);
+        wait_until("detail or an empty view", || {
+            for fetched in loader.drain() {
+                assert_eq!(pages.receive(fetched), None);
+            }
+            pages.prepare_handoff(&view, TILES, 2_000, &mut loader)
+        });
+        let mut screen = Screen::default();
+        screen.draw(&mut pages, &mut loader, &view, 2_000);
+        assert_eq!(screen.up(&view, target), (target == page).then_some(0));
+    }
+}
+
+#[test]
+fn confirmed_empty_detail_ends_the_handoff_even_while_the_overview_retries() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut loader = Loader::new(dir.path().to_str().unwrap(), || {});
+    let view = view_of(PageId::new(0, 5, 5));
+    let mut pages = pages_for(SCREEN);
+    pages.receive(Fetched::Index(TOP_PAGE, Err(anyhow::anyhow!("offline"))));
+    for page in view.grids[0].pages() {
+        pages.receive(Fetched::Index(page, Ok(None)));
+    }
+
+    assert!(pages.prepare_handoff(&view, TILES, 2_000, &mut loader));
+    let mut screen = Screen::default();
+    screen.draw(&mut pages, &mut loader, &view, 2_000);
+    assert!(screen.table.iter().all(|&entry| entry == 0));
+    assert!(pages.next_frame().is_some(), "normal drawing still retries the overview");
+}
+
+/// A flight destination can consume the entire upload budget with one colour page.
+#[test]
+fn a_flight_draws_the_visible_fallback_before_the_destination_at_handoff() {
+    let dir = tempfile::tempdir().unwrap();
+    write_manifest(dir.path(), 1_000);
+    for x in [2, 20] {
+        write_page(dir.path(), PageId::new(1, x, 2), 1_000);
+    }
+    let view = |x| Frame::new(&Camera { center: [x, 5_000.0], zoom: 0.5 }, SCREEN);
+    let (here, landing) = (view(5_000.0), view(41_000.0));
+    let mut loader = Loader::new(dir.path().to_str().unwrap(), || {});
+    loader.manifest();
+    let mut pages = pages_for(SCREEN);
+    let mut screen = Screen::default();
+    for place in [&landing, &here] {
+        screen.settle(&mut pages, &mut loader, place, 2_000);
+    }
+    pages.release_slots();
+    assert!(pages.prepare_handoff(&here, TILES, 2_000, &mut loader));
+    let mut uploads = Vec::new();
+    let mut fly = || pages.table(
+        &here, Some(&landing), &Beyond::default(), TILES, 2_000, Lead::Still, &mut loader,
+        &mut |page, _, _, _| uploads.push(page),
+    );
+    screen.table = fly();
+    assert_eq!(screen.up(&here, PageId::new(1, 2, 2)), Some(0));
+    fly();
+    assert_eq!(uploads, [PageId::new(1, 2, 2), PageId::new(1, 20, 2)]);
 }
 
 /// Criterion: the top page is brought to the playhead only in a frame where a page stands in

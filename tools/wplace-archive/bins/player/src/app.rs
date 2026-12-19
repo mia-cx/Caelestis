@@ -160,6 +160,8 @@ pub struct PlayerApp {
     sources: String,
     /// The part whose pages are in the GPU's slots.
     drawing: usize,
+    /// The last moment drawn from those slots, held while the next recording loads.
+    drawn_at: Option<u64>,
     /// Bytes every part's decoders may hold together, unless the pages in view alone hold more.
     decoders: usize,
     gpu: Box<dyn Map>,
@@ -221,6 +223,7 @@ impl PlayerApp {
             asked_archives: None,
             sources: sources.join(", "),
             drawing: 0,
+            drawn_at: None,
             decoders,
             gpu,
             comparison: None,
@@ -327,6 +330,7 @@ impl PlayerApp {
     /// Chains the timelapses anew. The playhead stays where it was, within the timeline
     /// that's left.
     fn rechain(&mut self) {
+        self.drawn_at = None;
         if let Some(part) = self.parts.get_mut(self.drawing) {
             part.pages.release_slots();
             part.heatmap.release_slots();
@@ -527,7 +531,6 @@ impl PlayerApp {
         }
         let t = playback.t as u64;
         let now = chain::playing(&chain, t);
-        let mut credit = chain::credit(&chain, t).cloned();
         let shown = chain::shown(&chain, playback.t);
         if let Some((flight, began)) = &self.flight {
             *camera = flight.at(now_s - began).clamped(size);
@@ -583,13 +586,14 @@ impl PlayerApp {
         let frame = Frame::new(camera, size);
         let mut active = rect;
         let mut pin_loading = false;
+        let mut pin_credit = None;
         if self.layers.heat.is_some() {
             self.comparison = None;
         }
         if let Some(pin) = &mut self.comparison {
             pin.at = pin.at.clamp(playback.start, playback.end);
             let at = pin.at as u64;
-            credit = credit.or_else(|| chain::credit(&chain, at).cloned());
+            pin_credit = chain::credit(&chain, at).cloned();
             let part = &self.parts[chain::playing(&chain, at)];
             let manifest = part.manifest.as_ref().expect("a chained part has a manifest");
             let pinned = self.pinned.get_or_insert_with(|| PinnedMap::new(part, backend, palette, self.gpu.slots()));
@@ -614,15 +618,28 @@ impl PlayerApp {
         } else {
             self.pinned = None;
         }
-        // Another timelapse takes over the GPU's slots.
+        // Keep the old image aligned with the camera until the incoming recording
+        // can draw. A seek back to the current recording cancels the switch.
+        let mut held = None;
         if now != self.drawing {
-            let part = &mut self.parts[self.drawing];
-            part.pages.release_slots();
-            part.heatmap.release_slots();
-            self.drawing = now;
-            let palette = &self.parts[now].manifest.as_ref().expect("a chained part has a manifest").palette;
-            self.gpu.set_palette(palette);
+            let incoming = &mut self.parts[now];
+            let manifest = incoming.manifest.as_ref().expect("a chained part has a manifest");
+            if let Some(previous) = self.drawn_at
+                && !incoming.pages.prepare_handoff(&frame, manifest.tiles, t, &mut incoming.loader)
+            {
+                held = Some(previous);
+                if let Some(after) = incoming.pages.next_frame() {
+                    ui.ctx().request_repaint_after(after);
+                }
+            } else {
+                self.gpu.set_palette(&manifest.palette);
+                let part = &mut self.parts[self.drawing];
+                part.pages.release_slots();
+                part.heatmap.release_slots();
+                self.drawing = now;
+            }
         }
+        let draw_t = held.unwrap_or(t);
         let landing = self.flight.as_ref().map(|(flight, _)| Frame::new(&flight.destination().clamped(size), size));
         // Stand in for where the view is headed, the place a flight lands, else here; load
         // ahead around the zoom's anchor, unless flying.
@@ -630,14 +647,16 @@ impl PlayerApp {
             stand_in: landing.as_ref().unwrap_or(&frame).stand_in(),
             finer: if landing.is_some() { Vec::new() } else { frame.finer(anchor) },
         };
-        let Part { loader, pages, heatmap, manifest, .. } = &mut self.parts[now];
+        let Part { loader, pages, heatmap, manifest, .. } = &mut self.parts[self.drawing];
         let manifest = manifest.as_ref().expect("a chained part has a manifest");
+        let credit = manifest.source.as_ref().map(|source| source.at(draw_t).clone()).or(pin_credit);
         let tiles = manifest.tiles;
         let gpu = &*self.gpu;
-        let lead = playback.lead(loader.latency());
+        let lead = if held.is_some() { playback::Lead::Still } else { playback.lead(loader.latency()) };
         let mut write = |page, slot, rows, bytes: &[u8]| gpu.write(page, slot, rows, bytes);
-        let table = pages.table(&frame, landing.as_ref(), &beyond, tiles, t, lead, loader, &mut write);
-        let (overlay, legend) = heatmap.update(&self.layers, &frame, t, pages, loader, gpu);
+        let table = pages.table(&frame, landing.as_ref(), &beyond, tiles, draw_t, lead, loader, &mut write);
+        self.drawn_at = table.iter().any(|&entry| entry != 0).then_some(draw_t);
+        let (overlay, legend) = heatmap.update(&self.layers, &frame, draw_t, pages, loader, gpu);
         self.legend = legend;
         gpu.set_frame(&frame, &table, overlay);
         paint_map(ui, gpu, active);
@@ -657,14 +676,14 @@ impl PlayerApp {
             popup: egui::Popup::is_any_open(ui.ctx()),
             speed: playback.speed,
             // Not the loader's own busyness: while playing it is always fetching ahead.
-            loading: pin_loading || pages.waiting() > 0 || pages.stalled() > 0,
+            loading: held.is_some() || pin_loading || pages.waiting() > 0 || pages.stalled() > 0,
             layers: self.layers,
             legend: self.legend,
             credit,
         });
 
         // Every timelapse's decoders share one budget; what this frame drew stays.
-        let (before, rest) = self.parts.split_at_mut(now);
+        let (before, rest) = self.parts.split_at_mut(self.drawing);
         let (drawing, after) = rest.split_first_mut().expect("the part playing is in the chain");
         let others = before.iter_mut().chain(after).chain(&mut self.set_aside).map(|part| &mut part.pages);
         let other_pages = others.chain(self.pinned.iter_mut().map(|pin| &mut pin.pages));

@@ -106,6 +106,8 @@ pub struct Pages {
     entries: HashMap<PageId, Entry>,
     /// Level 0's slots, then the colour slots.
     pools: [Pool; 2],
+    /// The next draw must upload the visible fallback that allowed a source switch.
+    handoff_fallback: bool,
     frame: u64,
     resolved: HashMap<PageId, Ready>,
     /// Where playback is heading this frame.
@@ -161,6 +163,18 @@ struct Entry {
 }
 
 impl Entry {
+    /// Only permanent misses establish that a page has nothing to draw at `t`.
+    fn empty_at(&self, t: u64) -> bool {
+        match &self.index {
+            Index::Absent => true,
+            Index::Ready(index) => {
+                let n = index.segment_at(t).unwrap_or(0);
+                matches!(self.segments.get(&n), Some(Segment::Failed(None)))
+            }
+            Index::Unrequested | Index::Loading | Index::Failed(_) => false,
+        }
+    }
+
     /// Bytes its decoders hold.
     fn memory(&self) -> usize {
         let ready = self.segments.values().filter_map(|segment| match segment {
@@ -189,6 +203,12 @@ enum Segment {
     Failed(Option<Instant>),
 }
 
+enum Prefetch {
+    Loading,
+    Decoded,
+    Unavailable,
+}
+
 /// The native player's pools, [`Slots::MAX`].
 impl Default for Pages {
     fn default() -> Self {
@@ -202,6 +222,7 @@ impl Pages {
         Self {
             entries: HashMap::new(),
             pools: [Pool::new(slots.indexed), Pool::new(slots.color)],
+            handoff_fallback: false,
             frame: 0,
             resolved: HashMap::new(),
             lead: Lead::Still,
@@ -296,7 +317,7 @@ impl Pages {
     /// pages in view play next as `lead` says, then focuses the loader on all of it; writes
     /// changed rows through `write`.
     ///
-    /// In flight to `destination`, its pages come first and the views passed on the way
+    /// In flight to `destination`, its pages normally come first and the views passed on the way
     /// load only with what is left over, so the place lands ready rather than after it.
     /// `beyond` names the levels loaded beside those in view.
     #[allow(clippy::too_many_arguments)]
@@ -313,6 +334,10 @@ impl Pages {
     ) -> Vec<u32> {
         self.begin_frame();
         self.lead = lead;
+        // Match the handoff probe for one frame. A landing page alone can use the
+        // entire upload budget before the current view gets a single slot.
+        let fallback = std::mem::take(&mut self.handoff_fallback);
+        let destination = destination.filter(|_| !fallback);
         // The top page first, so it always has a slot and every page stands in from it. Once
         // its slot holds the segment playing it only stands in, so it is brought to `t` only
         // in a frame that draws it: scrubbing re-uploaded it each frame unseen, three
@@ -339,9 +364,15 @@ impl Pages {
                 self.pools[pool(*page)].used[*slot as usize] = self.frame;
             }
         }
-        // Before the levels in view, which find it as their ancestor once it has loaded.
+        // Without an overview, save the first upload for a page the view actually
+        // uses. The stand-in grid extends half a screen beyond each edge.
+        let missing_top = self.resolved.get(&TOP_PAGE) == Some(&Ready::Empty);
         for &page in stand_in.iter().flatten() {
-            self.resolve(page, Some(0), t, loader, write);
+            if missing_top || fallback {
+                self.prefetch(page, t, loader);
+            } else {
+                self.resolve(page, Some(0), t, loader, write);
+            }
         }
         if let (Some(destination), Some(landing)) = (destination, &landing) {
             self.resolve_grids(destination, landing, None, t, loader, write);
@@ -400,6 +431,41 @@ impl Pages {
         tables
     }
 
+    /// Load the next recording without writing into the current recording's slots.
+    /// Once the top page is decoded, `table` uploads it first and can cover the whole
+    /// view. If it is unavailable, wait for a drawable fallback or a known empty view.
+    pub fn prepare_handoff(&mut self, frame: &Frame, tiles: TileBounds, t: u64, loader: &mut Loader) -> bool {
+        // A confirmed empty view supersedes the old artwork even if the overview
+        // is still retrying. Pages outside the recording's bounds are empty too.
+        let mut visible = frame.grids.iter().flat_map(|grid| in_grid(grid, tiles)).flatten();
+        if visible.all(|page| self.entries.get(&page).is_some_and(|entry| entry.empty_at(t))) {
+            return true;
+        }
+        match self.prefetch(TOP_PAGE, t, loader) {
+            Prefetch::Decoded => return true,
+            Prefetch::Unavailable => {
+                // Use the renderer's actual coverage and retry decisions. Discard its
+                // provisional slots so the first real draw uploads every page it uses.
+                let beyond = Beyond { stand_in: frame.stand_in(), finer: Vec::new() };
+                let table = self.table(frame, None, &beyond, tiles, t, Lead::Still, loader, &mut |_, _, _, _| {});
+                self.release_slots();
+                self.handoff_fallback = table.iter().any(|&entry| entry != 0);
+                return self.handoff_fallback;
+            }
+            Prefetch::Loading => {}
+        }
+        // Start detail in parallel so the handoff doesn't add a round trip.
+        for grid in frame.stand_in().iter().chain(&frame.grids) {
+            for page in in_grid(grid, tiles).into_iter().flatten() {
+                self.prefetch(page, t, loader);
+            }
+        }
+        loader.focus(self.wanted.drain(..).map(|(_, job)| job), []);
+        // A cancelled seek must leave these offscreen decoders evictable.
+        self.frame += 1;
+        false
+    }
+
     /// Give up every GPU slot, for another timelapse to draw into; indexes and decoders stay,
     /// so coming back only uploads the pages again, though as decoders of pages out of view
     /// they are the first to go ([`keep_decoders_within`]).
@@ -408,6 +474,8 @@ impl Pages {
             entry.slot = None;
         }
         self.pools = self.pools.each_ref().map(|pool| Pool::new(pool.owners.len() as u32));
+        // Deferred uploads in a probe must not throttle the first real draw.
+        self.drawn_held = [false; 2];
         self.resolved.clear();
         // A frame passes with none of its pages drawn: all of them are out of view now.
         self.frame += 1;
@@ -544,7 +612,7 @@ impl Pages {
     /// Load `page`'s index and the segment it plays at `t`, at urgency [`FINER`], without
     /// drawing it: a zoom in finds it decoded and only fills its slot. It keeps no other
     /// segment, so a page waiting under the pointer while playback runs holds just one.
-    fn prefetch(&mut self, page: PageId, t: u64, loader: &mut Loader) {
+    fn prefetch(&mut self, page: PageId, t: u64, loader: &mut Loader) -> Prefetch {
         let seq = self.wanted.len();
         let entry = self.entries.entry(page).or_default();
         entry.touched = self.frame;
@@ -558,15 +626,21 @@ impl Pages {
             Index::Ready(index) => {
                 let n = index.segment_at(t).unwrap_or(0);
                 entry.segments.retain(|&k, _| k == n);
-                entry.segments.entry(n).or_insert_with(|| {
+                let segment = entry.segments.entry(n).or_insert_with(|| {
                     loader.segment(page, n);
                     Segment::Loading
                 });
+                match segment {
+                    Segment::Ready(_) => return Prefetch::Decoded,
+                    Segment::Failed(_) => return Prefetch::Unavailable,
+                    Segment::Loading => {}
+                }
                 Job::Segment(page, n)
             }
-            Index::Absent | Index::Failed(_) => return,
+            Index::Absent | Index::Failed(_) => return Prefetch::Unavailable,
         };
         self.wanted.push(((FINER, 0, seq), job));
+        Prefetch::Loading
     }
 
     fn resolve(&mut self, page: PageId, grid: Option<u8>, t: u64, loader: &mut Loader, write: &mut Write<'_>) -> Ready {
