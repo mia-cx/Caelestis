@@ -135,6 +135,17 @@ pub(crate) fn drain() -> Vec<Command> {
     QUEUE.take()
 }
 
+/// Whether startup can fall back to deferred archives. Leave the opening seek and
+/// other commands queued until there is a timeline to apply them to.
+pub(crate) fn archives_requested() -> bool {
+    QUEUE.with_borrow(|queue| {
+        queue.iter().rev().find_map(|command| match command {
+            Command::SetArchives(shown) => Some(*shown),
+            _ => None,
+        }) == Some(true)
+    })
+}
+
 /// Wake the player's UI on `ctx` when a command arrives.
 pub(crate) fn attach(ctx: &egui::Context) {
     WAKE.set(Some(ctx.clone()));

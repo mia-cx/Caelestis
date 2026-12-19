@@ -243,7 +243,7 @@ impl PlayerApp {
         }
     }
 
-    fn take_fetched(&mut self) {
+    fn take_fetched(&mut self, ctx: &egui::Context) {
         let mut landed = false;
         for part in &mut self.parts {
             for fetched in part.loader.drain() {
@@ -288,6 +288,11 @@ impl PlayerApp {
         }
         self.parts.retain(|part| part.manifest.is_some());
         if self.parts.is_empty() {
+            // A missing live recording leaves no first frame to trigger deferred history.
+            if !self.later.is_empty() && commands::archives_requested() {
+                self.show_archives(true, ctx);
+                return;
+            }
             let message = format!("There's no timelapse at {}.", self.sources);
             commands::fail(&message);
             self.error = Some(message);
@@ -727,7 +732,7 @@ impl eframe::App for PlayerApp {
             ui.ctx().request_repaint();
         }
         let palette = self.shown;
-        self.take_fetched();
+        self.take_fetched(ui.ctx());
         if let Some(shown) = self.asked_archives.take() {
             self.show_archives(shown, ui.ctx());
         }
