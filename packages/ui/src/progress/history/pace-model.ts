@@ -217,9 +217,9 @@ export const brushSeries = (
 ): PaceRatePoint[][] => {
   const { from, to, resolution } = range
   if (!observedBefore(samples, to)) {
-    // The picker includes both capture times. Filter by start before grouping partial cells.
+    // Like the picker, count every bucket the range touches: the first can begin before `from`.
     const visible = buckets.filter(
-      (bucket) => bucket.bucketStart >= from && bucket.bucketStart <= to,
+      (bucket) => bucket.bucketStart + bucket.resolution > from && bucket.bucketStart <= to,
     )
     const first = Math.floor(from / resolution) * resolution
     const end = Math.ceil((to + 1) / resolution) * resolution

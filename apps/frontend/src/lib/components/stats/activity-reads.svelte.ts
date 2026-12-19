@@ -91,8 +91,11 @@ export class ActivityReads {
       }
       if (rangeFrom === undefined) return
       const to = untrack(() => chartRange()?.to ?? rangeFrom) + 1
+      // From the history reads' own start, not the first capture: the server assigns a placement
+      // by the start of its retained bucket, and the first bucket can begin before the capture.
+      const from = Math.min(scope.from, rangeFrom)
       let cancelled = false
-      getPainterTotals(scope.templateIds, rangeFrom, to, {
+      getPainterTotals(scope.templateIds, from, to, {
         limit: MAX_PAINTER_OPTIONS,
         windows: templates.flatMap(({ id, progressWindow }) =>
           progressWindow === undefined ? [] : [{ id, ...progressWindow }],

@@ -84,3 +84,14 @@ it('reads the whole range again for a new key', async () => {
 
   expect(read).toHaveBeenCalledWith(0, undefined)
 })
+
+it('counts a cell that begins before the first capture in the brush, as the picker does', () => {
+  // A 12:04 placement in the 12:00 five-minute cell, with the first capture at 12:03:30.
+  const noon = 43_200
+  const [brush] = brushSeries([], [], [bucket('a', 300, noon, 1)], {
+    from: noon + 210,
+    to: noon + 3_600,
+    resolution: 300,
+  })
+  expect(brush?.at(-1)?.v).toBe(1)
+})

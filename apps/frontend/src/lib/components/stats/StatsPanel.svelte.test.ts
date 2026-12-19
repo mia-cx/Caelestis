@@ -149,6 +149,15 @@ it('sends a valid range when a progress window opens after the history cutoff', 
   expect(templateHistory.archive).toHaveBeenCalled()
 })
 
+it('asks the painter picker for totals from the same start as the history it charts', async () => {
+  // A first capture partway through a bucket: the history reads begin at the scope's day.
+  render([live('a')], { from: start + 90, to: start + 7_000 })
+  await vi.advanceTimersByTimeAsync(0)
+  const historyFrom = client.getHistory.mock.calls[0]?.[1]
+  expect(historyFrom).toBeLessThanOrEqual(start + 90)
+  expect(client.getPainterTotals.mock.calls[0]?.[1]).toBe(historyFrom)
+})
+
 it('reads no progress history for an empty scope', async () => {
   render([])
   await vi.advanceTimersByTimeAsync(0)
@@ -257,8 +266,9 @@ it('chooses default painters from placements inside each template window', async
   await vi.advanceTimersByTimeAsync(0)
   flushSync()
   expect(client.getPainterTotals).toHaveBeenCalledOnce()
-  // Ranked over the plotted captures, not through now.
-  expect(client.getPainterTotals).toHaveBeenCalledWith(['a', 'b'], start, start + 7_001, {
+  // Ranked from the history reads' day start through the plotted captures, not through now.
+  const day = Math.floor(start / DAY_SECONDS) * DAY_SECONDS
+  expect(client.getPainterTotals).toHaveBeenCalledWith(['a', 'b'], day, start + 7_001, {
     limit: 500,
     windows: [{ id: 'a', start: null, end: cutoff }],
   })
