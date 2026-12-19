@@ -16,8 +16,8 @@
 //! page, the stand-in, the finer level's pages from the centre out, then the coarser level's,
 //! then the segments each will play next ([`Lead`]), soonest needed first, then the levels a
 //! zoom in lands on, coarsest first, loaded and decoded but given no slot until in view.
-//! A cold view starts with visible stand-ins and central detail. Speculative reads wait
-//! for both visible levels to draw. Fetches for anything else, such as a level the
+//! A cold view starts with visible stand-ins and central detail. While paused, speculative
+//! reads wait for both visible levels to draw. Fetches for anything else, such as a level the
 //! camera zoomed past, are dropped unstarted.
 //!
 //! A page whose index or segment failed to load fetches it again after [`RETRY`] while it is
@@ -114,6 +114,8 @@ pub struct Pages {
     refining_since: Option<Instant>,
     /// Only interactive, stationary views can draw a temporary current image.
     previews: bool,
+    /// With no overview, load an intermediate page only once detail needs it.
+    fallback_level: Option<u8>,
     frame: u64,
     resolved: HashMap<PageId, Ready>,
     /// Where playback is heading this frame.
@@ -232,6 +234,7 @@ impl Pages {
             handoff_fallback: false,
             refining_since: None,
             previews: false,
+            fallback_level: None,
             frame: 0,
             resolved: HashMap::new(),
             lead: Lead::Still,
@@ -276,7 +279,9 @@ impl Pages {
                 }
                 // A segment loads again only after its decoder was dropped; the new one stands
                 // wherever it opened, not where the slot was last written from.
-                if let Some((_, mirrored)) = &mut entry.slot
+                // A preview is a single immutable frame. Keep its slot tagged
+                // even if its decoder was evicted and loaded again.
+                if n != SNAPSHOT && let Some((_, mirrored)) = &mut entry.slot
                     && *mirrored == Some(n)
                 {
                     *mirrored = None;
@@ -391,10 +396,11 @@ impl Pages {
         // Without an overview, save the first upload for a page the view actually
         // uses. Only the visible part of the stand-in competes with detail.
         let missing_top = self.resolved.get(&TOP_PAGE) == Some(&Ready::Empty);
-        for &page in stand_in.iter().flatten() {
-            if missing_top || fallback {
-                self.prefetch(page, 0, t, loader);
-            } else {
+        self.fallback_level = None;
+        if missing_top || fallback {
+            self.fallback_level = beyond.stand_in.as_ref().map(|grid| grid.level);
+        } else {
+            for &page in stand_in.iter().flatten() {
                 self.resolve(page, Some(0), t, loader, write);
             }
         }
@@ -405,7 +411,7 @@ impl Pages {
         for grid in beyond.stand_in.iter().chain(&beyond.finer) {
             for page in in_grid(grid, tiles).into_iter().flatten() {
                 if !self.resolved.contains_key(&page) {
-                    self.prefetch(page, FINER, t, loader);
+                    self.prefetch(page, t, loader);
                 }
             }
         }
@@ -437,7 +443,10 @@ impl Pages {
                 }
             }
         }
-        let hold_from = if loading {
+        let hold_from = if loading && self.lead != Lead::Still {
+            // Playback needs its next segment even while a visible tile lags.
+            FINER
+        } else if loading {
             REFINE
         } else if refinements > 0 {
             self.stalled += refinements;
@@ -515,7 +524,7 @@ impl Pages {
         if visible.all(|page| self.entries.get(&page).is_some_and(|entry| entry.empty_at(t))) {
             return true;
         }
-        match self.prefetch(TOP_PAGE, 0, t, loader) {
+        match self.prefetch(TOP_PAGE, t, loader) {
             Prefetch::Decoded => return true,
             Prefetch::Unavailable => {
                 // Use the renderer's actual coverage and retry decisions. Discard its
@@ -531,7 +540,7 @@ impl Pages {
         // Start detail in parallel so the handoff doesn't add a round trip.
         for grid in frame.stand_in().iter().chain(&frame.grids) {
             for page in in_grid(grid, tiles).into_iter().flatten() {
-                self.prefetch(page, 0, t, loader);
+                self.prefetch(page, t, loader);
             }
         }
         loader.focus(self.wanted.drain(..).map(|(_, job)| job), [], []);
@@ -662,13 +671,18 @@ impl Pages {
 
     /// The table entry for `page`, in view at urgency `tier` (0 for the level drawing most of
     /// the view, 1 for the other): its own slot, the nearest ancestor's standing in, or 0.
-    /// Ancestors above the levels in view stand in only with what is already loaded.
+    /// A needed stand-in uses the same preview and recording selection as visible pages.
+    /// Other ancestors can only contribute what is already loaded.
     fn entry_for(&mut self, page: PageId, tier: u8, t: u64, loader: &mut Loader, write: &mut Write<'_>) -> u32 {
         let mut source = page;
         let mut up = 0;
         let mut previous = None;
         loop {
-            let in_view = (up == 0).then_some(tier);
+            let in_view = if up == 0 {
+                Some(tier)
+            } else {
+                (tier != PASSING && self.fallback_level == Some(source.level)).then_some(0)
+            };
             match self.resolve(source, in_view, t, loader, write) {
                 Ready::Slot(slot) => return entry(slot, up),
                 Ready::Behind(slot) => {
@@ -683,10 +697,10 @@ impl Pages {
         }
     }
 
-    /// Load `page`'s index and the segment it plays at `t`, at urgency `tier`, without
+    /// Load `page`'s index and the segment it plays at `t`, at urgency [`FINER`], without
     /// drawing it: a zoom in finds it decoded and only fills its slot. It keeps no other
     /// segment, so a page waiting under the pointer while playback runs holds just one.
-    fn prefetch(&mut self, page: PageId, tier: u8, t: u64, loader: &mut Loader) -> Prefetch {
+    fn prefetch(&mut self, page: PageId, t: u64, loader: &mut Loader) -> Prefetch {
         let seq = self.wanted.len();
         let entry = self.entries.entry(page).or_default();
         entry.touched = self.frame;
@@ -713,7 +727,7 @@ impl Pages {
             }
             Index::Absent | Index::Failed(_) => return Prefetch::Unavailable,
         };
-        self.wanted.push(((tier, 0, seq), job));
+        self.wanted.push(((FINER, 0, seq), job));
         Prefetch::Loading
     }
 
@@ -753,7 +767,17 @@ impl Pages {
             }
             // Before its history starts, a page draws its first segment's keyframe: the
             // canvas was there before its first capture, which is the best knowledge of it.
-            (Index::Ready(index), _) => index.segment_at(t).unwrap_or(0),
+            (Index::Ready(index), _) => {
+                // A preview has no earlier frames. Retire its slot too, so it
+                // cannot stand in while a recording waits to load or upload.
+                if let Some((slot, Some(SNAPSHOT))) = entry.slot
+                    && index.segments.last().is_some_and(|s| t < s[1])
+                {
+                    self.pools[pool(page)].owners[slot as usize] = None;
+                    entry.slot = None;
+                }
+                index.segment_at(t).unwrap_or(0)
+            }
         };
         // The history the per-pixel heat holds this frame stays loaded too.
         let held = if entry.held_at + 1 >= frame { entry.held.clone() } else { 0..0 };

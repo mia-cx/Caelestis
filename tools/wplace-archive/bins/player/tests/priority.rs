@@ -181,6 +181,36 @@ fn paused_detail_finishes_before_neighbouring_times_start() {
     assert!(server.asked().contains(&segment_path(page, 2)));
 }
 
+/// A slow current response must still let playback fetch across the next boundary.
+#[test]
+fn playback_fetches_the_next_segment_while_detail_is_in_flight() {
+    let view = Frame::new(&Camera { center: [5_500.0; 2], zoom: 1.0 }, [600.0; 2]);
+    let page = pages_of(&view)[0];
+    let dir = tempfile::tempdir().unwrap();
+    directory(dir.path(), &[page]);
+    let server = Server::new(dir.path().to_owned(), move |path| path == segment_path(page, 1));
+    for (direction, next) in [(Direction::Forward, 2), (Direction::Backward, 0)] {
+        let mut loader = Loader::new(&server.url, || {});
+        let mut pages = Pages::default();
+        loader.manifest();
+        frame(&mut pages, &mut loader, &view, 2_500, Lead::Still);
+        wait_until("indexes loaded", || {
+            for fetched in loader.drain() {
+                assert_eq!(pages.receive(fetched), None);
+            }
+            !loader.busy()
+        });
+        server.holding(true);
+        let started = loader.requests();
+        for _ in 0..2 {
+            frame(&mut pages, &mut loader, &view, 2_500, Lead::Ahead(direction, 500));
+        }
+        assert_eq!(loader.requests() - started, 2, "current and next, {direction:?}");
+        wait_until("look-ahead starts", || server.asked().contains(&segment_path(page, next)));
+        server.holding(false);
+    }
+}
+
 /// After switching recordings the app drains the old loader without drawing it.
 /// Its deferred downloads must let the paused player go idle.
 #[test]

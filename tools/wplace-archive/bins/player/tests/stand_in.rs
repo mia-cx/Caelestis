@@ -495,11 +495,38 @@ fn current_image_is_independent_of_the_recording() {
         });
         assert_eq!(pixels, Some(255), "the future transparent state must stay hidden");
         assert_eq!(errors.len(), usize::from(broken == image), "{errors:?}");
-        fs::write(file, original).unwrap();
         let mut screen = Screen { beyond, ..Screen::default() };
+        if broken == recording {
+            // Seek before the preview without letting the recording arrive.
+            screen.table = pages.table(&view, None, &screen.beyond, TILES, 1_000, Lead::Still, &mut loader, &mut |_, _, _, _| {});
+            assert_eq!(screen.up(&view, page), None, "the newer preview must disappear on the first frame");
+            draw_regional_preview_without_overview(root.to_str().unwrap(), page);
+        }
+        fs::write(file, original).unwrap();
         screen.settle(&mut pages, &mut loader, &view, 1_000);
         assert_eq!(screen.pages[&page][3], 0);
     }
+}
+
+/// At a closer zoom the same preview is the only available fallback. Hold
+/// detail responses while the regional recording is damaged and the top absent.
+fn draw_regional_preview_without_overview(root: &str, region: PageId) {
+    let view = Frame::new(&Camera { center: [28_000.0; 2], zoom: 1.0 / 8.0 }, [600.0; 2]);
+    let mut screen = Screen { beyond: Beyond { stand_in: view.stand_in(), finer: Vec::new() }, ..Screen::default() };
+    let mut pages = Pages::default();
+    let mut loader = Loader::new(root, || {});
+    loader.manifest();
+    pages.receive(Fetched::Index(TOP_PAGE, Ok(None)));
+    wait_until("regional preview covers pending detail", || {
+        for fetched in loader.drain() {
+            if matches!(fetched, Fetched::Index(page, _) if page.level < region.level) {
+                continue;
+            }
+            assert_eq!(pages.receive(fetched), None);
+        }
+        screen.table = pages.table(&view, None, &screen.beyond, TILES, 10_000, Lead::Still, &mut loader, &mut |_, _, _, _| {});
+        screen.up(&view, PageId::new(3, 3, 3)) == Some(3)
+    });
 }
 
 /// Criterion: a page whose segment is still loading draws from the stand-in three levels up

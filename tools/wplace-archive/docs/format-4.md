@@ -326,10 +326,11 @@ ranges so a large neighbour cannot hold up the image. A missing, invalid or mist
 preview falls back to the recording. Earlier seeks, playback and exports use the
 recording directly.
 
-Once both visible levels have drawn, the player replaces previews at those levels
-with their recordings before fetching nearby times, pan margins and zoom targets.
-During playback it looks ahead two seconds plus the measured fetch time at the
-current speed. While paused it requests the segments either side of the playhead.
+While paused, the player draws both visible levels and replaces previews at those
+levels with their recordings before fetching the segments either side of the playhead,
+pan margins and zoom targets. During playback it can fetch the next segments while
+visible detail is still in flight. It looks ahead two seconds plus the measured fetch
+time at the current speed.
 A zoom target covers the nearest 2×2 pages on each of three finer levels around the
 pointer or pinch. Queued requests that leave the view and its look-ahead are dropped.
 
