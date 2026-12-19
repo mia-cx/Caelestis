@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { BASEMAP_CREDIT } from './basemap.ts'
+  import { BASEMAP_CREDIT } from './startup.ts'
 
   let { street }: { street: boolean } = $props()
 </script>

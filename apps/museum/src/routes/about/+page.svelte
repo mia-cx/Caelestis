@@ -1,9 +1,11 @@
 <script lang="ts">
   import { PixelStyles } from '@caelestis/ui/styles'
   import Divider from '../../lib/Divider.svelte'
+  import MapCredits from '../../lib/MapCredits.svelte'
   import { HISTORY_CREDIT as history } from '../../lib/startup.ts'
   import '../../lib/tokens.css'
   import hall from './dusk-hall.webp'
+  import terrace from './dusk-terrace.webp'
   import garden from './dusk-garden.webp'
   import wplace from './wplace.webp'
   import museum from './museum.webp'
@@ -12,12 +14,13 @@
 
   // Open the same two dates on the map, centred on the changing artwork.
   const comparison =
-    '/?lat=35.02172&lng=135.74424&zoom=13&t=2026-04-01T20:00Z&compare=2025-08-10T05:00Z&street=false'
+    '/?lat=35.02172&lng=135.74424&zoom=13&t=2026-04-01T20:00Z&compare=2025-08-10T05:00Z'
   let split = $state(48)
 </script>
 
 <svelte:head>
   <link rel="preload" as="image" href={hall} fetchpriority="high" />
+  <link rel="preload" as="image" href={terrace} fetchpriority="high" />
   <link rel="preload" as="image" href={garden} fetchpriority="high" />
 </svelte:head>
 
@@ -26,23 +29,28 @@
 <main data-sveltekit-reload>
   <header>
     <div class="scene" aria-hidden="true">
-      <div class="sky"></div>
-      <div class="clouds"></div>
-      <div class="city"></div>
-      <div class="hall"></div>
-      <div class="garden"></div>
+      <div class="layer sky"></div>
+      <div class="layer clouds"></div>
+      <div class="layer city"></div>
+      <div class="hall">
+        <div class="layer terrace"></div>
+        <div class="layer building"></div>
+      </div>
+      <div class="layer garden"></div>
     </div>
-    <h1>
-      <span>Wplace.Museum</span>
-      <img src={wplace} width="206" height="54" alt="" />
-      <img src={museum} width="198" height="54" alt="" />
-    </h1>
-    <a class="open caelestis-bevel" href="/">
-      Visit the museum
-      <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-        <path d="M3 11h14V9h-2V7h-2V5h3v2h2v2h2v2h2v3h-2v2h-2v2h-2v2h-3v-2h2v-2h2v-2H3z" />
-      </svg>
-    </a>
+    <div class="welcome">
+      <h1>
+        <span>Wplace.Museum</span>
+        <img src={wplace} width="206" height="54" alt="" />
+        <img src={museum} width="198" height="54" alt="" />
+      </h1>
+      <a class="open caelestis-bevel" href="/">
+        Visit the museum
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M3 11h14V9h-2V7h-2V5h3v2h2v2h2v2h2v3h-2v2h-2v2h-2v2h-3v-2h2v-2h2v-2H3z" />
+        </svg>
+      </a>
+    </div>
     <a class="down" href="#kyoto" aria-label="See Kyoto change over time">
       <svg width="32" height="28" viewBox="0 0 16 14" fill="currentColor" aria-hidden="true">
         <path d="M1 0h3v2h2v2h4V2h2V0h3v3h-2v2h-2v2H5V5H3V3H1z" />
@@ -69,6 +77,7 @@
             <path d="M3 10h14m-6-6 6 6-6 6" />
           </svg>
         </a>
+        <p class="map-credit"><MapCredits street /></p>
       </figcaption>
     </figure>
   </div>
@@ -131,7 +140,7 @@
     image-rendering: pixelated;
   }
 
-  .scene > div, .scene > div::after {
+  .hall, .layer, .layer::after {
     position: absolute;
     inset: 0;
     background-position: center bottom;
@@ -157,8 +166,24 @@
     --night: url('./night-city.webp');
   }
 
-  .hall {
-    --depth: 9;
+  .hall, .welcome { --depth: 9; }
+
+  .welcome {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 100%;
+    transform-origin: center top;
+  }
+
+  .hall { container-type: size; }
+
+  .terrace {
+    background-image: url('./dusk-terrace.webp');
+    --night: url('./night-terrace.webp');
+  }
+
+  .building {
     background-image: url('./dusk-hall.webp');
     --night: url('./night-hall.webp');
   }
@@ -166,6 +191,13 @@
   .garden {
     background-image: url('./dusk-garden.webp');
     --night: url('./night-garden.webp');
+  }
+
+  /* The paving starts at row 426 of 500. Tilt it towards the viewer
+     around that edge, with the focal distance relative to the scene. */
+  @keyframes approach {
+    from { transform: perspective(24cqh) rotateX(0deg); }
+    to { transform: perspective(24cqh) rotateX(37deg); }
   }
 
   @keyframes nightfall {
@@ -193,15 +225,26 @@
 
       /* Align the first visible row (140 of 500) and cancel perspective shrink
          at rest. The foreground garden stays at z = 0. */
-      .scene > div:not(.garden) {
-        transform-origin: center 28%;
+      .scene > div:not(.garden) { transform-origin: center 28%; }
+
+      .scene > div:not(.garden), .welcome {
         transform: translateZ(calc(-1px * var(--depth))) scale(calc(1 + var(--depth) / var(--perspective)));
       }
 
-      .scene > div::after {
+      .terrace {
+        transform-origin: center 85.2%;
+        animation-name: approach;
+      }
+
+      .layer::after {
         content: '';
         background-image: var(--night);
-        animation: nightfall linear both;
+        animation-name: nightfall;
+      }
+
+      .terrace, .layer::after {
+        animation-timing-function: linear;
+        animation-fill-mode: both;
         animation-timeline: --entrance;
         animation-range: exit 0% exit 55%;
       }
@@ -350,6 +393,14 @@
   }
 
   time:last-of-type { grid-column: -2; justify-self: end; }
+
+  .map-credit {
+    --text: var(--gold);
+    grid-column: 1 / -1;
+    text-align: center;
+    font-size: 1rem;
+    text-wrap: balance;
+  }
 
   .map-link {
     grid-area: 1 / 2;
