@@ -48,10 +48,22 @@ pub(crate) fn encode(state: &[u8], sample: usize, palette: &[[u8; 4]]) -> anyhow
 /// 95 ms for 34%; every upload re-encodes each changed open mip segment, so speed wins.
 #[cfg(feature = "write")]
 pub(crate) fn encode_lossy(rgba: &[u8]) -> anyhow::Result<Vec<u8>> {
+    lossy_webp(rgba, LOSSY_QUALITY, 100)
+}
+
+/// Short-lived map previews can trade some colour and coverage precision for a
+/// faster first image. The recording always keeps its original alpha.
+#[cfg(feature = "write")]
+pub(crate) fn preview(rgba: &[u8]) -> anyhow::Result<Vec<u8>> {
+    lossy_webp(rgba, 40.0, 40)
+}
+
+#[cfg(feature = "write")]
+fn lossy_webp(rgba: &[u8], quality: f32, alpha_quality: i32) -> anyhow::Result<Vec<u8>> {
     let mut config = webp::WebPConfig::new().map_err(|()| anyhow::anyhow!("libwebp's config"))?;
-    config.quality = LOSSY_QUALITY;
+    config.quality = quality;
     config.method = 2;
-    config.alpha_quality = 100;
+    config.alpha_quality = alpha_quality;
     let image = webp::Encoder::from_rgba(rgba, PAGE, PAGE)
         .encode_advanced(&config)
         .map_err(|error| anyhow::anyhow!("libwebp failed to encode a keyframe: {error:?}"))?;

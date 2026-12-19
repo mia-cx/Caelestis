@@ -12,12 +12,14 @@ use std::time::{Duration, Instant};
 
 use wpa_codec::manifest::{Activity, FORMAT, MANIFEST, Manifest, PageIndex, TileBounds, index_path, segment_path};
 use wpa_codec::{PAGE_SAMPLES, SegmentWriter};
+use wpa_codec::pack::{Chunk, PackedManifest, decode_chunk, pack_key};
+use wpa_publish::{Bucket, Uploader};
 use wpa_player::camera::Camera;
 use wpa_player::gpu::Slots;
 use wpa_player::loader::{Fetched, Loader};
 use common::{Server, wait_until};
 use wpa_player::pages::{Beyond, Pages};
-use wpa_player::playback::Lead;
+use wpa_player::playback::{Direction, Lead};
 use wpa_player::view::Frame;
 use wpa_pyramid::{PageId, TOP, sample_bytes};
 
@@ -166,7 +168,7 @@ fn a_new_recording_can_draw_as_soon_as_it_takes_over() {
         for fetched in loader.drain() {
             assert_eq!(pages.receive(fetched), None);
         }
-        pages.prepare_handoff(&view, TILES, 2_000, &mut loader)
+        pages.prepare_handoff(&view, TILES, 2_000, Lead::Still, &mut loader)
     });
     screen.draw(&mut pages, &mut loader, &view, 2_000);
     server.holding(false);
@@ -194,13 +196,13 @@ fn a_missing_overview_waits_for_detail_or_a_confirmed_empty_view() {
         let mut pages = pages_for(SCREEN);
         let retry = overview.is_err();
         pages.receive(Fetched::Index(TOP_PAGE, overview));
-        assert!(!pages.prepare_handoff(&view, TILES, 2_000, &mut loader));
+        assert!(!pages.prepare_handoff(&view, TILES, 2_000, Lead::Still, &mut loader));
         assert_eq!(pages.next_frame().is_some(), retry);
         wait_until("detail or an empty view", || {
             for fetched in loader.drain() {
                 assert_eq!(pages.receive(fetched), None);
             }
-            pages.prepare_handoff(&view, TILES, 2_000, &mut loader)
+            pages.prepare_handoff(&view, TILES, 2_000, Lead::Still, &mut loader)
         });
         let mut screen = Screen::default();
         screen.draw(&mut pages, &mut loader, &view, 2_000);
@@ -219,7 +221,7 @@ fn confirmed_empty_detail_ends_the_handoff_even_while_the_overview_retries() {
         pages.receive(Fetched::Index(page, Ok(None)));
     }
 
-    assert!(pages.prepare_handoff(&view, TILES, 2_000, &mut loader));
+    assert!(pages.prepare_handoff(&view, TILES, 2_000, Lead::Still, &mut loader));
     let mut screen = Screen::default();
     screen.draw(&mut pages, &mut loader, &view, 2_000);
     assert!(screen.table.iter().all(|&entry| entry == 0));
@@ -244,7 +246,7 @@ fn a_flight_draws_the_visible_fallback_before_the_destination_at_handoff() {
         screen.settle(&mut pages, &mut loader, place, 2_000);
     }
     pages.release_slots();
-    assert!(pages.prepare_handoff(&here, TILES, 2_000, &mut loader));
+    assert!(pages.prepare_handoff(&here, TILES, 2_000, Lead::Still, &mut loader));
     let mut uploads = Vec::new();
     let mut fly = || pages.table(
         &here, Some(&landing), &Beyond::default(), TILES, 2_000, Lead::Still, &mut loader,
@@ -439,10 +441,115 @@ fn a_page_back_in_view_draws_the_playhead_once_its_history_loads_again() {
     assert_eq!(screen.pages[&page][0], 2, "its state after the event");
 }
 
+/// The snapshot honours the archive cut, draws without history, and cannot
+/// replace earlier frames. Damage to the optional copy falls back to history.
+#[test]
+fn current_image_is_independent_of_the_recording() {
+    let dir = tempfile::tempdir().unwrap();
+    let page = PageId::new(6, 0, 0);
+    write_manifest(dir.path(), 1_000);
+    let mut state = vec![0; PAGE_SAMPLES * 4];
+    for (i, pixel) in state.chunks_exact_mut(4).enumerate() {
+        pixel[3] = (i.wrapping_mul(2654435761) >> 17) as u8;
+    }
+    let mut segment = SegmentWriter::new(1_000, &state, &[]).unwrap();
+    state.fill(255);
+    segment.push(2_000, &state).unwrap();
+    state.fill(0);
+    segment.push(11_000, &state).unwrap();
+    let path = dir.path().join(segment_path(page, 0));
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, segment.encode().unwrap()).unwrap();
+    let index = PageIndex { segments: vec![[1_000, 11_000]] };
+    fs::write(dir.path().join(index_path(page)), serde_json::to_vec(&index).unwrap()).unwrap();
+    let bucket = Bucket::with_env_keys(&format!("file://{}", dir.path().display()), "published").unwrap();
+    let root = bucket.directory().unwrap();
+    let uploader = Uploader::new(dir.path().to_owned(), bucket).unwrap().with_shards(vec![dir.path().to_owned()]);
+    uploader.upload().unwrap();
+    assert_eq!(uploader.upload().unwrap().bytes, 0);
+    let manifest: PackedManifest = serde_json::from_slice(&fs::read(root.join(MANIFEST)).unwrap()).unwrap();
+    let at = manifest.chunk(page).unwrap();
+    let bytes = fs::read(root.join(pack_key(at.pack))).unwrap();
+    let chunk: Chunk = decode_chunk(&bytes[at.offset as usize..][..at.len as usize]).unwrap();
+    let image = chunk.pages[0].latest.expect("a compact image of the visible state");
+    let recording = chunk.pages[0].segments[0].at;
+    let view = Frame::new(&Camera { center: [32_000.0; 2], zoom: 1.0 / 64.0 }, [600.0; 2]);
+    for broken in [recording, image] {
+        let file = root.join(pack_key(broken.pack));
+        let original = fs::read(&file).unwrap();
+        let mut damaged = original.clone();
+        damaged[broken.offset as usize] = 0;
+        fs::write(&file, damaged).unwrap();
+        let mut loader = Loader::new(root.to_str().unwrap(), || {});
+        loader.manifest();
+        let mut pages = Pages::default();
+        let mut pixels = None;
+        let mut errors = Vec::new();
+        let beyond = Beyond { stand_in: view.stand_in(), finer: Vec::new() };
+        wait_until("latest visible frame", || {
+            errors.extend(loader.drain().into_iter().filter_map(|f| pages.receive(f)));
+            pages.table(&view, None, &beyond, TILES, 10_000, Lead::Still, &mut loader, &mut |_, _, _, bytes| {
+                pixels = Some(bytes[3]);
+            });
+            pixels.is_some()
+        });
+        assert_eq!(pixels, Some(255), "the future transparent state must stay hidden");
+        assert_eq!(errors.len(), usize::from(broken == image), "{errors:?}");
+        let mut screen = Screen { beyond, ..Screen::default() };
+        if broken == recording {
+            // Seek before the preview without letting the recording arrive.
+            screen.table = pages.table(&view, None, &screen.beyond, TILES, 1_000, Lead::Still, &mut loader, &mut |_, _, _, _| {});
+            assert_eq!(screen.up(&view, page), None, "the newer preview must disappear on the first frame");
+            draw_regional_preview_without_overview(root.to_str().unwrap(), page);
+        }
+        fs::write(file, original).unwrap();
+        screen.settle(&mut pages, &mut loader, &view, 1_000);
+        assert_eq!(screen.pages[&page][3], 0);
+    }
+}
+
+/// At a closer zoom the same preview is the only available fallback. Hold
+/// detail responses while the regional recording is damaged and the top absent.
+fn draw_regional_preview_without_overview(root: &str, region: PageId) {
+    let view = Frame::new(&Camera { center: [28_000.0; 2], zoom: 1.0 / 8.0 }, [600.0; 2]);
+    let mut screen = Screen { beyond: Beyond { stand_in: view.stand_in(), finer: Vec::new() }, ..Screen::default() };
+    let mut pages = Pages::default();
+    let mut loader = Loader::new(root, || {});
+    loader.manifest();
+    pages.receive(Fetched::Index(TOP_PAGE, Ok(None)));
+    wait_until("regional preview covers pending detail", || {
+        for fetched in loader.drain() {
+            if matches!(fetched, Fetched::Index(page, _) if page.level < region.level) {
+                continue;
+            }
+            assert_eq!(pages.receive(fetched), None);
+        }
+        screen.table = pages.table(&view, None, &screen.beyond, TILES, 10_000, Lead::Still, &mut loader, &mut |_, _, _, _| {});
+        screen.up(&view, PageId::new(3, 3, 3)) == Some(3)
+    });
+    pages.release_slots();
+    // A paused switch can use the preview, even while flying to a different zoom.
+    let landing = view_of(PageId::new(0, 5, 5));
+    let beyond = Beyond { stand_in: landing.stand_in(), finer: Vec::new() };
+    assert!(pages.prepare_handoff(&view, TILES, 10_000, Lead::Still, &mut loader));
+    screen.table = pages.table(&view, Some(&landing), &beyond, TILES, 10_000, Lead::Still, &mut loader, &mut |_, _, _, _| {});
+    assert_eq!(screen.up(&view, PageId::new(3, 3, 3)), Some(3), "paused handoff lost its regional preview");
+    pages.release_slots();
+    let playing = Lead::Ahead(Direction::Backward, 500);
+    assert!(!pages.prepare_handoff(&view, TILES, 10_000, playing, &mut loader),
+        "playback must keep the outgoing image while only a paused preview is ready");
+}
+
 /// Criterion: a page whose segment is still loading draws from the stand-in three levels up
 /// once that has loaded, not from the top page's one pixel, and from itself once it lands.
 #[test]
 fn a_page_still_loading_draws_from_the_stand_in_three_levels_up() {
+    for overview in [true, false] {
+        draw_while_detail_is_held(overview);
+    }
+}
+
+fn draw_while_detail_is_held(overview: bool) {
     let dir = tempfile::tempdir().unwrap();
     let page = PageId::new(0, 5, 5);
     let view = view_of(page);
@@ -458,6 +565,9 @@ fn a_page_still_loading_draws_from_the_stand_in_three_levels_up() {
     let mut loader = Loader::new(&server.url, || {});
     loader.manifest();
     let mut pages = Pages::default();
+    if !overview {
+        pages.receive(Fetched::Index(TOP_PAGE, Ok(None)));
+    }
     let mut screen = Screen { beyond: Beyond { stand_in: Some(stand_in), finer: Vec::new() }, ..Screen::default() };
 
     wait_until("the stand-in draws", || {

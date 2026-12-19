@@ -1,5 +1,5 @@
 //! What the player fetches first when it can't fetch everything at once: the pages and pages
-//! table against a format-3 directory served over HTTP by a server that can hold its answers,
+//! table against a directory or packed archive served over HTTP by a server that can hold its answers,
 //! so what is in flight stays put while the test looks.
 
 mod common;
@@ -14,6 +14,7 @@ use common::{Server, wait_until};
 use wpa_codec::manifest::{
     Activity, FORMAT, MANIFEST, Manifest, PageIndex, TileBounds, index_path, segment_path,
 };
+use wpa_codec::pack::{Chunk, PackedManifest, decode_chunk, pack_key};
 use wpa_codec::{PAGE_SAMPLES, SegmentWriter};
 use wpa_player::camera::Camera;
 use wpa_player::gpu::Slots;
@@ -21,6 +22,7 @@ use wpa_player::loader::{Fetched, Job, Loader};
 use wpa_player::pages::{Beyond, Pages};
 use wpa_player::playback::{Direction, Lead};
 use wpa_player::view::Frame;
+use wpa_publish::{Bucket, Uploader};
 use wpa_pyramid::{PageId, TOP};
 
 const PALETTE: [[u8; 4]; 2] = [[0, 0, 0, 0], [255, 0, 0, 255]];
@@ -151,6 +153,163 @@ fn a_flight_loads_where_it_lands_first() {
     let held: BTreeSet<String> = server.held().into_iter().collect();
     assert!(held.is_subset(&landing_now), "only where it lands: {held:?}");
     server.holding(false);
+}
+
+/// Even with spare connections, a paused viewport gets the bandwidth until it draws.
+#[test]
+fn paused_detail_finishes_before_neighbouring_times_start() {
+    let view = Frame::new(&Camera { center: [5_500.0, 5_500.0], zoom: 1.0 }, [600.0, 600.0]);
+    let page = pages_of(&view)[0];
+    let dir = tempfile::tempdir().unwrap();
+    directory(dir.path(), &[page]);
+    let server = Server::new(dir.path().to_owned(), |path| path.ends_with(".seg"));
+    server.holding(true);
+    let mut loader = Loader::new(&server.url, || {});
+    let mut pages = Pages::default();
+    loader.manifest();
+    wait_until("current segment in flight", || {
+        frame(&mut pages, &mut loader, &view, 2_500, Lead::Still);
+        !server.held().is_empty()
+    });
+    // The local server's other requests can still be in transit.
+    let started = loader.requests();
+    server.holding(false);
+    wait_until("detail draws and prefetch resumes", || {
+        frame(&mut pages, &mut loader, &view, 2_500, Lead::Still);
+        pages.settled() && !loader.busy()
+    });
+    assert_eq!(loader.requests() - started, 2, "both neighbours waited for the view");
+    assert!(server.asked().contains(&segment_path(page, 0)));
+    assert!(server.asked().contains(&segment_path(page, 2)));
+}
+
+/// A slow current response must still let playback fetch across the next boundary.
+#[test]
+fn playback_fetches_the_next_segment_while_detail_is_in_flight() {
+    let view = Frame::new(&Camera { center: [5_500.0; 2], zoom: 1.0 }, [600.0; 2]);
+    let page = pages_of(&view)[0];
+    let dir = tempfile::tempdir().unwrap();
+    directory(dir.path(), &[page]);
+    let server = Server::new(dir.path().to_owned(), move |path| path == segment_path(page, 1));
+    for (direction, next) in [(Direction::Forward, 2), (Direction::Backward, 0)] {
+        let mut loader = Loader::new(&server.url, || {});
+        let mut pages = Pages::default();
+        loader.manifest();
+        frame(&mut pages, &mut loader, &view, 2_500, Lead::Still);
+        wait_until("indexes loaded", || {
+            for fetched in loader.drain() {
+                assert_eq!(pages.receive(fetched), None);
+            }
+            !loader.busy()
+        });
+        server.holding(true);
+        let started = loader.requests();
+        for _ in 0..2 {
+            frame(&mut pages, &mut loader, &view, 2_500, Lead::Ahead(direction, 500));
+        }
+        assert_eq!(loader.requests() - started, 2, "current and next, {direction:?}");
+        wait_until("look-ahead starts", || server.asked().contains(&segment_path(page, next)));
+        server.holding(false);
+    }
+}
+
+/// A pending look-ahead range must not hold either visible level in the same response.
+#[test]
+fn packed_playback_draws_both_levels_while_future_ranges_wait() {
+    let view = Frame::new(&Camera { center: [5_500.0; 2], zoom: 0.8 }, [600.0; 2]);
+    let visible = pages_of(&view);
+    assert_eq!(visible.len(), 2);
+    let dir = tempfile::tempdir().unwrap();
+    directory(dir.path(), &visible);
+    let bucket = Bucket::with_env_keys(&format!("file://{}", dir.path().display()), "published").unwrap();
+    let root = bucket.directory().unwrap();
+    Uploader::new(dir.path().to_owned(), bucket).unwrap().upload().unwrap();
+    let manifest: PackedManifest = serde_json::from_slice(&fs::read(root.join(MANIFEST)).unwrap()).unwrap();
+    let future: Vec<_> = visible.iter().map(|&page| {
+        let at = manifest.chunk(page).unwrap();
+        let bytes = fs::read(root.join(pack_key(at.pack))).unwrap();
+        let chunk: Chunk = decode_chunk(&bytes[at.offset as usize..at.range().end as usize]).unwrap();
+        let segments = &chunk.pages[0].segments;
+        assert_eq!(segments[1].at.range().end, segments[2].at.offset);
+        segments[2].at
+    }).collect();
+    let server = Server::with_ranges(root, move |path, range| {
+        range.is_some_and(|(start, end)| future.iter().any(|at| {
+            path == pack_key(at.pack) && (start..=end).contains(&(at.offset as usize))
+        }))
+    });
+    server.holding(true);
+    let mut loader = Loader::new(&server.url, || {});
+    let mut pages = Pages::default();
+    loader.manifest();
+    frame(&mut pages, &mut loader, &view, 2_500, Lead::Still);
+    wait_until("both packed indexes loaded", || {
+        for fetched in loader.drain() {
+            assert_eq!(pages.receive(fetched), None);
+        }
+        !loader.busy()
+    });
+    let indexed = loader.requests();
+    let mut drawn = HashSet::new();
+    wait_until("both visible pages draw before look-ahead finishes", || {
+        for fetched in loader.drain() {
+            assert_eq!(pages.receive(fetched), None);
+        }
+        pages.table(&view, None, &Beyond::default(), manifest.timelapse.tiles, 2_500,
+            Lead::Ahead(Direction::Forward, 500), &mut loader, &mut |page, _, _, _| { drawn.insert(page); });
+        let held = server.held().len();
+        if held == 0 {
+            return false;
+        }
+        assert!(loader.requests() - indexed > held, "every response contains future bytes");
+        visible.iter().all(|page| drawn.contains(page))
+    });
+    server.holding(false);
+}
+
+/// After switching recordings the app drains the old loader without drawing it.
+/// Its deferred downloads must let the paused player go idle.
+#[test]
+fn leaving_a_recording_with_pending_detail_allows_repaints_to_stop() {
+    let view = Frame::new(&Camera { center: [5_500.0; 2], zoom: 1.0 }, [600.0; 2]);
+    let page = pages_of(&view)[0];
+    let dir = tempfile::tempdir().unwrap();
+    directory(dir.path(), &[page]);
+    let server = Server::new(dir.path().to_owned(), |path| path.ends_with(".seg"));
+    let mut loader = Loader::new(&server.url, || {});
+    let mut pages = Pages::default();
+    loader.manifest();
+    wait_until("first two segments loaded", || {
+        frame(&mut pages, &mut loader, &view, 1_500, Lead::Still);
+        pages.settled() && !loader.busy()
+    });
+    server.holding(true);
+    wait_until("third segment in flight", || {
+        frame(&mut pages, &mut loader, &view, 3_500, Lead::Still);
+        server.held().contains(&segment_path(page, 2))
+    });
+    pages.release_slots();
+    for fetched in loader.drain() {
+        assert_eq!(pages.receive(fetched), None);
+    }
+    server.holding(false);
+    wait_until("outstanding detail arrives", || {
+        let mut landed = false;
+        for fetched in loader.drain() {
+            landed |= matches!(fetched, Fetched::Segment(_, 2, Ok(Some(_))));
+            assert_eq!(pages.receive(fetched), None);
+        }
+        landed
+    });
+    assert!(!loader.busy(), "inactive recording keeps requesting repaints");
+    assert!(!server.asked().contains(&segment_path(page, 3)));
+
+    wait_until("returning resumes prefetch", || {
+        frame(&mut pages, &mut loader, &view, 3_500, Lead::Still);
+        pages.settled() && !loader.busy()
+    });
+    assert!(server.asked().contains(&segment_path(page, 3)));
+    assert_eq!(server.asked().iter().filter(|p| **p == segment_path(page, 2)).count(), 1);
 }
 
 /// Criterion: with more wanted than the loader has room for, the level drawing most of the
