@@ -37,9 +37,8 @@ export const HISTORY_CREDIT: Credit = {
   note: '',
 }
 
-/** Whether a page opening at the moment `opening` (Unix milliseconds) shows the older
- * history: when it falls before the live archive's start, `liveStart`, as far as both are
- * known. */
+/** Whether the requested moment needs other archives even if the viewer hid them.
+ * Both times are Unix milliseconds. */
 export function showsHistory(opening: number | undefined, liveStart: number | undefined): boolean {
   return opening !== undefined && liveStart !== undefined && opening < liveStart
 }

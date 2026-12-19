@@ -94,8 +94,8 @@
   let greyscale = $state(false)
   let regions = $state(false)
   let regionOpacity = $state(0.55)
-  /** The older timelapse, built from someone else's daily snapshots, is in the timeline. */
-  let archives = $state(false)
+  /** Show other archives before the museum's own recording unless the viewer opts out. */
+  let archives = $state(true)
   let menu = $state<{ x: number; y: number; spot: Spot }>()
   let themeChoice = $state<ThemeChoice>('auto')
   let systemDark = $state(true)
@@ -125,7 +125,7 @@
     themeChoice = storedTheme()
     greyscale = storedGreyscale()
     try {
-      archives = localStorage.getItem(ARCHIVES_STORE) === 'on'
+      archives = localStorage.getItem(ARCHIVES_STORE) !== 'off'
     } catch {}
     try {
       clean = sessionStorage.getItem(CLEAN_STORE) === 'on'
@@ -223,8 +223,7 @@
     archives = shown
     player?.setArchives(shown)
     try {
-      if (shown) localStorage.setItem(ARCHIVES_STORE, 'on')
-      else localStorage.removeItem(ARCHIVES_STORE)
+      localStorage.setItem(ARCHIVES_STORE, shown ? 'on' : 'off')
     } catch {}
   }
 

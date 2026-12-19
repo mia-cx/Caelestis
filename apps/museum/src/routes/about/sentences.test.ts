@@ -24,7 +24,7 @@ test('the About page links read as before', () => {
   )
 
   expect(paragraphs).toContain(
-    '<p><a href="/">Open the map</a> in Wplace Museum, a free archive of the Wplace canvas. Paste a Wplace link into the search box, or search for your town. Drag the timeline back to when you painted. For older dates, open Layers and turn on the daily snapshots from Eralyon.</p>',
+    '<p><a href="/">Open the map</a> in Wplace Museum, a free archive of the Wplace canvas. Paste a Wplace link into the search box, or search for your town. Drag the timeline back to when you painted.</p>',
   )
   expect(paragraphs).toContain(
     '<p>We record the <a href="https://wplace.live/">Wplace</a> canvas. Our collection also includes historical snapshots from <a href="https://wplace.eralyon.net">Eralyon</a> (<a href="https://github.com/Hugi-R/wplace-daily-archives">Hugi-R</a>), <a href="https://github.com/samuelscheit/wplace-archive">Samuel Scheit</a>, <a href="https://archive.snowpity.lol/">Snowpity</a> and <a href="https://github.com/murolem/wplace-archives">murolem</a> (via <a href="https://github.com/bczhc/wplace-diffs">bczhc’s compact archive</a>).</p>',

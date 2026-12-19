@@ -137,9 +137,9 @@ from the edges.
   directory loads on first use. Region opacity starts at 55% and affects only this
   overlay. Shared previews, embeds and downloaded files omit the region layer.
   Greyscale map switches the street map to greys, remembered in this browser and used by
-  exports too. Under that, "Historic daily snapshots from Eralyon" (off by default,
-  remembered in this browser) plays the older daily snapshots before this archive's own,
-  up to where its capture begins; off, the timeline starts with the archive. Its credit sits
+  exports too. Under that, "Other archives" shows older snapshots by default.
+  Switching it off starts the timeline at the museum's first recording. The browser
+  remembers the choice. A link to an earlier date shows it for that visit. The credit sits
   under it whether or not they play: "Wplace Daily Archives by Hugi-R", each linking to its
   page. Under that, Art
   opacity fades the pixel art itself (a slider with its percentage, 100% by default), so the
