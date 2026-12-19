@@ -145,6 +145,37 @@ fn a_page_still_loading_draws_from_the_top_page() {
     assert_eq!(screen.up(&view, page), Some(0));
 }
 
+/// The first frame after a handoff must cover the view even with detail still in flight.
+#[test]
+fn a_new_recording_can_draw_as_soon_as_it_takes_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let page = PageId::new(0, 5, 5);
+    let view = view_of(page);
+    write_manifest(dir.path(), 1_000);
+    write_page(dir.path(), TOP_PAGE, 1_000);
+    write_page(dir.path(), PageId::new(3, 0, 0), 1_000);
+    write_page(dir.path(), page, 1_000);
+    let detail = segment_path(page, 0);
+    let server = Server::new(dir.path().to_owned(), move |path| path == detail);
+    server.holding(true);
+    let mut loader = Loader::new(&server.url, || {});
+    loader.manifest();
+    let mut pages = pages_for(SCREEN);
+    let mut screen = Screen::default();
+    wait_until("the incoming recording can take over", || {
+        for fetched in loader.drain() {
+            assert_eq!(pages.receive(fetched), None);
+        }
+        pages.prepare_handoff(&view, TILES, 2_000, &mut loader)
+    });
+    screen.draw(&mut pages, &mut loader, &view, 2_000);
+    server.holding(false);
+    assert_eq!(screen.up(&view, page), Some(u32::from(TOP)));
+    assert_eq!(screen.pages[&TOP_PAGE][0], 2);
+    screen.settle(&mut pages, &mut loader, &view, 2_000);
+    assert_eq!(screen.up(&view, page), Some(0));
+}
+
 /// Criterion: the top page is brought to the playhead only in a frame where a page stands in
 /// from it, so seeking a loaded view writes nothing of it.
 #[test]

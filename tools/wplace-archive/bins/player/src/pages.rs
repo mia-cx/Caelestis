@@ -400,6 +400,25 @@ impl Pages {
         tables
     }
 
+    /// Load the next recording without writing into the current recording's slots.
+    /// Once the top page is decoded, `table` uploads it first and can cover the whole
+    /// view. Missing or failed pages go through normal drawing and retry handling.
+    pub fn prepare_handoff(&mut self, frame: &Frame, tiles: TileBounds, t: u64, loader: &mut Loader) -> bool {
+        if self.prefetch(TOP_PAGE, t, loader) {
+            return true;
+        }
+        // Start detail in parallel so the handoff doesn't add a round trip.
+        for grid in frame.stand_in().iter().chain(&frame.grids) {
+            for page in in_grid(grid, tiles).into_iter().flatten() {
+                self.prefetch(page, t, loader);
+            }
+        }
+        loader.focus(self.wanted.drain(..).map(|(_, job)| job), []);
+        // A cancelled seek must leave these offscreen decoders evictable.
+        self.frame += 1;
+        false
+    }
+
     /// Give up every GPU slot, for another timelapse to draw into; indexes and decoders stay,
     /// so coming back only uploads the pages again, though as decoders of pages out of view
     /// they are the first to go ([`keep_decoders_within`]).
@@ -544,7 +563,8 @@ impl Pages {
     /// Load `page`'s index and the segment it plays at `t`, at urgency [`FINER`], without
     /// drawing it: a zoom in finds it decoded and only fills its slot. It keeps no other
     /// segment, so a page waiting under the pointer while playback runs holds just one.
-    fn prefetch(&mut self, page: PageId, t: u64, loader: &mut Loader) {
+    /// Returns true once the fetch has finished, including a missing page or failure.
+    fn prefetch(&mut self, page: PageId, t: u64, loader: &mut Loader) -> bool {
         let seq = self.wanted.len();
         let entry = self.entries.entry(page).or_default();
         entry.touched = self.frame;
@@ -558,15 +578,19 @@ impl Pages {
             Index::Ready(index) => {
                 let n = index.segment_at(t).unwrap_or(0);
                 entry.segments.retain(|&k, _| k == n);
-                entry.segments.entry(n).or_insert_with(|| {
+                let segment = entry.segments.entry(n).or_insert_with(|| {
                     loader.segment(page, n);
                     Segment::Loading
                 });
+                if !matches!(segment, Segment::Loading) {
+                    return true;
+                }
                 Job::Segment(page, n)
             }
-            Index::Absent | Index::Failed(_) => return,
+            Index::Absent | Index::Failed(_) => return true,
         };
         self.wanted.push(((FINER, 0, seq), job));
+        false
     }
 
     fn resolve(&mut self, page: PageId, grid: Option<u8>, t: u64, loader: &mut Loader, write: &mut Write<'_>) -> Ready {
