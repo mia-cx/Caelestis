@@ -3,6 +3,10 @@
   import Divider from '../../lib/Divider.svelte'
   import { HISTORY_CREDIT as history } from '../../lib/startup.ts'
   import '../../lib/tokens.css'
+  import hall from './dusk-hall.webp'
+  import garden from './dusk-garden.webp'
+  import wplace from './wplace.webp'
+  import museum from './museum.webp'
   import august from './kyoto-august.webp'
   import april from './kyoto-april.webp'
 
@@ -12,108 +16,240 @@
   let split = $state(48)
 </script>
 
+<svelte:head>
+  <link rel="preload" as="image" href={hall} fetchpriority="high" />
+  <link rel="preload" as="image" href={garden} fetchpriority="high" />
+</svelte:head>
+
 <PixelStyles />
 
 <main data-sveltekit-reload>
   <header>
-    <h1>Wplace Museum</h1>
-    <p>Find the pixel art you remember, even if it’s been painted over. Rewind the Wplace map, compare two dates or save a timelapse for free.</p>
+    <div class="scene" aria-hidden="true">
+      <div class="sky"></div>
+      <div class="clouds"></div>
+      <div class="city"></div>
+      <div class="hall"></div>
+      <div class="garden"></div>
+    </div>
+    <h1>
+      <span>Wplace.Museum</span>
+      <img src={wplace} width="206" height="54" alt="" />
+      <img src={museum} width="198" height="54" alt="" />
+    </h1>
     <a class="open caelestis-bevel" href="/">
       Visit the museum
       <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
         <path d="M3 11h14V9h-2V7h-2V5h3v2h2v2h2v2h2v3h-2v2h-2v2h-2v2h-3v-2h2v-2h2v-2H3z" />
       </svg>
     </a>
+    <a class="down" href="#kyoto" aria-label="See Kyoto change over time">
+      <svg width="32" height="28" viewBox="0 0 16 14" fill="currentColor" aria-hidden="true">
+        <path d="M1 0h3v2h2v2h4V2h2V0h3v3h-2v2h-2v2H5V5H3V3H1z" />
+        <path d="M1 7h3v2h2v2h4V9h2V7h3v3h-2v2h-2v2H5v-2H3v-2H1z" />
+      </svg>
+    </a>
   </header>
 
-  <figure>
-    <div class="compare" style:--split={split + '%'}>
-      <div class="frame before">
-        <img src={august} alt="An orange fox and a framed bouquet on the Wplace canvas in Kyoto" width="760" height="400" fetchpriority="high" />
-        <time datetime="2025-08"><span>August 2025</span></time>
+  <div class="gallery" id="kyoto">
+    <figure>
+      <div class="compare" style:--split={split + '%'}>
+        <img class="before" src={august} alt="An orange fox and a framed bouquet on the Wplace canvas in Kyoto"
+          width="760" height="400" loading="lazy" fetchpriority="low" />
+        <img class="after" src={april} alt="A pagoda now stands where the fox was, beside a river and a purple street grid"
+          width="760" height="400" loading="lazy" fetchpriority="low" />
+        <Divider whole {split} label="Compare Kyoto in August 2025 and April 2026" onChange={(value) => (split = value)} />
       </div>
-      <div class="frame after">
-        <img src={april} alt="A pagoda now stands where the fox was, beside a river and a purple street grid" width="760" height="400" fetchpriority="high" />
-        <time datetime="2026-04"><span>April 2026</span></time>
-      </div>
-      <Divider whole {split} label="Compare Kyoto in August 2025 and April 2026" onChange={(value) => (split = value)} />
-    </div>
-
-    <figcaption>
-      <a class="map-link" href={comparison}>
-        Compare Kyoto on the map
-        <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-          <path d="M3 10h14m-6-6 6 6-6 6" />
-        </svg>
-      </a>
-      <p class="credits">
-        We record the <a href="https://wplace.live/">Wplace</a> canvas. Our collection also includes
-        historical snapshots from <a href={history.url}>Eralyon</a> (<a href={history.maintainerUrl}>{history.maintainer}</a>),
-        <a href="https://github.com/samuelscheit/wplace-archive">Samuel Scheit</a>,
-        <a href="https://archive.snowpity.lol/">Snowpity</a> and
-        <a href="https://github.com/murolem/wplace-archives">murolem</a>
-        (via <a href="https://github.com/bczhc/wplace-diffs">bczhc’s compact archive</a>).
-      </p>
-    </figcaption>
-  </figure>
+      <figcaption>
+        <time datetime="2025-08">August 2025</time>
+        <time datetime="2026-04">April 2026</time>
+        <a class="map-link" href={comparison}>
+          Compare Kyoto on the map
+          <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M3 10h14m-6-6 6 6-6 6" />
+          </svg>
+        </a>
+      </figcaption>
+    </figure>
+  </div>
 
   <section>
     <h2>How do I find my old Wplace art?</h2>
-    <p><a href="/">Open the map</a> and paste a Wplace link into the search box, or search for your town.
+    <p><a href="/">Open the map</a> in Wplace Museum, a free archive of the Wplace canvas.
+      Paste a Wplace link into the search box, or search for your town.
       Drag the timeline back to when you painted. For older dates, open Layers and turn on the daily snapshots from Eralyon.</p>
     <h2>Can I make a timelapse if I didn’t record it?</h2>
     <p>Yes. Choose Share or download, draw a box around your art and open Download.
       Pick Animation, set the start and end dates and save a GIF. You don’t need an account or a browser extension.</p>
   </section>
+
+  <footer>
+    <p class="credits">
+      We record the <a href="https://wplace.live/">Wplace</a> canvas. Our collection also includes
+      historical snapshots from <a href={history.url}>Eralyon</a> (<a href={history.maintainerUrl}>{history.maintainer}</a>),
+      <a href="https://github.com/samuelscheit/wplace-archive">Samuel Scheit</a>,
+      <a href="https://archive.snowpity.lol/">Snowpity</a> and
+      <a href="https://github.com/murolem/wplace-archives">murolem</a>
+      (via <a href="https://github.com/bczhc/wplace-diffs">bczhc’s compact archive</a>).
+    </p>
+  </footer>
 </main>
 
 <style>
   :global(body) {
     margin: 0;
-    background: var(--background);
-    color: var(--text);
+    background: light-dark(#fffabc, #333941);
+    color: light-dark(#333941, #fffabc);
     font-family: var(--font);
-  }
-
-  main {
-    width: min(90%, 82.5rem);
-    margin-inline: auto;
-    padding-block: clamp(2rem, 5svh, 6rem) 2rem;
-  }
-
-  header {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    align-items: center;
-    gap: 1rem 3rem;
-    margin-bottom: clamp(1.75rem, 4svh, 3.75rem);
   }
 
   h1, p, figure {
     margin: 0;
   }
 
-  h1 {
-    font-size: clamp(3rem, round(down, 7vw, 0.75rem), 6rem);
-    font-weight: normal;
-    line-height: 1;
+  header {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    height: max(100svh, 37.5vw, 36rem);
+    background: #4d31b8;
+    color: #fffabc;
+    view-timeline-name: --entrance;
   }
 
-  header p {
-    max-width: 46rem;
-    font-size: 1.5rem;
-    line-height: 1.4;
-    text-wrap: balance;
+  img { image-rendering: pixelated; }
+
+  .scene {
+    position: absolute;
+    z-index: -1;
+    inset: auto 0 0;
+    /* The top 140 rows of sky leave room for the stacked wordmark on phones. */
+    height: calc(100% * 500 / 360);
+    image-rendering: pixelated;
   }
+
+  .scene > div, .scene > div::after {
+    position: absolute;
+    inset: 0;
+    background-position: center bottom;
+    background-size: cover;
+    background-repeat: no-repeat;
+  }
+
+  .sky {
+    --depth: 85;
+    background-image: url('./dusk-sky.webp');
+    --night: url('./night-sky.webp');
+  }
+
+  .clouds {
+    --depth: 47;
+    background-image: url('./dusk-clouds.webp');
+    --night: url('./night-clouds.webp');
+  }
+
+  .city {
+    --depth: 24;
+    background-image: url('./dusk-city.webp');
+    --night: url('./night-city.webp');
+  }
+
+  .hall {
+    --depth: 9;
+    background-image: url('./dusk-hall.webp');
+    --night: url('./night-hall.webp');
+  }
+
+  .garden {
+    background-image: url('./dusk-garden.webp');
+    --night: url('./night-garden.webp');
+  }
+
+  @keyframes nightfall {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+
+  /* Move the vanishing point with the viewport as the header scrolls out. */
+  @keyframes parallax {
+    from { perspective-origin: center top; }
+    to { perspective-origin: center bottom; }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    @supports (animation-timeline: view()) {
+      header {
+        --perspective: 100;
+        perspective: calc(var(--perspective) * 1px);
+        animation: parallax linear both;
+        animation-timeline: --entrance;
+        animation-range: exit;
+      }
+
+      .scene { transform-style: preserve-3d; }
+
+      /* Align the first visible row (140 of 500) and cancel perspective shrink
+         at rest. The foreground garden stays at z = 0. */
+      .scene > div:not(.garden) {
+        transform-origin: center 28%;
+        transform: translateZ(calc(-1px * var(--depth))) scale(calc(1 + var(--depth) / var(--perspective)));
+      }
+
+      .scene > div::after {
+        content: '';
+        background-image: var(--night);
+        animation: nightfall linear both;
+        animation-timeline: --entrance;
+        animation-range: exit 0% exit 55%;
+      }
+    }
+  }
+
+  h1 {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: min(81%, 105svh);
+    margin-block: max(3rem, 8svh) max(1.25rem, 3svh);
+  }
+
+  h1 span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+
+  h1 img {
+    width: 49%;
+    height: auto;
+  }
+
+  h1 img:first-of-type { width: 51%; }
+
+  .down {
+    position: absolute;
+    bottom: 1.5%;
+    display: grid;
+    place-items: center;
+    width: 4rem;
+    height: 3.5rem;
+    filter: drop-shadow(0 3px #000000) drop-shadow(0 -2px #000000);
+  }
+
+  header a:focus-visible { outline-color: #fff; }
 
   a {
     color: inherit;
     text-underline-offset: 0.22em;
   }
 
-  a:hover {
-    color: var(--text);
-  }
+  a:hover { text-decoration-thickness: 2px; }
 
   a:focus-visible {
     outline: 3px solid var(--accent);
@@ -132,133 +268,163 @@
 
   .open {
     --caelestis-bevel-size: 4rem;
-    --caelestis-pixel-button: var(--caelestis-primary);
-    --caelestis-pixel-button-light: var(--caelestis-pixel-primary-light);
-    --caelestis-pixel-button-shade: var(--caelestis-pixel-primary-shade);
-    grid-area: 1 / 2;
+    --caelestis-pixel-button: #28509e;
+    --caelestis-pixel-button-light: #4093e4;
+    --caelestis-pixel-button-shade: #333941;
+    --caelestis-pixel-ink: #000000;
+    filter: drop-shadow(0 5px #4a4284);
     padding: 0.25rem 1.75rem;
     min-height: var(--caelestis-bevel-size);
-    color: var(--caelestis-primary-content);
+    color: #fff;
   }
 
   .map-link:hover {
     text-decoration: underline;
   }
 
-  .compare {
-    --ink: #141518;
-    --inset: 1.25rem;
-    position: relative;
-    height: clamp(21rem, 58svh, 42rem);
-    overflow: hidden;
-    background: var(--ink);
-    border-radius: var(--radius);
+  .gallery {
+    overflow: clip;
+    --gold: #f9dd3b;
+    --trim: #95682a;
+    --accent: var(--gold);
+    --frame: clamp(14px, 2.5vw, 32px);
+    padding-block: clamp(3rem, 8svh, 6rem) clamp(2rem, 6svh, 5rem);
+    color: #fffabc;
+    background:
+      repeating-linear-gradient(45deg, transparent 0 28px, #3c3c3c 28px 30px),
+      repeating-linear-gradient(-45deg, transparent 0 28px, #3c3c3c 28px 30px),
+      #333941;
+    border-block: 4px solid #000000;
+    box-shadow: inset 0 5px var(--trim), inset 0 8px var(--gold), inset 0 18px #000000,
+      inset 0 -5px var(--trim), inset 0 -8px var(--gold), inset 0 -18px #000000;
   }
 
-  .frame, img {
+  figure {
+    position: relative;
+    width: min(76%, 126svh, 76rem);
+    margin-inline: auto;
+  }
+
+  figure::before, figure::after {
+    content: '';
+    position: absolute;
+    top: 40%;
+    width: min(19vw, 18rem);
+    aspect-ratio: 1;
+    background: url('./sconce.webp') center / 25% auto no-repeat;
+    image-rendering: pixelated;
+    pointer-events: none;
+  }
+
+  figure::before { left: -6vw; transform: translate(-50%, -50%); }
+  figure::after { right: -6vw; transform: translate(50%, -50%); }
+
+  .compare {
+    position: relative;
+    aspect-ratio: 760 / 400;
+    border: var(--frame) solid transparent;
+    border-image: url('./gilt.webp') 14 round;
+    background: #000000;
+    image-rendering: pixelated;
+    box-shadow: 0 10px 0 #000000;
+  }
+
+  .compare img {
     position: absolute;
     inset: 0;
     width: 100%;
     height: 100%;
-  }
-
-  img {
-    image-rendering: pixelated;
     object-fit: cover;
   }
 
-  .before {
-    clip-path: inset(0 calc(100% - var(--split)) 0 0);
-  }
-
-  .after {
-    clip-path: inset(0 0 0 var(--split));
-  }
-
-  time {
-    position: absolute;
-    top: var(--inset);
-    container-type: inline-size;
-    display: flex;
-  }
-
-  .before time { left: var(--inset); right: calc(100% - var(--split)); }
-  .after time { right: var(--inset); left: var(--split); justify-content: flex-end; }
-
-  time span {
-    padding: 0.5rem 0.875rem;
-    background: var(--ink);
-    color: #fff;
-    font-size: 1.5rem;
-    border-radius: var(--radius);
-  }
-
-  /* Hide each date as its side becomes too narrow to show the whole label. */
-  @container (width < 12rem) {
-    time span { display: none; }
-  }
+  .before { clip-path: inset(0 calc(100% - var(--split)) 0 0); }
+  .after { clip-path: inset(0 0 0 var(--split)); }
 
   figcaption {
-    display: flex;
+    margin-top: 1.5rem;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 0.5rem 1.5rem;
-    justify-content: space-between;
-    padding-top: 1.25rem;
-  }
-
-  .credits {
-    color: var(--muted);
-    font-size: 1rem;
-    line-height: 1.5;
-    text-wrap: pretty;
-  }
-
-  .credits a { white-space: nowrap; }
-
-  section {
-    max-width: 46rem;
-    margin: 3rem auto;
     font-size: 1.125rem;
     line-height: 1.5;
   }
 
+  time:last-of-type { grid-column: -2; justify-self: end; }
+
+  .map-link {
+    grid-area: 1 / 2;
+    padding: 0.25rem 1.25rem;
+    font-size: 1.125rem;
+    color: #000000;
+    background: var(--gold);
+    border: 3px solid #000000;
+    box-shadow: inset 0 3px #fffabc, inset 0 -4px #95682a, 0 4px #000000;
+  }
+
+  section, footer {
+    width: min(86%, 48rem);
+    margin-inline: auto;
+    font-size: 1.125rem;
+    line-height: 1.65;
+    text-wrap: pretty;
+  }
+
+  section { padding-block: clamp(3rem, 8svh, 6rem); }
+
   h2 {
-    margin: 2rem 0 0.5rem;
-    font-size: 1.5rem;
+    margin: 0 0 0.75rem;
+    color: light-dark(#600018, #f9dd3b);
+    font-size: clamp(1.5rem, 3.25vw, 2.25rem);
     line-height: 1.2;
     font-weight: normal;
+    text-wrap: balance;
   }
 
-  :global([data-caelestis-style='classic']) h1 {
-    font-weight: 700;
-    letter-spacing: -0.05em;
-    font-size: min(5.5vw, 6rem);
+  p + h2 { margin-top: 2.5rem; }
+
+  footer {
+    border-top: 3px double light-dark(#d18051, #9c846b);
+    padding-block: 2rem 4rem;
+    color: light-dark(#684634, #d2d2d2);
+    font-size: 1rem;
   }
+
+  .credits a { white-space: nowrap; }
 
   :global([data-caelestis-style='classic']) .open {
-    background: var(--text);
-    color: var(--surface);
+    background: #28509e;
     border-radius: var(--radius);
   }
 
-  @media (max-width: 54rem) {
-    header {
-      display: flex;
+  @media (max-aspect-ratio: 4/5) {
+    header { height: clamp(42rem, 100svh, 218vw); }
+    .scene { height: 100%; }
+    .scene > div:not(.garden) { transform-origin: center top; }
+    h1 {
+      width: min(80%, 43svh);
       flex-direction: column;
-      align-items: flex-start;
+      margin-block: max(3rem, 9svh) max(1.25rem, 4svh);
     }
+    h1 img:first-of-type { width: 100%; }
+    h1 img:last-of-type { width: 96%; }
+  }
 
-    h1 { font-size: clamp(2rem, 12.5vw, 4.5rem); }
-    :global([data-caelestis-style='classic']) h1 { font-size: min(10vw, 4rem); }
-    header p, .open, .map-link { font-size: 1.125rem; }
+  @media (max-width: 54rem), (max-height: 46rem) {
+    .open, .map-link { font-size: 1.125rem; }
     .open { --caelestis-bevel-size: 3rem; padding-inline: 1.25rem; }
-    .compare { --inset: 0.75rem; height: clamp(16rem, 48svh, 100vw); }
-    time span { font-size: 1rem; padding: 0.5rem; }
-    @container (width >= 7.5rem) {
-      time span { display: block; }
-    }
-    figcaption { padding-top: 0.75rem; }
-    .credits { font-size: 0.875rem; }
+  }
+
+  @media (max-width: 62rem), (max-aspect-ratio: 11/10) {
+    figure { width: 92%; }
+    figure::before, figure::after { display: none; }
+    figcaption { grid-template-columns: 1fr 1fr; gap: 1rem; }
+    .map-link { grid-area: 2 / 1 / 3 / -1; justify-self: center; }
+  }
+
+  @media (max-width: 40rem) {
+    .compare { aspect-ratio: 1 / 1.12; }
+    time, .map-link { font-size: 1rem; }
+    .map-link { padding-inline: 0.75rem; }
+    .credits { font-size: 0.94rem; }
   }
 </style>

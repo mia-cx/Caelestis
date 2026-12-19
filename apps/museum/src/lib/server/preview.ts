@@ -20,7 +20,7 @@ const PREVIEW_SIZE = { width: CARD_SIZE.width, height: CARD_SIZE.height + CREDIT
 /** Keep place names centred on the shared spot even when neighbouring countries
  * appear at the edges of the full HD map. */
 const NAME_AREA = [1200, 630] as const
-/** The player and its introduction share the same Kyoto card. */
+/** The player's default preview, a pixel moon over Kyoto. */
 export const APP: Preview = {
   title: 'Wplace Museum · Interactive map archive and timelapse maker',
   description:
@@ -31,10 +31,11 @@ export const APP: Preview = {
 }
 /** Metadata for the introduction, which can be read without loading the map. */
 export const ABOUT: Preview = {
-  ...APP,
   title: 'About Wplace Museum · The history of the Wplace map',
   description:
     'See how Kyoto’s pixel art changed between August 2025 and April 2026. Learn how to find old Wplace artwork, save a timelapse and explore the collection.',
+  image: '/about.png',
+  imageAlt: 'Wplace.Museum above a copper dome and a lantern-lit garden at dusk in pixel art.',
 }
 /** Bumped when cards change look, so the Worker's cache stops answering with old ones. */
 const CARD_VERSION = 7
@@ -218,7 +219,8 @@ const attribute = (text: string) =>
 /** `preview`'s tags for the page at `url`, as HTML. */
 export function metaTags(preview: Preview, url: URL): string {
   const image = new URL(preview.image, url).href
-  const { width, height } = preview.image === APP.image ? SOCIAL_SIZE : PREVIEW_SIZE
+  const png = preview.image.endsWith('.png')
+  const { width, height } = png ? SOCIAL_SIZE : PREVIEW_SIZE
   const tags: [string, string, string][] = [
     ['property', 'og:site_name', MUSEUM],
     ['property', 'og:type', 'website'],
@@ -226,7 +228,7 @@ export function metaTags(preview: Preview, url: URL): string {
     ['property', 'og:title', preview.title],
     ['property', 'og:description', preview.description],
     ['property', 'og:image', image],
-    ['property', 'og:image:type', preview.image.endsWith('.png') ? 'image/png' : 'image/webp'],
+    ['property', 'og:image:type', png ? 'image/png' : 'image/webp'],
     ['property', 'og:image:width', String(width)],
     ['property', 'og:image:height', String(height)],
     ['property', 'og:image:alt', preview.imageAlt],
