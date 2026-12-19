@@ -48,6 +48,14 @@ afterEach(() => vi.unstubAllGlobals())
 describe('a link to a span', () => {
   const start = Date.UTC(2026, 11, 10, 14, 30)
 
+  it('redraws a preview cached before the first-capture correction', async () => {
+    const t = Date.UTC(2026, 2, 16, 22)
+    const old = new URL(`/card.webp?v=7&lat=-78&lng=-122&zoom=11&t=${t}`, SITE)
+    await caches.default.put(old, new Response('stale'))
+    const image = ogImage('lat=-78&lng=-122&zoom=11&t=2026-03-16T22:00Z')
+    expect(await (await card(image)).bytes()).toEqual(new Uint8Array([1]))
+  })
+
   it('retries the map on the same link after serving artwork during an outage', async () => {
     const url = ogImage('lat=49&lng=2&zoom=10&t=2026-12-11T00:09:09Z&span=1h')
     vi.mocked(renderCard).mockResolvedValueOnce({ image: new Uint8Array([0]), cacheable: false })
@@ -77,7 +85,7 @@ describe('a link to a span', () => {
     const span = { start, end: start + 24 * HOUR, speed: 6 * HOUR }
     const image = ogImage(query)
     expect(image).toBe(
-      `${SITE}/card.webp?lat=48.8566&lng=2.3522&zoom=14&t=2026-12-10T14:30Z&end=2026-12-11T14:30Z&v=7`,
+      `${SITE}/card.webp?lat=48.8566&lng=2.3522&zoom=14&t=2026-12-10T14:30Z&end=2026-12-11T14:30Z&v=8`,
     )
     const response = await card(image)
     expect(response.headers.get('content-type')).toBe('image/webp')

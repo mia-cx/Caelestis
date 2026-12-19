@@ -225,9 +225,8 @@ fn shows(files: &BTreeMap<String, Vec<u8>>, page: PageId, tile: TileId, at_ms: u
 }
 
 /// Criterion: two shards publish one destination whose every level decodes as an unsharded
-/// encode of the same captures, up to one end, the earlier of the shards' ends; and a tile
-/// first captured after the start shows at the start at every level above 0, so the top
-/// level is dense from the first frame.
+/// encode of the same captures up to the earlier of the shards' ends.
+/// No level shows a tile early.
 #[test]
 fn two_shards_publish_one_archive_that_decodes_as_an_unsharded_encode() {
     let archive = Archive::new();
@@ -256,15 +255,10 @@ fn two_shards_publish_one_archive_that_decodes_as_an_unsharded_encode() {
     assert_same_states(&published, &archive.reference(), &times);
 
     let b = PageId::of_tile(B);
-    assert!(
-        !shows(&published, b, B, start),
-        "level 0 records B's first capture as it came"
-    );
-    for level in 1..=TOP {
-        assert!(
-            shows(&published, b.ancestor(level), B, start),
-            "level {level} shows B at the start"
-        );
+    for level in 0..=TOP {
+        let page = b.ancestor(level);
+        assert!(!shows(&published, page, B, end - 1), "level {level} shows B early");
+        assert!(shows(&published, page, B, end), "level {level} missed B's first capture");
     }
     let c = PageId::of_tile(C);
     let last: PageIndex = serde_json::from_slice(&published[&index_path(c)]).unwrap();

@@ -1,5 +1,5 @@
 //! What a page draws when its own history can't: the pyramid's top page while its level
-//! loads, and its first keyframe before its first capture; and what it draws once its history
+//! loads, how its first capture appears, and what it draws once its history
 //! loads again. Against a format-3 directory read from disk, or served by a test server where
 //! a fetch must wait.
 
@@ -44,7 +44,11 @@ fn write_page(dir: &Path, page: PageId, start: u64) {
 }
 
 fn write_manifest(dir: &Path, start_ms: u64) {
-    let manifest = Manifest {
+    fs::write(dir.join(MANIFEST), serde_json::to_vec(&manifest(start_ms)).unwrap()).unwrap();
+}
+
+fn manifest(start_ms: u64) -> Manifest {
+    Manifest {
         format: FORMAT,
         palette: PALETTE.to_vec(),
         start_ms,
@@ -54,8 +58,7 @@ fn write_manifest(dir: &Path, start_ms: u64) {
         unwatched: Vec::new(),
         journal_offset: 1,
         source: None,
-    };
-    fs::write(dir.join(MANIFEST), serde_json::to_vec(&manifest).unwrap()).unwrap();
+    }
 }
 
 /// The drawing area of [`view_of`]'s views, in physical pixels.
@@ -387,10 +390,36 @@ fn scrubbing_past_a_loading_segment_shows_the_playhead() {
     assert_eq!(screen.pages[&page][0], 2);
 }
 
-/// Criterion: before a page's first capture it draws that capture's keyframe, at every
-/// level; from the capture on, it plays its events as before.
+/// Playback can fetch an upcoming first image without displaying it a frame early.
 #[test]
-fn before_its_history_a_page_draws_its_first_keyframe() {
+fn playback_has_the_first_capture_ready_when_it_appears() {
+    let dir = tempfile::tempdir().unwrap();
+    let page = PageId::new(0, 5, 5);
+    write_page(dir.path(), TOP_PAGE, 1_000);
+    write_page(dir.path(), page, 3_000);
+    write_manifest(dir.path(), 1_000);
+    let mut loader = Loader::new(dir.path().to_str().unwrap(), || {});
+    loader.manifest();
+    let (mut pages, mut screen) = (pages_for(SCREEN), Screen::default());
+    let view = view_of(page);
+    screen.settle(&mut pages, &mut loader, &view, 2_500);
+
+    wait_until("forward look-ahead settles", || {
+        for fetched in loader.drain() {
+            assert_eq!(pages.receive(fetched), None);
+        }
+        screen.table = pages.table(&view, None, &screen.beyond, TILES, 2_500, Lead::Ahead(Direction::Forward, 500),
+            &mut loader, &mut |_, _, _, _| {});
+        assert_eq!(screen.up(&view, page), None);
+        !loader.busy()
+    });
+    screen.draw(&mut pages, &mut loader, &view, 3_000);
+    assert_eq!(screen.up(&view, page), Some(0), "the first frame draws at full resolution");
+}
+
+/// A tile first painted after the museum started stays blank on a backward seek.
+#[test]
+fn a_live_page_is_blank_before_its_first_capture() {
     let dir = tempfile::tempdir().unwrap();
     let page = PageId::new(0, 5, 5);
     // The timelapse starts at 1 s; this page's history, and the top page's, at 3 s.
@@ -403,16 +432,43 @@ fn before_its_history_a_page_draws_its_first_keyframe() {
     let view = view_of(page);
 
     screen.settle(&mut pages, &mut loader, &view, 1_000);
-    assert_eq!(screen.up(&view, page), Some(0), "the page draws itself before its history");
-    for shown in [page, TOP_PAGE] {
-        assert!(screen.pages[&shown].iter().all(|&b| b == 1), "{shown:?} shows its keyframe");
-    }
+    assert_eq!(screen.up(&view, page), None);
+    assert!(!screen.pages.contains_key(&TOP_PAGE));
 
     // After its event, the first sample changed.
     screen.settle(&mut pages, &mut loader, &view, 3_600);
     assert_eq!(screen.up(&view, page), Some(0));
     assert_eq!(screen.pages[&page][0], 2);
     assert!(screen.pages[&page][1..].iter().all(|&b| b == 1));
+    screen.draw(&mut pages, &mut loader, &view, 2_999);
+    assert_eq!(screen.up(&view, page), None);
+}
+
+/// A historical page must disappear again on a backward seek even with its slot populated.
+#[test]
+fn historical_artwork_appears_only_from_its_first_snapshot() {
+    let dir = tempfile::tempdir().unwrap();
+    let page = PageId::new(0, 5, 5);
+    write_page(dir.path(), TOP_PAGE, 1_000);
+    write_page(dir.path(), page, 3_000);
+    let mut manifest = manifest(1_000);
+    manifest.source = Some(wpa_codec::manifest::Provenance {
+        name: "Snapshots".into(), url: String::new(), maintainer: String::new(),
+        maintainer_url: String::new(), note: String::new(),
+    }.into());
+    fs::write(dir.path().join(MANIFEST), serde_json::to_vec(&manifest).unwrap()).unwrap();
+    let mut loader = Loader::new(dir.path().to_str().unwrap(), || {});
+    loader.manifest();
+    let (mut pages, mut screen) = (pages_for(SCREEN), Screen::default());
+    let view = view_of(page);
+
+    screen.settle(&mut pages, &mut loader, &view, 2_999);
+    assert_eq!(screen.up(&view, page), None);
+    screen.settle(&mut pages, &mut loader, &view, 3_000);
+    assert_eq!(screen.up(&view, page), Some(0));
+    assert_eq!(screen.pages[&page][0], 1);
+    screen.draw(&mut pages, &mut loader, &view, 2_999);
+    assert_eq!(screen.up(&view, page), None);
 }
 
 /// Criterion: a page whose decoders were dropped while it was out of view, coming back,

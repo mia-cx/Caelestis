@@ -83,9 +83,7 @@ impl AreaReader {
                 ready &= matches!(page.index, Index::Absent);
                 continue;
             };
-            // Before its history starts, a page reads as its first capture, as the player
-            // draws it.
-            let n = index.segment_at(t).unwrap_or(0);
+            let Some(n) = index.segment_at(t) else { continue };
             let wanted = [Some(n), (n + 1 < index.segments.len()).then_some(n + 1)];
             page.segments.retain(|k, _| wanted.contains(&Some(*k)));
             for k in wanted.into_iter().flatten() {
@@ -116,12 +114,12 @@ impl AreaReader {
             let x = [self.area.x[0].max(px), self.area.x[1].min(px + PAGE)];
             let y = [self.area.y[0].max(py), self.area.y[1].min(py + PAGE)];
             let decoder = match &page.index {
-                Index::Ready(index) => {
-                    match page.segments.get_mut(&index.segment_at(t).unwrap_or(0)) {
-                        Some(Segment::Ready(decoder)) => Some(decoder),
+                Index::Ready(index) => index.segment_at(t).map(|n| {
+                    match page.segments.get_mut(&n) {
+                        Some(Segment::Ready(decoder)) => decoder,
                         _ => unreachable!("every page's segment is ready"),
                     }
-                }
+                }),
                 _ => None,
             };
             let state = decoder.map(|decoder| {

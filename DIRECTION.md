@@ -28,6 +28,8 @@ caelest.is/tools lists the tools a painter can use without the extension: the ar
 
 Eralyon history includes Hugi-R's daily snapshots through December 10, 2026, when the museum's own recording takes over. For earlier dates, merge Samuel Scheit, Snowpity and murolem via bczhc by tile, preserving when each image was seen and who collected it. The [insertion study](tools/wplace-archive/docs/research/history-insertion.md) compares ways to reuse the existing archive.
 
+Across all recordings, a tile stays blank before its first recorded version. Zooming out, sharing a link or downloading a replay should preserve that timing.
+
 The archive also runs at `wplace.caelest.is` so painters can switch between Wplace and the archive by changing the domain or using the same button on both maps. The dashboard follows a template or folder alongside its progress graph. Reusing the archive's format and codec for backend timelapses is under consideration. [Reading pixels from the public archive](https://github.com/mia-cx/Caelestis/issues/1315) is a separate decision.
 
 Shared replays show streets by default. The player, previews and animated downloads credit Wplace for the canvas. Anything showing streets credits both Wplace and the map providers. Downloads put timestamps and credits below the artwork so every selected pixel stays visible. Still downloads without streets omit the banner so painters can reuse the whole image as an overlay. Historic replays credit Wplace Daily Archives by Hugi-R in accompanying text.

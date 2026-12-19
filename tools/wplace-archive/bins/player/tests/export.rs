@@ -232,9 +232,8 @@ fn a_png_at_level_0_holds_the_exact_colours_of_the_moment() {
     assert_eq!(pixels, expected(EDGE, 2, canvas(version_at(t))));
 }
 
-/// From before the timelapse starts to after it ends at 1 s a frame: seven frame times, three
-/// distinct moments. Each animation format plays them in order, every held moment one frame
-/// as long as its frame times, in exact colours.
+/// Seven frame times, starting blank before the tile's first capture. Both animation
+/// formats keep the blank frame and merge only identical moments.
 #[test]
 fn an_animation_steps_through_the_range_merging_identical_frames() {
     let time = Time::Range {
@@ -251,7 +250,8 @@ fn an_animation_steps_through_the_range_merging_identical_frames() {
         time,
         timestamp: false,
     };
-    let moments: Vec<Vec<u8>> = [0, 1, 2].map(|v| expected(EDGE, 1, canvas(v))).into();
+    let mut moments = vec![expected(EDGE, 1, |_, _| [0; 4])];
+    moments.extend([0, 1, 2].map(|v| expected(EDGE, 1, canvas(v))));
 
     let apng = play_apng(&export(settings(Format::Apng)));
     assert_eq!(
@@ -260,7 +260,7 @@ fn an_animation_steps_through_the_range_merging_identical_frames() {
     );
     assert_eq!(
         apng.iter().map(|(_, s)| *s).collect::<Vec<_>>(),
-        [0.2, 0.3, 0.2]
+        [0.1, 0.1, 0.3, 0.2]
     );
 
     let gif = play_gif(&export(settings(Format::Gif)));
@@ -270,7 +270,7 @@ fn an_animation_steps_through_the_range_merging_identical_frames() {
     );
     assert_eq!(
         gif.iter().map(|(_, d)| *d).collect::<Vec<_>>(),
-        [20, 30, 20]
+        [10, 10, 30, 20]
     );
 }
 
