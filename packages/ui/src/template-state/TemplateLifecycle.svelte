@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import type { Snippet } from 'svelte'
 
   let { finished = false, frozen = false, children }: {
@@ -12,7 +13,7 @@
   <span class="template-icon">
     {#if children}{@render children()}{/if}
     {#if finished || frozen}
-      <span class="indicator" class:overlay={children !== undefined} role="img" aria-label={finished ? 'Finished' : 'Timelapse frozen'} title={finished ? 'Finished' : 'Timelapse frozen'}>{finished ? '✅' : '🧊'}</span>
+      <span class="indicator" class:overlay={children !== undefined} role="img" aria-label={finished ? m.template_finished() : m.template_frozen()} title={finished ? m.template_finished() : m.template_frozen()}>{finished ? '✅' : '🧊'}</span>
     {/if}
   </span>
 </span>

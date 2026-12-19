@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import type { AlarmKind } from '@caelestis/shared'
   import TemplateAlarm, { alarmLabel } from './TemplateAlarm.svelte'
   import TemplateLifecycle from './TemplateLifecycle.svelte'
@@ -26,7 +27,7 @@
 </script>
 
 {#if finished || frozen || alarmed}
-  <span class:compact class="states" aria-label="Template state">
+  <span class:compact class="states" aria-label={m.template_state()}>
     {#if finished || frozen}
       <TemplateLifecycle {finished} {frozen} />
     {/if}
