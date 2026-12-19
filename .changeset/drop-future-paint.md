@@ -2,4 +2,4 @@
 "@caelestis/backend": patch
 ---
 
-The upgrade and old archive restores discard contribution days, paint buckets and misses dated more than 30 seconds after they ran, which earlier servers accepted from misdated reports. Each report's original record stays for audit.
+Upgrades and older archive restores discard contribution days, paint buckets and misses dated over 30 seconds in the future, keeping the original reports for audit.

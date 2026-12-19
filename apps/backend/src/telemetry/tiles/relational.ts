@@ -96,6 +96,10 @@ export class RelationalTileStore extends RelationalStore implements TileStore {
     // At most 20 bytes per world tile, including the comma and array delimiters.
     const perQuery = Math.floor((D1_MAX_VALUE_BYTES - 2) / 20)
     for (const page of chunkRows(tiles, perQuery)) {
+      // CROSS JOIN fixes SQLite's and D1's loop order: painted tiles, then each one's chunks on
+      // version_tiles_tile_idx, then their versions and templates. Left to choose, SQLite scans
+      // every artwork tile, or every template, per painted tile. PostgreSQL plans them as inner
+      // joins either way.
       const { results } = await this.client
         .prepare(`
         WITH painted AS (SELECT ${jsonField('x')} AS x, ${jsonField('y')} AS y FROM ${jsonEach})
@@ -104,14 +108,12 @@ export class RelationalTileStore extends RelationalStore implements TileStore {
           canvas.sha256 AS "canvasHash",
           (SELECT MIN(blob_key) FROM tile_blob_objects WHERE sha256 = canvas.sha256 AND state = 'active') AS "blobKey"
         FROM painted AS p
-        -- CROSS JOIN makes SQLite and D1 loop over the painted tiles and seek each one on
-        -- version_tiles_tile_idx; left to choose, SQLite scans every artwork tile and rescans the
-        -- painted list per row. PostgreSQL plans it as an inner join either way.
         CROSS JOIN version_tiles AS chunk
-        JOIN template_versions AS v ON v.id = chunk.version_id
-        JOIN templates AS t ON t.id = v.template_id AND t.current_version_id = v.id
+        CROSS JOIN template_versions AS v
+        CROSS JOIN templates AS t
         LEFT JOIN canvas_tiles AS canvas ON canvas.season = t.season AND canvas.tile_x = p.x AND canvas.tile_y = p.y
-        WHERE chunk.tile_x = p.x AND chunk.tile_y = p.y
+        WHERE chunk.tile_x = p.x AND chunk.tile_y = p.y AND v.id = chunk.version_id
+          AND t.id = v.template_id AND t.current_version_id = v.id
           AND t.season = ? AND t.surface_kind = 'world' AND t.alliance_id IS NULL
           AND t.finished_at_ms IS NULL ${includeUnpublished ? '' : 'AND t.published_at IS NOT NULL'}
       `)
