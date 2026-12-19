@@ -9,8 +9,7 @@
 //! window follows the playhead past its edge. On the focused timeline, + and − zoom around
 //! the playhead and 0 shows the whole archive.
 //!
-//! The activity re-bins to the window: a pixel column sums the hourly buckets in it, and
-//! zoomed in past a bucket per column each bucket is drawn as one bar, never finer.
+//! Each historical snapshot is a line at its capture time. Live activity fills its bucket.
 
 use chrono::{DateTime, Datelike, TimeZone, Utc};
 use eframe::egui::{self, Color32, CornerRadius, Key, Pos2, Rect, Sense, Stroke, Vec2};
@@ -356,7 +355,7 @@ impl Timeline {
                 let at = window.time(pointer.x, left, width);
                 ui.label(format_time(at as u64));
                 if let Some(source) = chain::credit(chain, at as u64) {
-                    ui.colored_label(palette.snapshot(source).activity, format!("Snapshots from {}", source.name));
+                    ui.colored_label(palette.snapshot(source), format!("Snapshots from {}", source.name));
                 }
             }
         });
@@ -422,71 +421,62 @@ fn draw_ruler(painter: &egui::Painter, palette: &Palette, ruler: Rect, window: W
     }
 }
 
-/// Activity over the window as an area, each timelapse's only over the span it plays: full
-/// behind the playhead at `played`, fainter ahead of it. Spans from a credited archive are
-/// tinted and spans nobody watched hatched.
+/// Snapshot lines and live activity share a neutral track. Dim future activity and hatch gaps.
 fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&Manifest], window: Window, played: f32) {
     let corner = theme::corner(TRACK_CORNER);
     painter.rect_filled(rect, corner, palette.raised);
     let (left, width) = (rect.left(), rect.width());
     let x = |t: f64| window.x(t, left, width).clamp(left, rect.right());
     let columns = width.max(1.0) as usize;
+    let edge = if commands::pixel() { (PIXEL_EDGE as usize).min((columns - 1) / 2) } else { 0 };
     let mut heights = vec![0u64; columns];
-    let mut colours = vec![palette.accent; columns];
+    let mut marks = Vec::new();
     for (i, manifest) in chain.iter().enumerate() {
         let [from, to] = chain::span(chain, i).map(|ms| ms as f64);
-        let mut tint = manifest.source.as_ref().map(|sources| palette.snapshot(sources.at(manifest.start_ms)));
-        let mut since = from;
-        let track = |start, end, colour| {
-            if x(start) < x(end) {
-                painter.rect_filled(Rect::from_x_y_ranges(x(start)..=x(end), rect.y_range()), corner, colour);
-            }
-        };
-        let bucket_ms = manifest.activity.bucket_ms as f64;
-        let mut activity = chain::activity(manifest).peekable();
-        while let Some((at, count)) = activity.next() {
+        for (at, count) in chain::activity(manifest) {
             let start = at as f64;
-            if start > to || (start == to && i + 1 < chain.len()) {
+            if start > window.to || start > to || (start == to && i + 1 < chain.len()) {
                 break;
             }
-            // A snapshot keeps its tint through quiet hours, even if it started off screen.
-            if let (Some(sources), Some(previous)) = (&manifest.source, tint) {
-                let next = palette.snapshot(sources.at(at));
-                if previous != next {
-                    track(since, start, previous.track);
-                    since = start;
-                    tint = Some(next);
-                }
-            }
-            // Two observations can share an hour. Stop each bar at the next observation.
-            let mut end = start + bucket_ms;
-            if let Some(&(next, _)) = activity.peek() {
-                end = end.min(next as f64);
-            }
-            if i + 1 < chain.len() {
-                end = end.min(to);
-            }
-            if count == 0 || start < from || end <= window.from || start > window.to {
+            if count == 0 || start < from {
                 continue;
             }
-            let colour = tint.map_or(palette.accent, |t| t.activity);
+            if let Some(sources) = &manifest.source {
+                if start < window.from {
+                    continue;
+                }
+                // Keep the first and last lines inside the ink frame.
+                let column = ((x(start) - left) as usize).clamp(edge, columns - 1 - edge);
+                heights[column] += count;
+                let mark = (column, palette.snapshot(sources.at(at)));
+                // A column can contain several captures from the same collector.
+                if !marks.iter().rev().take_while(|&&(c, _)| c == column).any(|&m| m == mark) {
+                    marks.push(mark);
+                }
+                continue;
+            }
+            let end = (start + manifest.activity.bucket_ms as f64).min(to);
+            if end <= window.from {
+                continue;
+            }
             let [x0, x1] = [start, end].map(|t| window.x(t, left, width) - left);
             // Reserve a gap before the next bar only if a full column remains.
             let first = x0.max(0.0).ceil() as usize;
             let last = (x1 - 1.0).min(columns as f32).floor() as usize;
-            if first >= last {
+            let range = if first >= last {
                 let column = ((x0 + x1) / 2.0).clamp(0.0, columns as f32 - 1.0) as usize;
                 heights[column] += count;
-                colours[column] = colour;
+                column..column + 1
             } else {
-                for column in first..last {
-                    heights[column] = heights[column].max(count);
-                    colours[column] = colour;
+                for height in &mut heights[first..last] {
+                    *height = (*height).max(count);
                 }
+                first..last
+            };
+            // The first live bucket can share a column with the final snapshot.
+            if let Some(&(column, colour)) = marks.last() && range.contains(&column) && colour != palette.accent {
+                marks.push((column, palette.accent));
             }
-        }
-        if let Some(tint) = tint {
-            track(since, to, tint.track);
         }
         for [gap_from, gap_to] in &manifest.unwatched {
             let (gap_from, gap_to) = ((*gap_from as f64).max(from), (*gap_to as f64).min(to));
@@ -495,11 +485,9 @@ fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&
             }
         }
     }
-    // One strip of quads across the columns, each column's top at its share of the busiest
-    // (square-rooted, so quiet hours still show), its edge smoothed over a few columns and
-    // fading towards the foot.
+    // Use the same activity scale for snapshots and the live recording.
     let shares: Vec<f32> = heights.iter().map(|&h| (h as f32).sqrt()).collect();
-    let smooth: Vec<f32> = (0..columns)
+    let mut smooth: Vec<f32> = (0..columns)
         .map(|c| {
             let near = &shares[c.saturating_sub(SMOOTHING)..(c + SMOOTHING + 1).min(columns)];
             if shares[c] == 0.0 { 0.0 } else { near.iter().sum::<f32>() / near.len() as f32 }
@@ -507,11 +495,26 @@ fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&
         .collect();
     let tallest = smooth.iter().copied().fold(0.0, f32::max).max(f32::EPSILON);
     let (foot, room) = (rect.bottom() - 1.0, rect.height() - 6.0);
+    // When zoomed out, split a line between all the sources sharing its column.
+    // Keep at least two points per colour so small insertions are still visible.
+    let mut lines = egui::Mesh::default();
+    for group in marks.chunk_by(|a, b| a.0 == b.0) {
+        let column = group[0].0;
+        let x = left + column as f32;
+        let share = std::mem::take(&mut smooth[column]);
+        let step = ((1.0 + share / tallest * room) / group.len() as f32).max(2.0);
+        for (i, &(_, colour)) in group.iter().enumerate() {
+            let bottom = foot.min(rect.bottom() - edge as f32) - i as f32 * step;
+            let colour = if x + 0.5 <= played { colour } else { colour.gamma_multiply(AHEAD) };
+            lines.add_colored_rect(Rect::from_x_y_ranges(x..=x + 1.0, bottom - step..=bottom), colour);
+        }
+    }
+    // The live recording is continuous, fading towards the foot of the track.
     let mut area = egui::Mesh::default();
     for (column, &share) in smooth.iter().enumerate() {
         let x = left + column as f32 + 0.5;
         let top = if share == 0.0 { foot } else { foot - 1.0 - share / tallest * room };
-        let colour = if x <= played { colours[column] } else { colours[column].gamma_multiply(AHEAD) };
+        let colour = if x <= played { palette.accent } else { palette.accent.gamma_multiply(AHEAD) };
         area.colored_vertex(Pos2::new(x, foot), colour.gamma_multiply(AREA_FOOT));
         area.colored_vertex(Pos2::new(x, top), colour);
         if column > 0 {
@@ -521,6 +524,7 @@ fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&
         }
     }
     painter.add(area);
+    painter.add(lines);
     // In the pixel style the track is framed in ink, as Wplace frames its sliders' tracks.
     if commands::pixel() {
         painter.rect_stroke(rect, CornerRadius::ZERO, Stroke::new(PIXEL_EDGE, palette.ink), egui::StrokeKind::Inside);
@@ -571,7 +575,7 @@ mod tests {
         });
         output.textures_delta.clear();
         for &at in times {
-            let colour = theme::NIGHT.snapshot(chain::credit(&[history], at).unwrap()).activity;
+            let colour = theme::NIGHT.snapshot(chain::credit(&[history], at).unwrap());
             assert!(output.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Mesh(mesh)
                 if mesh.vertices.iter().any(|v| v.color == colour && v.pos.y < rect.bottom() - 1.0))),
                 "missing activity at {at}");
@@ -591,6 +595,18 @@ mod tests {
             Snapshot { at_ms: 44_208_000, source: 0, count: 200 },
         ];
         assert_activity(&history, 600.0, &[43_308_000, 44_208_000]);
+    }
+
+    #[test]
+    fn alternating_sources_remain_visible_in_one_column() {
+        use wpa_codec::manifest::Snapshot;
+        let mut history = mixed_history();
+        history.source.as_mut().unwrap().snapshots = vec![
+            Snapshot { at_ms: 0, source: 0, count: 1 },
+            Snapshot { at_ms: 10_000, source: 1, count: 2 },
+            Snapshot { at_ms: 20_000, source: 0, count: 3 },
+        ];
+        assert_activity(&history, 2.0, &[0, 10_000]);
     }
 
     #[test]

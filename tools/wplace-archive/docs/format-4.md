@@ -84,7 +84,7 @@ time order. Each entry gives the encoded event time `at_ms` in Unix milliseconds
 number of changed pixels `count`, and the display credit `source` (zero for the default,
 one for the first contributor, and so on). Include the opening image and returns to the
 default source. Several snapshots can fall within one activity hour. The player uses
-these times for seeking, activity bars and credits, retaining each tint until the next
+these times for seeking, activity lines and credits. The credit stays with the displayed
 snapshot. The ingest audit keeps the full per-tile evidence. Without this sequence,
 each nonempty activity bucket starts a snapshot. Older players ignore both extra fields.
 The museum's own recording omits `source`.
