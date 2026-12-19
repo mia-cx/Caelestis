@@ -35,7 +35,7 @@ export const ABOUT: Preview = {
   description:
     'See how Kyoto’s pixel art changed between August 2025 and April 2026. Learn how to find old Wplace artwork, save a timelapse and explore the collection.',
   image: '/about.png',
-  imageAlt: 'Wplace Museum at dusk, with a copper dome and a lantern-lit garden in pixel art.',
+  imageAlt: 'Wplace.Museum above a copper dome and a lantern-lit garden at dusk in pixel art.',
 }
 /** Bumped when cards change look, so the Worker's cache stops answering with old ones. */
 const CARD_VERSION = 7

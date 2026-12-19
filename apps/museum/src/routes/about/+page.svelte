@@ -23,8 +23,8 @@
     <img class="scene" src={dusk} width="960" height="500" alt="" fetchpriority="high" />
     <img class="scene night" src={night} width="960" height="500" alt="" fetchpriority="low" />
     <h1>
-      <span>Wplace Museum</span>
-      <img src={wplace} width="198" height="54" alt="" />
+      <span>Wplace.Museum</span>
+      <img src={wplace} width="206" height="54" alt="" />
       <img src={museum} width="198" height="54" alt="" />
     </h1>
     <a class="open caelestis-bevel" href="/">
@@ -140,7 +140,7 @@
   h1 {
     position: relative;
     display: flex;
-    gap: 4%;
+    align-items: center;
     justify-content: center;
     width: min(81%, 105svh);
     margin-block: max(3rem, 8svh) max(1.25rem, 3svh);
@@ -155,9 +155,11 @@
   }
 
   h1 img {
-    width: 48%;
+    width: 49%;
     height: auto;
   }
+
+  h1 img:first-of-type { width: 51%; }
 
   .down {
     position: absolute;
@@ -329,10 +331,10 @@
     h1 {
       width: min(80%, 43svh);
       flex-direction: column;
-      align-items: center;
       margin-block: max(3rem, 9svh) max(1.25rem, 4svh);
     }
-    h1 img { width: 100%; }
+    h1 img:first-of-type { width: 100%; }
+    h1 img:last-of-type { width: 96%; }
   }
 
   @media (max-width: 54rem), (max-height: 46rem) {
