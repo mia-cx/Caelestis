@@ -106,6 +106,8 @@ pub struct Pages {
     entries: HashMap<PageId, Entry>,
     /// Level 0's slots, then the colour slots.
     pools: [Pool; 2],
+    /// The next draw must upload the visible fallback that allowed a source switch.
+    handoff_fallback: bool,
     frame: u64,
     resolved: HashMap<PageId, Ready>,
     /// Where playback is heading this frame.
@@ -220,6 +222,7 @@ impl Pages {
         Self {
             entries: HashMap::new(),
             pools: [Pool::new(slots.indexed), Pool::new(slots.color)],
+            handoff_fallback: false,
             frame: 0,
             resolved: HashMap::new(),
             lead: Lead::Still,
@@ -314,7 +317,7 @@ impl Pages {
     /// pages in view play next as `lead` says, then focuses the loader on all of it; writes
     /// changed rows through `write`.
     ///
-    /// In flight to `destination`, its pages come first and the views passed on the way
+    /// In flight to `destination`, its pages normally come first and the views passed on the way
     /// load only with what is left over, so the place lands ready rather than after it.
     /// `beyond` names the levels loaded beside those in view.
     #[allow(clippy::too_many_arguments)]
@@ -331,6 +334,10 @@ impl Pages {
     ) -> Vec<u32> {
         self.begin_frame();
         self.lead = lead;
+        // Match the handoff probe for one frame. A landing page alone can use the
+        // entire upload budget before the current view gets a single slot.
+        let fallback = std::mem::take(&mut self.handoff_fallback);
+        let destination = destination.filter(|_| !fallback);
         // The top page first, so it always has a slot and every page stands in from it. Once
         // its slot holds the segment playing it only stands in, so it is brought to `t` only
         // in a frame that draws it: scrubbing re-uploaded it each frame unseen, three
@@ -361,7 +368,7 @@ impl Pages {
         // uses. The stand-in grid extends half a screen beyond each edge.
         let missing_top = self.resolved.get(&TOP_PAGE) == Some(&Ready::Empty);
         for &page in stand_in.iter().flatten() {
-            if missing_top {
+            if missing_top || fallback {
                 self.prefetch(page, t, loader);
             } else {
                 self.resolve(page, Some(0), t, loader, write);
@@ -442,7 +449,8 @@ impl Pages {
                 let beyond = Beyond { stand_in: frame.stand_in(), finer: Vec::new() };
                 let table = self.table(frame, None, &beyond, tiles, t, Lead::Still, loader, &mut |_, _, _, _| {});
                 self.release_slots();
-                return table.iter().any(|&entry| entry != 0);
+                self.handoff_fallback = table.iter().any(|&entry| entry != 0);
+                return self.handoff_fallback;
             }
             Prefetch::Loading => {}
         }
@@ -466,6 +474,8 @@ impl Pages {
             entry.slot = None;
         }
         self.pools = self.pools.each_ref().map(|pool| Pool::new(pool.owners.len() as u32));
+        // Deferred uploads in a probe must not throttle the first real draw.
+        self.drawn_held = [false; 2];
         self.resolved.clear();
         // A frame passes with none of its pages drawn: all of them are out of view now.
         self.frame += 1;

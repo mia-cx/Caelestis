@@ -226,6 +226,36 @@ fn confirmed_empty_detail_ends_the_handoff_even_while_the_overview_retries() {
     assert!(pages.next_frame().is_some(), "normal drawing still retries the overview");
 }
 
+/// A flight destination can consume the entire upload budget with one colour page.
+#[test]
+fn a_flight_draws_the_visible_fallback_before_the_destination_at_handoff() {
+    let dir = tempfile::tempdir().unwrap();
+    write_manifest(dir.path(), 1_000);
+    for x in [2, 20] {
+        write_page(dir.path(), PageId::new(1, x, 2), 1_000);
+    }
+    let view = |x| Frame::new(&Camera { center: [x, 5_000.0], zoom: 0.5 }, SCREEN);
+    let (here, landing) = (view(5_000.0), view(41_000.0));
+    let mut loader = Loader::new(dir.path().to_str().unwrap(), || {});
+    loader.manifest();
+    let mut pages = pages_for(SCREEN);
+    let mut screen = Screen::default();
+    for place in [&landing, &here] {
+        screen.settle(&mut pages, &mut loader, place, 2_000);
+    }
+    pages.release_slots();
+    assert!(pages.prepare_handoff(&here, TILES, 2_000, &mut loader));
+    let mut uploads = Vec::new();
+    let mut fly = || pages.table(
+        &here, Some(&landing), &Beyond::default(), TILES, 2_000, Lead::Still, &mut loader,
+        &mut |page, _, _, _| uploads.push(page),
+    );
+    screen.table = fly();
+    assert_eq!(screen.up(&here, PageId::new(1, 2, 2)), Some(0));
+    fly();
+    assert_eq!(uploads, [PageId::new(1, 2, 2), PageId::new(1, 20, 2)]);
+}
+
 /// Criterion: the top page is brought to the playhead only in a frame where a page stands in
 /// from it, so seeking a loaded view writes nothing of it.
 #[test]
