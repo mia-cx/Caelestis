@@ -153,6 +153,34 @@ fn a_flight_loads_where_it_lands_first() {
     server.holding(false);
 }
 
+/// Even with spare connections, a paused viewport gets the bandwidth until it draws.
+#[test]
+fn paused_detail_finishes_before_neighbouring_times_start() {
+    let view = Frame::new(&Camera { center: [5_500.0, 5_500.0], zoom: 1.0 }, [600.0, 600.0]);
+    let page = pages_of(&view)[0];
+    let dir = tempfile::tempdir().unwrap();
+    directory(dir.path(), &[page]);
+    let server = Server::new(dir.path().to_owned(), |path| path.ends_with(".seg"));
+    server.holding(true);
+    let mut loader = Loader::new(&server.url, || {});
+    let mut pages = Pages::default();
+    loader.manifest();
+    wait_until("current segment in flight", || {
+        frame(&mut pages, &mut loader, &view, 2_500, Lead::Still);
+        !server.held().is_empty()
+    });
+    // The local server's other requests can still be in transit.
+    let started = loader.requests();
+    server.holding(false);
+    wait_until("detail draws and prefetch resumes", || {
+        frame(&mut pages, &mut loader, &view, 2_500, Lead::Still);
+        pages.settled() && !loader.busy()
+    });
+    assert_eq!(loader.requests() - started, 2, "both neighbours waited for the view");
+    assert!(server.asked().contains(&segment_path(page, 0)));
+    assert!(server.asked().contains(&segment_path(page, 2)));
+}
+
 /// Criterion: with more wanted than the loader has room for, the level drawing most of the
 /// view goes before its blend partner and what is on screen before what plays next, at most
 /// 32 at a time; panning away drops every fetch still queued for the old view.

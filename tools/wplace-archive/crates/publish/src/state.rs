@@ -99,6 +99,8 @@ pub(crate) struct PageRecord {
     /// it was kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub listed: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest: Option<Location>,
     pub segments: Vec<SegmentRecord>,
 }
 
@@ -125,6 +127,7 @@ impl ChunkRecord {
             ChunkPage {
                 x: page.x,
                 y: page.y,
+                latest: page.latest,
                 segments: reached
                     .map(|(_, s)| PackedSegment {
                         start_ms: s.time[0],
@@ -157,6 +160,7 @@ impl ChunkRecord {
             y: page.y,
             index: None,
             listed: None,
+            latest: page.latest,
             segments: page
                 .segments
                 .into_iter()

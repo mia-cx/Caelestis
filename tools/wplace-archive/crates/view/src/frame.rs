@@ -87,6 +87,12 @@ impl Frame {
         (left..left + self.size[0] * self.scale, top..top + self.size[1] * self.scale)
     }
 
+    /// The pages that can contribute to the current view, without pan look-ahead.
+    pub fn visible_at(&self, level: u8) -> Grid {
+        let (x, y) = self.visible();
+        grid(level, &x, &y)
+    }
+
     /// The pages of the level [`STAND_IN`] above the finest in view, if that is above the
     /// levels in view and below the top page, which is always loaded anyway. They cover the
     /// view and half a view beyond each edge, so a pan of up to half a screen across one of

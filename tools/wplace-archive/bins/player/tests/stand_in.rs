@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 
 use wpa_codec::manifest::{Activity, FORMAT, MANIFEST, Manifest, PageIndex, TileBounds, index_path, segment_path};
 use wpa_codec::{PAGE_SAMPLES, SegmentWriter};
+use wpa_codec::pack::{Chunk, PackedManifest, decode_chunk, pack_key};
+use wpa_publish::{Bucket, Uploader};
 use wpa_player::camera::Camera;
 use wpa_player::gpu::Slots;
 use wpa_player::loader::{Fetched, Loader};
@@ -439,10 +441,77 @@ fn a_page_back_in_view_draws_the_playhead_once_its_history_loads_again() {
     assert_eq!(screen.pages[&page][0], 2, "its state after the event");
 }
 
+/// The snapshot honours the archive cut, draws without history, and cannot
+/// replace earlier frames. Damage to the optional copy falls back to history.
+#[test]
+fn current_image_is_independent_of_the_recording() {
+    let dir = tempfile::tempdir().unwrap();
+    let page = PageId::new(6, 0, 0);
+    write_manifest(dir.path(), 1_000);
+    let mut state = vec![0; PAGE_SAMPLES * 4];
+    for (i, pixel) in state.chunks_exact_mut(4).enumerate() {
+        pixel[3] = (i.wrapping_mul(2654435761) >> 17) as u8;
+    }
+    let mut segment = SegmentWriter::new(1_000, &state, &[]).unwrap();
+    state.fill(255);
+    segment.push(2_000, &state).unwrap();
+    state.fill(0);
+    segment.push(11_000, &state).unwrap();
+    let path = dir.path().join(segment_path(page, 0));
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, segment.encode().unwrap()).unwrap();
+    let index = PageIndex { segments: vec![[1_000, 11_000]] };
+    fs::write(dir.path().join(index_path(page)), serde_json::to_vec(&index).unwrap()).unwrap();
+    let bucket = Bucket::with_env_keys(&format!("file://{}", dir.path().display()), "published").unwrap();
+    let root = bucket.directory().unwrap();
+    let uploader = Uploader::new(dir.path().to_owned(), bucket).unwrap().with_shards(vec![dir.path().to_owned()]);
+    uploader.upload().unwrap();
+    assert_eq!(uploader.upload().unwrap().bytes, 0);
+    let manifest: PackedManifest = serde_json::from_slice(&fs::read(root.join(MANIFEST)).unwrap()).unwrap();
+    let at = manifest.chunk(page).unwrap();
+    let bytes = fs::read(root.join(pack_key(at.pack))).unwrap();
+    let chunk: Chunk = decode_chunk(&bytes[at.offset as usize..][..at.len as usize]).unwrap();
+    let image = chunk.pages[0].latest.expect("a compact image of the visible state");
+    let recording = chunk.pages[0].segments[0].at;
+    let view = Frame::new(&Camera { center: [32_000.0; 2], zoom: 1.0 / 64.0 }, [600.0; 2]);
+    for broken in [recording, image] {
+        let file = root.join(pack_key(broken.pack));
+        let original = fs::read(&file).unwrap();
+        let mut damaged = original.clone();
+        damaged[broken.offset as usize] = 0;
+        fs::write(&file, damaged).unwrap();
+        let mut loader = Loader::new(root.to_str().unwrap(), || {});
+        loader.manifest();
+        let mut pages = Pages::default();
+        let mut pixels = None;
+        let mut errors = Vec::new();
+        let beyond = Beyond { stand_in: view.stand_in(), finer: Vec::new() };
+        wait_until("latest visible frame", || {
+            errors.extend(loader.drain().into_iter().filter_map(|f| pages.receive(f)));
+            pages.table(&view, None, &beyond, TILES, 10_000, Lead::Still, &mut loader, &mut |_, _, _, bytes| {
+                pixels = Some(bytes[3]);
+            });
+            pixels.is_some()
+        });
+        assert_eq!(pixels, Some(255), "the future transparent state must stay hidden");
+        assert_eq!(errors.len(), usize::from(broken == image), "{errors:?}");
+        fs::write(file, original).unwrap();
+        let mut screen = Screen { beyond, ..Screen::default() };
+        screen.settle(&mut pages, &mut loader, &view, 1_000);
+        assert_eq!(screen.pages[&page][3], 0);
+    }
+}
+
 /// Criterion: a page whose segment is still loading draws from the stand-in three levels up
 /// once that has loaded, not from the top page's one pixel, and from itself once it lands.
 #[test]
 fn a_page_still_loading_draws_from_the_stand_in_three_levels_up() {
+    for overview in [true, false] {
+        draw_while_detail_is_held(overview);
+    }
+}
+
+fn draw_while_detail_is_held(overview: bool) {
     let dir = tempfile::tempdir().unwrap();
     let page = PageId::new(0, 5, 5);
     let view = view_of(page);
@@ -458,6 +527,9 @@ fn a_page_still_loading_draws_from_the_stand_in_three_levels_up() {
     let mut loader = Loader::new(&server.url, || {});
     loader.manifest();
     let mut pages = Pages::default();
+    if !overview {
+        pages.receive(Fetched::Index(TOP_PAGE, Ok(None)));
+    }
     let mut screen = Screen { beyond: Beyond { stand_in: Some(stand_in), finer: Vec::new() }, ..Screen::default() };
 
     wait_until("the stand-in draws", || {

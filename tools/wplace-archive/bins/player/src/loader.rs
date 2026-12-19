@@ -25,8 +25,8 @@
 //! its block files, each fetched by a Range request.
 //!
 //! Each frame the player names what it wants, most urgent first ([`Loader::focus`]): what
-//! the view draws now, then what can wait (the level it blends towards, segments that play
-//! next). Queued fetches start in that order, and one that can wait starts only once every
+//! the view draws now, then what can wait, then jobs held until the view resolves.
+//! Queued fetches start in that order, and one that can wait starts only once every
 //! fetch for what is drawn has, into slots of its own, so it never takes one from what is
 //! drawn. Segments fetched wait for a decoder ([`crate::decode`]) the same way: each frame a
 //! free worker takes the one the focus ranks first. Fetches and decodes the focus no longer
@@ -73,6 +73,9 @@ pub const GAP: u64 = 64 << 10;
 /// How long what failed to load waits to be fetched again, and a manifest fetched again
 /// unchanged vouches that the packs it names that are missing are gone for good.
 pub const RETRY: Duration = Duration::from_secs(5);
+/// A keyframe-only preview uses the normal fetch and decode path, but never a
+/// timeline index (even after a manifest refresh adds more segments).
+pub(crate) const SNAPSHOT: usize = usize::MAX;
 
 /// Whether what failed to load at `failed` is due to be fetched again.
 pub fn due(failed: Instant) -> bool {
@@ -230,6 +233,8 @@ pub struct Loader {
     focus: Option<HashMap<Job, usize>>,
     /// The last rank of what the view draws; ranks after it can wait.
     drawn: usize,
+    /// Higher ranks stay queued, even with spare connections.
+    start_through: usize,
     /// Segments fetched whole and waiting for a decoder, oldest first.
     encoded: Vec<(PageId, usize, Vec<u8>)>,
 }
@@ -272,6 +277,7 @@ impl Loader {
             requests: 0,
             focus: None,
             drawn: 0,
+            start_through: 0,
             encoded: Vec::new(),
         }
     }
@@ -290,14 +296,16 @@ impl Loader {
     }
 
     /// Name what is wanted now, each list most urgent first: what the view draws, then what
-    /// can wait. The next [`drain`](Self::drain) starts queued fetches and decodes in this
-    /// order, starts a fetch that can wait only once everything drawn has started and into
+    /// can wait, then work to keep queued without starting a download. The next
+    /// [`drain`](Self::drain) starts queued fetches and decodes in this order. A fetch
+    /// that can wait starts only once everything drawn has started and into
     /// slots of its own, and drops those not named, handing each back as
     /// [`Fetched::Dropped`]. The manifest is always wanted, first.
     pub fn focus(
         &mut self,
         drawn: impl IntoIterator<Item = Job>,
         later: impl IntoIterator<Item = Job>,
+        deferred: impl IntoIterator<Item = Job>,
     ) {
         let mut focus = HashMap::from([(Job::Manifest, 0)]);
         for job in drawn {
@@ -306,6 +314,11 @@ impl Loader {
         }
         self.drawn = focus.len() - 1;
         for job in later {
+            let rank = focus.len();
+            focus.entry(job).or_insert(rank);
+        }
+        self.start_through = focus.len() - 1;
+        for job in deferred {
             let rank = focus.len();
             focus.entry(job).or_insert(rank);
         }
@@ -345,6 +358,15 @@ impl Loader {
 
     pub fn segment(&mut self, page: PageId, n: usize) {
         self.queue.push_back(Job::Segment(page, n));
+    }
+
+    /// Time of this page's optional current image in the loaded index.
+    pub(crate) fn snapshot_time(&self, page: PageId) -> Option<u64> {
+        let chunk = self.destinations.get("")?.chunks.get(&ChunkId::of(page))?;
+        let ChunkState::Ready(pages) = chunk else { return None };
+        let entry = pages.get(&(page.x, page.y))?;
+        entry.latest?;
+        Some(entry.segments.last()?.end_ms)
     }
 
     /// Fetch the trend index, which comes back as [`Fetched::TrendIndex`].
@@ -398,7 +420,7 @@ impl Loader {
         let mut held = false;
         while let Some(job) = self.queue.pop_front() {
             let urgent = self.urgent(&job);
-            if held && !urgent {
+            if self.rank(&job) > self.start_through || held && !urgent {
                 waiting.push_back(job);
                 continue;
             }
@@ -432,7 +454,11 @@ impl Loader {
                     }
                 },
                 (Layout::Packed, Job::Segment(page, n)) => match self.lookup(page, urgent, |entry| {
-                    entry.and_then(|entry| entry.segments.get(n)).map(|segment| segment.parts().collect::<Vec<_>>())
+                    let entry = entry?;
+                    if n == SNAPSHOT {
+                        return Some(vec![entry.latest?]);
+                    }
+                    Some(entry.segments.get(n)?.parts().collect::<Vec<_>>())
                 }) {
                     Lookup::Page(Some(parts), prefix) => batch.push((prefix, page, n, parts)),
                     Lookup::Page(..) => out.push(Fetched::Segment(page, n, Ok(None))),
@@ -445,7 +471,11 @@ impl Loader {
             }
             held |= urgent && waiting.len() > before;
         }
-        let mut groups = coalesce(batch);
+        // A preview next to a multi-megabyte recording must finish independently.
+        // Otherwise merging their byte ranges defeats progressive rendering.
+        let (images, recordings) = batch.into_iter().partition(|(_, _, n, _)| *n == SNAPSHOT);
+        let mut groups = coalesce(images);
+        groups.extend(coalesce(recordings));
         groups.sort_by_key(|(_, runs)| {
             let ranks = segments_of(runs).map(|(page, n)| self.rank(&Job::Segment(page, n)));
             ranks.min()
