@@ -10,6 +10,7 @@
 use std::sync::Arc;
 
 use eframe::egui::{self, Color32, CornerRadius, FontFamily, FontId, Pos2, Rect, Stroke};
+use wpa_codec::manifest::Provenance;
 
 use crate::commands;
 use crate::heat::Ramp;
@@ -46,9 +47,11 @@ pub struct Palette {
     pub muted: Color32,
     /// The live archive's activity on the timeline; the focused timeline's ring.
     pub accent: Color32,
-    /// The track and activity where a credited archive plays.
-    pub archived_track: Color32,
-    pub archived_activity: Color32,
+    /// Each archive's activity and the quieter track beneath it.
+    eralyon: Tint,
+    scheit: Tint,
+    snowpity: Tint,
+    murolem: Tint,
     /// Shade over spans of the timeline nobody watched.
     pub unwatched: Color32,
     pub playhead: Color32,
@@ -73,8 +76,10 @@ pub const NIGHT: Palette = Palette {
     text: Color32::from_rgb(0xe4, 0xe4, 0xe7),
     muted: Color32::from_rgb(0x8b, 0x8d, 0x94),
     accent: Color32::from_rgb(0x5f, 0xb3, 0xa8),
-    archived_track: Color32::from_rgb(0x2b, 0x28, 0x38),
-    archived_activity: Color32::from_rgb(0xa8, 0x96, 0xe0),
+    eralyon: Tint::new([0x2b, 0x28, 0x38], [0xa8, 0x96, 0xe0]),
+    scheit: Tint::new([0x36, 0x30, 0x20], [0xf8, 0xd4, 0x52]),
+    snowpity: Tint::new([0x20, 0x2e, 0x3c], [0x6a, 0xbe, 0xfa]),
+    murolem: Tint::new([0x39, 0x25, 0x2c], [0xfb, 0x92, 0x99]),
     unwatched: Color32::from_rgba_premultiplied(0x60, 0x48, 0x20, 0x60),
     playhead: Color32::from_rgb(0xf2, 0xf2, 0xf2),
     ink: Color32::from_rgb(0x05, 0x05, 0x06),
@@ -103,8 +108,10 @@ pub const DAY: Palette = Palette {
     text: Color32::from_rgb(0x1d, 0x1e, 0x22),
     muted: Color32::from_rgb(0x5f, 0x62, 0x6a),
     accent: Color32::from_rgb(0x2b, 0x80, 0x75),
-    archived_track: Color32::from_rgb(0xe4, 0xdf, 0xf3),
-    archived_activity: Color32::from_rgb(0x74, 0x5d, 0xc4),
+    eralyon: Tint::new([0xe4, 0xdf, 0xf3], [0x74, 0x5d, 0xc4]),
+    scheit: Tint::new([0xfa, 0xee, 0xbf], [0x98, 0x70, 0x00]),
+    snowpity: Tint::new([0xd4, 0xe9, 0xfa], [0x1c, 0x71, 0xb5]),
+    murolem: Tint::new([0xfa, 0xdb, 0xdd], [0xbd, 0x44, 0x55]),
     unwatched: Color32::from_rgba_premultiplied(0x3c, 0x2a, 0x0c, 0x4d),
     playhead: Color32::from_rgb(0x1d, 0x1e, 0x22),
     ink: Color32::from_rgb(0x1d, 0x1e, 0x22),
@@ -130,7 +137,34 @@ pub fn palette(theme: egui::Theme) -> &'static Palette {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tint {
+    pub track: Color32,
+    pub activity: Color32,
+}
+
+impl Tint {
+    const fn new([r, g, b]: [u8; 3], [x, y, z]: [u8; 3]) -> Self {
+        Self { track: Color32::from_rgb(r, g, b), activity: Color32::from_rgb(x, y, z) }
+    }
+
+    fn mix(self, to: Self, t: f32) -> Self {
+        Self { track: self.track.lerp_to_gamma(to.track, t), activity: self.activity.lerp_to_gamma(to.activity, t) }
+    }
+}
+
 impl Palette {
+    /// Match the archive's public URL so changes to its display name keep its colour.
+    pub fn snapshot(&self, source: &Provenance) -> Tint {
+        match source.url.trim_end_matches('/') {
+            "https://wplace.eralyon.net" | "https://huggingface.co/buckets/Hugi-R/wplace-archives" => self.eralyon,
+            "https://github.com/samuelscheit/wplace-archive" => self.scheit,
+            "https://archive.snowpity.lol" => self.snowpity,
+            "https://github.com/murolem/wplace-archives" | "https://github.com/bczhc/wplace-diffs" => self.murolem,
+            _ => Tint { track: self.selected, activity: self.muted },
+        }
+    }
+
     /// The palette `t` (0 to 1) of the way from this one to `to`, every colour blended in
     /// sRGB: as CSS transitions and MapLibre blend colours, so through a change of theme
     /// the control bar stays level with the page's surfaces and the street map.
@@ -147,8 +181,10 @@ impl Palette {
             text: c(self.text, to.text),
             muted: c(self.muted, to.muted),
             accent: c(self.accent, to.accent),
-            archived_track: c(self.archived_track, to.archived_track),
-            archived_activity: c(self.archived_activity, to.archived_activity),
+            eralyon: self.eralyon.mix(to.eralyon, t),
+            scheit: self.scheit.mix(to.scheit, t),
+            snowpity: self.snowpity.mix(to.snowpity, t),
+            murolem: self.murolem.mix(to.murolem, t),
             unwatched: c(self.unwatched, to.unwatched),
             playhead: c(self.playhead, to.playhead),
             ink: c(self.ink, to.ink),

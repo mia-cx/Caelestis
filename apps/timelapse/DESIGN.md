@@ -39,10 +39,18 @@ hovers stay instant. With reduced motion the theme switches at once.
 | `accent` | `#5fb3a8` | `#2b8075` | The live archive's activity on the timeline; the focused field and focus rings; a switch that is on |
 
 Day's accent is a deeper teal than night's, so focus rings and the timeline's activity keep
-their contrast on light surfaces. A credited archive (Wplace Daily Archives) takes a violet
-pair on the timeline so its span reads apart from the live archive's: `#2b2838` track and
-`#a896e0` activity at night, `#e4dff3` and `#745dc4` by day. Unwatched spans take amber
-hatching over the track in both, or a plain amber shade when too narrow to hatch.
+their contrast on light surfaces. The museum’s own activity keeps that green accent.
+The timeline gives each historical snapshot a colour and names its source on hover.
+The track keeps the same tint while that snapshot stays on screen. Both styles use the
+same colours. Unwatched spans take amber hatching or a plain shade when too narrow to hatch.
+
+| Collection | Night track / activity | Day track / activity |
+| --- | --- | --- |
+| Eralyon (Hugi-R) | `#2b2838` / `#a896e0` | `#e4dff3` / `#745dc4` |
+| Samuel Scheit | `#363020` / `#f8d452` | `#faeebf` / `#987000` |
+| Snowpity | `#202e3c` / `#6abefa` | `#d4e9fa` / `#1c71b5` |
+| murolem via bczhc | `#39252c` / `#fb9299` | `#fadbdd` / `#bd4455` |
+| Other credited archive | `selected` / `muted` | `selected` / `muted` |
 
 The street map is in colour: OpenFreeMap's Liberty, with green parks, blue water and
 coloured roads on its own land colour, so a viewer can read where a piece sits. Liberty has

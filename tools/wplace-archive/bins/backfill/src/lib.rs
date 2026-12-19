@@ -362,6 +362,6 @@ fn empty_manifest(start_ms: u64) -> Manifest {
         },
         unwatched: Vec::new(),
         journal_offset: 0,
-        source: Some(provenance()),
+        source: Some(provenance().into()),
     }
 }

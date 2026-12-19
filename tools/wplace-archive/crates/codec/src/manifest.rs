@@ -15,6 +15,8 @@
 //! replaced by rename, and the manifest last, so a reader never finds a manifest or index
 //! naming a file that isn't there yet.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 use wpa_pyramid::PageId;
 
@@ -53,7 +55,38 @@ pub struct Manifest {
     /// Where the timelapse's data came from, when someone else collected it; `None` for the
     /// archive's own captures, and then left out of the file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source: Option<Provenance>,
+    pub source: Option<Sources>,
+}
+
+/// One historical collection. The primary credit stays at the original JSON
+/// keys so older players can read a manifest with additional contributors.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sources {
+    #[serde(flatten)]
+    pub primary: Provenance,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub contributors: Vec<Contributor>,
+}
+
+/// A contributor and the zero-based activity buckets of its snapshots.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Contributor {
+    pub credit: Provenance,
+    pub buckets: BTreeSet<usize>,
+}
+
+impl Sources {
+    /// The credit of a snapshot in this bucket. Each bucket has one displayed source.
+    pub fn at(&self, bucket: usize) -> &Provenance {
+        self.contributors.iter().find(|c| c.buckets.contains(&bucket))
+            .map_or(&self.primary, |c| &c.credit)
+    }
+}
+
+impl From<Provenance> for Sources {
+    fn from(primary: Provenance) -> Self {
+        Self { primary, contributors: Vec::new() }
+    }
 }
 
 fn first_format() -> u8 {

@@ -356,7 +356,7 @@ impl Timeline {
                 let at = window.time(pointer.x, left, width);
                 ui.label(format_time(at as u64));
                 if let Some(source) = chain::credit(chain, at as u64) {
-                    ui.label(format!("Snapshots from {}", source.name));
+                    ui.colored_label(palette.snapshot(source).activity, format!("Snapshots from {}", source.name));
                 }
             }
         });
@@ -435,29 +435,33 @@ fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&
     let mut colours = vec![palette.accent; columns];
     for (i, manifest) in chain.iter().enumerate() {
         let [from, to] = chain::span(chain, i).map(|ms| ms as f64);
-        let colour = match manifest.source {
-            Some(_) => {
-                painter.rect_filled(Rect::from_x_y_ranges(x(from)..=x(to), rect.y_range()), corner, palette.archived_track);
-                palette.archived_activity
+        let mut tint = manifest.source.as_ref().map(|sources| palette.snapshot(sources.at(0)));
+        let mut since = from;
+        let track = |start, end, colour| {
+            if x(start) < x(end) {
+                painter.rect_filled(Rect::from_x_y_ranges(x(start)..=x(end), rect.y_range()), corner, colour);
             }
-            None => palette.accent,
         };
-        for [gap_from, gap_to] in &manifest.unwatched {
-            let (gap_from, gap_to) = ((*gap_from as f64).max(from), (*gap_to as f64).min(to));
-            if gap_from < gap_to {
-                hatch(painter, Rect::from_x_y_ranges(x(gap_from)..=x(gap_to), rect.y_range()), palette.unwatched);
-            }
-        }
         let activity = &manifest.activity;
         let bucket_ms = activity.bucket_ms as f64;
         for (bucket, &count) in activity.counts.iter().enumerate() {
             let start = manifest.start_ms as f64 + bucket as f64 * bucket_ms;
+            // A snapshot keeps its tint through quiet hours, even if it started off screen.
+            if count > 0 && start < to && let (Some(sources), Some(previous)) = (&manifest.source, tint) {
+                let next = palette.snapshot(sources.at(bucket));
+                if previous != next {
+                    track(since, start, previous.track);
+                    since = start;
+                    tint = Some(next);
+                }
+            }
             let middle = start + bucket_ms / 2.0;
             // The last timelapse keeps what it records after its end.
             let outside = middle < from || (middle >= to && i + 1 < chain.len());
             if count == 0 || outside || start + bucket_ms < window.from || start > window.to {
                 continue;
             }
+            let colour = tint.map_or(palette.accent, |t| t.activity);
             let [x0, x1] = [start, start + bucket_ms].map(|t| window.x(t, left, width) - left);
             if x1 - x0 < 2.0 {
                 // Narrower than two columns: summed into the column its middle falls in.
@@ -472,6 +476,15 @@ fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&
                     heights[column] = heights[column].max(count);
                     colours[column] = colour;
                 }
+            }
+        }
+        if let Some(tint) = tint {
+            track(since, to, tint.track);
+        }
+        for [gap_from, gap_to] in &manifest.unwatched {
+            let (gap_from, gap_to) = ((*gap_from as f64).max(from), (*gap_to as f64).min(to));
+            if gap_from < gap_to {
+                hatch(painter, Rect::from_x_y_ranges(x(gap_from)..=x(gap_to), rect.y_range()), palette.unwatched);
             }
         }
     }

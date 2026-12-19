@@ -72,9 +72,18 @@ pub fn bounds(chain: &[&Manifest]) -> [u64; 2] {
     [chain[0].start_ms, last.end_ms.max(chain[0].start_ms)]
 }
 
-/// Who to credit at `t`: the source of the timelapse playing, if someone else collected it.
+/// Credit the last snapshot still on screen, including the quiet time before the next one.
 pub fn credit<'m>(chain: &[&'m Manifest], t: u64) -> Option<&'m Provenance> {
-    chain[playing(chain, t)].source.as_ref()
+    let m = chain[playing(chain, t)];
+    let sources = m.source.as_ref()?;
+    if sources.contributors.is_empty() {
+        return Some(&sources.primary);
+    }
+    let activity = &m.activity;
+    let elapsed = t.saturating_sub(m.start_ms).checked_div(activity.bucket_ms).unwrap_or(0);
+    let end = elapsed.saturating_add(1).min(activity.counts.len() as u64) as usize;
+    let bucket = activity.counts[..end].iter().rposition(|&n| n > 0).unwrap_or(0);
+    Some(sources.at(bucket))
 }
 
 /// The tiles any of the timelapses has history for.
@@ -110,7 +119,7 @@ mod tests {
             },
             unwatched: Vec::new(),
             journal_offset: 0,
-            source,
+            source: source.map(Into::into),
         }
     }
 
@@ -152,6 +161,24 @@ mod tests {
         assert_eq!(step(&chain, at(4.5), false), Some(at(1.0)));
         assert_eq!(step(&chain, at(1.0), false), None);
         assert_eq!(step(&chain, at(6.5), true), None);
+    }
+
+    #[test]
+    fn an_inserted_snapshot_keeps_its_credit_until_another_snapshot_replaces_it() {
+        let mut history = manifest(100, 240_100, Some(archive()));
+        history.activity.counts = vec![0, 9, 0, 4];
+        let other = Provenance { name: "Another archive".into(), ..archive() };
+        history.source.as_mut().unwrap().contributors.push(wpa_codec::manifest::Contributor {
+            credit: other.clone(),
+            buckets: [1].into(),
+        });
+        let live = manifest(300_100, 400_100, None);
+        let chain = [&history, &live];
+        assert_eq!(credit(&chain, 60_099), Some(&archive()));
+        assert_eq!(credit(&chain, 60_100), Some(&other));
+        assert_eq!(credit(&chain, 180_099), Some(&other));
+        assert_eq!(credit(&chain, 180_100), Some(&archive()));
+        assert_eq!(credit(&chain, 300_100), None);
     }
 
     /// The older archive plays, credited, until the live timelapse starts, even where the
