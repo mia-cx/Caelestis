@@ -14,7 +14,7 @@
     }
   },
   "scripts": {
-    "build": "paraglide-js compile --project ./project.inlang --outdir ./dist --strategy preferredLanguage baseLocale --emit-ts-declarations --no-emit-readme --silent",
+    "build": "paraglide-js compile --project ./project.inlang --outdir ./dist --output-structure locale-modules --strategy preferredLanguage baseLocale --emit-ts-declarations --no-emit-readme --silent",
     "clean": "rm -rf dist .turbo"
   },
   "devDependencies": {
