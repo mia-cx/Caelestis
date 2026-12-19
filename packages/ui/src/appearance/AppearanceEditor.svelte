@@ -174,7 +174,7 @@
     <div class="swatches">
       <div class="palette" role="group" aria-label={m.appearance_visible_colours()}>
         {#each model.palette as colour (colour.index)}
-          <button type="button" class="palette-swatch" data-on={colour.visible} style:background={colour.hex} aria-label={`${colour.name}, ${colour.kind}`} aria-pressed={colour.visible} aria-disabled={model.disabled} title={`${colour.name} · ${colour.kind}`} onclick={() => { if (!model.disabled) emit({ type: 'toggle-colour', index: colour.index, visible: !colour.visible }) }}>
+          <button type="button" class="palette-swatch" data-on={colour.visible} style:background={colour.hex} aria-label={m.appearance_colour_label({ name: colour.name, kind: colour.kind })} aria-pressed={colour.visible} aria-disabled={model.disabled} title={m.appearance_colour_title({ name: colour.name, kind: colour.kind })} onclick={() => { if (!model.disabled) emit({ type: 'toggle-colour', index: colour.index, visible: !colour.visible }) }}>
             <span class="swatch-badge" aria-hidden="true"><span><Icon name={colour.visible ? 'eye' : 'eyeOff'} size="78%" /></span></span>
           </button>
         {/each}

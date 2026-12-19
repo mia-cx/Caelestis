@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import {
     logoText as validLogoText,
     MAX_HOME_COPY_LENGTH,
@@ -57,15 +58,15 @@
       logoText: logoText.trim(),
     }
     if (fields.name.length === 0) {
-      validation = 'A server needs a name.'
+      validation = m.server_details_name_required()
       return
     }
     if (fields.discordInviteUrl !== '' && parseDiscordInviteUrl(fields.discordInviteUrl) === null) {
-      validation = 'Use a Discord invite link such as https://discord.gg/yourcode.'
+      validation = m.server_details_discord_invalid()
       return
     }
     if (fields.logoText !== '' && validLogoText(fields.logoText) === null) {
-      validation = `Logo text must be 1 to ${MAX_LOGO_TEXT_LENGTH} characters.`
+      validation = m.server_details_logo_text_invalid({ max: MAX_LOGO_TEXT_LENGTH })
       return
     }
     const copy = parseHomeCopy(fields.homeCopy)
@@ -80,19 +81,25 @@
   const assets = $derived([
     {
       kind: 'logo',
-      legend: 'Logo image',
+      legend: m.server_details_logo_image(),
       url: model.logoImageUrl,
-      alt: 'Current logo',
-      empty: 'No logo image. The header shows the logo text.',
-      hint: 'PNG, JPEG, WebP or GIF.',
+      alt: m.server_details_logo_alt(),
+      empty: m.server_details_logo_empty(),
+      hint: m.server_details_logo_hint(),
+      upload: m.server_details_logo_upload(),
+      replace: m.server_details_logo_replace(),
+      remove: m.server_details_logo_remove(),
     },
     {
       kind: 'preview',
-      legend: 'Link preview image',
+      legend: m.server_details_preview_image(),
       url: model.previewImageUrl,
-      alt: 'Current link preview',
-      empty: 'No preview image. Links use the Caelestis artwork.',
-      hint: 'Used by Discord and other link previews for the home page. 1200 × 630 works best.',
+      alt: m.server_details_preview_alt(),
+      empty: m.server_details_preview_empty(),
+      hint: m.server_details_preview_hint(),
+      upload: m.server_details_preview_upload(),
+      replace: m.server_details_preview_replace(),
+      remove: m.server_details_preview_remove(),
     },
   ] as const)
 
@@ -104,12 +111,12 @@
     input.value = ''
     if (file === undefined) return
     if (file.size > SERVER_ASSET_MAX_BYTES[kind]) {
-      validation = `The ${kind} image must be at most ${limitLabel(kind)}.`
+      validation = m.server_details_image_too_large({ kind, limit: limitLabel(kind) })
       return
     }
     const head = new Uint8Array(await file.slice(0, 16).arrayBuffer())
     if (sniffServerAssetContentType(head) === null) {
-      validation = 'Upload a PNG, JPEG, WebP or GIF image.'
+      validation = m.server_details_image_type()
       return
     }
     validation = ''
@@ -121,10 +128,10 @@
   <form class="content" onsubmit={(event) => { event.preventDefault(); save() }}>
     <header>
       <div>
-        <h2 id="server-details-title">Edit server details</h2>
+        <h2 id="server-details-title">{m.server_details_title()}</h2>
         <p id="server-details-owner">{model.owner}</p>
       </div>
-      <Button label="Close server details" size="small" kind="ghost" iconOnly onclick={() => emit({ type: 'close' })}><Icon name="close" /></Button>
+      <Button label={m.server_details_close()} size="small" kind="ghost" iconOnly onclick={() => emit({ type: 'close' })}><Icon name="close" /></Button>
     </header>
     <div class="body" aria-busy={model.busy}>
       {#if model.error}<p class="error" role="alert">{model.error}</p>{/if}
@@ -132,28 +139,28 @@
       {#if model.notice}<p class="notice" role="status">{model.notice}</p>{/if}
 
       <label>
-        <span>Name</span>
+        <span>{m.server_details_name()}</span>
         <input class="caelestis-field" bind:value={name} maxlength="256" required disabled={model.busy} autocomplete="off" />
       </label>
       <label>
-        <span>Description</span>
+        <span>{m.server_details_description()}</span>
         <textarea class="caelestis-field" bind:value={description} rows="2" maxlength="4096" disabled={model.busy}></textarea>
-        <small>Shown in link previews. Leave empty for the Caelestis default.</small>
+        <small>{m.server_details_description_hint()}</small>
       </label>
       <label>
-        <span>Discord invite</span>
+        <span>{m.server_details_discord()}</span>
         <input class="caelestis-field" bind:value={discordInviteUrl} type="url" inputmode="url" placeholder="https://discord.gg/yourcode" disabled={model.busy} autocomplete="off" />
-        <small>Adds a join button to the site header.</small>
+        <small>{m.server_details_discord_hint()}</small>
       </label>
       <label>
-        <span>Home page copy</span>
+        <span>{m.server_details_home_copy()}</span>
         <textarea class="caelestis-field" bind:value={homeCopy} rows="5" maxlength={MAX_HOME_COPY_LENGTH} disabled={model.busy}></textarea>
-        <small>Shown above the template list. Blank lines start paragraphs; ## headings, - bullets, **bold**, *italic* and [links](https://…) work.</small>
+        <small>{m.server_details_home_copy_hint()}</small>
       </label>
       <label>
-        <span>Logo text</span>
-        <input class="caelestis-field" bind:value={logoText} maxlength={MAX_LOGO_TEXT_LENGTH} placeholder={name || 'Server name'} disabled={model.busy} autocomplete="off" />
-        <small>Header text when no logo image is set. Leave empty to use the name.</small>
+        <span>{m.server_details_logo_text()}</span>
+        <input class="caelestis-field" bind:value={logoText} maxlength={MAX_LOGO_TEXT_LENGTH} placeholder={name || m.server_details_name_placeholder()} disabled={model.busy} autocomplete="off" />
+        <small>{m.server_details_logo_text_hint()}</small>
       </label>
 
       {#each assets as asset (asset.kind)}
@@ -168,21 +175,21 @@
             <div class="row">
               <label class="file">
                 <input type="file" accept={SERVER_ASSET_CONTENT_TYPES.join(',')} disabled={model.busy} onchange={(event) => void upload(asset.kind, event.currentTarget)} />
-                <span>{asset.url === null ? `Upload ${asset.kind}` : `Replace ${asset.kind}`}</span>
+                <span>{asset.url === null ? asset.upload : asset.replace}</span>
               </label>
               {#if asset.url !== null}
-                <Button label={`Remove ${asset.kind}`} size="small" kind="danger-ghost" disabled={model.busy} onclick={() => emit({ type: 'clear-asset', kind: asset.kind })} />
+                <Button label={asset.remove} size="small" kind="danger-ghost" disabled={model.busy} onclick={() => emit({ type: 'clear-asset', kind: asset.kind })} />
               {/if}
             </div>
-            <small>{asset.hint} At most {limitLabel(asset.kind)}.</small>
+            <small>{m.server_details_asset_hint({ hint: asset.hint, limit: limitLabel(asset.kind) })}</small>
           </div>
         </fieldset>
       {/each}
     </div>
     <footer>
-      {#if model.busy}<p class="saving" role="status">Saving…</p>{/if}
-      <Button label="Cancel" size="small" kind="ghost" disabled={model.busy} onclick={() => emit({ type: 'close' })} />
-      <Button type="submit" label="Save details" size="small" kind="primary" disabled={model.busy || !dirty} />
+      {#if model.busy}<p class="saving" role="status">{m.common_saving()}</p>{/if}
+      <Button label={m.common_cancel()} size="small" kind="ghost" disabled={model.busy} onclick={() => emit({ type: 'close' })} />
+      <Button type="submit" label={m.server_details_save()} size="small" kind="primary" disabled={model.busy || !dirty} />
     </footer>
   </form>
 </Modal>

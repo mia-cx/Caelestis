@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import {
     DAY_SECONDS,
     formatCount,
@@ -147,16 +148,16 @@
     const rateAt = paceAt(paceSeries, t)
     return [
       formatMoment(t),
-      correct === null ? 'not observed' : `${formatCount(Math.round(correct))} correct`,
+      correct === null ? m.progress_not_observed() : m.progress_correct({ count: formatCount(Math.round(correct)) }),
       ...(rateAt === null ? [] : [`${formatCount(Math.round(rateAt))} px/h`]),
     ].join(' · ')
   })
   const summary = $derived(
     remaining <= 0 && progress.total > 0
-      ? 'Complete'
+      ? m.progress_complete()
       : eta === null
-        ? 'Completion estimate unavailable'
-        : `Estimated completion in ${formatEta(eta)}`,
+        ? m.progress_estimate_unavailable()
+        : m.progress_estimate({ eta: formatEta(eta) }),
   )
 </script>
 
@@ -165,24 +166,24 @@
 <div class="history">
   <div class="heading">
     <span class="summary" aria-live="polite">{readout ?? summary}</span>
-    <select class="caelestis-select" aria-label="Pace window" title="Average the pace and estimate over this window" value={paceWindow} onchange={(event) => { const chosen = PACE_WINDOWS.find((window) => window.key === event.currentTarget.value); if (chosen !== undefined) onPaceWindow(chosen.key) }} {@attach selectFace}>
-      {#each PACE_WINDOWS as window (window.key)}<option value={window.key}>{window.key} pace</option>{/each}
+    <select class="caelestis-select" aria-label={m.progress_pace_window()} title={m.progress_pace_window_hint()} value={paceWindow} onchange={(event) => { const chosen = PACE_WINDOWS.find((window) => window.key === event.currentTarget.value); if (chosen !== undefined) onPaceWindow(chosen.key) }} {@attach selectFace}>
+      {#each PACE_WINDOWS as window (window.key)}<option value={window.key}>{m.progress_pace_option({ window: window.key })}</option>{/each}
     </select>
   </div>
   <div class="plot" bind:clientWidth={width} style:block-size={`${HEIGHT}px`}>
     {#if failed !== null}
-      <p class="state" title={failed}>Progress history could not load.</p>
+      <p class="state" title={failed}>{m.progress_history_failed()}</p>
     {:else if samples === null}
-      <div class="state loading" aria-label="Loading progress history"></div>
+      <div class="state loading" aria-label={m.progress_history_loading()}></div>
     {:else if segments.length === 0}
-      <p class="state">No progress history yet.</p>
+      <p class="state">{m.progress_history_empty()}</p>
     {:else if width > 0}
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
       <svg
         {width}
         height={HEIGHT}
         role="img"
-        aria-label={`Progress from ${formatDate(from)} to now, with the ${paceWindow} pace`}
+        aria-label={m.progress_chart_label({ from: formatDate(from), window: paceWindow })}
         onpointermove={(event) => {
           const box = event.currentTarget.getBoundingClientRect()
           hoverT = from + ((event.clientX - box.left) / box.width) * (to - from)
@@ -211,8 +212,8 @@
         <text class="axis" x="0" y="9">{formatCount(leftMax)} px</text>
         {#if pacePaths.length > 0}<text class="axis" x={width} y="9" text-anchor="end" fill={paceColour}>{formatCount(rightMax)} px/h</text>{/if}
         <text class="axis" x="0" y={HEIGHT - 2}>{formatDate(from)}</text>
-        <text class="axis" x={width} y={HEIGHT - 2} text-anchor="end">now</text>
-        <title>{formatPixels(progress.completed)} correct of {formatPixels(progress.total)}</title>
+        <text class="axis" x={width} y={HEIGHT - 2} text-anchor="end">{m.progress_now()}</text>
+        <title>{m.progress_correct_of({ completed: formatPixels(progress.completed), total: formatPixels(progress.total) })}</title>
       </svg>
     {/if}
   </div>
