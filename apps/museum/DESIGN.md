@@ -379,6 +379,10 @@ show both words at dusk, crop to 600 × 315 at (180, 168) and double with
 nearest neighbour scaling.
 
 The gallery compares the same spot in Kyoto in August 2025 and April 2026.
+Both pictures use OpenFreeMap's daytime Liberty map so black lettering stays
+legible in either theme. The art and streets share the same 760 × 400 canvas
+rectangle starting at (1795932, 810860). The map credits sit below the frame.
+The comparison link opens the streets in the visitor's preferred player theme.
 The divider works across the whole picture. In the player,
 only its handle and line take the drag, so a drag anywhere else pans both sides.
 The page ships both pictures and their credits in the initial HTML. The footer describes

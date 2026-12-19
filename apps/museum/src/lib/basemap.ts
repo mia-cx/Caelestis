@@ -18,6 +18,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import type { Rect } from './export.ts'
 import { CANVAS_PIXELS, fromCanvas, type Place } from './geo.ts'
 import { darken } from './night.ts'
+import { BASEMAP_CREDIT } from './startup.ts'
 import type { Theme } from './theme.ts'
 
 /**
@@ -72,13 +73,6 @@ export function storeGreyscale(greyscale: boolean) {
 const MIN_ZOOM = -2
 /** The largest street map an export draws, a side: WebGL's usual texture limit. */
 export const MAX_STREET_MAP = 16_384
-
-/** The credit OpenFreeMap asks for, as links. */
-export const BASEMAP_CREDIT = [
-  { name: 'OpenFreeMap', url: 'https://openfreemap.org' },
-  { name: '©\u00a0OpenMapTiles', url: 'https://www.openmaptiles.org/' },
-  { name: 'Data from OpenStreetMap', url: 'https://www.openstreetmap.org/copyright' },
-]
 
 export type Basemap = {
   /** The map's element, for the player to place. */

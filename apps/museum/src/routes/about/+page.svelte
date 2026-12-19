@@ -1,6 +1,7 @@
 <script lang="ts">
   import { PixelStyles } from '@caelestis/ui/styles'
   import Divider from '../../lib/Divider.svelte'
+  import MapCredits from '../../lib/MapCredits.svelte'
   import { HISTORY_CREDIT as history } from '../../lib/startup.ts'
   import '../../lib/tokens.css'
   import hall from './dusk-hall.webp'
@@ -12,7 +13,7 @@
 
   // Open the same two dates on the map, centred on the changing artwork.
   const comparison =
-    '/?lat=35.02172&lng=135.74424&zoom=13&t=2026-04-01T20:00Z&compare=2025-08-10T05:00Z&street=false'
+    '/?lat=35.02172&lng=135.74424&zoom=13&t=2026-04-01T20:00Z&compare=2025-08-10T05:00Z'
   let split = $state(48)
 </script>
 
@@ -69,6 +70,7 @@
             <path d="M3 10h14m-6-6 6 6-6 6" />
           </svg>
         </a>
+        <p class="map-credit"><MapCredits street /></p>
       </figcaption>
     </figure>
   </div>
@@ -350,6 +352,14 @@
   }
 
   time:last-of-type { grid-column: -2; justify-self: end; }
+
+  .map-credit {
+    --text: var(--gold);
+    grid-column: 1 / -1;
+    text-align: center;
+    font-size: 1rem;
+    text-wrap: balance;
+  }
 
   .map-link {
     grid-area: 1 / 2;
