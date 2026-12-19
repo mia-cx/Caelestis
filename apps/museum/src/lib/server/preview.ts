@@ -38,7 +38,7 @@ export const ABOUT: Preview = {
   imageAlt: 'Wplace.Museum above a copper dome and a lantern-lit garden at dusk in pixel art.',
 }
 /** Bumped when cards change look, so the Worker's cache stops answering with old ones. */
-const CARD_VERSION = 7
+const CARD_VERSION = 8
 const SECOND_MS = 1_000
 const MINUTE_MS = 60_000
 /** Views at least this deep are named for their biggest place; from `COUNTRY_ZOOM`, for its
