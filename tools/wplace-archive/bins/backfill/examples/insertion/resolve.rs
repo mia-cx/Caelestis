@@ -98,6 +98,7 @@ impl Observation {
 #[serde(rename_all = "lowercase")]
 pub enum Decision {
     Review,
+    Seed,
     Repeat,
     Keep,
     Earlier,
@@ -110,10 +111,19 @@ pub fn resolve(rows: &[Observation]) -> Result<Vec<Decision>> {
     let mut decisions = Vec::new();
     let mut previous: Option<&Observation> = None;
     for (i, row) in rows.iter().enumerate() {
+        // Later weeks start from the weekly collection's own last pixels.
+        // They supply no evidence that the map reverted after an insertion.
+        if i > 0 && row.source == Source::Carry {
+            decisions.push(Decision::Seed);
+            continue;
+        }
         let suspect = row.modified_ms.is_some_and(|t| t > row.until_ms)
             || (row.source == Source::Hugi && row.modified_ms.is_none())
             || rows
                 .iter()
+                .enumerate()
+                .filter(|(index, other)| *index == 0 || other.source != Source::Carry)
+                .map(|(_, other)| other)
                 .any(|other| (!row.baseline() || other.baseline()) && row.conflicts(other));
         if suspect {
             ensure!(!row.baseline(), "inconsistent baseline at {}", row.original);
@@ -126,7 +136,7 @@ pub fn resolve(rows: &[Observation]) -> Result<Vec<Decision>> {
             Decision::Keep
         } else if rows[i + 1..]
             .iter()
-            .find(|r| r.baseline())
+            .find(|r| r.source == Source::Eralyon)
             .is_some_and(|r| r.state == row.state)
         {
             Decision::Earlier
@@ -171,6 +181,18 @@ mod tests {
             resolve(&rows).unwrap(),
             [Keep, Insert, Keep, Earlier, Repeat, Repeat]
         );
+    }
+
+    #[test]
+    fn a_later_weekly_seed_cannot_undo_an_insertion() {
+        use Source::*;
+        let rows = [
+            row(Carry, 1, 1, "a"),
+            row(Scheit, 2, 2, "b"),
+            row(Carry, 3, 3, "a"),
+            row(Eralyon, 4, 4, "b"),
+        ];
+        assert_eq!(resolve(&rows).unwrap(), [Keep, Earlier, Seed, Repeat]);
     }
 
     #[test]

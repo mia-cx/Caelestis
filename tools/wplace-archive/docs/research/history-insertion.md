@@ -110,6 +110,7 @@ by a second in the opposite direction.
 Eralyon's hour-zero records supply a starting image. Treating them as captures would
 invent observations on January 1, 2025. All 61 sampled seeds matched the preceding
 week's final pixels, and all 63 available following seeds matched the sampled endings.
+Only a tile's opening seed can initialize playback. Later seeds stay in the audit alone.
 The trials anchor seeds at the preceding week's last hour without assigning a new
 modification time. Each sample has its own clock and transparent surroundings. The upper
 levels therefore measure the cost of these isolated samples, not the global map.
@@ -124,7 +125,7 @@ levels therefore measure the cost of these isolated samples, not the global map.
 | Hugi | 1,088,596 | 1,088,662 | 51,052 | 11,690 | 35,768 | 3,594 | 29 → 58 |
 
 The last three byte columns break down the keyframe option. The counters below cover
-the clean merged run from normalized inputs through verification, including the audit,
+the clean merged run at `7c6c0f197` from normalized inputs through verification, including the audit,
 work files, hourly activity, packing and playback. Reads and writes are Linux process
 I/O counters (`rchar` and `wchar`), including cached reads. CPU seconds sum all threads.
 
