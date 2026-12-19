@@ -34,6 +34,11 @@
       "types": "./dist/styles.d.ts",
       "default": "./dist/styles.js"
     },
+    "./sentence": {
+      "svelte": "./dist/sentence.js",
+      "types": "./dist/sentence.d.ts",
+      "default": "./dist/sentence.js"
+    },
     "./theme": {
       "types": "./dist/theme.d.ts",
       "default": "./dist/theme.js"

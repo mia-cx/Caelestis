@@ -15,6 +15,8 @@
   import { tick } from 'svelte'
   import Button from '../foundations/Button.svelte'
   import Icon from '../foundations/Icon.svelte'
+  import Sentence from '../foundations/Sentence.svelte'
+  import { slot } from '../foundations/sentence.js'
   import MenuStyles from '../foundations/MenuStyles.svelte'
   import { anchorPopover } from '../foundations/popover.js'
   import Toggle from '../foundations/Toggle.svelte'
@@ -360,6 +362,14 @@
   {#each values as value, index (index)}{#if index > 0}{' · '}{/if}<span class="part">{value}</span>{/each}
 {/snippet}
 
+<!-- A button names what it acts on for screen readers: its visible label, the rest of the sentence hidden. -->
+{#snippet hidden(words: string)}<span class="hidden">{words}</span>{/snippet}
+{#snippet watch()}{m.capture_watch()}{/snippet}
+{#snippet join()}{m.capture_join()}{/snippet}
+{#snippet newLobby()}{m.capture_new_lobby()}{/snippet}
+{#snippet newPrivateLobby()}{m.capture_new_private_lobby()}{/snippet}
+{#snippet copy()}{m.capture_copy()}{/snippet}
+
 <!-- A row's actions for whoever runs the lobby, in the shared menu. -->
 {#snippet more(key: RowKey, name: string)}
   <Button label={m.capture_actions_for({ name })} kind="ghost" size="compact" iconOnly popup="menu" popoverTarget={menuId} expanded={menuOpenFor(key)} onclick={(event) => { event.preventDefault(); void toggleMenu(key, event.currentTarget as HTMLButtonElement) }}><Icon name="kebab" size="0.875rem" /></Button>
@@ -418,23 +428,23 @@
                     <span class="plan-label">{lobby.name}</span>
                     <span class="plan-stats">{@render parts([painters(lobby.members), ...(lobby.started ? [m.capture_started()] : [])])}</span>
                   </span>
-                  <Button label={m.capture_watch()} size="compact" disabled={!lobby.canWatch} onclick={() => onIntent({ type: 'watch', id: lobby.id })}>{m.capture_watch()}<span class="hidden">{` ${lobby.name}`}</span></Button>
-                  {#if !lobby.started}<Button label={m.capture_join()} size="compact" kind="primary" disabled={!lobby.canJoin} onclick={() => onIntent({ type: 'join', id: lobby.id })}>{m.capture_join()}<span class="hidden">{` ${lobby.name}`}</span></Button>{/if}
+                  <Button label={m.capture_watch()} size="compact" disabled={!lobby.canWatch} onclick={() => onIntent({ type: 'watch', id: lobby.id })}><Sentence text={m.capture_watch_lobby({ watch: slot('watch'), lobby: lobby.name })} elements={{ watch }} words={hidden} /></Button>
+                  {#if !lobby.started}<Button label={m.capture_join()} size="compact" kind="primary" disabled={!lobby.canJoin} onclick={() => onIntent({ type: 'join', id: lobby.id })}><Sentence text={m.capture_join_lobby({ join: slot('join'), lobby: lobby.name })} elements={{ join }} words={hidden} /></Button>{/if}
                 </li>
               {/each}
             </ul>
           {/if}
           {#if server.canOpen}
             <div class="actions">
-              <Button label={m.capture_new_lobby()} kind={open > 0 ? 'default' : 'primary'} size="small" onclick={() => onIntent({ type: 'open', server: server.id })}>{m.capture_new_lobby()}{#if model.named}<span class="hidden">{` ${m.capture_on_server({ server: server.name })}`}</span>{/if}</Button>
-              {#if server.canOpenPrivate}<Button label={m.capture_new_private_lobby()} size="small" onclick={() => onIntent({ type: 'open', server: server.id, private: true })}>{m.capture_new_private_lobby()}{#if model.named}<span class="hidden">{` ${m.capture_on_server({ server: server.name })}`}</span>{/if}</Button>{/if}
+              <Button label={m.capture_new_lobby()} kind={open > 0 ? 'default' : 'primary'} size="small" onclick={() => onIntent({ type: 'open', server: server.id })}>{#if model.named}<Sentence text={m.capture_new_lobby_on({ lobby: slot('lobby'), server: server.name })} elements={{ lobby: newLobby }} words={hidden} />{:else}{m.capture_new_lobby()}{/if}</Button>
+              {#if server.canOpenPrivate}<Button label={m.capture_new_private_lobby()} size="small" onclick={() => onIntent({ type: 'open', server: server.id, private: true })}>{#if model.named}<Sentence text={m.capture_new_lobby_on({ lobby: slot('lobby'), server: server.name })} elements={{ lobby: newPrivateLobby }} words={hidden} />{:else}{m.capture_new_private_lobby()}{/if}</Button>{/if}
             </div>
           {/if}
           {#if server.canOpenPrivate}
             {@const typed = codes[server.id] ?? ''}
             <form class="code-join" onsubmit={(event) => { event.preventDefault(); const code = normaliseCaptureCode(typed); if (code !== null) onIntent({ type: 'join-code', server: server.id, code }) }}>
               <input class="caelestis-field" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="9" placeholder={m.capture_code()} aria-label={model.named ? m.capture_private_code_on({ server: server.name }) : m.capture_private_code()} value={typed} oninput={(event) => (codes = { ...codes, [server.id]: event.currentTarget.value })} />
-              <Button label={m.capture_join()} size="small" type="submit" disabled={normaliseCaptureCode(typed) === null}>{m.capture_join()}<span class="hidden">{` ${m.capture_private_lobby_hidden()}`}</span></Button>
+              <Button label={m.capture_join()} size="small" type="submit" disabled={normaliseCaptureCode(typed) === null}><Sentence text={m.capture_join_private_lobby({ join: slot('join') })} elements={{ join }} words={hidden} /></Button>
             </form>
           {/if}
         </div>
@@ -446,7 +456,7 @@
             <span class="plan-label">{m.capture_private_lobby()}</span>
             <span class="plan-stats">{m.capture_code()} <span class="code">{model.code}</span></span>
           </span>
-          <Button label={m.capture_copy_code()} kind="ghost" size="compact" onclick={() => void navigator.clipboard?.writeText(model.code ?? '')}>{m.capture_copy()}<span class="hidden">{` ${m.capture_code_hidden()}`}</span></Button>
+          <Button label={m.capture_copy_code()} kind="ghost" size="compact" onclick={() => void navigator.clipboard?.writeText(model.code ?? '')}><Sentence text={m.capture_copy_the_code({ copy: slot('copy') })} elements={{ copy }} words={hidden} /></Button>
           {#if model.canRun && gathering}<Button label={m.capture_new_code()} kind="ghost" size="compact" onclick={() => onIntent({ type: 'new-code' })} />{/if}
         </div>
       {/if}
