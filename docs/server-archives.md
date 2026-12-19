@@ -259,6 +259,6 @@ The client wraps these admin routes. Every response is JSON except export pages.
 | `GET /admin/archive/export?cursor=` | One NDJSON page; the `caelestis-archive-next` header holds the next cursor |
 | `DELETE /admin/archive/export` | Reopen the source |
 | `POST /admin/archive/import` | Send the header line; begins or resumes a restore |
-| `POST /admin/archive/import/records?position=` | Send up to 44 lines starting at `position` |
+| `POST /admin/archive/import/records?position=` | Send up to 500 lines starting at `position`. The CLI sends 44 to fit D1 Free’s query limit. |
 | `POST /admin/archive/import/activate` | Open the restored server |
 | `DELETE /admin/archive/import` | Discard one bounded step; repeat until `done` |

@@ -10,7 +10,7 @@ import type { PainterTelemetryBucket, TelemetryBucket } from './ladder.js'
 
 export interface BucketQuery {
   readonly templateIds: readonly string[]
-  /** Sum all tiers up to this width onto one grid. Older clients may request a single stored tier. */
+  /** Combine tiers on this grid. Historical overlaps use the coarsest visible tier. */
   readonly resolution: number
   readonly exact?: boolean
   readonly fromSeconds: Seconds
@@ -90,6 +90,8 @@ export const compareContributionDays = (left: ContributionDay, right: Contributi
 /** The reporter and the painter's share of each template, claimed once per paint. */
 export interface PaintEventAccounting {
   readonly reporterTokenHash: string
+  /** Original time for a late report whose template and painter tiers differ. */
+  readonly occurredAt?: Seconds
   readonly painterBuckets: readonly PainterTelemetryBucket[]
 }
 
@@ -106,8 +108,8 @@ export type MissedPixel = readonly [
   placed: 0 | 1,
 ]
 
-/** One claim, two bucket writes and the D1 archive fence. */
-export const CREDIT_STATEMENTS = 4
+/** Claim, audit, painter bucket, two historical projections and the D1 archive fence. */
+export const CREDIT_STATEMENTS = 6
 
 /** Most credits one `creditPaintMisses` call carries. */
 export const CREDITS_PER_CALL = 40
@@ -153,9 +155,9 @@ export interface MissCredit {
   readonly remaining: readonly MissedPixel[]
 }
 
-/** All paint reads sum the same additive painter buckets. */
+/** From the cutover on, all paint reads sum the same additive painter buckets. */
 export interface HistoryStore {
-  /** Move complete windows up the ladder without changing any painter's credit. */
+  /** Fold complete post-cutover windows without changing any painter's credit. */
   foldPaintHistory(now: Seconds): Promise<void>
 
   /**
@@ -231,9 +233,9 @@ export interface HistoryStore {
    * pixels are added to its paint's original bucket. A credit holds only while
    * its version is the template's current one and its row is as it was read, so a concurrent or
    * superseded rescore changes nothing and no pixel is ever credited twice; the count of credits
-   * passed over comes back, for the caller to read again.
+   * passed over comes back alongside whether this call credited any pixels.
    */
-  creditPaintMisses(credits: readonly MissCredit[]): Promise<number>
+  creditPaintMisses(credits: readonly MissCredit[]): Promise<{ lost: number; credited: boolean }>
 
   /** Templates holding misses last scored against a version that is no longer current. */
   listStaleMissTemplates(): Promise<readonly string[]>

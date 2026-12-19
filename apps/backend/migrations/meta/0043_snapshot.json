@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "57cb79d8-0a7c-4a21-8a7b-a34c75fd4200",
+  "id": "13a79833-b6c1-4e20-9645-a68cc9dae31b",
   "prevId": "957de639-1827-4ff7-8938-bc6e62189ba9",
   "tables": {
     "access_tokens": {
@@ -542,93 +542,6 @@
         }
       }
     },
-    "legacy_paint": {
-      "name": "legacy_paint",
-      "columns": {
-        "template_id": {
-          "name": "template_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "grid": {
-          "name": "grid",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "resolution": {
-          "name": "resolution",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "bucket_start_s": {
-          "name": "bucket_start_s",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "wplace_user_id": {
-          "name": "wplace_user_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "placed": {
-          "name": "placed",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "correct": {
-          "name": "correct",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "repairs": {
-          "name": "repairs",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "legacy_paint_fold_idx": {
-          "name": "legacy_paint_fold_idx",
-          "columns": [
-            "resolution",
-            "bucket_start_s"
-          ],
-          "isUnique": false,
-          "where": "\"legacy_paint\".\"grid\" = 0"
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "legacy_paint_template_id_grid_resolution_bucket_start_s_wplace_user_id_pk": {
-          "columns": [
-            "template_id",
-            "grid",
-            "resolution",
-            "bucket_start_s",
-            "wplace_user_id"
-          ],
-          "name": "legacy_paint_template_id_grid_resolution_bucket_start_s_wplace_user_id_pk"
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
     "node_tags": {
       "name": "node_tags",
       "columns": {
@@ -839,6 +752,39 @@
         }
       }
     },
+    "paint_cutover": {
+      "name": "paint_cutover",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "since_s": {
+          "name": "since_s",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "paint_cutover_single_row_check": {
+          "name": "paint_cutover_single_row_check",
+          "value": "\"paint_cutover\".\"id\" = 1"
+        },
+        "paint_cutover_day_check": {
+          "name": "paint_cutover_day_check",
+          "value": "\"paint_cutover\".\"since_s\" >= 0 AND \"paint_cutover\".\"since_s\" % 86400 = 0"
+        }
+      }
+    },
     "paint_misses": {
       "name": "paint_misses",
       "columns": {
@@ -945,6 +891,95 @@
             "part"
           ],
           "name": "paint_misses_template_id_event_id_part_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "paint_rescores": {
+      "name": "paint_rescores",
+      "columns": {
+        "claim_id": {
+          "name": "claim_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "event_id": {
+          "name": "event_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "template_id": {
+          "name": "template_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "wplace_user_id": {
+          "name": "wplace_user_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "reported_with_token": {
+          "name": "reported_with_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "occurred_at_s": {
+          "name": "occurred_at_s",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "resolution": {
+          "name": "resolution",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "added": {
+          "name": "added",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "corrected": {
+          "name": "corrected",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "paint_rescores_event_idx": {
+          "name": "paint_rescores_event_idx",
+          "columns": [
+            "event_id"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "paint_rescores_claim_id_event_id_pk": {
+          "columns": [
+            "claim_id",
+            "event_id"
+          ],
+          "name": "paint_rescores_claim_id_event_id_pk"
         }
       },
       "uniqueConstraints": {},

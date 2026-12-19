@@ -471,7 +471,7 @@ export const presenceBans = sqliteTable('presence_bans', {
   browsers: text('browsers').notNull(),
 })
 
-/** Historical template pace, retained for restores from before painter reports were timed. */
+/** Template pace before the cutover. Older cumulative rows can overlap finer tiers. */
 export const telemetryBuckets = sqliteTable(
   'telemetry_buckets',
   {
@@ -520,7 +520,7 @@ export const telemetryBuckets = sqliteTable(
 )
 
 /**
- * The only paint counters. Each event and each later credit adds to the original painter and
+ * The sole source of paint counters from the cutover onwards. Each event and each later credit adds to the original painter and
  * window. A fold adds its sources to the next tier and removes them in the same transaction.
  */
 export const painterTelemetryBuckets = sqliteTable(
@@ -576,40 +576,43 @@ export const painterBucketCollection = sqliteTable(
   (table) => [check('painter_bucket_collection_single_row_check', sql`${table.id} = 1`)],
 )
 
-/**
- * The part of a historical read missing from timed painter reports. UTC days name a painter.
- * Template pace (-1) depends on the requested grid because old template tiers overlapped.
- * Grid zero supplements exact reads until finer painter rows reach that tier.
- */
-export const legacyPaint = sqliteTable(
-  'legacy_paint',
+/** First UTC day whose five dashboard reads all come from painter buckets. */
+export const paintCutover = sqliteTable(
+  'paint_cutover',
   {
-    templateId: text('template_id').notNull(),
-    grid: integer('grid').notNull(),
-    resolution: integer('resolution').notNull(),
-    bucketStartS: integer('bucket_start_s').$type<Seconds>().notNull(),
-    wplaceUserId: integer('wplace_user_id').notNull(),
-    placed: integer('placed').notNull(),
-    correct: integer('correct').notNull(),
-    repairs: integer('repairs').notNull(),
+    id: integer('id').primaryKey(),
+    sinceS: integer('since_s').$type<Seconds>().notNull(),
   },
   (table) => [
-    index('legacy_paint_fold_idx')
-      .on(table.resolution, table.bucketStartS)
-      .where(sql`${table.grid} = 0`),
-    primaryKey({
-      columns: [
-        table.templateId,
-        table.grid,
-        table.resolution,
-        table.bucketStartS,
-        table.wplaceUserId,
-      ],
-    }),
+    check('paint_cutover_single_row_check', sql`${table.id} = 1`),
+    check('paint_cutover_day_check', sql`${table.sinceS} >= 0 AND ${table.sinceS} % 86400 = 0`),
   ],
 )
 
-/** Original daily reporter records, retained for audit and restores of earlier server archives. */
+/**
+ * The rescore part of an applied event's audit trail. A claim can cover several parts of
+ * the same event. Keep the credited bucket and deltas even after gc removes its misses.
+ */
+export const paintRescores = sqliteTable(
+  'paint_rescores',
+  {
+    claimId: text('claim_id').notNull(),
+    eventId: text('event_id').notNull(),
+    templateId: text('template_id').notNull(),
+    wplaceUserId: integer('wplace_user_id').notNull(),
+    reportedWithToken: text('reported_with_token').notNull(),
+    occurredAtS: integer('occurred_at_s').$type<Seconds>().notNull(),
+    resolution: integer('resolution').notNull(),
+    added: integer('added').notNull(),
+    corrected: integer('corrected').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.claimId, table.eventId] }),
+    index('paint_rescores_event_idx').on(table.eventId),
+  ],
+)
+
+/** Daily reporter records supply pre-cutover contributions and leaderboards. */
 export const contributions = sqliteTable(
   'contributions',
   {

@@ -140,7 +140,7 @@ const recordPaintPromise = async (
       event.wplaceUserId,
       event.displayName,
       seenAt,
-      { reporterTokenHash, painterBuckets },
+      { reporterTokenHash, occurredAt: event.ts, painterBuckets },
       misses,
     ),
   )

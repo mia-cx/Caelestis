@@ -1,5 +1,6 @@
 import { millis, seconds } from '@caelestis/shared'
 import { ACCOUNT_DEVICE_RETENTION_MS } from '../moderation/store.js'
+import { bestEffort } from '../status-read-model/port.js'
 import { ALARM_SCAN_INTERVAL_SECONDS } from '../telemetry/alarms/policy.js'
 import { type FetcherStores, fetchCanvasTiles } from '../telemetry/fetcher.js'
 import { PAINT_MISS_RETENTION_SECONDS, rescoreOwedPaintMisses } from '../telemetry/rescore.js'
@@ -54,7 +55,11 @@ export const portableJobs = (
     }
   },
   rescore: async (): Promise<void> => {
-    await rescoreOwedPaintMisses(stores)
+    const credited = await rescoreOwedPaintMisses(stores)
+    const { statusReadModel } = stores
+    if (statusReadModel)
+      for (const season of credited)
+        await bestEffort(() => statusReadModel.notifyDashboardChange(season))
     await stores.sql.foldPaintHistory(seconds(Math.floor(Date.now() / 1_000)))
   },
   gc: async (): Promise<void> => {

@@ -40,6 +40,9 @@ import {
   painterLabel,
 } from './store.js'
 
+/** All tiers divide a UTC day, so a bucket belongs entirely to one side. */
+const CUTOVER = '(SELECT since_s FROM paint_cutover WHERE id = 1)'
+
 /** A miss row whose every pixel was credited, kept until gc so its claim id stays readable. */
 const EMPTIED = '[]'
 
@@ -104,14 +107,42 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
     accounting: PaintEventAccounting,
     misses: readonly PaintMiss[] = [],
   ): Promise<boolean> {
-    const { painterBuckets } = accounting
+    const { jsonField, jsonEach, previousChanged } = this.syntax
+    // A late report can still belong to an old UTC day. Frozen tiers cannot absorb a
+    // new coarse row without hiding finer history. Join a covering row, else use a minute.
+    const historical = new Map<string, number>()
+    if (accounting.painterBuckets.length) {
+      const { results } = await this.client
+        .prepare(`
+        SELECT p.template_id, COALESCE(MAX(b.resolution), ${FINEST_TIER}) AS tier
+        FROM (
+          SELECT ${jsonField('templateId', 'text')} AS template_id,
+            ${jsonField('wplaceUserId')} AS painter,
+            COALESCE(CAST(? AS BIGINT), ${jsonField('bucketStart')}) AS at_s
+          FROM ${jsonEach}
+        ) AS p LEFT JOIN painter_telemetry_buckets AS b
+          ON b.template_id = p.template_id AND b.wplace_user_id = p.painter
+          AND b.bucket_start_s <= p.at_s AND b.bucket_start_s + b.resolution > p.at_s
+        WHERE p.at_s < ${CUTOVER}
+        GROUP BY p.template_id
+      `)
+        .bind(accounting.occurredAt ?? null, JSON.stringify(accounting.painterBuckets))
+        .all<{ template_id: string; tier: number }>()
+      for (const row of results) historical.set(row.template_id, Number(row.tier))
+    }
+    const painterBuckets = accounting.painterBuckets.map((bucket) => {
+      const resolution = historical.get(bucket.templateId)
+      if (!resolution) return bucket
+      const at = accounting.occurredAt ?? bucket.bucketStart
+      return { ...bucket, resolution, bucketStart: seconds(at - (at % resolution)) }
+    })
     const claim = this.client
       .prepare(
         `INSERT INTO applied_events (event_id, wplace_user_id, seen_at_ms, accounting_json)
          VALUES (?, ?, ?, ?)
          ON CONFLICT DO NOTHING`,
       )
-      .bind(eventId, wplaceUserId, seenAt, JSON.stringify(accounting))
+      .bind(eventId, wplaceUserId, seenAt, JSON.stringify({ ...accounting, painterBuckets }))
     const statements: SqlStatement[] = [claim]
     if (painterBuckets.length > 0) {
       statements.push(
@@ -137,6 +168,27 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
           )
           .bind(JSON.stringify(painterBuckets)),
       )
+    }
+    if (historical.size) {
+      const late = accounting.painterBuckets.filter((bucket) => historical.has(bucket.templateId))
+      statements.push(
+        ...this.#historicalWrites(
+          `
+        SELECT ${jsonField('templateId', 'text')} AS template_id,
+          ${jsonField('wplaceUserId')} AS wplace_user_id,
+          CAST(? AS TEXT) AS reported_with_token,
+          COALESCE(CAST(? AS BIGINT), ${jsonField('bucketStart')}) AS occurred_at_s,
+          ${jsonField('placed')} AS placed, ${jsonField('correct')} AS correct,
+          ${jsonField('repairs')} AS repairs
+        FROM ${jsonEach} WHERE ${previousChanged}
+      `,
+          [accounting.reporterTokenHash, accounting.occurredAt ?? null, JSON.stringify(late)],
+        ),
+      )
+      misses = misses.map((miss) => ({
+        ...miss,
+        painterResolution: historical.get(miss.templateId) ?? miss.painterResolution,
+      }))
     }
     // Several parts per statement keep a large paint inside D1's per-invocation query budget, and
     // a bounded payload keeps each bound value below its 2 MB limit. Each statement follows one
@@ -173,6 +225,65 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
     return Number(results[0]?.meta.changes) > 0
   }
 
+  /** Apply a late report or a rescore to both independent historical projections. */
+  #historicalWrites(source: string, bindings: readonly unknown[]) {
+    const { least } = this.syntax
+    const day = `occurred_at_s - occurred_at_s % ${DAY_SECONDS}`
+    return [
+      // Credit the original reporter first. Another reporter may already have counted
+      // the correction, so take the per-counter maxima only when reading.
+      this.client
+        .prepare(`
+        WITH delta AS (
+          SELECT template_id, wplace_user_id, ${day} AS day_s,
+            MAX(reported_with_token) AS token, SUM(placed) AS placed,
+            SUM(correct) AS correct, SUM(repairs) AS repairs
+          FROM (${source}) AS credit WHERE occurred_at_s < ${CUTOVER}
+          GROUP BY template_id, wplace_user_id, ${day}
+        )
+        INSERT INTO contributions (
+          template_id, wplace_user_id, day_s, reported_with_token, reported_by_user_id,
+          placed, correct, repairs
+        )
+        SELECT d.template_id, d.wplace_user_id, d.day_s, d.token, d.wplace_user_id,
+          COALESCE(b.placed, 0) + d.placed,
+          ${least}(COALESCE(b.placed, 0) + d.placed, COALESCE(b.correct, 0) + d.correct),
+          COALESCE(b.repairs, 0) + d.repairs
+        FROM delta AS d LEFT JOIN contributions AS b
+          ON b.template_id = d.template_id AND b.wplace_user_id = d.wplace_user_id AND b.day_s = d.day_s
+          AND b.reported_by_user_id = d.wplace_user_id
+        WHERE COALESCE(b.placed, 0) + d.placed > 0
+        ON CONFLICT(wplace_user_id, template_id, day_s, reported_by_user_id) DO UPDATE SET
+          reported_with_token = excluded.reported_with_token, placed = excluded.placed,
+          correct = excluded.correct, repairs = excluded.repairs
+      `)
+        .bind(...bindings),
+      // A template's cumulative tiers can overlap. Each visible copy receives the
+      // credit once. A filled hole with no covering row starts a minute.
+      this.client
+        .prepare(`
+        WITH credits AS (
+          SELECT c.*, COALESCE(b.resolution, ${FINEST_TIER}) AS tier,
+            COALESCE(b.bucket_start_s, c.occurred_at_s - c.occurred_at_s % ${FINEST_TIER}) AS start_s,
+            COALESCE(b.placed, 0) AS old_placed, COALESCE(b.correct, 0) AS old_correct,
+            COALESCE(b.repairs, 0) AS old_repairs
+          FROM (${source}) AS c LEFT JOIN telemetry_buckets AS b
+            ON b.template_id = c.template_id AND b.bucket_start_s <= c.occurred_at_s
+            AND b.bucket_start_s + b.resolution > c.occurred_at_s
+          WHERE c.occurred_at_s < ${CUTOVER}
+        )
+        INSERT INTO telemetry_buckets (template_id, resolution, bucket_start_s, placed, correct, repairs)
+        SELECT template_id, tier, start_s, old_placed + SUM(placed),
+          ${least}(old_placed + SUM(placed), old_correct + SUM(correct)), old_repairs + SUM(repairs)
+        FROM credits GROUP BY template_id, tier, start_s, old_placed, old_correct, old_repairs
+        HAVING old_placed + SUM(placed) > 0
+        ON CONFLICT(template_id, resolution, bucket_start_s) DO UPDATE SET
+          placed = excluded.placed, correct = excluded.correct, repairs = excluded.repairs
+      `)
+        .bind(...bindings),
+    ]
+  }
+
   async rememberPainter(wplaceUserId: number, displayName: string, seenAt: Millis): Promise<void> {
     await this.client.prepare(upsertPainter('1 = 1')).bind(wplaceUserId, displayName, seenAt).run()
   }
@@ -207,9 +318,11 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
     }))
   }
 
-  async creditPaintMisses(credits: readonly MissCredit[]): Promise<number> {
+  async creditPaintMisses(
+    credits: readonly MissCredit[],
+  ): Promise<{ lost: number; credited: boolean }> {
     const [first] = credits
-    if (first === undefined) return 0
+    if (first === undefined) return { lost: 0, credited: false }
     const bytes = credits.reduce((total, credit) => total + creditBytes(credit), 0)
     if (credits.length > CREDITS_PER_CALL || bytes > CREDIT_BYTES_PER_CALL)
       throw new Error(
@@ -269,54 +382,59 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
              )`,
         )
         .bind(versionId, claimId, json, templateId, versionId),
-      // Filled holes add a new placement, including when the original paint placed nothing.
+      // Persist only the parts this claim won. The same deltas drive the bucket writes
+      // and remain attributable after the temporary miss rows have been collected.
       this.client
-        .prepare(
-          `INSERT INTO painter_telemetry_buckets (
-             template_id, wplace_user_id, resolution, bucket_start_s, placed, correct, repairs
-           )
-           SELECT t.template_id, t.wplace_user_id, t.tier,
-             t.occurred_at_s - t.occurred_at_s % t.tier, SUM(t.added), SUM(t.added), 0
-           FROM (
-             SELECT m.template_id, m.wplace_user_id, m.occurred_at_s, c.added,
-               COALESCE(${shareTier}, (SELECT MIN(b.resolution) ${covering}), ?) AS tier
-             FROM ${claimed} AND c.added > 0
-           ) AS t
-           WHERE t.added > 0
-           GROUP BY t.template_id, t.wplace_user_id, t.tier,
-             t.occurred_at_s - t.occurred_at_s % t.tier
-           ON CONFLICT(template_id, wplace_user_id, resolution, bucket_start_s) DO UPDATE SET
-             placed = painter_telemetry_buckets.placed + excluded.placed,
-             correct = painter_telemetry_buckets.correct + excluded.correct`,
+        .prepare(`
+        INSERT INTO paint_rescores (
+          claim_id, event_id, template_id, wplace_user_id, reported_with_token,
+          occurred_at_s, resolution, added, corrected
         )
-        .bind(FINEST_TIER, json, templateId, claimId),
+        SELECT m.claim_id, m.event_id, m.template_id, m.wplace_user_id, m.reported_with_token,
+          m.occurred_at_s, COALESCE(${shareTier}, (SELECT MIN(b.resolution) ${covering}), ${FINEST_TIER}),
+          SUM(c.added), SUM(c.corrected)
+        FROM ${claimed} AND (c.added > 0 OR c.corrected > 0)
+        GROUP BY m.claim_id, m.event_id, m.template_id, m.wplace_user_id, m.reported_with_token,
+          m.occurred_at_s, m.painter_resolution
+      `)
+        .bind(json, templateId, claimId),
       this.client
-        .prepare(
-          `UPDATE painter_telemetry_buckets
-           SET correct = ${least}(
-             painter_telemetry_buckets.placed,
-             painter_telemetry_buckets.correct + g.corrected
-           )
-           FROM (
-             SELECT t.wplace_user_id AS painter, t.tier,
-               t.occurred_at_s - t.occurred_at_s % t.tier AS bucket_start,
-               SUM(t.corrected) AS corrected
-             FROM (
-               SELECT m.wplace_user_id, m.occurred_at_s, c.corrected, ${shareTier} AS tier
-               FROM ${claimed} AND c.corrected > 0
-             ) AS t
-             WHERE t.tier IS NOT NULL
-             GROUP BY t.wplace_user_id, t.tier, t.occurred_at_s - t.occurred_at_s % t.tier
-           ) AS g
-           WHERE painter_telemetry_buckets.template_id = ?
-             AND painter_telemetry_buckets.wplace_user_id = g.painter
-             AND painter_telemetry_buckets.resolution = g.tier
-             AND painter_telemetry_buckets.bucket_start_s = g.bucket_start`,
+        .prepare(`
+        WITH delta AS (
+          SELECT template_id, wplace_user_id, resolution,
+            occurred_at_s - occurred_at_s % resolution AS bucket_start_s,
+            SUM(added) AS added, SUM(corrected) AS corrected
+          FROM paint_rescores WHERE claim_id = ?
+          GROUP BY template_id, wplace_user_id, resolution, occurred_at_s - occurred_at_s % resolution
         )
-        .bind(json, templateId, claimId, templateId),
+        INSERT INTO painter_telemetry_buckets (
+          template_id, wplace_user_id, resolution, bucket_start_s, placed, correct, repairs
+        )
+        SELECT d.template_id, d.wplace_user_id, d.resolution, d.bucket_start_s,
+          COALESCE(b.placed, 0) + d.added,
+          ${least}(COALESCE(b.placed, 0), COALESCE(b.correct, 0) + d.corrected) + d.added,
+          COALESCE(b.repairs, 0)
+        FROM delta AS d LEFT JOIN painter_telemetry_buckets AS b
+          USING(template_id, wplace_user_id, resolution, bucket_start_s)
+        WHERE b.placed IS NOT NULL OR d.added > 0
+        ON CONFLICT(template_id, wplace_user_id, resolution, bucket_start_s) DO UPDATE SET
+          placed = excluded.placed, correct = excluded.correct
+      `)
+        .bind(claimId),
+      ...this.#historicalWrites(
+        `
+        SELECT template_id, wplace_user_id, reported_with_token, occurred_at_s,
+          added AS placed, added + corrected AS correct, 0 AS repairs
+        FROM paint_rescores WHERE claim_id = ?
+      `,
+        [claimId],
+      ),
     ]
-    const [claim] = await this.client.batch(statements)
-    return credits.length - Number(claim?.meta.changes)
+    const [claim, audit] = await this.client.batch(statements)
+    return {
+      lost: credits.length - Number(claim?.meta.changes),
+      credited: Number(audit?.meta.changes) > 0,
+    }
   }
 
   async listStaleMissTemplates(): Promise<readonly string[]> {
@@ -354,7 +472,8 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
       // The picker counts only buckets wholly inside the progress window. A template can
       // inherit either bound from a folder or sibling, so retain detail across every such
       // boundary. Midnight bounds already align with every tier and cost no extra rows.
-      const eligible = `resolution = ? AND bucket_start_s < ?
+      // Historical tiers are frozen. Exact clients can still request each original grid.
+      const eligible = `resolution = ? AND bucket_start_s < ? AND bucket_start_s >= ${CUTOVER}
         AND ${start} NOT IN (
           SELECT boundary - boundary % ${edge.target} FROM (
             SELECT progress_start_seconds AS boundary FROM templates
@@ -382,10 +501,6 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
         this.client
           .prepare(`DELETE FROM painter_telemetry_buckets WHERE ${eligible}`)
           .bind(edge.source, cutoff),
-        // Exact reads can now see the painter rows that the upgrade had to supply.
-        this.client
-          .prepare(`DELETE FROM legacy_paint WHERE grid = 0 AND ${eligible}`)
-          .bind(edge.target, cutoff),
       ]
     })
     await this.client.batch(statements)
@@ -396,46 +511,52 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
     return `SELECT ${this.syntax.jsonField('id', 'text')} FROM ${this.syntax.jsonEach}`
   }
 
-  // A later correction can also be one of the successes another reporter already saw.
-  // Bound each day or time bucket before adding it to a wider leaderboard total.
-  #counts() {
-    const { least } = this.syntax
-    return `SUM(placed) AS placed,
-      ${least}(SUM(placed), SUM(correct)) AS correct,
-      ${least}(SUM(placed), SUM(correct), SUM(repairs)) AS repairs`
-  }
-
-  /** Sum every share on the requested grid, including a late row beside an unfolded finer one. */
+  /** Old adaptive reads kept only the coarsest visible row at each instant. New tiers add. */
   #history(query: BucketQuery, painters?: readonly number[]) {
     const ids = distinctIds(query.templateIds, 'readBuckets')
-    const { resolution, fromSeconds, toSeconds } = query
-    const painter = painters === undefined ? '' : ', wplace_user_id AS "wplaceUserId"'
+    const { resolution, fromSeconds, toSeconds, exact } = query
+    const key = painters === undefined ? '' : ', wplace_user_id'
     const filter =
-      painters === undefined ? '' : `AND wplace_user_id IN (${painters.map(() => '?').join(', ')})`
-    // History filters output starts, even when a finer row in the preceding cell is in range.
+      painters === undefined ? '' : 'AND wplace_user_id IN (SELECT id FROM requested_painters)'
+    const range = `template_id IN (SELECT id FROM requested)
+      AND resolution ${exact ? '=' : '<='} ?
+      AND bucket_start_s >= ? AND bucket_start_s < ?`
+    const bounds = [resolution, Math.ceil(fromSeconds / resolution) * resolution, toSeconds]
+    const historical = painters === undefined ? 'telemetry_buckets' : 'painter_telemetry_buckets'
+    // Nested tiers are aligned. A preceding wider row covers a finer one exactly when
+    // its end is past the finer start. Filter the source interval before coalescing.
+    const covered = exact
+      ? 'CAST(NULL AS BIGINT)'
+      : `MAX(bucket_start_s + resolution) OVER (
+      PARTITION BY template_id${key} ORDER BY bucket_start_s, resolution DESC
+      ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+    )`
     return this.client
       .prepare(`
-      SELECT template_id AS "templateId"${painter}, CAST(? AS BIGINT) AS resolution,
+      WITH requested(id) AS (${this.#ids()}),
+      ${painters === undefined ? '' : `requested_painters(id) AS (SELECT ${this.syntax.jsonField('id')} FROM ${this.syntax.jsonEach}),`}
+      buckets AS (
+        SELECT template_id${key}, bucket_start_s, placed, correct, repairs, ${covered} AS covered_until
+        FROM ${historical} WHERE ${range} AND bucket_start_s < ${CUTOVER} ${filter}
+        UNION ALL
+        SELECT template_id${key}, bucket_start_s, placed, correct, repairs, NULL
+        FROM painter_telemetry_buckets WHERE ${range} AND bucket_start_s >= ${CUTOVER}
+          AND placed > 0 ${filter}
+      )
+      SELECT template_id AS "templateId"${painters === undefined ? '' : ', wplace_user_id AS "wplaceUserId"'},
+        CAST(? AS BIGINT) AS resolution,
         bucket_start_s - bucket_start_s % CAST(? AS BIGINT) AS "bucketStart",
-        ${this.#counts()}
-      FROM paint_history
-      WHERE template_id IN (${this.#ids()})
-        AND resolution ${query.exact ? '=' : '<='} ?
-        AND (grid IS NULL OR grid = ?${query.exact ? ' OR grid = 0' : ''})
-        AND bucket_start_s >= ? AND bucket_start_s < ?
-        ${filter}
-      GROUP BY template_id${painters === undefined ? '' : ', wplace_user_id'}, "bucketStart"
-      HAVING SUM(placed) > 0
+        SUM(placed) AS placed, SUM(correct) AS correct, SUM(repairs) AS repairs
+      FROM buckets WHERE covered_until IS NULL OR bucket_start_s >= covered_until
+      GROUP BY template_id${key}, "bucketStart"
     `)
       .bind(
-        resolution,
-        resolution,
         JSON.stringify(ids.map((id) => ({ id }))),
+        ...(painters === undefined ? [] : [JSON.stringify(painters.map((id) => ({ id })))]),
+        ...bounds,
+        ...bounds,
         resolution,
         resolution,
-        query.exact ? fromSeconds : Math.ceil(fromSeconds / resolution) * resolution,
-        toSeconds,
-        ...(painters ?? []),
       )
   }
 
@@ -503,7 +624,7 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
         AND bucket.bucket_start_s < window_bounds.end_s
         AND bucket.bucket_start_s + bucket.resolution > ?
         AND (window_bounds.cap_s IS NULL OR bucket.bucket_start_s + bucket.resolution <= window_bounds.cap_s)
-      WHERE bucket.placed > 0
+      WHERE bucket.placed > 0 OR bucket.bucket_start_s < ${CUTOVER}
       GROUP BY bucket.wplace_user_id
       ORDER BY correct DESC, placed DESC, bucket.wplace_user_id
       LIMIT ?
@@ -525,35 +646,45 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
   /** Group once per painter, template and UTC day. Every tier divides a day exactly. */
   #days(query: ContributionQuery) {
     assertValidContributionQuery(query)
-    const filters = ['b.wplace_user_id >= 0']
+    const gate: string[] = []
     const bindings: (string | number)[] = []
-    if (!query.includeUnpublished) filters.push('t.published_at IS NOT NULL')
+    if (!query.includeUnpublished) gate.push('published_at IS NOT NULL')
     if (query.season !== undefined) {
-      filters.push('t.season = ?')
+      gate.push('season = ?')
       bindings.push(query.season)
     }
+    const filters = gate.length
+      ? [`b.template_id IN (SELECT id FROM templates WHERE ${gate.join(' AND ')})`]
+      : []
     if (query.templateIds !== undefined) {
       filters.push(`b.template_id IN (${this.#ids()})`)
       bindings.push(JSON.stringify([...new Set(query.templateIds)].map((id) => ({ id }))))
     }
-    // Range endpoints constrain UTC midnights, including when a client sends a partial day.
+    // Both branches constrain UTC midnights, even for a partial day.
+    const ranges: string[] = []
     for (const [op, time] of [
       ['>=', query.fromSeconds],
       ['<', query.toSeconds],
     ] as const) {
       if (time === undefined) continue
-      filters.push(`b.bucket_start_s ${op} ?`)
+      ranges.push(`${op} ?`)
       bindings.push(Math.ceil(time / DAY_SECONDS) * DAY_SECONDS)
     }
+    const where = (column: string) =>
+      [...filters, ...ranges.map((range) => `b.${column} ${range}`)].join(' AND ')
     const day = `b.bucket_start_s - b.bucket_start_s % ${DAY_SECONDS}`
     return {
-      bindings,
-      sql: `SELECT b.template_id, b.wplace_user_id, ${day} AS day_s,
-        ${this.#counts()}
-      FROM paint_history AS b JOIN templates AS t ON t.id = b.template_id
-      WHERE ${filters.join(' AND ')}
-      GROUP BY b.template_id, b.wplace_user_id, ${day}
-      HAVING SUM(b.placed) > 0`,
+      bindings: [...bindings, ...bindings],
+      sql: `SELECT b.template_id, b.wplace_user_id, b.day_s,
+        MAX(placed) AS placed, MAX(correct) AS correct, MAX(repairs) AS repairs
+      FROM contributions AS b WHERE ${where('day_s')} AND b.day_s < ${CUTOVER}
+      GROUP BY b.template_id, b.wplace_user_id, b.day_s
+      UNION ALL
+      SELECT b.template_id, b.wplace_user_id, ${day} AS day_s,
+        SUM(placed), SUM(correct), SUM(repairs)
+      FROM painter_telemetry_buckets AS b WHERE ${where('bucket_start_s')}
+        AND b.bucket_start_s >= ${CUTOVER} AND b.placed > 0
+      GROUP BY b.template_id, b.wplace_user_id, ${day}`,
     }
   }
 

@@ -5,8 +5,11 @@
  * ceilings; the code counts statements and parameters against them instead.
  */
 
+/** Maximum size of one bound value, in bytes. */
+export const D1_MAX_VALUE_BYTES = 2_000_000
+
 /** Bound parameters one D1 statement accepts. */
-const D1_MAX_BOUND_PARAMETERS = 100
+export const D1_MAX_BOUND_PARAMETERS = 100
 
 /** Ids one `IN (...)` statement binds: the parameter budget less room for its other bindings. */
 export const IDS_PER_STATEMENT = D1_MAX_BOUND_PARAMETERS - 10

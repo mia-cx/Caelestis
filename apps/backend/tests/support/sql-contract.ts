@@ -282,7 +282,7 @@ export const runLeaderboardContract = async (sql: SqlStore, connection: SqlConne
       (template_id, wplace_user_id, resolution, bucket_start_s, placed, correct, repairs)
       VALUES (?, 10, 21600, ?, 0, 0, 0)`)
       .bind(leaderboardIds.other, firstDay),
-    connection.prepare('INSERT INTO legacy_paint SELECT * FROM unbucketed_paint'),
+    connection.prepare('UPDATE paint_cutover SET since_s = ?').bind(secondDay),
   ])
   const pace = async (id: string, resolution: number, exact = true) =>
     (
@@ -598,7 +598,7 @@ export const runPaintMissContract = async (sql: SqlStore) => {
     stored: [wrongRow.pixels, holeRow.pixels],
     stale,
     keptOwed,
-    lost,
+    lost: lost.map((result) => result.lost),
     remaining,
     contribution: { placed: contribution?.placed, correct: contribution?.correct },
     painterBuckets: painterBuckets.map(({ resolution, bucketStart, placed, correct }) => ({

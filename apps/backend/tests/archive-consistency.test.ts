@@ -1,11 +1,8 @@
-import { join } from 'node:path'
 import { millis, seconds, sha256Hex } from '@caelestis/shared'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MemoryBlobStore } from '../src/adapters/memory/memory-blob-store.js'
 import { coordinatorDatabase } from '../src/adapters/node/coordinator-database.js'
 import { SqlCoordinatorStorage } from '../src/adapters/node/coordinator-storage.js'
-import { readMigrations } from '../src/adapters/node/migrations.js'
-import { SqliteConnection } from '../src/adapters/node/sqlite-connection.js'
 import { relationalSqlStore } from '../src/adapters/relational-sql-store.js'
 import type {
   SqlConnection,
@@ -33,6 +30,7 @@ import { TelemetryCoordinator } from '../src/coordination/telemetry.js'
 import { openMemoryDatabase } from '../src/node/memory-stores.js'
 import { makeBackendContext } from '../src/runtime/backend-runtime.js'
 import { MemoryObjectStorage, runningImport } from './support/archive.js'
+import { beforePaintCutover } from './support/paint-upgrade.js'
 
 const closes: Array<() => Promise<void>> = []
 afterEach(async () => {
@@ -599,19 +597,22 @@ describe('archive request fencing', () => {
     return host
   }
 
-  it('rebuilds history after an upgrade mid-restore within the D1 Free budget', async () => {
-    const connection = new SqliteConnection(':memory:')
-    closes.push(async () => connection.close())
-    const migrations = readMigrations(join(import.meta.dirname, '../migrations'))
-    const upgrade = migrations.find((file) => file.name === '0043_legacy_paint.sql')
-    if (!upgrade) throw new Error('Missing migration 0043')
-    for (const file of migrations) {
-      if (file === upgrade) break
-      connection.sqlite.exec(file.source)
-    }
+  it('keeps the original pace through an upgrade mid-restore and discard within the D1 Free budget', async () => {
+    const { connection, upgrade, close } = beforePaintCutover()
+    closes.push(close)
     const coordinator = new TelemetryCoordinator(coordinatorDatabase(connection))
     await coordinator.initialize()
-    const host = hostFor({ connection }, coordinator)
+    // Use D1's batch-only connection interface and count statements inside each batch.
+    const host = hostFor(
+      {
+        connection: {
+          dialect: connection.dialect,
+          prepare: (query) => connection.prepare(query),
+          batch: (statements) => connection.batch(statements),
+        },
+      },
+      coordinator,
+    )
     const bucket = {
       template_id: 'mural',
       resolution: 60,
@@ -624,13 +625,36 @@ describe('archive request fencing', () => {
       telemetry_buckets: Object.keys(bucket),
       painter_telemetry_buckets: [...Object.keys(bucket), 'wplace_user_id'],
     })
-    const first = [bucket, { ...bucket, bucket_start_s: 60 }].map((values) =>
-      JSON.stringify({ kind: 'row', table: 'telemetry_buckets', values }),
+    const first = Array.from({ length: 500 }, (_, index) => ({
+      ...bucket,
+      bucket_start_s: index * 60,
+    })).map((values) => JSON.stringify({ kind: 'row', table: 'telemetry_buckets', values }))
+    const oversized = JSON.stringify({
+      kind: 'row',
+      table: 'telemetry_buckets',
+      values: { ...bucket, template_id: 'é'.repeat(1_000_001) },
+    })
+    await expect(appendRestore(host, 1, [oversized])).rejects.toThrow("D1's 2 MB limit")
+    // Mixing table shapes prevents packing. A refusal must leave the same position retryable.
+    const mixed = Array.from({ length: 46 }, (_, index) =>
+      JSON.stringify({
+        kind: 'row',
+        table: index % 2 === 0 ? 'telemetry_buckets' : 'painter_telemetry_buckets',
+        values: {
+          ...bucket,
+          bucket_start_s: index * 60,
+          ...(index % 2 === 0 ? {} : { wplace_user_id: 7 }),
+        },
+      }),
     )
+    await expect(appendRestore(host, 1, mixed)).rejects.toThrow('D1 Free allows 45 per append')
+    const queries = vi.spyOn(connection, 'execute')
     await appendRestore(host, 1, first)
-    // Startup ran 0043 before the painter rows arrived. Only the first minute will still need legacy credit.
-    connection.sqlite.exec(upgrade.source)
-    const last = Array.from({ length: 43 }, (_, index) =>
+    expect(queries.mock.calls.length).toBeLessThanOrEqual(49)
+    expect(queries.mock.calls.every(([, , args]) => args.length <= 100)).toBe(true)
+    // Startup ran 0043 before the painter rows arrived. Pace stays at seven for both minutes.
+    upgrade()
+    const last = Array.from({ length: 499 }, (_, index) =>
       JSON.stringify({
         kind: 'row',
         table: 'painter_telemetry_buckets',
@@ -647,15 +671,15 @@ describe('archive request fencing', () => {
       kind: 'end',
       chain,
       counts: {
-        'row:telemetry_buckets': 2,
-        'row:painter_telemetry_buckets': 43,
+        'row:telemetry_buckets': 500,
+        'row:painter_telemetry_buckets': 499,
       },
     })
-    const queries = vi.spyOn(connection, 'execute')
-    expect(await appendRestore(host, 3, [...last, end])).toEqual({ position: 47, ended: true })
+    queries.mockClear()
+    expect(await appendRestore(host, 501, [...last, end])).toEqual({ position: 1001, ended: true })
+    expect(queries.mock.calls.every(([, , args]) => args.length <= 100)).toBe(true)
     // Leave one statement for authentication with a stored admin token.
     expect(queries.mock.calls.length).toBeLessThanOrEqual(49)
-    queries.mockRestore()
     const sql = relationalSqlStore(connection)
     expect(
       await sql.readBuckets({
@@ -665,7 +689,19 @@ describe('archive request fencing', () => {
         fromSeconds: seconds(0),
         toSeconds: seconds(120),
       }),
-    ).toMatchObject([{ placed: 7 }, { placed: 301 }])
+    ).toMatchObject([{ placed: 7 }, { placed: 7 }])
+    for (let step = 0; step < 100; step++) {
+      queries.mockClear()
+      const done = await discardRestore(host)
+      expect(queries.mock.calls.length).toBeLessThanOrEqual(49)
+      if (done) {
+        expect(await connection.prepare('SELECT since_s FROM paint_cutover').first()).toEqual({
+          since_s: 0,
+        })
+        return
+      }
+    }
+    throw new Error('Discard never reopened the server')
   })
 
   it('refuses a second archive request while one holds the lease', async () => {

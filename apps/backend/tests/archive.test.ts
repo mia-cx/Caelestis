@@ -89,6 +89,7 @@ describe('server archives', { timeout: 60_000 }, () => {
   it('restores a complete server into a new one with its revisions, paint credit, and imports', async () => {
     const file = await scratch()
     const source = await server()
+    await source.runtime.connection.prepare('UPDATE paint_cutover SET since_s = 86400').run()
     const seeded = await seedServer(source.fetch, source.api)
     await backfillState(source, seeded.templateId).put('job', runningImport(seeded.templateId))
     await backfillState(source, seeded.templateId).put('sample:v:1', { at: 1, correct: 2 })
@@ -103,6 +104,9 @@ describe('server archives', { timeout: 60_000 }, () => {
 
     expect(await (await admin(destination, '/manifest')).json()).toEqual(manifest)
     expect(await destination.runtime.sql.readContributions(query)).toEqual(credit)
+    expect(
+      await destination.runtime.connection.prepare('SELECT since_s FROM paint_cutover').first(),
+    ).toEqual({ since_s: 86400 })
     const restored = backfillState(destination, seeded.templateId)
     expect(await restored.get('job')).toEqual(runningImport(seeded.templateId))
     expect(await restored.get('sample:v:1')).toEqual({ at: 1, correct: 2 })
@@ -252,6 +256,7 @@ describe('server archives', { timeout: 60_000 }, () => {
     const flaky: Fetch = async (input, init) => {
       if (!input.includes('/import/records')) return destination.fetch(input, init)
       posts += 1
+      expect(String(init?.body).trim().split('\n').length).toBeLessThanOrEqual(44)
       // The client stops for good after its first batch.
       if (mode === 'crash' && posts >= 2) throw new Error('crashed')
       const response = await destination.fetch(input, init)

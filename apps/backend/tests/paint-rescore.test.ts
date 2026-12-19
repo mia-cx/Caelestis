@@ -1,10 +1,18 @@
-import { encodeIndexedPng, type Millis, TRANSPARENT_INDEX } from '@caelestis/shared'
+import {
+  encodeIndexedPng,
+  type Millis,
+  millis,
+  seconds,
+  TRANSPARENT_INDEX,
+} from '@caelestis/shared'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { relationalSqlStore } from '../src/adapters/relational-sql-store.js'
 import { portableJobs } from '../src/server/jobs.js'
+import { DirectStatusReadModel } from '../src/status-read-model/port.js'
 import { RelationalHistoryStore } from '../src/telemetry/history/relational.js'
 import type { PaintEventAccounting, PaintMiss } from '../src/telemetry/history/store.js'
 import { authorized, createTestBackend } from './support/backend.js'
+import { beforePaintCutover } from './support/paint-upgrade.js'
 
 type Backend = Awaited<ReturnType<typeof createTestBackend>>
 
@@ -119,36 +127,72 @@ const everywhere = (placed: number, correct: number) => ({
 
 describe('paint credit across template versions', () => {
   it('keeps reporter maxima without counting a correction twice after migration', async () => {
-    const server = await createTestBackend()
+    const stores = beforePaintCutover()
+    const server = await createTestBackend({ stores })
     const templateId = await create(server, 1, 2)
     const now = Math.floor(Date.now() / 1_000)
     const day = now - (now % DAY)
     const minute = now - (now % 60)
-    await paint(server, '01890f3e-7b2c-7abc-8def-0123456789a5', 3, 4, now)
-    const { connection } = server
+    const templateStart = now - (now % 300)
+    const { connection } = stores
     await connection.batch([
-      connection.prepare(
-        'UPDATE painter_telemetry_buckets SET placed = 5, correct = 3, repairs = 2',
-      ),
+      connection
+        .prepare(`INSERT INTO paint_misses
+        (template_id, event_id, part, version_id, wplace_user_id, reported_with_token, occurred_at_s, painter_resolution, pixels)
+        SELECT id, 'old', 0, current_version_id, 7, ?, ?, 60, '[[0,0,0,0,3,1],[0,0,1,0,4,1]]'
+        FROM templates WHERE id = ?`)
+        .bind('a'.repeat(64), now, templateId),
+      connection
+        .prepare(`INSERT INTO painter_telemetry_buckets
+        (template_id,wplace_user_id,resolution,bucket_start_s,placed,correct,repairs)
+        VALUES (?,7,60,?,5,3,2)`)
+        .bind(templateId, minute),
       connection
         .prepare(`INSERT INTO contributions (
         template_id, wplace_user_id, day_s, reported_with_token, reported_by_user_id, placed, correct, repairs
       ) VALUES (?, 7, ?, ?, 7, 5, 3, 2), (?, 7, ?, ?, 8, 4, 4, 4)`)
         .bind(templateId, day, 'a'.repeat(64), templateId, day, 'b'.repeat(64)),
       connection
-        .prepare('INSERT INTO telemetry_buckets VALUES (?, 60, ?, 5, 4, 4)')
-        .bind(templateId, minute),
-      connection.prepare('INSERT INTO legacy_paint SELECT * FROM unbucketed_paint'),
+        .prepare('INSERT INTO telemetry_buckets VALUES (?, 300, ?, 5, 3, 2)')
+        .bind(templateId, templateStart),
     ])
+    stores.upgrade()
     const query = { templateIds: [templateId], includeUnpublished: true }
     expect(await server.sql.readContributions(query)).toMatchObject([
       { placed: 5, correct: 4, repairs: 4 },
     ])
+    // Another reporter already counted the first correction. It cannot turn 4/5 into 5/5.
+    await update(server, templateId, 3, 2)
+    expect(await credit(server, templateId)).toEqual(everywhere(5, 4))
     await update(server, templateId, 3, 4)
     expect(await credit(server, templateId)).toEqual(everywhere(5, 5))
     expect(await server.sql.readLeaderboard(query, 1)).toMatchObject([
       { placed: 5, correct: 5, repairs: 4 },
     ])
+    const range = {
+      templateIds: [templateId],
+      resolution: 300,
+      fromSeconds: seconds(templateStart),
+      toSeconds: seconds(templateStart + 300),
+    }
+    expect(await server.sql.readBuckets({ ...range, exact: true })).toMatchObject([
+      { placed: 5, correct: 5 },
+    ])
+    await server.sql.applyPaintEvent('wrong', 7, 'Painter', millis(now * 1000), {
+      reporterTokenHash: 'a'.repeat(64),
+      painterBuckets: [
+        {
+          templateId,
+          wplaceUserId: 7,
+          bucketStart: seconds(minute),
+          resolution: 60,
+          placed: 1,
+          correct: 0,
+          repairs: 0,
+        },
+      ],
+    })
+    expect(await credit(server, templateId)).toEqual(everywhere(6, 5))
   })
 
   it('ignores a report beyond the clock grace period, including its later credits', async () => {
@@ -214,6 +258,47 @@ describe('paint credit across template versions', () => {
     expect(await credit(server, templateId)).toEqual(everywhere(2, 2))
   })
 
+  it('retains the original event, reporter, bucket and amount for a filled hole after gc', async () => {
+    const server = await createTestBackend()
+    const templateId = await create(server, 1, TRANSPARENT_INDEX, 2)
+    const eventId = '01890f3e-7b2c-7abc-8def-0123456789d2'
+    const ts = Math.floor(Date.now() / 1000)
+    await server.app.fetch(
+      authorized('/telemetry/paints', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          eventId,
+          wplaceUserId: 7,
+          displayName: 'Painter',
+          season: 3,
+          ts,
+          tiles: [{ x: 0, y: 0, pixels: { x: [1], y: [0], colors: [5] } }],
+          painted: 1,
+        }),
+      }),
+    )
+    expect(await credit(server, templateId)).toEqual(everywhere(0, 0))
+    await update(server, templateId, 1, 4, 2)
+    await server.sql.prunePaintMisses(seconds(ts + 1))
+    expect(await credit(server, templateId)).toEqual(everywhere(1, 1))
+    const row = await server.connection
+      .prepare(`
+      SELECT r.* FROM applied_events e JOIN paint_rescores r ON e.event_id = r.event_id
+      WHERE e.event_id = ? AND json_extract(e.accounting_json, '$.reporterTokenHash') = r.reported_with_token
+    `)
+      .bind(eventId)
+      .first()
+    expect(row).toMatchObject({
+      template_id: templateId,
+      wplace_user_id: 7,
+      occurred_at_s: ts,
+      resolution: 60,
+      added: 1,
+      corrected: 0,
+    })
+  })
+
   it('counts no activity for a paint that placed nothing on the artwork', async () => {
     const server = await createTestBackend()
     const templateId = await create(server, 1, TRANSPARENT_INDEX)
@@ -267,7 +352,7 @@ describe('paint credit across template versions', () => {
   it('spreads a rescore too large for one query budget over the update and the rescore job', async () => {
     const server = await createTestBackend()
     const templateId = await create(server, 1, 2)
-    // An update's rescore reaches four pages of forty paints within its query budget.
+    // The update reaches only part of the backlog.
     const paints = 170
     for (let index = 0; index < paints; index++)
       await paint(server, `01890f3e-7b2c-7abc-8def-${String(index).padStart(12, '0')}`, 3, 2)
@@ -277,8 +362,17 @@ describe('paint credit across template versions', () => {
     expect(afterUpdate).toBeGreaterThan(paints)
     expect(afterUpdate).toBeLessThan(2 * paints)
 
-    await portableJobs(server, { season: 3, tileGc: 'dry-run' }, async () => {}).rescore()
+    const statusReadModel = new DirectStatusReadModel(server.sql)
+    const notify = vi.spyOn(statusReadModel, 'notifyDashboardChange')
+    const jobs = portableJobs(
+      { ...server, statusReadModel },
+      { season: 3, tileGc: 'dry-run' },
+      async () => {},
+    )
+    await jobs.rescore()
     expect(await credit(server, templateId)).toEqual(everywhere(2 * paints, 2 * paints))
+    await jobs.rescore()
+    expect(notify.mock.calls).toEqual([[3]])
   })
 
   it('credits a paint whose misses outgrow one bound value across several calls', async () => {

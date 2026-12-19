@@ -1,6 +1,7 @@
 import { millis, seconds, WORLD_TEMPLATE_SURFACE } from '@caelestis/shared'
 import { describe, expect, it } from 'vitest'
 import { openMemoryDatabase, seedTileObservation } from '../src/node/memory-stores.js'
+import { beforePaintCutover } from './support/paint-upgrade.js'
 import {
   leaderboardContractExpected,
   nodeTemplateContractExpected,
@@ -61,6 +62,145 @@ describe('SqlStore contract', () => {
 
   it('credits paint misses once, even against a stale copy', async () => {
     expect(await runPaintMissContract(await store())).toEqual(paintMissContractExpected)
+  })
+
+  it('keeps every historical grid and combines both sides of the cutover once across folds', async () => {
+    const { connection, sql, upgrade, close } = beforePaintCutover()
+    const templateId = ids.template
+    await sql.createTemplate(version(ids.version))
+    // At zero, a template five-minute bucket precedes its painter detail. In the next
+    // six-hour cell the ladders differ. The third cell has cumulative overlapping tiers.
+    const tiers = [60, 300, 900, 3600, 21600]
+    const template = connection.prepare('INSERT INTO telemetry_buckets VALUES (?, ?, ?, ?, 1, 1)')
+    const painter = connection.prepare(`INSERT INTO painter_telemetry_buckets
+      (template_id,wplace_user_id,resolution,bucket_start_s,placed,correct,repairs)
+      VALUES (?,42,?,?,?,1,0)`)
+    await connection.batch([
+      template.bind(templateId, 300, 0, 5),
+      painter.bind(templateId, 60, 180, 2),
+      template.bind(templateId, 60, 21600, 7),
+      painter.bind(templateId, 60, 21600, 2),
+      ...tiers.flatMap((tier, index) => [
+        template.bind(templateId, tier, 43200, 10 + index),
+        painter.bind(templateId, tier, 43200, 3 + index),
+      ]),
+      connection
+        .prepare(`INSERT INTO contributions (
+        template_id,wplace_user_id,day_s,reported_with_token,reported_by_user_id,placed,correct,repairs
+      ) VALUES (?,42,0,?,42,34,8,2),(?,42,0,?,43,30,10,1)`)
+        .bind(templateId, hash, templateId, hash),
+    ])
+    upgrade()
+    const row = await connection
+      .prepare('SELECT since_s FROM paint_cutover')
+      .first<{ since_s: number }>()
+    if (!row) throw new Error('Missing cutover')
+    const boundary = row.since_s
+    expect(boundary % 86400).toBe(0)
+    const templateIds = [templateId]
+    const historical = { templateIds, fromSeconds: seconds(0), toSeconds: seconds(86400) }
+    const contributions = { ...historical, includeUnpublished: true }
+    const painterIds = { wplaceUserIds: [42] }
+    const checkHistorical = async () => {
+      for (const [index, resolution] of tiers.entries()) {
+        for (const exact of [true, false]) {
+          // A cumulative overlap contributes just the selected tier, even on adaptive reads.
+          const query = {
+            ...historical,
+            resolution,
+            exact,
+            fromSeconds: seconds(21601),
+            toSeconds: seconds(43201),
+          }
+          expect(await sql.readBuckets(query)).toEqual([
+            {
+              templateId,
+              resolution,
+              bucketStart: 43200,
+              placed: 10 + index,
+              correct: 1,
+              repairs: 1,
+            },
+          ])
+          expect(await sql.readPainterBuckets({ ...query, ...painterIds })).toEqual([
+            {
+              templateId,
+              wplaceUserId: 42,
+              resolution,
+              bucketStart: 43200,
+              placed: 3 + index,
+              correct: 1,
+              repairs: 0,
+            },
+          ])
+          const aligned = {
+            ...historical,
+            resolution,
+            exact,
+            fromSeconds: seconds(21600),
+            toSeconds: seconds(43200),
+          }
+          const visible = resolution === 60 || !exact
+          expect(await sql.readBuckets(aligned)).toMatchObject(visible ? [{ placed: 7 }] : [])
+          expect(await sql.readPainterBuckets({ ...aligned, ...painterIds })).toMatchObject(
+            visible ? [{ placed: 2 }] : [],
+          )
+        }
+      }
+      const partial = { ...historical, resolution: 300, toSeconds: seconds(100) }
+      expect(await sql.readBuckets(partial)).toMatchObject([{ bucketStart: 0, placed: 5 }])
+      expect(await sql.readPainterBuckets({ ...partial, ...painterIds })).toEqual([])
+      // Unlike adaptive history, the original picker sums every stored painter tier.
+      expect(await sql.readPainterTotals({ ...historical, windows: new Map() }, 10)).toMatchObject([
+        { placed: 29, correct: 7, repairs: 0 },
+      ])
+      expect(await sql.readContributions(contributions)).toMatchObject([
+        { day: 0, placed: 34, correct: 10, repairs: 2 },
+      ])
+      expect(await sql.readLeaderboard(contributions, 10)).toMatchObject([
+        { placed: 34, correct: 10, repairs: 2, activeDays: 1 },
+      ])
+      const unaligned = { ...contributions, fromSeconds: seconds(1) }
+      expect(await sql.readContributions(unaligned)).toEqual([])
+      expect(await sql.readLeaderboard(unaligned, 10)).toEqual([])
+    }
+    await checkHistorical()
+    await sql.applyPaintEvent('first-new', 42, 'Mia', millis(boundary * 1000), {
+      reporterTokenHash: hash,
+      painterBuckets: [
+        {
+          templateId,
+          wplaceUserId: 42,
+          resolution: 60,
+          bucketStart: seconds(boundary),
+          placed: 4,
+          correct: 3,
+          repairs: 1,
+        },
+      ],
+    })
+    const both = { ...contributions, toSeconds: seconds(boundary + 1), resolution: 21600 }
+    const checkBoth = async () => {
+      expect(await sql.readContributions(both)).toMatchObject([
+        { day: 0, placed: 34 },
+        { day: boundary, placed: 4 },
+      ])
+      expect(await sql.readLeaderboard(both, 10)).toMatchObject([
+        { placed: 38, correct: 13, repairs: 3, activeDays: 2 },
+      ])
+      expect(await sql.readPainterTotals({ ...both, windows: new Map() }, 10)).toMatchObject([
+        { placed: 33, correct: 10, repairs: 1 },
+      ])
+      expect((await sql.readBuckets(both)).map((row) => row.placed)).toEqual([5, 7, 14, 4])
+      expect(
+        (await sql.readPainterBuckets({ ...both, ...painterIds })).map((row) => row.placed),
+      ).toEqual([2, 2, 7, 4])
+    }
+    await checkBoth()
+    await sql.foldPaintHistory(seconds(boundary + 32 * 86400))
+    await checkHistorical()
+    await checkBoth()
+    await close()
   })
 
   it('keeps an inactive template’s painter inside a short progress window across folds', async () => {

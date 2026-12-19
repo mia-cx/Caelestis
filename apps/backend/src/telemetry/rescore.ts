@@ -48,12 +48,14 @@ export interface StatementBudget {
  *
  * Safe to run any number of times, concurrently too: a row is credited by whichever run claims it
  * first. Rows a run did not reach, for its budget or a failure, stay owed, and the hourly rescore
- * job (`listStaleMissTemplates`) finishes them.
+ * job (`listStaleMissTemplates`) finishes them. Each committed credit records its season in
+ * `creditedSeasons` so a later failure cannot hide an earlier page from live subscribers.
  */
 export const rescorePaintMisses = async (
   ports: { readonly blobs: BlobStore; readonly sql: HistoryStore & TemplateStore },
   templateId: string,
   budget: StatementBudget = { left: RESCORE_STATEMENTS },
+  creditedSeasons?: Set<number>,
 ): Promise<void> => {
   if (budget.left < SETUP_STATEMENTS + 1 + CREDIT_STATEMENTS) return
   budget.left -= SETUP_STATEMENTS
@@ -104,7 +106,9 @@ export const rescorePaintMisses = async (
       // What the budget cannot reach stays owed, for the next round or the hourly job.
       if (budget.left < CREDIT_STATEMENTS) return
       budget.left -= CREDIT_STATEMENTS
-      lost += await ports.sql.creditPaintMisses(call)
+      const result = await ports.sql.creditPaintMisses(call)
+      lost += result.lost
+      if (result.credited) creditedSeasons?.add(template.season)
     }
     if (lost === 0) continue
     if (budget.left < 1) return
@@ -133,22 +137,24 @@ const byBytes = (credits: readonly MissCredit[]): MissCredit[][] => {
   return calls
 }
 
-/** Leave thirteen statements for four three-statement folds and their archive fence, plus the listing. */
-const JOB_RESCORE_STATEMENTS = 35
+/** Reserve nine statements for the folds and their fence, plus the listing and gate. */
+const JOB_RESCORE_STATEMENTS = 39
 
-/** Finish every rescore a version still owes, within one invocation's statement budget. */
+/** Finish outstanding rescores within one invocation's budget and return the credited seasons. */
 export const rescoreOwedPaintMisses = async (ports: {
   readonly blobs: BlobStore
   readonly sql: HistoryStore & TemplateStore
-}): Promise<void> => {
+}): Promise<ReadonlySet<number>> => {
+  const credited = new Set<number>()
   const budget = { left: JOB_RESCORE_STATEMENTS }
   for (const templateId of await ports.sql.listStaleMissTemplates()) {
-    if (budget.left < SETUP_STATEMENTS + 1 + CREDIT_STATEMENTS) return
+    if (budget.left < SETUP_STATEMENTS + 1 + CREDIT_STATEMENTS) break
     // One template's failure, logged, leaves the rest to finish; the next run tries it again.
     try {
-      await rescorePaintMisses(ports, templateId, budget)
+      await rescorePaintMisses(ports, templateId, budget, credited)
     } catch (error) {
       console.error(error)
     }
   }
+  return credited
 }
