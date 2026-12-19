@@ -5,7 +5,7 @@
  */
 import { readFileSync } from 'node:fs'
 import { build } from 'esbuild'
-import { openTab } from '../../../scripts/context/browser.mjs'
+import { openTab, SCREEN } from '../../../scripts/context/browser.mjs'
 import { contextEsbuildPlugin } from '../../../scripts/context/messages.mjs'
 import { ditherettePlugin } from '../ditherette-plugin.mjs'
 import { workerPlugin } from '../worker-plugin.mjs'
@@ -46,7 +46,8 @@ const bundle = async (messages) => {
 /** Renders every userscript surface `surfaces.ts` reaches into `output`. */
 export const captureUserscript = async ({ endpoint, output, messages }) => {
   const script = await bundle(messages)
-  const tab = await openTab(endpoint, output)
+  // Tall enough that the panel's longer pages show whole.
+  const tab = await openTab(endpoint, output, { ...SCREEN, height: 1400 })
   try {
     const body = (text) => Buffer.from(text).toString('base64')
     tab.on('Fetch.requestPaused', ({ requestId, request }) => {

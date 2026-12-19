@@ -99,10 +99,10 @@ export const createOutput = async (dir, commit) => {
 }
 
 /**
- * Opens a tab in the browser at `endpoint`, sized to `SCREEN`, whose snaps go to `output`.
+ * Opens a tab in the browser at `endpoint`, sized to `screen`, whose snaps go to `output`.
  * `close` closes the tab and its connection.
  */
-export const openTab = async (endpoint, output) => {
+export const openTab = async (endpoint, output, screen = SCREEN) => {
   const socket = new WebSocket(endpoint)
   await once(socket, 'open')
   const calls = new Map()
@@ -134,24 +134,49 @@ export const openTab = async (endpoint, output) => {
       throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text)
     return result.result.value
   }
-  const shoot = async (payload) => {
-    const shot = JSON.parse(payload)
+  /** Runs `work` for the binding call `id`, then answers the page; a closed page gets no answer. */
+  const answer = async (id, work) => {
+    let failure
     try {
+      await work()
+    } catch (error) {
+      failure = String(error)
+    }
+    const args = failure === undefined ? `${id}` : `${id}, ${JSON.stringify(failure)}`
+    await evaluate(`caelestisContext.done(${args})`).catch(() => undefined)
+  }
+  const shoot = (payload) => {
+    const shot = JSON.parse(payload)
+    return answer(shot.id, async () => {
       const { data } = await call('Page.captureScreenshot', {
         format: 'png',
         clip: { ...shot.clip, scale: 1 },
       })
       await output.add(shot, Buffer.from(data, 'base64'))
-      await evaluate(`caelestisContext.done(${shot.id})`)
-    } catch (error) {
-      await evaluate(`caelestisContext.done(${shot.id}, ${JSON.stringify(String(error))})`)
-    }
+    })
   }
+  /** Virtual key codes for the keys surface scripts press. */
+  const KEY_CODES = { Enter: 13, Escape: 27, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, Tab: 9 }
+  const input = (payload) => {
+    const { id, key, x, y, button } = JSON.parse(payload)
+    return answer(id, async () => {
+      if (key !== undefined) {
+        const code = { key, code: key, windowsVirtualKeyCode: KEY_CODES[key] }
+        await call('Input.dispatchKeyEvent', { type: 'keyDown', ...code })
+        await call('Input.dispatchKeyEvent', { type: 'keyUp', ...code })
+        return
+      }
+      await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+      for (const type of ['mousePressed', 'mouseReleased'])
+        await call('Input.dispatchMouseEvent', { type, x, y, button, clickCount: 1 })
+    })
+  }
+  const bindings = { contextShot: shoot, contextInput: input }
   socket.addEventListener('message', ({ data }) => {
     const message = JSON.parse(data)
     if (message.id !== undefined) calls.get(message.id)?.(message)
-    else if (message.method === 'Runtime.bindingCalled' && message.params.name === 'contextShot')
-      void shoot(message.params.payload)
+    else if (message.method === 'Runtime.bindingCalled')
+      void bindings[message.params.name]?.(message.params.payload)
     else listeners.get(message.method)?.(message.params)
   })
   const { targetId } = await call('Target.createTarget', { url: 'about:blank' })
@@ -159,11 +184,11 @@ export const openTab = async (endpoint, output) => {
   await call('Page.enable')
   await call('Runtime.enable')
   await call('Emulation.setFocusEmulationEnabled', { enabled: true })
-  await call('Emulation.setDeviceMetricsOverride', SCREEN)
+  await call('Emulation.setDeviceMetricsOverride', screen)
   await call('Emulation.setEmulatedMedia', {
     features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
   })
-  await call('Runtime.addBinding', { name: 'contextShot' })
+  for (const name of Object.keys(bindings)) await call('Runtime.addBinding', { name })
   const errors = []
   // Surface scripts report a surface they could not reach as `[context] ...` and move on.
   listeners.set('Runtime.consoleAPICalled', ({ args }) => {

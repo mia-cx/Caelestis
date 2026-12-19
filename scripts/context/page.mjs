@@ -6,6 +6,9 @@
  * asks the capture driver (through the `contextShot` CDP binding) to screenshot the page or the
  * `clip` element, and then puts the markers back, so a later snap of a changed page still finds
  * text the page did not re-render.
+ *
+ * `click(element, button?)` and `press(key)` send trusted input through the `contextInput` binding,
+ * for controls that ignore synthetic events, such as context menus.
  */
 import { decodeMarkers, MAY_HOLD_MARKERS, openMarker, pairMarkers } from './markers.mjs'
 
@@ -58,11 +61,10 @@ const union = (rects) => {
 /** Where a message spanning text from `start` to `end` shows, in viewport CSS pixels. */
 const spanBox = (start, end) => {
   const option = start.node.parentElement?.closest('option')
-  // A closed select draws its chosen option itself; the option's text has no box of its own.
-  if (option) {
-    const select = option.closest('select')
-    return option.selected && select ? select.getBoundingClientRect() : null
-  }
+  const select = option?.closest('select')
+  // A closed dropdown draws its chosen option itself; the option's text has no box of its own.
+  if (option && select && select.size <= 1 && !select.multiple && !select.matches(':open'))
+    return option.selected ? select.getBoundingClientRect() : null
   const range = document.createRange()
   if (start.node.getRootNode() === end.node.getRootNode()) {
     range.setStart(start.node, start.offset)
@@ -116,9 +118,12 @@ const collect = (keys, clipElement) => {
   }
   visit(document)
 
-  const clip = clipElement
-    ? clipElement.getBoundingClientRect()
-    : { x: 0, y: 0, width: innerWidth, height: innerHeight }
+  const box = clipElement?.getBoundingClientRect()
+  // An element with no size of its own, such as a `display: contents` wrapper, shoots the viewport.
+  const clip =
+    box && box.width >= 1 && box.height >= 1
+      ? box
+      : { x: 0, y: 0, width: innerWidth, height: innerHeight }
   const messages = []
   const seen = new Set()
   const place = (index, element, box) => {
@@ -172,6 +177,22 @@ const findAll = (keys, key) => {
   return [...new Set(found)]
 }
 
+/** The keys of the messages `element` shows in its text and attributes, in order of appearance. */
+const keysIn = (keys, element) => {
+  const texts = [element.textContent ?? '']
+  for (const node of [element, ...element.querySelectorAll('*')])
+    for (const { value } of node.attributes) texts.push(value)
+  return [
+    ...new Set(
+      texts.flatMap((text) =>
+        decodeMarkers(text)
+          .marks.filter((mark) => mark.type === 'open')
+          .map((mark) => keys[mark.index]),
+      ),
+    ),
+  ]
+}
+
 /** Lets entrances finish and fonts and images load, so the shot shows the surface at rest. */
 const settle = async () => {
   await document.fonts.ready
@@ -196,27 +217,45 @@ export const installContextCapture = (keys) => {
   if (typeof document === 'undefined' || globalThis.caelestisContext) return
   let sequence = 0
   const pending = new Map()
+  /** Calls the driver through `binding` and waits for its `done`. */
+  const request = (binding, payload) => {
+    const id = ++sequence
+    return new Promise((resolve, reject) => {
+      pending.set(id, { resolve, reject })
+      globalThis[binding](JSON.stringify({ id, ...payload }))
+    })
+  }
   globalThis.caelestisContext = {
     keys,
     settle,
     findAll: (key) => findAll(keys, key),
+    keysIn: (element) => keysIn(keys, element),
     /** Screenshots the page, or the `clip` element, as the surface `name`. */
     async snap(name, clip) {
       await settle()
       const shot = collect(keys, clip)
       try {
-        const id = ++sequence
-        await new Promise((resolve, reject) => {
-          pending.set(id, { resolve, reject })
-          globalThis.contextShot(
-            JSON.stringify({ id, name, clip: shot.clip, messages: shot.messages }),
-          )
-        })
+        await request('contextShot', { name, clip: shot.clip, messages: shot.messages })
       } finally {
         shot.restore()
       }
     },
-    /** The driver's answer to a `contextShot` call. */
+    /** Clicks the middle of `element` with the real mouse. */
+    async click(element, button = 'left') {
+      const box = element.getBoundingClientRect()
+      await request('contextInput', {
+        x: box.x + box.width / 2,
+        y: box.y + box.height / 2,
+        button,
+      })
+      await settle()
+    },
+    /** Presses and releases `key`, such as `Escape`, on the real keyboard. */
+    async press(key) {
+      await request('contextInput', { key })
+      await settle()
+    },
+    /** The driver's answer to a `contextShot` or `contextInput` call. */
     done(id, error) {
       const waiter = pending.get(id)
       pending.delete(id)
