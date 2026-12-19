@@ -50,14 +50,15 @@ const EMBEDDABLE = ['/', '/embed']
 export const OEMBED_CACHE_AGE = 86_400
 
 /**
- * The oEmbed answer (https://oembed.com) to `request`, an `/oembed` URL whose `url` is a link
- * into the app on the same origin, or an embed: a `rich` iframe of it, an app link's span or
- * the day up to its moment, within `maxwidth` × `maxheight` if given. Undefined for any other
- * link, and for limits too small to fit any map above the embed's strip.
+ * Returns a rich oEmbed iframe for a player or embed link on the same origin, including the
+ * museum's www alias. Plays the link's span or the day up to its moment within the requested
+ * size. Returns undefined for other links or when the controls leave no room for the map.
  */
 export function oembed(request: URL) {
   const query = request.searchParams
   const link = URL.parse(query.get('url') ?? '')
+  // The www redirect preserves the nested replay URL in the query.
+  if (link?.origin === 'https://www.wplace.museum') link.hostname = 'wplace.museum'
   if (!link || link.origin !== request.origin || !EMBEDDABLE.includes(link.pathname)) return
   const room = (key: string, size: number) => {
     const max = Number(query.get(key))
