@@ -348,6 +348,11 @@ Wplace Daily Archives by Hugi-R. The snapshot credit stays out of the image and 
 
 ## About
 
+The map at `/` and the introduction at `/about` are the two pages in the sitemap.
+Both name wplace.museum as their preferred host. The map's first keyboard link opens
+the introduction and also works without JavaScript. The same link is in the map menu.
+Shared views keep their own preview URL, image and time range.
+
 The introduction to Wplace Museum at `/about` opens on the same spot in Kyoto in
 August 2025 and April 2026. The divider works across the whole picture. In the player,
 only its handle and line take the drag, so a drag anywhere else pans both sides.

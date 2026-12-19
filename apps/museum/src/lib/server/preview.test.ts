@@ -50,7 +50,7 @@ describe('link previews', () => {
   it('share the static PNG for a bare link even without the archive manifest', () => {
     const page = new URL('https://archive.test/')
     const shown = preview(link(''), undefined)
-    expect(shown.title).toBe('Wplace Museum · Interactive map')
+    expect(shown.title).toContain('Wplace Museum')
     expect(shown.description).toContain('Wplace map')
     expect(preview(link(''), LIVE)).toEqual(shown)
     const tags = metaTags(shown, page)

@@ -9,7 +9,7 @@ import { discordComponentEmbed, discordEmbedScript } from '@caelestis/social/dis
 import { CANVAS_PIXELS, cssPerPixel, type Place, toCanvas } from '../geo.ts'
 import { formatMoment, formatSpan, type Permalink, type Span } from '../permalink.ts'
 import { CARD_SIZE } from '../preview.ts'
-import { HISTORY_CREDIT, showsHistory } from '../startup.ts'
+import { HISTORY_CREDIT, MUSEUM, showsHistory } from '../startup.ts'
 import type { Timelapse } from './archive.ts'
 import { COUNTRIES, TOWNS } from './towns.ts'
 
@@ -20,16 +20,21 @@ const PREVIEW_SIZE = { width: CARD_SIZE.width, height: CARD_SIZE.height + CREDIT
 /** Keep place names centred on the shared spot even when neighbouring countries
  * appear at the edges of the full HD map. */
 const NAME_AREA = [1200, 630] as const
-/** Whose site it is, above every preview's title. */
-const SITE = 'Wplace Museum'
-/** Default metadata for both player shells, with the app's static Kyoto share card. */
+/** The player and its introduction share the same Kyoto card. */
 export const APP: Preview = {
-  title: 'Wplace Museum · Interactive map',
+  title: 'Wplace Museum · Interactive map archive and timelapse maker',
   description:
-    'Search the Wplace map, compare two moments and share a timelapse of the pixel art you find.',
+    'Rewind the Wplace map to find pixel art that’s been painted over. Search for a place, compare two dates and download a timelapse for free.',
   image: '/social.png',
   imageAlt:
-    'Caelestis — Rewind your corner of Wplace. A pixel moon over a blurred Kyoto. archive.caelest.is',
+    'Wplace Museum · Rewind your corner of Wplace. A pixel moon over Kyoto at wplace.museum.',
+}
+/** Metadata for the introduction, which can be read without loading the map. */
+export const ABOUT: Preview = {
+  ...APP,
+  title: 'About Wplace Museum · The history of the Wplace map',
+  description:
+    'See how Kyoto’s pixel art changed between August 2025 and April 2026. Learn how to find old Wplace artwork, save a timelapse and explore the collection.',
 }
 /** Bumped when cards change look, so the Worker's cache stops answering with old ones. */
 const CARD_VERSION = 7
@@ -215,7 +220,7 @@ export function metaTags(preview: Preview, url: URL): string {
   const image = new URL(preview.image, url).href
   const { width, height } = preview.image === APP.image ? SOCIAL_SIZE : PREVIEW_SIZE
   const tags: [string, string, string][] = [
-    ['property', 'og:site_name', SITE],
+    ['property', 'og:site_name', MUSEUM],
     ['property', 'og:type', 'website'],
     ['property', 'og:url', url.href],
     ['property', 'og:title', preview.title],
@@ -240,7 +245,7 @@ export function metaTags(preview: Preview, url: URL): string {
   )
   const embed = discordComponentEmbed(
     {
-      title: `${SITE} · Timelapse archive`,
+      title: `${MUSEUM} · Timelapse archive`,
       description: preview.discordDescription ?? preview.description,
       image,
       imageAlt: preview.imageAlt,

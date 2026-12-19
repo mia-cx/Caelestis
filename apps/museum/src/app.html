@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#141518" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#e6e7ea" media="(prefers-color-scheme: light)" />
-    <!-- The client-only player routes get metadata and preloads from src/hooks.server.ts. -->
-    %player-head%
+    <!-- src/hooks.server.ts supplies the page metadata and player preloads. -->
+    %museum-head%
     <link rel="icon" type="image/png" href="/favicon.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <!-- The viewer's theme and style before the first paint, as src/lib/theme.ts stores them.
@@ -22,6 +22,7 @@
     %sveltekit.head%
   </head>
   <body>
+    %map-intro%
     <div style="display: contents">%sveltekit.body%</div>
   </body>
 </html>

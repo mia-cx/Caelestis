@@ -7,6 +7,9 @@
 
 import type { Credit, Player } from './player.ts'
 
+/** Public name used in search results, link previews and embeds. */
+export const MUSEUM = 'Wplace Museum'
+
 /** The R2 bucket the archive publishes to, behind Cloudflare's cache. */
 export const ARCHIVE = 'https://cdn.wplace.museum'
 /** Where the page reads the archive: in dev, through the dev server's proxy to it

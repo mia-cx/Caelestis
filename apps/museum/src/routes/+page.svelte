@@ -441,6 +441,7 @@
       { label: 'Copy link to this place', run: () => navigator.clipboard.writeText(link), done: 'Link copied' },
       { label: 'Copy coordinates', run: () => navigator.clipboard.writeText(coordinates), done: 'Coordinates copied' },
       { label: 'Share or download this area…', run: () => selectTile(spot) },
+      { label: 'About Wplace Museum', href: '/about' },
     ]
   }
 
