@@ -24,6 +24,7 @@
 </script>
 
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   type Props = {
     /** Whether something is loading; the throbber follows it after a short delay. */
     active: boolean
@@ -35,7 +36,7 @@
     chip?: boolean
   }
 
-  let { active, label = 'Loading', scale = 1, chip = false }: Props = $props()
+  let { active, label = m.throbber_loading(), scale = 1, chip = false }: Props = $props()
 
   let shown = $state(false)
   let shownAt = 0

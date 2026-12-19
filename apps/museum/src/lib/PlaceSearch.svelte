@@ -1,16 +1,17 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import { parseSpot, type Spot } from './geo.ts'
   import { createPlaceSearch, type Place, type PlaceKind } from './places/search.ts'
 
   /** What each kind of place is called in a result, so two places of one name tell apart. */
-  const KIND: Record<PlaceKind, string> = {
-    country: 'Country',
-    region: 'Region',
-    city: 'City',
-    town: 'Town',
-    village: 'Village',
-    neighbourhood: 'Neighbourhood',
-  }
+  const KIND: Record<PlaceKind, string> = $derived({
+    country: m.place_country(),
+    region: m.place_region(),
+    city: m.place_city(),
+    town: m.place_town(),
+    village: m.place_village(),
+    neighbourhood: m.place_neighbourhood(),
+  })
 
   type Props = {
     /** The place index's base URL (see `createPlaceSearch`). */
@@ -124,8 +125,8 @@
   <input
     type="search"
     class="caelestis-field"
-    placeholder="Search places"
-    aria-label="Search places"
+    placeholder={m.place_search()}
+    aria-label={m.place_search()}
     role="combobox"
     aria-autocomplete="list"
     aria-expanded={showList}
@@ -146,7 +147,7 @@
     <div class="panel caelestis-surface">
       {#if !spot}
         <p class="credit">
-          Results from <a href="https://www.geonames.org" target="_blank" rel="noreferrer">GeoNames</a>
+          {m.place_results_from()} <a href="https://www.geonames.org" target="_blank" rel="noreferrer">GeoNames</a>
           (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>)
         </p>
       {/if}
@@ -154,7 +155,7 @@
            click that picks. mousedown is what moves the focus, for a mouse and for the mouse
            events a tap ends with, in every browser; cancelling pointerdown doesn't stop it
            everywhere. -->
-      <ul id={listId} role="listbox" aria-label="Places" onmousedown={(event) => event.preventDefault()}>
+      <ul id={listId} role="listbox" aria-label={m.place_places()} onmousedown={(event) => event.preventDefault()}>
         {#if spot}
           <!-- svelte-ignore a11y_click_events_have_key_events -->
           <li
@@ -165,7 +166,7 @@
             onclick={() => accept(0, { pointer: true })}
             onpointermove={() => (active = 0)}
           >
-            <span class="name">Go to {spot.lat}, {spot.lng}</span>
+            <span class="name">{m.place_go_to({ lat: spot.lat, lng: spot.lng })}</span>
           </li>
         {/if}
         {#each places as place, i (place.id)}
@@ -188,7 +189,7 @@
           </li>
         {:else}
           {#if !spot}
-            <li class="empty">{failed ? "Search isn't answering. Try again." : 'No places found'}</li>
+            <li class="empty">{failed ? m.place_search_failed() : m.place_none()}</li>
           {/if}
         {/each}
       </ul>

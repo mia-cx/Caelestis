@@ -8,6 +8,7 @@
   at least a quarter of it is on screen, unless the viewer paused it or asks for less motion.
 -->
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import { onMount } from 'svelte'
   import { PixelStyles, SliderStyles } from '@caelestis/ui/styles'
   import { type Basemap, createBasemap } from '../../lib/basemap.ts'
@@ -19,6 +20,7 @@
   import { storedStyle, storedTheme, storeTheme, type Theme } from '../../lib/theme.ts'
   import Throbber from '../../lib/Throbber.svelte'
   import '../../lib/tokens.css'
+  import { followBrowserLanguage } from '../../lib/locale.svelte.ts'
 
   /** The share of the embed on screen from which it plays. */
   const ON_SCREEN = 0.25
@@ -51,6 +53,7 @@
   const span = $derived(view?.span)
   const narrow = $derived(innerWidth < NARROW)
 
+  onMount(followBrowserLanguage)
   onMount(() => {
     systemDark = matchMedia('(prefers-color-scheme: dark)').matches
     start().catch((reason) => (error = startError(reason)))
@@ -184,7 +187,7 @@
   <div class="loading"><Throbber active={view.loading} label="Loading the map" chip /></div>
   <p class="credit corner"><MapCredits street={!!basemap} /></p>
   <div class="strip" class:historic={!!history}>
-    <button class="play caelestis-bevel" aria-label={view.playing ? 'Pause' : 'Play'} title={`${view.playing ? 'Pause' : 'Play'} (Space)`} onclick={toggle}>
+    <button class="play caelestis-bevel" aria-label={view.playing ? m.embed_pause() : m.embed_play()} title={view.playing ? m.embed_pause_title() : m.embed_play_title()} onclick={toggle}>
       <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
         {#if view.playing}
           <rect x="5.5" y="4.5" width="3" height="11" rx="1" fill="currentColor" />
@@ -197,7 +200,7 @@
     <input
       class={{ 'caelestis-slider': pixel }}
       type="range"
-      aria-label="Time"
+      aria-label={m.embed_time()}
       aria-valuetext={timeText(view.t, false)}
       min={span[0]}
       max={span[1]}
@@ -213,7 +216,7 @@
         by <a href={history.maintainerUrl} target="_blank" rel="noreferrer">{history.maintainer}</a>
       </p>
     {/if}
-    <button class="theme caelestis-bevel" aria-label="Dark theme" aria-pressed={theme === 'night'} title="Dark theme" onclick={flipTheme}>
+    <button class="theme caelestis-bevel" aria-label={m.embed_dark_theme()} aria-pressed={theme === 'night'} title={m.embed_dark_theme()} onclick={flipTheme}>
       <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
         {#if theme === 'night'}
           <!-- A crescent moon. -->

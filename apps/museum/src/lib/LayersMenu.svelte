@@ -4,6 +4,7 @@
 </script>
 
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import type { Credit } from './player.ts'
   import Segments from './Segments.svelte'
   import Switch from './Switch.svelte'
@@ -55,14 +56,14 @@
 
   // Without a street map (onGreyscale unset) the titles don't mention one.
   const THEMES: { value: ThemeChoice; name: string; title: string }[] = $derived([
-    { value: 'day', name: 'Day', title: onGreyscale ? 'Light, with a light street map' : 'Light' },
-    { value: 'night', name: 'Night', title: onGreyscale ? 'Dark, with a dark street map' : 'Dark' },
-    { value: 'auto', name: 'Auto', title: "Follow this device's light or dark setting" },
+    { value: 'day', name: m.layers_day(), title: onGreyscale ? m.layers_light_street() : m.layers_light() },
+    { value: 'night', name: m.layers_night(), title: onGreyscale ? m.layers_dark_street() : m.layers_dark() },
+    { value: 'auto', name: m.layers_auto(), title: m.layers_auto_title() },
   ])
-  const STYLES: { value: UiStyle; name: string; title: string }[] = [
-    { value: 'pixel', name: 'Pixel', title: "Wplace's pixel controls" },
-    { value: 'classic', name: 'Classic', title: 'Rounded controls' },
-  ]
+  const STYLES: { value: UiStyle; name: string; title: string }[] = $derived([
+    { value: 'pixel', name: m.layers_pixel(), title: m.layers_pixel_title() },
+    { value: 'classic', name: m.layers_classic(), title: m.layers_classic_title() },
+  ])
 
   let open = $state(false)
   let root: HTMLElement
@@ -103,8 +104,8 @@
   <button
     class="toggle caelestis-bevel"
     bind:this={button}
-    aria-label="Layers"
-    title="Layers"
+    aria-label={m.archive_layers()}
+    title={m.archive_layers()}
     aria-expanded={open}
     aria-controls="layers-panel"
     onclick={() => (open = !open)}
@@ -118,28 +119,30 @@
   {#if open}
     <div class="panel caelestis-surface" id="layers-panel">
       {#each overlays as overlay (overlay.name)}
-        <label class="row" title={`${overlay.on ? 'Hide' : 'Show'} the ${overlay.name.toLowerCase()} (${overlay.key})`}>
+        <label class="row" title={overlay.on
+            ? m.layers_hide_overlay({ name: overlay.name.toLowerCase(), key: overlay.key })
+            : m.layers_show_overlay({ name: overlay.name.toLowerCase(), key: overlay.key })}>
           <span class="name">{overlay.name}</span>
           <kbd>{overlay.key}</kbd>
           <Switch checked={overlay.on} onchange={overlay.onToggle} />
         </label>
       {/each}
-      <label class="row" title="Group Wplace regions by city">
-        <span class="name">Regions</span>
+      <label class="row" title={m.layers_regions_title()}>
+        <span class="name">{m.layers_regions()}</span>
         <Switch checked={regions} onchange={(event) => onRegions(event.currentTarget.checked)} />
       </label>
       {#if regions}
-        {@render opacity('layers-regions', 'Region opacity', regionOpacity, onRegionOpacity)}
+        {@render opacity('layers-regions', m.layers_region_opacity(), regionOpacity, onRegionOpacity)}
       {/if}
       {#if onGreyscale}
-        <label class="row" title="Draw the street map in greys, so only the art has colour">
-          <span class="name">Greyscale map</span>
+        <label class="row" title={m.layers_greyscale_title()}>
+          <span class="name">{m.layers_greyscale()}</span>
           <Switch checked={greyscale} onchange={(event) => onGreyscale?.(event.currentTarget.checked)} />
         </label>
       {/if}
       <div class="archives">
-        <label class="row" title="Play daily snapshots from before the museum began recording">
-          <span class="name">Historic daily snapshots from Eralyon</span>
+        <label class="row" title={m.layers_history_title()}>
+          <span class="name">{m.layers_history()}</span>
           <Switch checked={archives} onchange={(event) => onArchives(event.currentTarget.checked)} />
         </label>
         <p class="source">
@@ -148,13 +151,13 @@
         </p>
       </div>
       <div title={onGreyscale ? 'Fade the pixel art to see the map under it' : 'Fade the pixel art'}>
-        {@render opacity('layers-art', 'Art opacity', art, onArt)}
+        {@render opacity('layers-art', m.layers_art_opacity(), art, onArt)}
       </div>
       <!-- Apart from the overlays, beneath a divider: they change how everything looks. -->
       <div class="looks">
-        <span class="name" id="layers-theme">Theme</span>
+        <span class="name" id="layers-theme">{m.layers_theme()}</span>
         <Segments options={THEMES} value={theme} labelledby="layers-theme" onChange={onTheme} />
-        <span class="name" id="layers-style">Style</span>
+        <span class="name" id="layers-style">{m.layers_style()}</span>
         <Segments options={STYLES} value={uiStyle} labelledby="layers-style" onChange={onStyle} />
       </div>
     </div>

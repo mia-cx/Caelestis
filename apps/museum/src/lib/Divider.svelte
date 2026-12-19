@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   let { split, label, onChange, onwheel, whole = false }: {
     split: number
     label: string
@@ -26,7 +27,7 @@
   <input
     type="range"
     aria-label={label}
-    aria-valuetext={`${split}% left, ${100 - split}% right`}
+    aria-valuetext={m.divider_value({ left: split, right: 100 - split })}
     value={split}
     onpointerdown={drag}
     onpointermove={drag}
