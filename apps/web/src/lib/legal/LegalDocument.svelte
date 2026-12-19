@@ -1,5 +1,6 @@
 <script lang="ts">
   import * as m from '@caelestis/i18n/messages'
+  import { Sentence, slot } from '@caelestis/ui/sentence'
   import Seo from '#lib/Seo.svelte'
   import { formatVersion, type Policy, type PolicyVersion } from './policies.js'
 
@@ -20,17 +21,16 @@
 
 <article class="mx-auto flex max-w-[48rem] flex-col gap-6 px-4 py-12 sm:px-8">
   <h1 class="text-xl">{shown.title}</h1>
+  {#snippet current()}<a href={currentPath}>{m.legal_current({ title: shown.title.toLowerCase() })}</a>{/snippet}
   {#if isCurrent}
     <p class="text-muted">{m.legal_in_effect({ date: formatVersion(shown.version) })}</p>
   {:else if upcoming}
     <p class="text-muted">
-      {m.legal_upcoming({ date: formatVersion(shown.version) })}
-      <a href={currentPath}>{m.legal_current({ title: shown.title.toLowerCase() })}</a> {m.legal_applies()}
+      <Sentence text={m.legal_upcoming({ date: formatVersion(shown.version), current: slot('current') })} elements={{ current }} />
     </p>
   {:else}
     <p class="text-muted">
-      {m.legal_replaced({ date: formatVersion(shown.version) })}
-      <a href={currentPath}>{m.legal_current({ title: shown.title.toLowerCase() })}</a>.
+      <Sentence text={m.legal_replaced({ date: formatVersion(shown.version), current: slot('current') })} elements={{ current }} />
     </p>
   {/if}
 

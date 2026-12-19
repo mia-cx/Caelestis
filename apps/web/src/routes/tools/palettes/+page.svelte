@@ -1,5 +1,6 @@
 <script lang="ts">
   import * as m from '@caelestis/i18n/messages'
+  import { Sentence, slot } from '@caelestis/ui/sentence'
   import ToolPage from '#lib/tools/ToolPage.svelte'
   import { PALETTE_FORMATS, PALETTES, paletteFile } from '#lib/tools/palettes.js'
   import { ASEPRITE_URL, DITHERETTE_URL } from '#lib/tools.js'
@@ -41,12 +42,15 @@
     <h2>{m.palettes_aseprite_title()}</h2>
     <ol>
       <li>{m.palettes_step_download()}</li>
-      <li>{m.palettes_step_open_in()} <a href={ASEPRITE_URL}>Aseprite</a>{m.palettes_step_open_menu()} <b>{m.palettes_load_palette()}</b>.</li>
+      {#snippet aseprite()}<a href={ASEPRITE_URL}>Aseprite</a>{/snippet}
+      {#snippet load()}<b>{m.palettes_load_palette()}</b>{/snippet}
+      <li><Sentence text={m.palettes_step_open({ aseprite: slot('aseprite'), load: slot('load') })} elements={{ aseprite, load }} /></li>
       <li>{m.palettes_step_draw()}</li>
     </ol>
+    {#snippet ditherette()}<a href={DITHERETTE_URL}>Ditherette</a>{/snippet}
+    {#snippet exportLabel()}<b>{m.palettes_export()}</b>{/snippet}
     <p>
-      {m.palettes_other_apps()} <a href={DITHERETTE_URL}>Ditherette</a>,
-      {m.palettes_other_apps_pick()} <b>{m.palettes_export()}</b>.
+      <Sentence text={m.palettes_other_apps({ ditherette: slot('ditherette'), export: slot('export') })} elements={{ ditherette, export: exportLabel }} />
     </p>
   </div>
 </ToolPage>

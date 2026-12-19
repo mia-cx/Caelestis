@@ -1,5 +1,6 @@
 <script lang="ts">
   import * as m from '@caelestis/i18n/messages'
+  import { Sentence, slot } from '@caelestis/ui/sentence'
   import { parseSpot, type Spot } from './geo.ts'
   import { createPlaceSearch, type Place, type PlaceKind } from './places/search.ts'
 
@@ -146,9 +147,10 @@
   {#if showList}
     <div class="panel caelestis-surface">
       {#if !spot}
+        {#snippet geonames()}<a href="https://www.geonames.org" target="_blank" rel="noreferrer">GeoNames</a>{/snippet}
+        {#snippet licence()}<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>{/snippet}
         <p class="credit">
-          {m.place_results_from()} <a href="https://www.geonames.org" target="_blank" rel="noreferrer">GeoNames</a>
-          (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>)
+          <Sentence text={m.place_results_from({ geonames: slot('geonames'), licence: slot('licence') })} elements={{ geonames, licence }} />
         </p>
       {/if}
       <!-- A press in the list keeps the focus in the field, so the list is still there for the

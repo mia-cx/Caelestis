@@ -1,5 +1,6 @@
 <script lang="ts">
   import * as m from '@caelestis/i18n/messages'
+  import { Sentence, slot } from '@caelestis/ui/sentence'
   import Seo from '#lib/Seo.svelte'
   import { ARCHIVE_PATH, ARCHIVE_URL, DASHBOARD_PATH, DOCS_PATH, SITE_URL } from '#lib/site.js'
   import kyoto from './kyoto.png'
@@ -87,32 +88,39 @@
   <section class="container mx-auto px-4 sm:px-8 tasks-band" aria-label={m.archive_tasks()}>
     <div class="task-col">
       <h2 class="text-lg lg:text-xl">{m.archive_find_title()}</h2>
+      {#snippet archive()}<a href="https://wplace.eralyon.net/">Wplace Daily Archives</a>{/snippet}
+      {#snippet layers()}<strong>{m.archive_layers()}</strong>{/snippet}
       <p>
-        {m.archive_find_body()}
-        <a href="https://wplace.eralyon.net/">Wplace Daily Archives</a> {m.archive_find_by()} <strong>{m.archive_layers()}</strong>.
+        <Sentence text={m.archive_find_body({ archive: slot('archive'), layers: slot('layers') })} elements={{ archive, layers }} />
       </p>
     </div>
 
     <div class="task-col">
       <h2 class="text-lg lg:text-xl">{m.archive_gif_title()}</h2>
+      {#snippet share()}<strong>{m.archive_share_or_download()}</strong>{/snippet}
+      {#snippet download()}<strong>{m.archive_download()}</strong>{/snippet}
+      {#snippet animation()}<strong>{m.archive_animation()}</strong>{/snippet}
+      {#snippet gif()}<strong>GIF</strong>{/snippet}
+      {#snippet length()}<strong>{m.archive_length()}</strong>{/snippet}
+      {#snippet downloadGif()}<strong>{m.archive_download_gif()}</strong>{/snippet}
       <p>
-        {m.archive_gif_choose()} <strong>{m.archive_share_or_download()}</strong> {m.archive_gif_draw_box()}
-        {m.archive_gif_switch_to()} <strong>{m.archive_download()}</strong>{m.archive_gif_then_pick()} <strong>{m.archive_animation()}</strong> {m.archive_gif_and()} <strong>GIF</strong>.
-        {m.archive_gif_set_dates()} <strong>{m.archive_length()}</strong> {m.archive_gif_ten_seconds()} <strong>{m.archive_download_gif()}</strong>.
+        <Sentence text={m.archive_gif_box({ share: slot('share') })} elements={{ share }} />
+        <Sentence text={m.archive_gif_format({ download: slot('download'), animation: slot('animation'), gif: slot('gif') })} elements={{ download, animation, gif }} />
+        <Sentence text={m.archive_gif_length({ length: slot('length'), download: slot('download') })} elements={{ length, download: downloadGif }} />
       </p>
     </div>
   </section>
 
   <section class="container mx-auto px-4 sm:px-8 close-band">
     <h2 class="text-lg lg:text-xl">{m.archive_free_title()}</h2>
+    {#snippet templates()}<a href="/alliances/">{m.archive_free_templates_link()}</a>{/snippet}
+    {#snippet demo()}<a href={DASHBOARD_PATH}>{m.archive_free_demo_link()}</a>{/snippet}
     <p class="close-copy">
-      {m.archive_free_body()}
-      <a href="/alliances/">{m.archive_free_templates_link()}</a> {m.archive_free_graph()}
-      <a href={DASHBOARD_PATH}>{m.archive_free_demo_link()}</a>.
+      <Sentence text={m.archive_free_body({ templates: slot('templates'), demo: slot('demo') })} elements={{ templates, demo }} />
     </p>
     <div class="close-actions">
       <a class="pixel-button pixel-button-primary" href={ARCHIVE_URL} target="_blank" rel="noopener">
-        Visit the museum
+        {m.archive_visit()}
       </a>
       <a class="secondary-link" href={`${ARCHIVE_URL}about`}>{m.archive_about_museum()}</a>
       <a class="secondary-link" href="/">{m.archive_get_extension()}</a>

@@ -1,6 +1,7 @@
 <script lang="ts">
   import * as m from '@caelestis/i18n/messages'
   import { onMount, untrack } from 'svelte'
+  import { Sentence, slot } from '@caelestis/ui/sentence'
   import { PixelStyles, pixelSwap, SliderStyles, swap } from '@caelestis/ui/styles'
   import { goto } from '$app/navigation'
   import {
@@ -668,9 +669,11 @@
   <div class="corner" class:popup={view.popup}>
     {#if view.legend && ramp.length && !clean}<Legend legend={view.legend} {ramp} />{/if}
     {#if view.credit}
-      <p class="credit" title={view.credit.note}>
-        {m.museum_credit_includes()} <a href={view.credit.url} target="_blank" rel="noreferrer">{view.credit.name}</a>
-        {m.museum_credit_by()} <a href={view.credit.maintainerUrl} target="_blank" rel="noreferrer">{view.credit.maintainer}</a>
+      {@const credit = view.credit}
+      {#snippet archive()}<a href={credit.url} target="_blank" rel="noreferrer">{credit.name}</a>{/snippet}
+      {#snippet maintainer()}<a href={credit.maintainerUrl} target="_blank" rel="noreferrer">{credit.maintainer}</a>{/snippet}
+      <p class="credit" title={credit.note}>
+        <Sentence text={m.museum_credit({ archive: slot('archive'), maintainer: slot('maintainer') })} elements={{ archive, maintainer }} />
       </p>
     {/if}
     <p class="credit"><MapCredits street={!!basemap && basemapOn} /></p>
