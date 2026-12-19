@@ -13,7 +13,7 @@
 
 use chrono::{DateTime, Datelike, TimeZone, Utc};
 use eframe::egui::{self, Color32, CornerRadius, Key, Pos2, Rect, Sense, Stroke, Vec2};
-use wpa_codec::manifest::Manifest;
+use wpa_codec::manifest::{Manifest, Provenance};
 
 use crate::app::{PIXEL_EDGE, format_time};
 use crate::chain;
@@ -428,9 +428,9 @@ fn draw_ruler(painter: &egui::Painter, palette: &Palette, ruler: Rect, window: W
 }
 
 /// One source's part of a line, with the capture time for its tooltip.
-struct Mark {
+struct Mark<'a> {
     column: usize,
-    colour: Color32,
+    source: Option<&'a Provenance>,
     at: u64,
 }
 
@@ -461,15 +461,15 @@ fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&
                 }
                 let column = ((x(start) - left) as usize).min(columns - 1);
                 heights[column] += count;
-                let colour = palette.snapshot(sources.at(at));
+                let source = Some(sources.at(at));
                 // Repeated captures from one source share a segment. Name the closest one.
                 let mut here = marks.iter_mut().rev().take_while(|m| m.column == column);
-                if let Some(mark) = here.find(|m| m.colour == colour) {
+                if let Some(mark) = here.find(|m| m.source == source) {
                     if pointer_time.is_some_and(|t| t.abs_diff(at) < t.abs_diff(mark.at)) {
                         mark.at = at;
                     }
                 } else {
-                    marks.push(Mark { column, colour, at });
+                    marks.push(Mark { column, source, at });
                 }
                 continue;
             }
@@ -492,8 +492,8 @@ fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&
                 first..last
             };
             // The first live bucket can share a column with the final snapshot.
-            if let Some(mark) = marks.last() && range.contains(&mark.column) && mark.colour != palette.accent {
-                marks.push(Mark { column: mark.column, colour: palette.accent, at });
+            if let Some(mark) = marks.last() && range.contains(&mark.column) && mark.source.is_some() {
+                marks.push(Mark { column: mark.column, source: None, at });
             }
         }
         for [gap_from, gap_to] in &manifest.unwatched {
@@ -514,7 +514,7 @@ fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&
     let tallest = smooth.iter().copied().fold(0.0, f32::max).max(f32::EPSILON);
     let (foot, room) = (rect.bottom() - 1.0, rect.height() - 6.0);
     // When zoomed out, split a line between all the sources sharing its column.
-    // Keep at least two points per colour so small insertions are still visible.
+    // Keep at least two points per source so small insertions are still visible.
     let mut lines = egui::Mesh::default();
     let baseline = if commands::pixel() { rect.bottom() - PIXEL_EDGE } else { foot };
     let mut hovered = None;
@@ -525,7 +525,8 @@ fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&
         let step = ((1.0 + share / tallest * room) / group.len() as f32).max(2.0);
         for (i, mark) in group.iter().enumerate() {
             let bottom = baseline - i as f32 * step;
-            let colour = if x + 0.5 <= played { mark.colour } else { mark.colour.gamma_multiply(AHEAD) };
+            let colour = mark.source.map_or(palette.accent, |source| palette.snapshot(source));
+            let colour = if x + 0.5 <= played { colour } else { colour.gamma_multiply(AHEAD) };
             let segment = Rect::from_x_y_ranges(x..=x + 1.0, bottom - step..=bottom);
             lines.add_colored_rect(segment, colour);
             if pointer.is_some_and(|p| segment.contains(p)) {
@@ -686,7 +687,11 @@ mod tests {
 
     #[test]
     fn hovering_a_stacked_line_names_the_capture_under_the_pointer() {
-        let history = alternating_history();
+        let mut history = alternating_history();
+        // Distinct archives can share the fallback colour.
+        let sources = history.source.as_mut().unwrap();
+        sources.primary.url = "https://one.example".into();
+        sources.contributors[0].url = "https://two.example".into();
         let mut timeline = Timeline::default();
         let ctx = egui::Context::default();
         let mut frame = |time, events| {
