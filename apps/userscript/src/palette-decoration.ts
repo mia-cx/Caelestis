@@ -46,11 +46,9 @@ const wired = new WeakMap<HTMLElement, Stop>()
 /** Whether the palette progress feature is switched on and started. */
 let running = false
 
-/** How a swatch's label tells the user to jump: by mouse, and by key while one is assigned. */
-const jumpInstruction = (): string => {
-  const key = shortcutLabel(activeShortcutBindings()['fly-to-colour'], currentShortcutPlatform())
-  return key === '' ? m.palette_jump_mouse() : m.palette_jump_key({ key })
-}
+/** The key that jumps to a swatch's pixel, or '' while none is assigned and only the mouse does. */
+const jumpKey = (): string =>
+  shortcutLabel(activeShortcutBindings()['fly-to-colour'], currentShortcutPlatform())
 
 const wire = (swatch: HTMLElement, index: number): void => {
   if (wired.has(swatch)) return
@@ -91,6 +89,7 @@ const render = (): void => {
   if (swatches.length === 0) return
   const progress = new Map(paintPaletteProgress().map((entry) => [entry.index, entry]))
   const [order = 'unpainted'] = colourKindOrder()
+  const key = jumpKey()
   count('paint:palette progress colours', progress.size)
   for (const element of swatches) {
     const index = paintPaletteIndexOf(element)
@@ -115,7 +114,8 @@ const render = (): void => {
       m.palette_swatch_label({
         label,
         pixels: formatPixels(remaining),
-        jump: jumpInstruction(),
+        key,
+        keyed: String(key !== ''),
         order,
       }),
     )

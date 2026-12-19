@@ -59,10 +59,10 @@ export const backUpEnvironment = async (
     ),
   }
   checkBounds(contents)
-  const written = await writeContents(contents, '.wplace', async (template) => {
+  const written = await writeContents(contents, '.wplace', async (template, name) => {
     const file = await templateAsWplace(template, await authoringOf(template))
-    if (file === null) return m.backup_changed()
-    return file.size > MAX_IMAGE_BYTES ? m.backup_too_large_to_restore() : file
+    if (file === null) return m.backup_changed({ name })
+    return file.size > MAX_IMAGE_BYTES ? m.backup_too_large_to_restore({ name }) : file
   })
   if (written.problems.length > 0)
     throw new Error(namedProblems(written.problems, m.backup_others_failed))

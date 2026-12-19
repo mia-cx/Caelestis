@@ -350,17 +350,19 @@
   "capture_started": "Started",
   "capture_watch": "Watch",
   "capture_join": "Join",
+  "capture_watch_lobby": "{watch} {lobby}",
+  "capture_join_lobby": "{join} {lobby}",
   "capture_new_lobby": "New lobby",
   "capture_new_private_lobby": "New private lobby",
-  "capture_on_server": "on {server}",
+  "capture_new_lobby_on": "{lobby} on {server}",
   "capture_code": "Code",
   "capture_private_code": "Private lobby code",
   "capture_private_code_on": "Private lobby code on {server}",
-  "capture_private_lobby_hidden": "private lobby",
+  "capture_join_private_lobby": "{join} private lobby",
   "capture_private_lobby": "Private lobby",
   "capture_copy_code": "Copy code",
   "capture_copy": "Copy",
-  "capture_code_hidden": "code",
+  "capture_copy_the_code": "{copy} code",
   "capture_new_code": "New code",
   "capture_settings": "Settings",
   "capture_plan": "Plan",
@@ -1452,9 +1454,8 @@
   "tree_pixels_mismatched": "{pixels} mismatched",
   "tree_pixels_unpainted": "{pixels} unpainted",
   "archive_server_not_loaded": "this server’s templates have not loaded yet",
-  "archive_template_not_loaded": "has not loaded yet",
-  "archive_problem": "“{name}” {reason}",
-  "archive_not_written": "could not be written: {error}",
+  "archive_template_not_loaded": "“{name}” has not loaded yet",
+  "archive_not_written": "“{name}” could not be written: {error}",
   "backup_too_many_entries": [
     {
       "declarations": ["input max", "local maxText = max: number"],
@@ -1474,8 +1475,8 @@
       "match": { "": "a backup holds up to {maxText} template pixels, and this holds {areaText}" }
     }
   ],
-  "backup_changed": "changed while it was backed up",
-  "backup_too_large_to_restore": "is too large to restore",
+  "backup_changed": "“{name}” changed while it was backed up",
+  "backup_too_large_to_restore": "“{name}” is too large to restore",
   "backup_others_failed": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
@@ -1503,6 +1504,8 @@
       }
     }
   ],
+  "export_never_placed": "“{name}” was never placed",
+  "export_changed_named": "“{name}” changed while it was exported",
   "export_folder_empty": "“{name}” has no templates to export.",
   "export_folder_failed": "Could not export “{name}”: {reason}.",
   "export_folder_done": [
@@ -2265,8 +2268,8 @@
   "import_needs_admin": "This server needs an admin code before it can accept templates.",
   "import_placement_started": "Another placement started. Import the image again when it is finished.",
   "native_template_changed": "The Wplace template changed. Try again.",
-  "charges_offer_calendar": ", add to calendar",
-  "charges_offer_notification": ", you'll be notified",
+  "charges_offer_calendar": "{countdown}, add to calendar",
+  "charges_offer_notification": "{countdown}, you'll be notified",
   "charges_full_event": "Wplace charges full",
   "charges_full": "Charges full",
   "charges_full_in": "Full in {countdown}",
@@ -2315,16 +2318,16 @@
   "level_goal": "Goal",
   "update_available": "Caelestis v{version} is available.",
   "update_userscript": "Update userscript",
-  "palette_jump_mouse": "Middle-click",
-  "palette_jump_key": "Middle-click, or select it and press {key},",
   "palette_colour_fallback": "Colour {number}",
   "palette_swatch_label": [
     {
-      "declarations": ["input label", "input pixels", "input jump", "input order"],
-      "selectors": ["order"],
+      "declarations": ["input label", "input pixels", "input key", "input order", "input keyed"],
+      "selectors": ["order", "keyed"],
       "match": {
-        "order=mismatched": "{label}. {pixels} left in the focused template. {jump} to go to its nearest mismatched, then unpainted pixel.",
-        "order=*": "{label}. {pixels} left in the focused template. {jump} to go to its nearest unpainted, then mismatched pixel."
+        "order=mismatched, keyed=true": "{label}. {pixels} left in the focused template. Middle-click, or select it and press {key}, to go to its nearest mismatched, then unpainted pixel.",
+        "order=mismatched, keyed=*": "{label}. {pixels} left in the focused template. Middle-click to go to its nearest mismatched, then unpainted pixel.",
+        "order=*, keyed=true": "{label}. {pixels} left in the focused template. Middle-click, or select it and press {key}, to go to its nearest unpainted, then mismatched pixel.",
+        "order=*, keyed=*": "{label}. {pixels} left in the focused template. Middle-click to go to its nearest unpainted, then mismatched pixel."
       }
     }
   ],
