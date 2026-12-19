@@ -351,7 +351,18 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
     const statements = TELEMETRY_DECAY_EDGES.flatMap((edge) => {
       const cutoff = targetWindowStart(foldCutoff(edge, now), edge)
       const start = `bucket_start_s - bucket_start_s % ${edge.target}`
-      const eligible = 'resolution = ? AND bucket_start_s < ?'
+      // The picker counts only buckets wholly inside the progress window. A template can
+      // inherit either bound from a folder or sibling, so retain detail across every such
+      // boundary. Midnight bounds already align with every tier and cost no extra rows.
+      const eligible = `resolution = ? AND bucket_start_s < ?
+        AND ${start} NOT IN (
+          SELECT boundary - boundary % ${edge.target} FROM (
+            SELECT progress_start_seconds AS boundary FROM templates
+            UNION ALL SELECT progress_end_seconds FROM templates
+            UNION ALL SELECT progress_start_seconds FROM nodes
+            UNION ALL SELECT progress_end_seconds FROM nodes
+          ) AS bounds WHERE boundary % ${edge.target} <> 0
+        )`
       return [
         this.client
           .prepare(`
@@ -388,8 +399,7 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
     const painter = painters === undefined ? '' : ', wplace_user_id AS "wplaceUserId"'
     const filter =
       painters === undefined ? '' : `AND wplace_user_id IN (${painters.map(() => '?').join(', ')})`
-    // The painter picker counts overlapping source buckets, including the first partial one.
-    // Group by the output grid, so long ranges never send minute rows to the Worker.
+    // History filters output starts, even when a finer row in the preceding cell is in range.
     return this.client
       .prepare(`
       SELECT template_id AS "templateId"${painter}, CAST(? AS BIGINT) AS resolution,
@@ -398,7 +408,7 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
       FROM paint_history
       WHERE template_id IN (${this.#ids()})
         AND resolution ${query.exact ? '=' : '<='} ?
-        AND bucket_start_s >= ? AND bucket_start_s < ? AND bucket_start_s + resolution > ?
+        AND bucket_start_s >= ? AND bucket_start_s < ?
         ${filter}
       GROUP BY template_id${painters === undefined ? '' : ', wplace_user_id'}, "bucketStart"
       HAVING SUM(placed) > 0
@@ -408,9 +418,8 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
         resolution,
         JSON.stringify(ids.map((id) => ({ id }))),
         resolution,
-        query.exact ? fromSeconds : fromSeconds - resolution + 1,
+        query.exact ? fromSeconds : Math.ceil(fromSeconds / resolution) * resolution,
         toSeconds,
-        fromSeconds,
         ...(painters ?? []),
       )
   }

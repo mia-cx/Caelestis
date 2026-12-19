@@ -63,6 +63,64 @@ describe('SqlStore contract', () => {
     expect(await runPaintMissContract(await store())).toEqual(paintMissContractExpected)
   })
 
+  it('keeps an inactive template’s painter inside a short progress window across folds', async () => {
+    const sql = await store()
+    await sql.createTemplate(version(ids.version))
+    const window = { start: seconds(36_060), end: seconds(36_240) }
+    await sql.updateTemplate(ids.template, { progressWindow: window }, millis(2_000))
+    await sql.applyPaintEvent('minute', 42, 'Mia', millis(36_120_000), {
+      reporterTokenHash: hash,
+      painterBuckets: [
+        {
+          templateId: ids.template,
+          wplaceUserId: 42,
+          resolution: 60,
+          bucketStart: seconds(36_120),
+          placed: 3,
+          correct: 2,
+          repairs: 1,
+        },
+      ],
+    })
+    const range = {
+      templateIds: [ids.template],
+      fromSeconds: seconds(36_000),
+      toSeconds: seconds(36_600),
+    }
+    const picker = () =>
+      sql.readPainterTotals({ ...range, windows: new Map([[ids.template, window]]) }, 10)
+    const expected = [{ wplaceUserId: 42, placed: 3, correct: 2, repairs: 1 }]
+    expect(await picker()).toEqual(expected)
+    await sql.foldPaintHistory(seconds(36_000 + 7 * 3_600))
+    expect(await picker()).toEqual(expected)
+  })
+
+  it('omits a grid bucket starting before an unaligned history range', async () => {
+    const sql = await store()
+    await sql.applyPaintEvent('minute', 42, 'Mia', millis(120_000), {
+      reporterTokenHash: hash,
+      painterBuckets: [120, 300].map((at) => ({
+        templateId: ids.template,
+        wplaceUserId: 42,
+        resolution: 60,
+        bucketStart: seconds(at),
+        placed: 1,
+        correct: 1,
+        repairs: 0,
+      })),
+    })
+    const query = {
+      templateIds: [ids.template],
+      resolution: 300,
+      fromSeconds: seconds(61),
+      toSeconds: seconds(600),
+    }
+    expect(await sql.readBuckets(query)).toMatchObject([{ bucketStart: 300 }])
+    expect(await sql.readPainterBuckets({ ...query, wplaceUserIds: [42] })).toMatchObject([
+      { bucketStart: 300 },
+    ])
+  })
+
   it('renews many owners in one call, matching credential and painter together', async () => {
     expect(await runRegionRenewalContract(await store())).toEqual(regionRenewalContractExpected)
   })
