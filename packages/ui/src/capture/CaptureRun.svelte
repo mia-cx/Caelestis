@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import {
     CAPTURE_LEAD_STEP_MS,
     CAPTURE_STAGGER_STEP_MS,
@@ -24,15 +25,15 @@
 
   /** A leg for every painter, or the fewest legs with the other painters in reserve. */
   const DISTRIBUTIONS = [
-    { id: 'even', label: 'Even' },
-    { id: 'reserve', label: 'Reserve' },
+    { id: 'even', label: m.capture_legs_even() },
+    { id: 'reserve', label: m.capture_legs_reserve() },
   ] as const
 
   /** How proposals trade ground for defence, with the hint shown under the choice. */
   const PLANS = [
-    { id: 'max-capture', label: 'Max capture', hint: 'Encloses the most ground.' },
-    { id: 'balanced', label: 'Balanced', hint: 'Less ground, harder to win back.' },
-    { id: 'safe', label: 'Safe', hint: 'Pillars, so one cut costs one section.' },
+    { id: 'max-capture', label: m.capture_plan_max(), hint: m.capture_plan_max_hint() },
+    { id: 'balanced', label: m.capture_plan_balanced(), hint: m.capture_plan_balanced_hint() },
+    { id: 'safe', label: m.capture_plan_safe(), hint: m.capture_plan_safe_hint() },
   ] as const satisfies readonly { id: CapturePlanMode; label: string; hint: string }[]
   const plan = $derived(PLANS.find(({ id }) => id === model.planMode) ?? PLANS[1])
 
@@ -45,9 +46,9 @@
   const open = $derived(
     model.servers.reduce((sum, { lobbies }) => sum + lobbies.filter((lobby) => !lobby.started).length, 0),
   )
-  const painters = (n: number): string => `${n} ${n === 1 ? 'painter' : 'painters'}`
-  const needs = (n: number): string => `Needs ${n} more ${n === 1 ? 'painter' : 'painters'}`
-  const over = (n: number): string => `Too long: ${n.toLocaleString()} ${n === 1 ? 'pixel' : 'pixels'} over`
+  const painters = (n: number): string => m.capture_painters({ count: n })
+  const needs = (n: number): string => m.capture_needs_painters({ count: n })
+  const over = (n: number): string => m.capture_too_long({ count: n })
   /** Whether Lock in takes a proposal: planned for what is on screen, and every check passes. */
   const lockable = (proposal: CaptureProposal): boolean =>
     !proposal.planning &&
@@ -55,28 +56,27 @@
     proposal.over === 0 &&
     !proposal.spread &&
     proposal.gained > 0
-  const refused = (n: number): string =>
-    n === 1 ? "1 pixel won't touch your territory" : `${n.toLocaleString()} pixels won't touch your territory`
+  const refused = (n: number): string => m.capture_refused_pixels({ count: n })
   /**
    * What a member's row says under their name, e.g. "Host · Closes wall · Ready". Each part stays
    * whole: a narrow row wraps between them rather than hiding Ready.
    */
   const roles = (member: CaptureRunMember): string[] =>
     [
-      member.hosts ? 'Host' : '',
+      member.hosts ? m.capture_role_host() : '',
       member.vacant
-        ? 'Left'
+        ? m.capture_role_left()
         : member.waiting
-          ? 'Waiting'
+          ? m.capture_role_waiting()
           : member.closes
-            ? 'Closes wall'
+            ? m.capture_role_closes()
             : member.reserve
-              ? 'Reserve'
+              ? m.capture_role_reserve()
               : '',
       member.ready === 'ready'
-        ? 'Ready'
+        ? m.capture_ready()
         : member.ready === 'no-button' && model.waitForReady
-          ? 'No Ready button'
+          ? m.capture_role_no_ready_button()
           : '',
       // The round trip the lobby was last ordered by.
       member.latencyMs !== null && !member.vacant ? `${member.latencyMs.toLocaleString()} ms` : '',
@@ -133,9 +133,9 @@
     const [only] = switchable
     if (switchable.length === 1 && only !== undefined) {
       const straight = switchTo(member, only)
-      return [{ ...straight, label: `Switch with ${straight.label}` }]
+      return [{ ...straight, label: m.capture_switch_with({ name: straight.label }) }]
     }
-    return [{ key: 'switch', label: 'Switch with…' }]
+    return [{ key: 'switch', label: m.capture_switch_with_choose() }]
   }
   const act = (intent: CaptureRunIntent & { readonly id: string }, label: string): MenuAction => ({ key: intent.type, label, intent })
   /**
@@ -143,7 +143,7 @@
    * and Take host have their own buttons.
    */
   const ownActions = (member: CaptureRunMember): MenuAction[] =>
-    model.canRun && !counting && member.me && ordered(member) ? [act({ type: 'closer', id: member.id }, 'Give closing leg')] : []
+    model.canRun && !counting && member.me && ordered(member) ? [act({ type: 'closer', id: member.id }, m.capture_give_closing_leg())] : []
   /** What whoever runs the lobby can do to a member: their seat, hosting, watching, or out. A place left empty can only be filled. */
   const memberActions = (member: CaptureRunMember): MenuAction[] =>
     member.me ? ownActions(member)
@@ -151,12 +151,12 @@
     : member.vacant ? switchActions(member)
     : [
         ...switchActions(member),
-        ...(ordered(member) ? [act({ type: 'closer', id: member.id }, 'Give closing leg')] : []),
-        ...(member.hosts ? [] : [act({ type: 'make-host', id: member.id }, 'Make host')]),
-        ...(othersPaint ? [act({ type: 'sideline', id: member.id }, 'Move to watching')] : []),
-        act({ type: 'kick', id: member.id }, 'Kick'),
+        ...(ordered(member) ? [act({ type: 'closer', id: member.id }, m.capture_give_closing_leg())] : []),
+        ...(member.hosts ? [] : [act({ type: 'make-host', id: member.id }, m.capture_make_host())]),
+        ...(othersPaint ? [act({ type: 'sideline', id: member.id }, m.capture_move_to_watching())] : []),
+        act({ type: 'kick', id: member.id }, m.capture_kick()),
       ]
-  const watcherActions = (watcher: CaptureRunWatcher): MenuAction[] => (actsOn(watcher) ? [act({ type: 'kick', id: watcher.id }, 'Kick')] : [])
+  const watcherActions = (watcher: CaptureRunWatcher): MenuAction[] => (actsOn(watcher) ? [act({ type: 'kick', id: watcher.id }, m.capture_kick())] : [])
   /**
    * A row by its section and id: a painter who stepped back to watch after a lock-in has a watcher
    * row and the place they left under the same id.
@@ -256,9 +256,6 @@
     event.preventDefault()
     buttons[next]?.focus()
   }
-  const ordinal = new Intl.PluralRules('en', { type: 'ordinal' })
-  const SUFFIX: Partial<Record<Intl.LDMLPluralRule, string>> = { one: 'st', two: 'nd', few: 'rd' }
-  const nth = (n: number): string => `${n}${SUFFIX[ordinal.select(n)] ?? 'th'}`
 
   /** This painter's slot, or the first painter's for everyone else, while counting down. */
   const mine = $derived(model.mySlotAt !== null)
@@ -283,29 +280,26 @@
     const whole = Math.floor(ms)
     return `${pad(Math.floor(whole / 60_000), 2)}:${pad(Math.floor(whole / 1000) % 60, 2)}.${pad(whole % 1000, 3)}`
   }
-  const seconds = (n: number): string => `${n} ${n === 1 ? 'second' : 'seconds'}`
-
   /** Polite and text-only: the string, and so the DOM, changes only on the announced seconds. */
   const announcement = $derived.by(() => {
-    if (model.phase === 'gathering') return model.locked ? 'Wall locked in' : 'In capture lobby'
+    if (model.phase === 'gathering') return model.locked ? m.capture_wall_locked() : m.capture_in_lobby()
     if (model.phase === 'done') return outcome.title
     if (!counting) return ''
-    if (deadline === null || left === 0) return mine ? 'Paint now' : 'Painting'
+    if (deadline === null || left === 0) return mine ? m.capture_paint_now() : m.capture_painting()
     const mark = ANNOUNCED_SECONDS.find((second) => second >= Math.ceil(left / 1000))
-    if (mark === undefined) return 'Countdown started'
-    return mine ? `Paint in ${seconds(mark)}` : `First painter in ${seconds(mark)}`
+    if (mark === undefined) return m.capture_countdown_started()
+    return mine ? m.capture_paint_in_seconds({ count: mark }) : m.capture_first_painter_in_seconds({ count: mark })
   })
 
   /** How the capture went, once the map shows it: the wall still open, closed, or filled in. */
   const outcome = $derived.by(() => {
     const { result } = model
-    const pixels = (n: number): string => `${n.toLocaleString()} ${n === 1 ? 'pixel' : 'pixels'}`
-    if (result === null) return { title: 'Capture finished', detail: model.locked ? 'Checking the map…' : null }
-    if (result.missing > 0) return { title: 'Wall not closed', detail: `${pixels(result.missing)} of the wall aren't yours` }
-    if (result.unfilled === null) return { title: 'Wall closed', detail: null }
-    if (result.leaks) return { title: 'Wall not closed', detail: 'Your border has a gap between its ends' }
-    if (result.unfilled > 0) return { title: 'Wall closed', detail: `Centre not filled yet: ${pixels(result.unfilled)}` }
-    return { title: 'Captured', detail: null }
+    if (result === null) return { title: m.capture_finished(), detail: model.locked ? m.capture_checking_map() : null }
+    if (result.missing > 0) return { title: m.capture_wall_not_closed(), detail: m.capture_wall_missing({ count: result.missing }) }
+    if (result.unfilled === null) return { title: m.capture_wall_closed(), detail: null }
+    if (result.leaks) return { title: m.capture_wall_not_closed(), detail: m.capture_wall_leaks() }
+    if (result.unfilled > 0) return { title: m.capture_wall_closed(), detail: m.capture_centre_unfilled({ count: result.unfilled }) }
+    return { title: m.capture_captured(), detail: null }
   })
 
   const guarding = $derived(model.anchor !== null && (model.phase === 'done' || (mine && left === 0)))
@@ -314,11 +308,11 @@
 
   /** The bar's line under the title: open lobbies, or the lobby's size and, once locked, readiness. */
   const summary = $derived.by(() => {
-    if (listing) return [open === 0 ? 'None open' : `${open} open`]
+    if (listing) return [open === 0 ? m.capture_none_open() : m.capture_open_count({ count: open })]
     // A place left empty is nobody in the lobby.
     const size = painters(model.members.filter((member) => !member.vacant).length)
     // What the locked wall is for, through the countdown and after it.
-    const gains = model.gained === null ? [] : [`gains ${model.gained.toLocaleString()}`]
+    const gains = model.gained === null ? [] : [m.capture_summary_gains({ count: model.gained })]
     // The legs Start countdown waits on: guards and reserves don't hold it.
     const legs = model.members.filter((member) => member.length > 0 && !member.guard)
     if (!gathering || legs.length === 0) return [size, ...gains]
@@ -329,8 +323,8 @@
     return [
       size,
       ...gains,
-      `${drafted} of ${legs.length} drafted`,
-      ...(model.waitForReady && awaited.length > 0 ? [`${ready} of ${awaited.length} ready`] : []),
+      m.capture_summary_drafted({ drafted, legs: legs.length }),
+      ...(model.waitForReady && awaited.length > 0 ? [m.capture_summary_ready({ ready, awaited: awaited.length })] : []),
     ]
   })
 
@@ -339,16 +333,15 @@
   let codes = $state<Record<string, string>>({})
 
   let settingsOpen = $state(false)
-  const guards = (n: number): string => `${n} ${n === 1 ? 'guard' : 'guards'}`
   const settingsSummary = $derived([
     plan.label,
     painters(model.painters),
-    guards(model.guards),
+    m.capture_guards({ count: model.guards }),
     DISTRIBUTIONS.find(({ id }) => id === model.distribution)?.label ?? '',
     `${model.staggerMs} ms`,
     `${model.leadMs / 1000} s`,
-    `${model.anchorInset} px inset`,
-    ...(model.waitForReady ? ['Wait for Ready'] : []),
+    m.capture_summary_inset({ inset: model.anchorInset }),
+    ...(model.waitForReady ? [m.capture_wait_for_ready()] : []),
   ])
 
   const clampPainters = (n: number): number => Math.min(model.maxPainters, Math.max(1, Math.round(n)))
@@ -369,7 +362,7 @@
 
 <!-- A row's actions for whoever runs the lobby, in the shared menu. -->
 {#snippet more(key: RowKey, name: string)}
-  <Button label={`Actions for ${name}`} kind="ghost" size="compact" iconOnly popup="menu" popoverTarget={menuId} expanded={menuOpenFor(key)} onclick={(event) => { event.preventDefault(); void toggleMenu(key, event.currentTarget as HTMLButtonElement) }}><Icon name="kebab" size="0.875rem" /></Button>
+  <Button label={m.capture_actions_for({ name })} kind="ghost" size="compact" iconOnly popup="menu" popoverTarget={menuId} expanded={menuOpenFor(key)} onclick={(event) => { event.preventDefault(); void toggleMenu(key, event.currentTarget as HTMLButtonElement) }}><Icon name="kebab" size="0.875rem" /></Button>
 {/snippet}
 
 <MenuStyles />
@@ -380,7 +373,7 @@
     <button bind:this={bar} type="button" class="disclosure" aria-expanded={!model.collapsed} aria-controls="capture-run-body" onclick={() => onIntent({ type: 'set-collapsed', collapsed: !model.collapsed })}>
       <span class="mark"><Icon name="painters" size="1.125rem" /></span>
       <span class="heading">
-        <span class="title"><span id="capture-run-title">{listing ? 'Capture lobbies' : 'Capture lobby'}</span><span class="chevron"><Icon name="expandMore" /></span></span>
+        <span class="title"><span id="capture-run-title">{listing ? m.capture_lobbies() : m.capture_lobby()}</span><span class="chevron"><Icon name="expandMore" /></span></span>
         <span class="summary">{#if !listing && model.named && model.server !== null}<span class="part server-name" title={model.server}>{model.server}</span>{' · '}{/if}{@render parts(summary)}</span>
       </span>
     </button>
@@ -388,18 +381,18 @@
 
   {#if guarding}
     <div class="clock" class:cut={model.anchor === 'cut'}>
-      <p class="lead"><span>Anchor guard</span></p>
-      <p class="big">{model.anchor === 'cut' ? 'Anchor cut' : 'Anchor holding'}</p>
-      {#if model.anchor === 'cut'}<p>Repaint your line.</p>{/if}
-      {#if model.phase === 'done' && model.result !== null}<p>{outcome.title}{#if outcome.detail !== null}: {outcome.detail}{/if}</p>{/if}
+      <p class="lead"><span>{m.capture_anchor_guard()}</span></p>
+      <p class="big">{model.anchor === 'cut' ? m.capture_anchor_cut() : m.capture_anchor_holding()}</p>
+      {#if model.anchor === 'cut'}<p>{m.capture_repaint_line()}</p>{/if}
+      {#if model.phase === 'done' && model.result !== null}<p>{outcome.detail === null ? outcome.title : m.capture_outcome_detail({ title: outcome.title, detail: outcome.detail })}</p>{/if}
     </div>
   {:else if counting}
     {@const atSlot = mine && left === 0}
     <!-- Hidden from screen readers: the live region below speaks it on whole seconds instead. -->
     <div class="clock" class:now={atSlot} aria-hidden="true">
       <p class="lead">
-        <span>{left > 0 ? (mine ? 'Paint in' : 'First painter in') : mine ? 'Paint now' : 'Painting'}</span>
-        {#if model.anchor !== null}<span class="turn">Anchor guard</span>{:else if model.myTurn !== null}<span class="turn">{nth(model.myTurn)} of {model.turns}</span>{/if}
+        <span>{left > 0 ? (mine ? m.capture_paint_in() : m.capture_first_painter_in()) : mine ? m.capture_paint_now() : m.capture_painting()}</span>
+        {#if model.anchor !== null}<span class="turn">{m.capture_anchor_guard()}</span>{:else if model.myTurn !== null}<span class="turn">{m.capture_turn_of({ turn: model.myTurn, turns: model.turns })}</span>{/if}
       </p>
       <p class="big">{clock(left)}</p>
     </div>
@@ -418,30 +411,30 @@
         <div class="server">
           {#if model.named}<h3 class="separator" title={server.name}>{server.name}</h3>{/if}
           {#if server.lobbies.length > 0}
-            <ul class="lobbies" aria-label={model.named ? `Open lobbies on ${server.name}` : 'Open lobbies'}>
+            <ul class="lobbies" aria-label={model.named ? m.capture_open_lobbies_on({ server: server.name }) : m.capture_open_lobbies()}>
               {#each server.lobbies as lobby (lobby.id)}
                 <li>
                   <span class="plan">
                     <span class="plan-label">{lobby.name}</span>
-                    <span class="plan-stats">{@render parts([painters(lobby.members), ...(lobby.started ? ['Started'] : [])])}</span>
+                    <span class="plan-stats">{@render parts([painters(lobby.members), ...(lobby.started ? [m.capture_started()] : [])])}</span>
                   </span>
-                  <Button label="Watch" size="compact" disabled={!lobby.canWatch} onclick={() => onIntent({ type: 'watch', id: lobby.id })}>Watch<span class="hidden">{` ${lobby.name}`}</span></Button>
-                  {#if !lobby.started}<Button label="Join" size="compact" kind="primary" disabled={!lobby.canJoin} onclick={() => onIntent({ type: 'join', id: lobby.id })}>Join<span class="hidden">{` ${lobby.name}`}</span></Button>{/if}
+                  <Button label={m.capture_watch()} size="compact" disabled={!lobby.canWatch} onclick={() => onIntent({ type: 'watch', id: lobby.id })}>{m.capture_watch()}<span class="hidden">{` ${lobby.name}`}</span></Button>
+                  {#if !lobby.started}<Button label={m.capture_join()} size="compact" kind="primary" disabled={!lobby.canJoin} onclick={() => onIntent({ type: 'join', id: lobby.id })}>{m.capture_join()}<span class="hidden">{` ${lobby.name}`}</span></Button>{/if}
                 </li>
               {/each}
             </ul>
           {/if}
           {#if server.canOpen}
             <div class="actions">
-              <Button label="New lobby" kind={open > 0 ? 'default' : 'primary'} size="small" onclick={() => onIntent({ type: 'open', server: server.id })}>New lobby{#if model.named}<span class="hidden">{` on ${server.name}`}</span>{/if}</Button>
-              {#if server.canOpenPrivate}<Button label="New private lobby" size="small" onclick={() => onIntent({ type: 'open', server: server.id, private: true })}>New private lobby{#if model.named}<span class="hidden">{` on ${server.name}`}</span>{/if}</Button>{/if}
+              <Button label={m.capture_new_lobby()} kind={open > 0 ? 'default' : 'primary'} size="small" onclick={() => onIntent({ type: 'open', server: server.id })}>{m.capture_new_lobby()}{#if model.named}<span class="hidden">{` ${m.capture_on_server({ server: server.name })}`}</span>{/if}</Button>
+              {#if server.canOpenPrivate}<Button label={m.capture_new_private_lobby()} size="small" onclick={() => onIntent({ type: 'open', server: server.id, private: true })}>{m.capture_new_private_lobby()}{#if model.named}<span class="hidden">{` ${m.capture_on_server({ server: server.name })}`}</span>{/if}</Button>{/if}
             </div>
           {/if}
           {#if server.canOpenPrivate}
             {@const typed = codes[server.id] ?? ''}
             <form class="code-join" onsubmit={(event) => { event.preventDefault(); const code = normaliseCaptureCode(typed); if (code !== null) onIntent({ type: 'join-code', server: server.id, code }) }}>
-              <input class="caelestis-field" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="9" placeholder="Code" aria-label={model.named ? `Private lobby code on ${server.name}` : 'Private lobby code'} value={typed} oninput={(event) => (codes = { ...codes, [server.id]: event.currentTarget.value })} />
-              <Button label="Join" size="small" type="submit" disabled={normaliseCaptureCode(typed) === null}>Join<span class="hidden">{' private lobby'}</span></Button>
+              <input class="caelestis-field" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="9" placeholder={m.capture_code()} aria-label={model.named ? m.capture_private_code_on({ server: server.name }) : m.capture_private_code()} value={typed} oninput={(event) => (codes = { ...codes, [server.id]: event.currentTarget.value })} />
+              <Button label={m.capture_join()} size="small" type="submit" disabled={normaliseCaptureCode(typed) === null}>{m.capture_join()}<span class="hidden">{` ${m.capture_private_lobby_hidden()}`}</span></Button>
             </form>
           {/if}
         </div>
@@ -450,104 +443,104 @@
       {#if model.code !== null}
         <div class="code-share">
           <span class="plan">
-            <span class="plan-label">Private lobby</span>
-            <span class="plan-stats">Code <span class="code">{model.code}</span></span>
+            <span class="plan-label">{m.capture_private_lobby()}</span>
+            <span class="plan-stats">{m.capture_code()} <span class="code">{model.code}</span></span>
           </span>
-          <Button label="Copy code" kind="ghost" size="compact" onclick={() => void navigator.clipboard?.writeText(model.code ?? '')}>Copy<span class="hidden">{' code'}</span></Button>
-          {#if model.canRun && gathering}<Button label="New code" kind="ghost" size="compact" onclick={() => onIntent({ type: 'new-code' })} />{/if}
+          <Button label={m.capture_copy_code()} kind="ghost" size="compact" onclick={() => void navigator.clipboard?.writeText(model.code ?? '')}>{m.capture_copy()}<span class="hidden">{` ${m.capture_code_hidden()}`}</span></Button>
+          {#if model.canRun && gathering}<Button label={m.capture_new_code()} kind="ghost" size="compact" onclick={() => onIntent({ type: 'new-code' })} />{/if}
         </div>
       {/if}
       {#if model.canRun && gathering}
         <div class="settings">
           <button type="button" class="disclosure" aria-expanded={settingsOpen} aria-controls="capture-run-settings" onclick={() => (settingsOpen = !settingsOpen)}>
             <span class="heading">
-              <span class="title">Settings<span class="chevron"><Icon name="expandMore" /></span></span>
+              <span class="title">{m.capture_settings()}<span class="chevron"><Icon name="expandMore" /></span></span>
               <span class="summary">{@render parts(settingsSummary)}</span>
             </span>
           </button>
           <div class="grid" id="capture-run-settings" hidden={!settingsOpen}>
-            <span class="label" id="capture-run-plan">Plan</span>
+            <span class="label" id="capture-run-plan">{m.capture_plan()}</span>
             <div class="choices plans-choice" role="group" aria-labelledby="capture-run-plan" aria-describedby="capture-run-plan-hint">
               {#each PLANS as option (option.id)}
                 <Button label={option.label} size="small" pressed={model.planMode === option.id} onclick={() => onIntent({ type: 'set-plan-mode', mode: option.id })} />
               {/each}
             </div>
             <p class="hint" id="capture-run-plan-hint">{plan.hint}</p>
-            <label for="capture-run-painters">Painters</label>
+            <label for="capture-run-painters">{m.capture_painters_label()}</label>
             <div class="stepper">
-              <Button label="Fewer painters" kind="ghost" size="small" iconOnly disabled={model.painters <= 1} onclick={() => setPainters(model.painters - 1)}><Icon name="remove" /></Button>
+              <Button label={m.capture_fewer_painters()} kind="ghost" size="small" iconOnly disabled={model.painters <= 1} onclick={() => setPainters(model.painters - 1)}><Icon name="remove" /></Button>
               <input id="capture-run-painters" class="caelestis-field" type="number" inputmode="numeric" min="1" max={model.maxPainters} value={model.painters} onchange={typePainters} />
-              <Button label="More painters" kind="ghost" size="small" iconOnly disabled={model.painters >= model.maxPainters} onclick={() => setPainters(model.painters + 1)}><Icon name="add" /></Button>
+              <Button label={m.capture_more_painters()} kind="ghost" size="small" iconOnly disabled={model.painters >= model.maxPainters} onclick={() => setPainters(model.painters + 1)}><Icon name="add" /></Button>
             </div>
-            <span class="label" id="capture-run-guards">Anchor guards</span>
+            <span class="label" id="capture-run-guards">{m.capture_anchor_guards()}</span>
             <div class="stepper" role="group" aria-labelledby="capture-run-guards">
-              <Button label="Fewer guards" kind="ghost" size="small" iconOnly disabled={model.guards <= 0} onclick={() => onIntent({ type: 'set-guards', guards: model.guards - 1 })}><Icon name="remove" /></Button>
+              <Button label={m.capture_fewer_guards()} kind="ghost" size="small" iconOnly disabled={model.guards <= 0} onclick={() => onIntent({ type: 'set-guards', guards: model.guards - 1 })}><Icon name="remove" /></Button>
               <output class="caelestis-field">{model.guards}</output>
-              <Button label="More guards" kind="ghost" size="small" iconOnly disabled={model.guards >= model.maxGuards} onclick={() => onIntent({ type: 'set-guards', guards: model.guards + 1 })}><Icon name="add" /></Button>
+              <Button label={m.capture_more_guards()} kind="ghost" size="small" iconOnly disabled={model.guards >= model.maxGuards} onclick={() => onIntent({ type: 'set-guards', guards: model.guards + 1 })}><Icon name="add" /></Button>
             </div>
-            <span class="label" id="capture-run-distribution">Legs</span>
+            <span class="label" id="capture-run-distribution">{m.capture_legs()}</span>
             <div class="choices" role="group" aria-labelledby="capture-run-distribution">
               {#each DISTRIBUTIONS as option (option.id)}
                 <Button label={option.label} size="small" pressed={model.distribution === option.id} onclick={() => onIntent({ type: 'set-distribution', distribution: option.id })} />
               {/each}
             </div>
-            <span class="label" id="capture-run-stagger">Stagger</span>
+            <span class="label" id="capture-run-stagger">{m.capture_stagger()}</span>
             <div class="stepper" role="group" aria-labelledby="capture-run-stagger">
-              <Button label="Shorter stagger" kind="ghost" size="small" iconOnly disabled={model.staggerMs <= MIN_CAPTURE_STAGGER_MS} onclick={() => onIntent({ type: 'set-stagger', staggerMs: model.staggerMs - CAPTURE_STAGGER_STEP_MS })}><Icon name="remove" /></Button>
+              <Button label={m.capture_shorter_stagger()} kind="ghost" size="small" iconOnly disabled={model.staggerMs <= MIN_CAPTURE_STAGGER_MS} onclick={() => onIntent({ type: 'set-stagger', staggerMs: model.staggerMs - CAPTURE_STAGGER_STEP_MS })}><Icon name="remove" /></Button>
               <output class="caelestis-field wide">{model.staggerMs} ms</output>
-              <Button label="Longer stagger" kind="ghost" size="small" iconOnly disabled={model.staggerMs >= MAX_CAPTURE_STAGGER_MS} onclick={() => onIntent({ type: 'set-stagger', staggerMs: model.staggerMs + CAPTURE_STAGGER_STEP_MS })}><Icon name="add" /></Button>
+              <Button label={m.capture_longer_stagger()} kind="ghost" size="small" iconOnly disabled={model.staggerMs >= MAX_CAPTURE_STAGGER_MS} onclick={() => onIntent({ type: 'set-stagger', staggerMs: model.staggerMs + CAPTURE_STAGGER_STEP_MS })}><Icon name="add" /></Button>
             </div>
-            <span class="label" id="capture-run-lead">Countdown</span>
+            <span class="label" id="capture-run-lead">{m.capture_countdown()}</span>
             <div class="stepper" role="group" aria-labelledby="capture-run-lead">
-              <Button label="Shorter countdown" kind="ghost" size="small" iconOnly disabled={model.leadMs <= MIN_CAPTURE_LEAD_MS} onclick={() => onIntent({ type: 'set-lead', leadMs: model.leadMs - CAPTURE_LEAD_STEP_MS })}><Icon name="remove" /></Button>
+              <Button label={m.capture_shorter_countdown()} kind="ghost" size="small" iconOnly disabled={model.leadMs <= MIN_CAPTURE_LEAD_MS} onclick={() => onIntent({ type: 'set-lead', leadMs: model.leadMs - CAPTURE_LEAD_STEP_MS })}><Icon name="remove" /></Button>
               <output class="caelestis-field wide">{model.leadMs / 1000} s</output>
-              <Button label="Longer countdown" kind="ghost" size="small" iconOnly disabled={model.leadMs >= MAX_CAPTURE_LEAD_MS} onclick={() => onIntent({ type: 'set-lead', leadMs: model.leadMs + CAPTURE_LEAD_STEP_MS })}><Icon name="add" /></Button>
+              <Button label={m.capture_longer_countdown()} kind="ghost" size="small" iconOnly disabled={model.leadMs >= MAX_CAPTURE_LEAD_MS} onclick={() => onIntent({ type: 'set-lead', leadMs: model.leadMs + CAPTURE_LEAD_STEP_MS })}><Icon name="add" /></Button>
             </div>
-            <span class="label" id="capture-run-inset">Anchor inset</span>
+            <span class="label" id="capture-run-inset">{m.capture_anchor_inset()}</span>
             <div class="stepper" role="group" aria-labelledby="capture-run-inset">
-              <Button label="Shallower inset" kind="ghost" size="small" iconOnly disabled={model.anchorInset <= MIN_CAPTURE_ANCHOR_INSET} onclick={() => onIntent({ type: 'set-anchor-inset', anchorInset: model.anchorInset - 1 })}><Icon name="remove" /></Button>
+              <Button label={m.capture_shallower_inset()} kind="ghost" size="small" iconOnly disabled={model.anchorInset <= MIN_CAPTURE_ANCHOR_INSET} onclick={() => onIntent({ type: 'set-anchor-inset', anchorInset: model.anchorInset - 1 })}><Icon name="remove" /></Button>
               <output class="caelestis-field wide">{model.anchorInset} px</output>
-              <Button label="Deeper inset" kind="ghost" size="small" iconOnly disabled={model.anchorInset >= MAX_CAPTURE_ANCHOR_INSET} onclick={() => onIntent({ type: 'set-anchor-inset', anchorInset: model.anchorInset + 1 })}><Icon name="add" /></Button>
+              <Button label={m.capture_deeper_inset()} kind="ghost" size="small" iconOnly disabled={model.anchorInset >= MAX_CAPTURE_ANCHOR_INSET} onclick={() => onIntent({ type: 'set-anchor-inset', anchorInset: model.anchorInset + 1 })}><Icon name="add" /></Button>
             </div>
-            <span class="label" aria-hidden="true">Wait for Ready</span>
+            <span class="label" aria-hidden="true">{m.capture_wait_for_ready()}</span>
             <!-- The whole cell toggles it, so the target is big enough for a finger. -->
             <label class="switch">
-              <Toggle label="Wait for Ready" checked={model.waitForReady} onChange={(waitForReady) => onIntent({ type: 'set-wait-for-ready', waitForReady })} />
+              <Toggle label={m.capture_wait_for_ready()} checked={model.waitForReady} onChange={(waitForReady) => onIntent({ type: 'set-wait-for-ready', waitForReady })} />
             </label>
           </div>
         </div>
       {/if}
 
       {#if model.members.length > 0}
-        <ol class="members" aria-label="Paint order">
+        <ol class="members" aria-label={m.capture_paint_order()}>
           {#each model.members as member, index (member.id)}
             {@const ready = member.length > 0 && member.drafted >= member.length}
             {@const actions = memberActions(member).length > 0}
             <li class:me={member.me} class:tools={ordered(member) || actions || (member.me && canWatch)}>
-              {#if member.guard}<span class="place" aria-label="Anchor guard" title="Anchor guard">G</span>{:else if member.waiting}<span class="place"></span>{:else}<span class="place">{index + 1}</span>{/if}
+              {#if member.guard}<span class="place" aria-label={m.capture_anchor_guard()} title={m.capture_anchor_guard()}>{m.capture_anchor_guard_mark()}</span>{:else if member.waiting}<span class="place"></span>{:else}<span class="place">{index + 1}</span>{/if}
               <span class="swatch" style:background-color={member.colour} aria-hidden="true"></span>
               <span class="who">
-                <span class="name" title={member.name}>{member.name}{#if member.me}<span class="you">· You</span>{/if}</span>
+                <span class="name" title={member.name}>{member.name}{#if member.me}<span class="you">{m.capture_you()}</span>{/if}</span>
                 {#if roles(member).length > 0}<span class="role">{@render parts(roles(member))}</span>{/if}
               </span>
               <!-- A place left empty still shows its leg's count until the countdown: anyone can draft it. -->
               {#if member.length > 0 && member.painted !== null}
                 {@const painted = member.painted >= member.length}
-                <span class="ready" class:done={painted} aria-label={`${member.painted} of ${member.length} pixels painted`}>{#if painted}<Icon name="check" size="0.875rem" />{/if}{member.painted}/{member.length}</span>
+                <span class="ready" class:done={painted} aria-label={m.capture_pixels_painted({ painted: member.painted, length: member.length })}>{#if painted}<Icon name="check" size="0.875rem" />{/if}{member.painted}/{member.length}</span>
               {:else if member.length > 0 && (gathering || !member.vacant)}
-                <span class="ready" class:done={ready} aria-label={`${member.drafted} of ${member.length} pixels drafted`}>{#if ready}<Icon name="check" size="0.875rem" />{/if}{member.drafted}/{member.length}</span>
+                <span class="ready" class:done={ready} aria-label={m.capture_pixels_drafted({ drafted: member.drafted, length: member.length })}>{#if ready}<Icon name="check" size="0.875rem" />{/if}{member.drafted}/{member.length}</span>
               {/if}
               {#if member.me && member.length > 0 && model.phase !== 'done' && model.canShowLine}
-                <Button label="Show my line" kind="ghost" size="compact" iconOnly onclick={() => onIntent({ type: 'show-line' })}><Icon name="flyTo" size="0.875rem" /></Button>
+                <Button label={m.capture_show_my_line()} kind="ghost" size="compact" iconOnly onclick={() => onIntent({ type: 'show-line' })}><Icon name="flyTo" size="0.875rem" /></Button>
               {/if}
               {#if ordered(member) || actions || (member.me && canWatch)}
                 <span class="order">
-                  {#if member.me && canWatch}<Button label="Watch" kind="ghost" size="compact" iconOnly onclick={() => onIntent({ type: 'watch' })}><Icon name="eye" size="0.875rem" /></Button>{/if}
+                  {#if member.me && canWatch}<Button label={m.capture_watch()} kind="ghost" size="compact" iconOnly onclick={() => onIntent({ type: 'watch' })}><Icon name="eye" size="0.875rem" /></Button>{/if}
                   <!-- The closer keeps their place: their row doesn't move, and moves step over it. -->
                   {#if ordered(member)}
                     {@const place = movable.indexOf(member)}
-                    <Button label={`Move ${member.name} up`} kind="ghost" size="compact" iconOnly disabled={place === 0} onclick={() => onIntent({ type: 'move', id: member.id, by: -1 })}><Icon name="expandLess" size="0.875rem" /></Button>
-                    <Button label={`Move ${member.name} down`} kind="ghost" size="compact" iconOnly disabled={place === movable.length - 1} onclick={() => onIntent({ type: 'move', id: member.id, by: 1 })}><Icon name="expandMore" size="0.875rem" /></Button>
+                    <Button label={m.capture_move_up({ name: member.name })} kind="ghost" size="compact" iconOnly disabled={place === 0} onclick={() => onIntent({ type: 'move', id: member.id, by: -1 })}><Icon name="expandLess" size="0.875rem" /></Button>
+                    <Button label={m.capture_move_down({ name: member.name })} kind="ghost" size="compact" iconOnly disabled={place === movable.length - 1} onclick={() => onIntent({ type: 'move', id: member.id, by: 1 })}><Icon name="expandMore" size="0.875rem" /></Button>
                   {/if}
                   {#if actions}{@render more({ section: 'members', id: member.id }, member.name)}{/if}
                 </span>
@@ -557,23 +550,23 @@
         </ol>
         {#if latencyOrdered}
           <div class="actions">
-            <Button label="Order by latency" kind="ghost" size="small" onclick={() => onIntent({ type: 'order-by-latency' })} />
+            <Button label={m.capture_order_by_latency()} kind="ghost" size="small" onclick={() => onIntent({ type: 'order-by-latency' })} />
           </div>
         {/if}
       {/if}
 
       {#if model.watchers.length > 0}
         <div class="watching">
-          <h3 class="group" id="capture-run-watching">Watching ({model.watchers.length})</h3>
+          <h3 class="group" id="capture-run-watching">{m.capture_watching({ count: model.watchers.length })}</h3>
           <ul class="members" aria-labelledby="capture-run-watching">
             {#each model.watchers as watcher (watcher.id)}
               <li class:me={watcher.me}>
                 <span class="place"></span>
                 <span class="swatch" style:background-color={watcher.colour} aria-hidden="true"></span>
-                <span class="who"><span class="name" title={watcher.name}>{watcher.name}{#if watcher.me}<span class="you">· You</span>{/if}</span></span>
+                <span class="who"><span class="name" title={watcher.name}>{watcher.name}{#if watcher.me}<span class="you">{m.capture_you()}</span>{/if}</span></span>
                 {#if (watcher.me && gathering) || actsOn(watcher)}
                   <span class="order">
-                    {#if watcher.me && gathering}<Button label="Join" kind="ghost" size="compact" onclick={() => onIntent({ type: 'join' })} />{/if}
+                    {#if watcher.me && gathering}<Button label={m.capture_join()} kind="ghost" size="compact" onclick={() => onIntent({ type: 'join' })} />{/if}
                     {#if actsOn(watcher)}{@render more({ section: 'watchers', id: watcher.id }, watcher.name)}{/if}
                   </span>
                 {/if}
@@ -584,17 +577,17 @@
       {/if}
 
       {#if (model.role === 'painter' || model.role === 'guard') && gathering && model.locked}
-        <ol class="steps" aria-label="What to do">
-          <li>Make your way over to your leg by drawing like a caterpillar</li>
-          <li>Wait for the countdown</li>
-          <li>Click Paint when your timer hits 0</li>
-          {#if model.role === 'guard'}<li>Watch and repair your anchor point</li>{/if}
+        <ol class="steps" aria-label={m.capture_steps()}>
+          <li>{m.capture_step_reach_leg()}</li>
+          <li>{m.capture_step_wait()}</li>
+          <li>{m.capture_step_paint()}</li>
+          {#if model.role === 'guard'}<li>{m.capture_step_guard()}</li>{/if}
         </ol>
       {/if}
 
       {#if gathering && model.locked && myReady !== null}
         <div class="ready-toggle">
-          <Button label="Ready" size="small" pressed={myReady} onclick={() => onIntent({ type: 'set-ready', ready: !myReady })}>{#if myReady}<Icon name="check" size="0.875rem" />{/if}Ready</Button>
+          <Button label={m.capture_ready()} size="small" pressed={myReady} onclick={() => onIntent({ type: 'set-ready', ready: !myReady })}>{#if myReady}<Icon name="check" size="0.875rem" />{/if}{m.capture_ready()}</Button>
         </div>
       {/if}
 
@@ -602,39 +595,39 @@
         <div class="plans">
           {#if model.locked}
             {#if model.needs > 0}<p class="plan-stats">{needs(model.needs)}</p>{/if}
-            <Button label="Cancel proposed shape" size="small" onclick={() => onIntent({ type: 'unlock' })} />
+            <Button label={m.capture_cancel_shape()} size="small" onclick={() => onIntent({ type: 'unlock' })} />
           {:else}
             {#if model.proposals.length > 0}
-              <ul aria-label="Proposals">
+              <ul aria-label={m.capture_proposals()}>
                 {#each model.proposals as proposal (proposal.id)}
                   <li class:own={proposal.own}>
                     <span class="plan">
                       <span class="plan-label">{proposal.label}</span>
                       {#if proposal.planning}
-                        <span class="plan-stats">Planning…</span>
+                        <span class="plan-stats">{m.capture_planning()}</span>
                       {:else}
-                        <span class="plan-stats">Gains {proposal.gained.toLocaleString()} · paints {proposal.pixels.toLocaleString()}</span>
-                        {#if proposal.detached}<span class="plan-stats refused">Doesn't touch your territory</span>
+                        <span class="plan-stats">{m.capture_proposal_stats({ gained: proposal.gained, pixels: proposal.pixels })}</span>
+                        {#if proposal.detached}<span class="plan-stats refused">{m.capture_detached()}</span>
                         {:else if proposal.refused > 0}<span class="plan-stats refused">{refused(proposal.refused)}</span>{/if}
                         {#if proposal.over > 0}<span class="plan-stats refused">{over(proposal.over)}</span>{/if}
-                        {#if proposal.spread}<span class="plan-stats refused">Too spread out: draw it in a smaller area</span>{/if}
+                        {#if proposal.spread}<span class="plan-stats refused">{m.capture_too_spread()}</span>{/if}
                         {#if proposal.needs > 0}<span class="plan-stats">{needs(proposal.needs)}</span>{/if}
                       {/if}
                     </span>
                     {#if proposal.own}
-                      <Button label="Remove wall" size="compact" kind="danger-ghost" onclick={() => onIntent({ type: 'remove-wall' })} />
-                      <Button label="Redraw" size="compact" kind="ghost" onclick={() => onIntent({ type: 'draw-wall' })} />
+                      <Button label={m.capture_remove_wall()} size="compact" kind="danger-ghost" onclick={() => onIntent({ type: 'remove-wall' })} />
+                      <Button label={m.capture_redraw()} size="compact" kind="ghost" onclick={() => onIntent({ type: 'draw-wall' })} />
                     {/if}
-                    <Button label="Lock in" size="compact" disabled={!lockable(proposal)} onclick={() => onIntent({ type: 'lock', id: proposal.id })}>Lock in<span class="hidden">{` ${proposal.label}`}</span></Button>
+                    <Button label={m.capture_lock_in()} size="compact" disabled={!lockable(proposal)} onclick={() => onIntent({ type: 'lock', id: proposal.id })}>{m.capture_lock_in()}<span class="hidden">{` ${proposal.label}`}</span></Button>
                   </li>
                 {/each}
               </ul>
             {/if}
             <div class="plan-actions">
               {#if !model.proposals.some((proposal) => proposal.own)}
-                <Button label="Draw a wall" size="small" onclick={() => onIntent({ type: 'draw-wall' })} />
+                <Button label={m.capture_draw_wall()} size="small" onclick={() => onIntent({ type: 'draw-wall' })} />
               {/if}
-              <Button label="Start without a shape" size="small" disabled={!model.canStart} onclick={() => onIntent({ type: 'go' })} />
+              <Button label={m.capture_start_without_shape()} size="small" disabled={!model.canStart} onclick={() => onIntent({ type: 'go' })} />
             </div>
           {/if}
         </div>
@@ -644,21 +637,21 @@
     {#if !listing && (gathering || model.phase === 'done' || model.canRun || watching)}
       <footer>
         <!-- A watcher holds no place, so they leave even mid-countdown. -->
-        {#if !counting || watching}<Button label="Leave" kind="ghost" size="small" onclick={() => onIntent({ type: 'leave' })} />{/if}
-        {#if model.canTakeHost}<Button label="Take host" kind="ghost" size="small" onclick={() => onIntent({ type: 'take-host' })} />{/if}
+        {#if !counting || watching}<Button label={m.capture_leave()} kind="ghost" size="small" onclick={() => onIntent({ type: 'leave' })} />{/if}
+        {#if model.canTakeHost}<Button label={m.capture_take_host()} kind="ghost" size="small" onclick={() => onIntent({ type: 'take-host' })} />{/if}
         {#if model.canRun}
           <span class="end">
-            <Button label="Close lobby" kind="danger-ghost" size="small" onclick={() => onIntent({ type: 'close' })} />
-            {#if model.canStop}<Button label="Cancel countdown" size="small" onclick={() => onIntent({ type: 'stop' })} />{/if}
-            {#if gathering && model.locked}<Button label="Start countdown" kind="primary" size="small" disabled={!model.canStart} onclick={() => onIntent({ type: 'go' })} />{/if}
-            {#if model.phase === 'done'}<Button label="Plan next shape" kind="primary" size="small" onclick={() => onIntent({ type: 'unlock' })} />{/if}
+            <Button label={m.capture_close_lobby()} kind="danger-ghost" size="small" onclick={() => onIntent({ type: 'close' })} />
+            {#if model.canStop}<Button label={m.capture_cancel_countdown()} size="small" onclick={() => onIntent({ type: 'stop' })} />{/if}
+            {#if gathering && model.locked}<Button label={m.capture_start_countdown()} kind="primary" size="small" disabled={!model.canStart} onclick={() => onIntent({ type: 'go' })} />{/if}
+            {#if model.phase === 'done'}<Button label={m.capture_plan_next_shape()} kind="primary" size="small" onclick={() => onIntent({ type: 'unlock' })} />{/if}
           </span>
         {/if}
       </footer>
     {/if}
   </div>
 
-  <div bind:this={menu} id={menuId} class="row-menu caelestis-menu caelestis-dropdown" popover="auto" role="menu" aria-label={shownMenu === null ? 'Actions' : picking ? `Switch ${shownMenu.name} with` : `Actions for ${shownMenu.name}`} tabindex="-1" onbeforetoggle={(event) => { menuOpen = event.newState === 'open'; if (!menuOpen) { picking = false; focused = null } }} onkeydown={menuKeydown}>
+  <div bind:this={menu} id={menuId} class="row-menu caelestis-menu caelestis-dropdown" popover="auto" role="menu" aria-label={shownMenu === null ? m.capture_actions() : picking ? m.capture_switch_name_with({ name: shownMenu.name }) : m.capture_actions_for({ name: shownMenu.name })} tabindex="-1" onbeforetoggle={(event) => { menuOpen = event.newState === 'open'; if (!menuOpen) { picking = false; focused = null } }} onkeydown={menuKeydown}>
     <!-- By what each does or whom it switches in, never position: a button stays with its painter. -->
     {#each shownMenu?.actions ?? [] as action (action.key)}
       <button class="caelestis-menu-item" class:danger={action.intent?.type === 'kick'} type="button" role="menuitem" tabindex="-1" onfocus={() => (focused = action.key)} onclick={() => void choose(action)}>{action.label}</button>
