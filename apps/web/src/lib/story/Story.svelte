@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import type { AppearanceEditorIntent, OverlayControlsIntent } from '@caelestis/ui/elements'
   import { flushSync, onMount, type Snippet, untrack } from 'svelte'
   import { OverlayAppearance } from '../demo/appearance.svelte.js'
@@ -860,7 +861,7 @@
           ? 'cursor-crosshair'
           : ''}"
       tabindex={chapter === HERO ? -1 : 0}
-      aria-label="The Caelestis moon as a template on the Wplace map, among stars. Magenta crosshairs mark pixels painted the wrong colour. Click or press Space to paint a pixel, right-click to erase. Among the stars, drag or use the arrow keys to pan, and scroll or press plus and minus to zoom."
+      aria-label={m.story_canvas_label()}
     ></canvas>
   </div>
 
@@ -889,7 +890,7 @@
           <div
             class="mt-4 flex justify-center gap-3 lg:absolute lg:inset-x-0 lg:top-full lg:mt-10"
             role="group"
-            aria-label="Pixel style"
+            aria-label={m.story_pixel_style()}
           >
             {#if elementsReady}
               {#each presets as preset, index (preset.id)}
@@ -945,7 +946,7 @@
         class={buttonShown ? 'pointer-events-auto' : 'hidden'}
         model={{
           icon: 'tune',
-          label: 'Appearance',
+          label: m.panel_appearance(),
           expanded: popoverShown,
           controls: 'appearance-menu',
           popup: 'dialog',

@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import {
   type DitheretteEngine,
   type DitheretteTemplateRecipe,
@@ -71,7 +72,6 @@ export interface StudioBounds {
   readonly h: number
 }
 
-const SOURCE_NAME = 'Gas giant'
 /** The draft's width on arrival, in cells. */
 const START_WIDTH = 80
 /** As in the userscript: settings rerun processing after this long without another change. */
@@ -758,7 +758,7 @@ export class StudioScene {
     } catch (error) {
       if (job.signal.aborted || this.#destroyed) return
       const reason = error instanceof Error ? error.message : String(error)
-      this.#processing = { state: 'failed', message: `Could not process this image: ${reason}` }
+      this.#processing = { state: 'failed', message: m.studio_demo_process_failed({ reason }) }
     }
     if (this.#job === job) this.#job = null
     this.#publish()
@@ -797,8 +797,8 @@ export class StudioScene {
     const { output, alpha, colorSpace, dither } = this.#settings
     return {
       target: { kind: 'create', destination: '' },
-      name: SOURCE_NAME,
-      source: { name: SOURCE_NAME, width: PLANET_WIDTH, height: PLANET_HEIGHT },
+      name: m.studio_demo_source(),
+      source: { name: m.studio_demo_source(), width: PLANET_WIDTH, height: PLANET_HEIGHT },
       loadingSource: false,
       crop: this.#crop,
       cropping: null,

@@ -365,6 +365,9 @@ importers:
 
   apps/museum:
     devDependencies:
+      '@caelestis/i18n':
+        specifier: workspace:*
+        version: link:../../packages/i18n
       '@caelestis/social':
         specifier: workspace:*
         version: link:../../packages/social
@@ -453,6 +456,9 @@ importers:
 
   apps/web:
     devDependencies:
+      '@caelestis/i18n':
+        specifier: workspace:*
+        version: link:../../packages/i18n
       '@caelestis/shared':
         specifier: workspace:*
         version: link:../../packages/shared
