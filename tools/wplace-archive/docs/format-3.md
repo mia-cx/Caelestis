@@ -38,9 +38,10 @@ A segment file is:
      accumulates.
    - The top level a directory is encoded to stays lossless throughout: a shard's level 6,
      which the publisher reads back to build the levels above, and the pyramid's top.
-   - A mip counts each tile from the timelapse's start, with its first capture as it was
-     then, so the coarse levels are whole from the first frame; level 0 records the capture
-     when it came, and readers draw its first keyframe before it. A run places nothing above
+   - In the museum's own recording, a mip counts each tile from the start of the opening
+     scan. Level 0 records the actual capture time, and readers draw its first keyframe
+     from the start to match the mips. In historical collections (`source` present), each
+     page stays transparent until its first snapshot at every level. A live run places nothing above
      level 0 at or before the end the last run reached, so a change captured late lands there
      just after that end, and those levels up to a directory's end never change again.
    - A page above level 0 takes one state per time: every change its children made at that

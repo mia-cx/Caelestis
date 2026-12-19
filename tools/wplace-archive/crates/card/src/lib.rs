@@ -36,7 +36,7 @@ use wpa_codec::pack::{Chunk, ChunkId, Location, decode_chunk};
 use wpa_pyramid::{PAGE_SAMPLES, PageId, TILE, sample_bytes};
 use wpa_view::Place;
 use wpa_view::camera::Camera;
-use wpa_view::chain;
+use wpa_view::chain::{self, FirstCapture};
 use wpa_view::frame::Frame;
 
 use draw::{Art, Blocks, Look};
@@ -247,7 +247,7 @@ impl Card {
                         let chunk: Chunk = decode_chunk(chunk_bytes).with_context(|| format!("reading the chunk of {id:?}"))?;
                         chunks.insert(*at, chunk);
                     }
-                    *page = history(&chunks[at], id, &times);
+                    *page = history(&chunks[at], id, &times, FirstCapture::of(&self.manifests[source]));
                 }
                 Page::History(_, segments) => {
                     for segment in segments.values_mut() {
@@ -322,10 +322,11 @@ impl Card {
             *playing = Playing { source: Some(source), decoders: BTreeMap::new() };
         }
         let palette = &self.manifests[source].palette;
+        let first = FirstCapture::of(&self.manifests[source]);
         let mut runs = Vec::new();
         for (&(_, id), page) in self.pages.range_mut((source, PageId::new(0, 0, 0))..).take_while(|((s, _), _)| *s == source) {
             let Page::History(index, segments) = page else { continue };
-            let n = index.segment_at(t).unwrap_or(0);
+            let Some(n) = first.segment_at(index, t) else { continue };
             match playing.decoders.get_mut(&id) {
                 Some((current, decoder)) if *current == n => {
                     let bytes = sample_bytes(id.level) as u32;
@@ -382,16 +383,15 @@ struct Playing {
 }
 
 /// What `page` waits for once its chunk is in: the segments holding the frames' `times`, or
-/// nothing when it has no history. Before its history starts a page reads as its first
-/// capture, as the player draws it.
-fn history(chunk: &Chunk, page: PageId, times: &[u64]) -> Page {
+/// nothing when it has no history during the requested span.
+fn history(chunk: &Chunk, page: PageId, times: &[u64], first: FirstCapture) -> Page {
     let Some(entry) = chunk.pages.iter().find(|p| p.x == page.x && p.y == page.y) else {
         return Page::Empty;
     };
     let index = entry.index();
     let segments: BTreeMap<usize, Segment> = times
         .iter()
-        .map(|&t| index.segment_at(t).unwrap_or(0))
+        .filter_map(|&t| first.segment_at(&index, t))
         .filter_map(|n| Some((n, Segment::Parts(entry.segments.get(n)?.parts().map(|at| (at, None)).collect()))))
         .collect();
     if segments.is_empty() { Page::Empty } else { Page::History(index, segments) }

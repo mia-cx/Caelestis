@@ -4,8 +4,8 @@
 //! table. A page that is ready has its decoder seeked to `t` and only the rows that changed
 //! written to its GPU slot, so a slot always mirrors its decoder. A page still loading or
 //! waiting for an upload draws from its nearest ancestor at the playhead. Only if none
-//! is ready does it keep the old image. Before its first capture, a page draws that
-//! capture's keyframe. A page with no history at all draws nothing.
+//! is ready does it keep the old image. Historical pages are transparent until their
+//! first snapshot. The live opening scan draws each page's first keyframe from the start.
 //!
 //! The pages fetched are the levels in view, the pyramid's top page, a stand-in level three
 //! above the finest in view ([`Frame::stand_in`]), and the three levels below it around
@@ -32,6 +32,7 @@ use web_time::Instant;
 use wpa_codec::Decoder;
 use wpa_codec::manifest::{PageIndex, TileBounds};
 use wpa_pyramid::{PAGE_SAMPLES, PageId, TOP, sample_bytes};
+use wpa_view::chain::FirstCapture;
 
 use crate::gpu::{Slots, entry, uploads};
 use crate::loader::{Fetched, Job, Loader, RETRY, SNAPSHOT, due};
@@ -172,12 +173,12 @@ struct Entry {
 }
 
 impl Entry {
-    /// Only permanent misses establish that a page has nothing to draw at `t`.
-    fn empty_at(&self, t: u64) -> bool {
+    /// A page is known empty before its first snapshot or after a permanent miss.
+    fn empty_at(&self, t: u64, first: FirstCapture) -> bool {
         match &self.index {
             Index::Absent => true,
             Index::Ready(index) => {
-                let n = index.segment_at(t).unwrap_or(0);
+                let Some(n) = first.segment_at(index, t) else { return true };
                 matches!(self.segments.get(&n), Some(Segment::Failed(None)))
             }
             Index::Unrequested | Index::Loading | Index::Failed(_) => false,
@@ -370,7 +371,7 @@ impl Pages {
         // its slot holds the segment playing it only stands in, so it is brought to `t` only
         // in a frame that draws it: scrubbing re-uploaded it each frame unseen, three
         // quarters of all bytes written.
-        if self.mirrors(TOP_PAGE, t) {
+        if self.mirrors(TOP_PAGE, t, loader.first_capture) {
             let entry = self.entries.get_mut(&TOP_PAGE).expect("mirrored, so it has an entry");
             entry.touched = self.frame;
             if let Some((slot, _)) = entry.slot {
@@ -525,7 +526,7 @@ impl Pages {
         // A confirmed empty view supersedes the old artwork even if the overview
         // is still retrying. Pages outside the recording's bounds are empty too.
         let mut visible = frame.grids.iter().flat_map(|grid| in_grid(grid, tiles)).flatten();
-        if visible.all(|page| self.entries.get(&page).is_some_and(|entry| entry.empty_at(t))) {
+        if visible.all(|page| self.entries.get(&page).is_some_and(|entry| entry.empty_at(t, loader.first_capture))) {
             return true;
         }
         match self.prefetch(TOP_PAGE, t, loader) {
@@ -716,7 +717,7 @@ impl Pages {
             }
             Index::Loading => Job::Index(page),
             Index::Ready(index) => {
-                let n = index.segment_at(t).unwrap_or(0);
+                let Some(n) = loader.first_capture.segment_at(index, t) else { return Prefetch::Unavailable };
                 entry.segments.retain(|&k, _| k == n);
                 let segment = entry.segments.entry(n).or_insert_with(|| {
                     loader.segment(page, n);
@@ -769,9 +770,8 @@ impl Pages {
                 self.retrying |= grid.is_some();
                 return Ready::Empty;
             }
-            // Before its history starts, a page draws its first segment's keyframe: the
-            // canvas was there before its first capture, which is the best knowledge of it.
             (Index::Ready(index), _) => {
+                let Some(n) = loader.first_capture.segment_at(index, t) else { return Ready::Empty };
                 // A preview has no earlier frames. Retire its slot too, so it
                 // cannot stand in while a recording waits to load or upload.
                 if let Some((slot, Some(SNAPSHOT))) = entry.slot
@@ -780,7 +780,7 @@ impl Pages {
                     self.pools[pool(page)].owners[slot as usize] = None;
                     entry.slot = None;
                 }
-                index.segment_at(t).unwrap_or(0)
+                n
             }
         };
         // The history the per-pixel heat holds this frame stays loaded too.
@@ -895,10 +895,10 @@ impl Pages {
     }
 
     /// Whether `page`'s slot holds the segment playing at `t`, its decoder loaded.
-    fn mirrors(&self, page: PageId, t: u64) -> bool {
+    fn mirrors(&self, page: PageId, t: u64, first: FirstCapture) -> bool {
         let Some(entry) = self.entries.get(&page) else { return false };
         let Index::Ready(index) = &entry.index else { return false };
-        let n = index.segment_at(t).unwrap_or(0);
+        let Some(n) = first.segment_at(index, t) else { return false };
         matches!(entry.segments.get(&n), Some(Segment::Ready(_))) && entry.slot.is_some_and(|(_, s)| s == Some(n))
     }
 
