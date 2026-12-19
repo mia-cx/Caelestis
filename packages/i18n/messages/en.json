@@ -3076,7 +3076,7 @@
   "museum_credits_compact": "bczhc’s compact archive",
   "museum_about_cost_title": "What does it cost to keep the museum online?",
   "museum_about_domain": "We pay US$50 a year for the wplace.museum domain. Storage costs grow with the archive.",
-  "museum_about_storage": "On December 19, 2026, we stored 449 GB. At {pricing} (US$0.015 per GB per month), that’s about US$6.74 a month for storage alone. This estimate excludes request fees and any adjustments under our paid plan.",
+  "museum_about_storage": "We budget for 1 TB of storage. At {pricing} for December 2026, that’s US$15 a month before any adjustments under our paid plan. R2 charges no transfer fees for uploads or downloads, but read and write requests can cost extra.",
   "museum_about_pricing": "Cloudflare’s published R2 Standard rate",
   "museum_about_support": "Mia runs Wplace Museum. Your sponsorship helps cover both costs and keeps the museum free to visit.",
   "museum_sponsor": "Sponsor",
