@@ -83,7 +83,7 @@ impl AreaReader {
                 ready &= matches!(page.index, Index::Absent);
                 continue;
             };
-            let Some(n) = self.loader.first_capture.segment_at(index, t) else { continue };
+            let Some(n) = index.segment_at(t) else { continue };
             let wanted = [Some(n), (n + 1 < index.segments.len()).then_some(n + 1)];
             page.segments.retain(|k, _| wanted.contains(&Some(*k)));
             for k in wanted.into_iter().flatten() {
@@ -114,7 +114,7 @@ impl AreaReader {
             let x = [self.area.x[0].max(px), self.area.x[1].min(px + PAGE)];
             let y = [self.area.y[0].max(py), self.area.y[1].min(py + PAGE)];
             let decoder = match &page.index {
-                Index::Ready(index) => self.loader.first_capture.segment_at(index, t).map(|n| {
+                Index::Ready(index) => index.segment_at(t).map(|n| {
                     match page.segments.get_mut(&n) {
                         Some(Segment::Ready(decoder)) => decoder,
                         _ => unreachable!("every page's segment is ready"),

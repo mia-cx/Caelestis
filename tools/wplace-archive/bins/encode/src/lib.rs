@@ -97,9 +97,9 @@ struct Event {
 /// a `Last-Modified` after it (a clock off) is taken as the capture time.
 ///
 /// The manifest's end is the latest capture time encoded (or the last event, if later): the
-/// timelapse is complete up to there. Above level 0, a tile's first state counts from the
-/// start, and a run places nothing at or before the end the last run reached
-/// ([`Pyramid::dated`]), so those levels up to the end never change again. A run that reads
+/// timelapse is complete up to there. A tile's first state reaches its mips at its event
+/// time or later. A run places nothing above level 0 at or before the previous run's end
+/// ([`Pyramid::with_mip_floor`]), so published mips stay final. A run that reads
 /// anything moves the end past the last one's, so its changes above level 0 lie within it.
 pub fn encode(store: &Path, out: &Path) -> anyhow::Result<Summary> {
     encode_up_to(store, out, TOP, usize::MAX)
@@ -217,8 +217,7 @@ pub fn encode_up_to(
     // Each tile's events in journal order, tiles in Morton order, as `Pyramid::build` takes
     // them. A tile's clamped times rise in journal order, so it replays them in order.
     events.sort_by_key(|event| PageId::of_tile(event.tile).morton());
-    let pyramid =
-        Pyramid::new(batch, 0..=top, previous_offset != 0).dated(manifest.start_ms, floor_ms);
+    let pyramid = Pyramid::new(batch, 0..=top, previous_offset != 0).with_mip_floor(floor_ms);
     let tiles = Tiles {
         store,
         palette,

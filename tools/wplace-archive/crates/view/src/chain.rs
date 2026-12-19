@@ -2,29 +2,7 @@
 //! until the next one starts, and the last to its end. The player chains an older
 //! timelapse built from someone else's archive (see `wpa-backfill`) before the archive's own.
 
-use wpa_codec::manifest::{Manifest, PageIndex, Provenance, TileBounds};
-
-/// The live opening scan fills in the initial canvas as tiles arrive. Historical
-/// snapshots instead record when artwork first appeared on each page.
-#[derive(Clone, Copy)]
-pub enum FirstCapture {
-    FromStart,
-    AtCapture,
-}
-
-impl FirstCapture {
-    /// How to display the first image of each page in this recording.
-    pub fn of(manifest: &Manifest) -> Self {
-        if manifest.source.is_some() { Self::AtCapture } else { Self::FromStart }
-    }
-
-    /// The segment to draw at `t`, or none while the page is transparent.
-    pub fn segment_at(self, index: &PageIndex, t: u64) -> Option<usize> {
-        index.segment_at(t).or_else(|| {
-            (matches!(self, Self::FromStart) && !index.segments.is_empty()).then_some(0)
-        })
-    }
-}
+use wpa_codec::manifest::{Manifest, Provenance, TileBounds};
 
 /// The timelapse that plays at `t`: the last to start by then, or the first before any has.
 pub fn playing(chain: &[&Manifest], t: u64) -> usize {

@@ -45,7 +45,6 @@ use wpa_codec::manifest::{self, Manifest, PageIndex};
 use wpa_codec::pack::{self, ChunkId, ChunkPage, Location, PackedManifest, TrendChunk, decode_chunk, pack_key};
 use wpa_codec::trends::{self, TrendIndex};
 use wpa_pyramid::PageId;
-use wpa_view::chain::FirstCapture;
 
 use crate::decode;
 
@@ -225,7 +224,6 @@ pub struct Loader {
     /// Called when a result lands, to wake the UI.
     wake: Arc<dyn Fn() + Send + Sync>,
     layout: Layout,
-    pub(crate) first_capture: FirstCapture,
     destinations: HashMap<String, Destination>,
     requests: usize,
     /// Each job the last [`Loader::focus`] named, by urgency (0 first); `None` until the
@@ -275,7 +273,6 @@ impl Loader {
             shared: Arc::default(),
             wake: Arc::new(wake),
             layout: Layout::Unknown,
-            first_capture: FirstCapture::AtCapture,
             destinations: HashMap::new(),
             requests: 0,
             focus: None,
@@ -292,7 +289,6 @@ impl Loader {
         let wake = self.wake.clone();
         let mut other = Self::new(&self.base, move || wake());
         other.layout = self.layout;
-        other.first_capture = self.first_capture;
         other.shared.lock().expect("new loader").palette = self.shared.lock().expect("loader poisoned").palette.clone();
         if let Some(DestinationState::Ready(root)) = self.destinations.get("").map(|d| &d.state) {
             other.destinations.entry(String::new()).or_default().state = DestinationState::Ready(root.clone());
@@ -556,14 +552,12 @@ impl Loader {
         match done {
             Done::Root(Ok(Some(Root::Packed(manifest)))) => {
                 self.layout = Layout::Packed;
-                self.first_capture = FirstCapture::of(&manifest.timelapse);
                 out.push(Fetched::Manifest(Ok(Some(manifest.timelapse.clone()))));
                 self.destinations.entry(String::new()).or_default().state =
                     DestinationState::Ready(Box::new(manifest));
             }
             Done::Root(Ok(Some(Root::Directory(manifest)))) => {
                 self.layout = Layout::Directory;
-                self.first_capture = FirstCapture::of(&manifest);
                 out.push(Fetched::Manifest(Ok(Some(manifest))));
             }
             Done::Root(Ok(None)) => out.push(Fetched::Manifest(Ok(None))),

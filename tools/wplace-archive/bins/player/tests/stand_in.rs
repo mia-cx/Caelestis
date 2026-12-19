@@ -390,10 +390,9 @@ fn scrubbing_past_a_loading_segment_shows_the_playhead() {
     assert_eq!(screen.pages[&page][0], 2);
 }
 
-/// The museum's own opening scan draws each page's first keyframe at every
-/// level; from the capture on, it plays its events as before.
+/// A tile first painted after the museum started stays blank on a backward seek.
 #[test]
-fn the_live_opening_scan_draws_first_keyframes() {
+fn a_live_page_is_blank_before_its_first_capture() {
     let dir = tempfile::tempdir().unwrap();
     let page = PageId::new(0, 5, 5);
     // The timelapse starts at 1 s; this page's history, and the top page's, at 3 s.
@@ -406,16 +405,16 @@ fn the_live_opening_scan_draws_first_keyframes() {
     let view = view_of(page);
 
     screen.settle(&mut pages, &mut loader, &view, 1_000);
-    assert_eq!(screen.up(&view, page), Some(0), "the page draws itself before its history");
-    for shown in [page, TOP_PAGE] {
-        assert!(screen.pages[&shown].iter().all(|&b| b == 1), "{shown:?} shows its keyframe");
-    }
+    assert_eq!(screen.up(&view, page), None);
+    assert!(!screen.pages.contains_key(&TOP_PAGE));
 
     // After its event, the first sample changed.
     screen.settle(&mut pages, &mut loader, &view, 3_600);
     assert_eq!(screen.up(&view, page), Some(0));
     assert_eq!(screen.pages[&page][0], 2);
     assert!(screen.pages[&page][1..].iter().all(|&b| b == 1));
+    screen.draw(&mut pages, &mut loader, &view, 2_999);
+    assert_eq!(screen.up(&view, page), None);
 }
 
 /// A historical page must disappear again on a backward seek even with its slot populated.

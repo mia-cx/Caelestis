@@ -395,14 +395,14 @@ fn encoding_event_by_event_matches_reducing_the_canvas_from_scratch() {
 
 /// Every output file after each of two runs, hashed, so a change to any byte of the format
 /// fails here: format 3, a closed mip's keyframe lossy (libwebp method 2) where that is
-/// smaller, each tile's first state dated at the start above level 0, and one state per time
+/// smaller, each tile's first state dated at its event time, and one state per time
 /// above level 0. Its level 0 pages decode change for change as the format 2 encoder's did on
 /// the same journal.
 #[test]
 fn output_is_byte_identical_to_the_format_3_encoder() {
     const GOLDEN: [&str; 2] = [
-        "b821ef5e92194141fbc50094bd411930851dc676a611bf90e8708637cdb82f7e",
-        "e24013372e7eaac419b7c23107d3d187cd6a0448c346ddb4d42332ed4b90f279",
+        "5c22d3b5c94644c0e448cda8b8865facce22d4af1c2208e9f47dde3ab31bf9eb",
+        "5fb6237f58c304e5f2288cb116ce09d857e18c01b5512abe7c98e12219745ee5",
     ];
     // Wplace's first five colours, with transparent.
     const GRAYS: [[u8; 4]; 6] = [
@@ -710,8 +710,7 @@ fn retry_finishes_publishing_a_batch_without_counting_its_revisions_twice() {
 
 /// Every file under `out` but the lock and the overpaint counting's files, hashed with its
 /// path, so two encodes compare byte for byte. The tile times are a hash map, whose order
-/// changes from run to run. The golden hashes predate overpaint counting, which leaves the
-/// timelapse itself as it was.
+/// changes from run to run. Overpaint counts are separate from the timelapse.
 fn output_hash(out: &Path) -> String {
     let mut files = Vec::new();
     let mut dirs = vec![out.to_path_buf()];

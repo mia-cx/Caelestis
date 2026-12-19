@@ -4,8 +4,7 @@
 //! table. A page that is ready has its decoder seeked to `t` and only the rows that changed
 //! written to its GPU slot, so a slot always mirrors its decoder. A page still loading or
 //! waiting for an upload draws from its nearest ancestor at the playhead. Only if none
-//! is ready does it keep the old image. Historical pages are transparent until their
-//! first snapshot. The live opening scan draws each page's first keyframe from the start.
+//! is ready does it keep the old image. A page stays transparent until its first capture.
 //!
 //! The pages fetched are the levels in view, the pyramid's top page, a stand-in level three
 //! above the finest in view ([`Frame::stand_in`]), and the three levels below it around
@@ -32,7 +31,6 @@ use web_time::Instant;
 use wpa_codec::Decoder;
 use wpa_codec::manifest::{PageIndex, TileBounds};
 use wpa_pyramid::{PAGE_SAMPLES, PageId, TOP, sample_bytes};
-use wpa_view::chain::FirstCapture;
 
 use crate::gpu::{Slots, entry, uploads};
 use crate::loader::{Fetched, Job, Loader, RETRY, SNAPSHOT, due};
@@ -174,11 +172,11 @@ struct Entry {
 
 impl Entry {
     /// A page is known empty before its first snapshot or after a permanent miss.
-    fn empty_at(&self, t: u64, first: FirstCapture) -> bool {
+    fn empty_at(&self, t: u64) -> bool {
         match &self.index {
             Index::Absent => true,
             Index::Ready(index) => {
-                let Some(n) = first.segment_at(index, t) else { return true };
+                let Some(n) = index.segment_at(t) else { return true };
                 matches!(self.segments.get(&n), Some(Segment::Failed(None)))
             }
             Index::Unrequested | Index::Loading | Index::Failed(_) => false,
@@ -371,7 +369,7 @@ impl Pages {
         // its slot holds the segment playing it only stands in, so it is brought to `t` only
         // in a frame that draws it: scrubbing re-uploaded it each frame unseen, three
         // quarters of all bytes written.
-        if self.mirrors(TOP_PAGE, t, loader.first_capture) {
+        if self.mirrors(TOP_PAGE, t) {
             let entry = self.entries.get_mut(&TOP_PAGE).expect("mirrored, so it has an entry");
             entry.touched = self.frame;
             if let Some((slot, _)) = entry.slot {
@@ -526,7 +524,7 @@ impl Pages {
         // A confirmed empty view supersedes the old artwork even if the overview
         // is still retrying. Pages outside the recording's bounds are empty too.
         let mut visible = frame.grids.iter().flat_map(|grid| in_grid(grid, tiles)).flatten();
-        if visible.all(|page| self.entries.get(&page).is_some_and(|entry| entry.empty_at(t, loader.first_capture))) {
+        if visible.all(|page| self.entries.get(&page).is_some_and(|entry| entry.empty_at(t))) {
             return true;
         }
         match self.prefetch(TOP_PAGE, t, loader) {
@@ -717,7 +715,7 @@ impl Pages {
             }
             Index::Loading => Job::Index(page),
             Index::Ready(index) => {
-                let Some(n) = loader.first_capture.segment_at(index, t) else { return Prefetch::Unavailable };
+                let Some(n) = index.segment_at(t) else { return Prefetch::Unavailable };
                 entry.segments.retain(|&k, _| k == n);
                 let segment = entry.segments.entry(n).or_insert_with(|| {
                     loader.segment(page, n);
@@ -771,7 +769,7 @@ impl Pages {
                 return Ready::Empty;
             }
             (Index::Ready(index), _) => {
-                let Some(n) = loader.first_capture.segment_at(index, t) else { return Ready::Empty };
+                let Some(n) = index.segment_at(t) else { return Ready::Empty };
                 // A preview has no earlier frames. Retire its slot too, so it
                 // cannot stand in while a recording waits to load or upload.
                 if let Some((slot, Some(SNAPSHOT))) = entry.slot
@@ -895,10 +893,10 @@ impl Pages {
     }
 
     /// Whether `page`'s slot holds the segment playing at `t`, its decoder loaded.
-    fn mirrors(&self, page: PageId, t: u64, first: FirstCapture) -> bool {
+    fn mirrors(&self, page: PageId, t: u64) -> bool {
         let Some(entry) = self.entries.get(&page) else { return false };
         let Index::Ready(index) = &entry.index else { return false };
-        let Some(n) = first.segment_at(index, t) else { return false };
+        let Some(n) = index.segment_at(t) else { return false };
         matches!(entry.segments.get(&n), Some(Segment::Ready(_))) && entry.slot.is_some_and(|(_, s)| s == Some(n))
     }
 
@@ -927,7 +925,7 @@ fn may_fill(filled: usize, drawn_held: bool, grid: Option<u8>, bytes: usize) -> 
 }
 
 /// The segments of a page (`segments`, each `[start, end]`) to have loaded beside `n`, the
-/// one drawn at `t` (the first, before it starts), each with the archive milliseconds
+/// one drawn at `t`, each with the archive milliseconds
 /// before the playhead enters it. Still, both neighbours, for a seek or scrub either way.
 /// Playing, the next one whatever the lead, then any more the playhead enters within it, up
 /// to [`MAX_AHEAD`].
@@ -1073,29 +1071,24 @@ mod tests {
     /// how soon, in the direction of play.
     #[test]
     fn the_segments_ahead_follow_the_playhead_within_the_lead() {
-        // Five segments of a second each from 1 s; the playhead half a second into segment n,
-        // or half a second before the first.
+        // Five segments of a second each from 1 s, the playhead halfway into segment n.
         let segments: Vec<[u64; 2]> = (1..=5).map(|s| [s * 1_000, s * 1_000 + 999]).collect();
         let forward = |ms| Lead::Ahead(Direction::Forward, ms);
         let backward = |ms| Lead::Ahead(Direction::Backward, ms);
         // The lead, the segment playing, and each segment ahead with how soon it plays.
-        type Case = (Lead, Option<usize>, &'static [(usize, u64)]);
-        let cases: [Case; 9] = [
-            (Lead::Still, Some(1), &[(0, 0), (2, 0)]),
-            (Lead::Still, Some(0), &[(1, 0)]),
-            (forward(100), Some(1), &[(2, 500)]),
-            (forward(1_600), Some(1), &[(2, 500), (3, 1_500)]),
-            (forward(60_000), Some(1), &[(2, 500), (3, 1_500)]),
-            (backward(100), Some(1), &[(0, 500)]),
-            (forward(60_000), Some(4), &[]),
-            // A page whose history starts after the playhead draws its first segment, and
-            // loads the one after it ahead.
-            (forward(100), None, &[(1, 1_500)]),
-            (Lead::Still, None, &[(1, 0)]),
+        type Case = (Lead, usize, &'static [(usize, u64)]);
+        let cases: [Case; 7] = [
+            (Lead::Still, 1, &[(0, 0), (2, 0)]),
+            (Lead::Still, 0, &[(1, 0)]),
+            (forward(100), 1, &[(2, 500)]),
+            (forward(1_600), 1, &[(2, 500), (3, 1_500)]),
+            (forward(60_000), 1, &[(2, 500), (3, 1_500)]),
+            (backward(100), 1, &[(0, 500)]),
+            (forward(60_000), 4, &[]),
         ];
         for (lead, n, expected) in cases {
-            let t = n.map_or(500, |n| segments[n][0] + 500);
-            assert_eq!(ahead(&segments, n.unwrap_or(0), t, lead), expected, "{lead:?} from segment {n:?}");
+            let t = segments[n][0] + 500;
+            assert_eq!(ahead(&segments, n, t, lead), expected, "{lead:?} from segment {n}");
         }
     }
 }
