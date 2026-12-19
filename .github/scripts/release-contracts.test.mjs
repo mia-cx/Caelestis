@@ -1,15 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -494,7 +486,7 @@ test('every release PR enables all portable checks regardless of its changed fil
 test('release artifacts contain the built bytes, their digest, and only the selected release notes', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'caelestis-release-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
-  for (const app of ['userscript', 'backend', 'frontend']) {
+  for (const app of ['userscript', 'backend', 'frontend', 'museum']) {
     mkdirSync(join(root, 'apps', app, 'dist'), { recursive: true })
     writeFileSync(join(root, 'apps', app, 'package.json'), JSON.stringify({ version: '1.2.3' }))
     writeFileSync(join(root, 'apps', app, 'CHANGELOG.md'), changelog)
@@ -514,7 +506,7 @@ test('release artifacts contain the built bytes, their digest, and only the sele
     `${digest}  caelestis.user.js\n${digest}  caelestis-v1.2.3.user.js\n`,
   )
   assert.equal(readFileSync(release.notesPath, 'utf8'), `${notes}\n`)
-  for (const app of ['backend', 'frontend']) {
+  for (const app of ['backend', 'frontend', 'timelapse']) {
     const appRelease = prepareAppRelease({ root, app, outputDirectory: join(root, app) })
     assert.equal(appRelease.tag, `${app}-v1.2.3`)
     assert.equal(readFileSync(appRelease.notesPath, 'utf8'), `${notes}\n`)
@@ -594,13 +586,13 @@ test('the app and archiver releases each version only their own pending Changese
     t.after(() => rmSync(root, { recursive: true, force: true }))
     writeFileSync(join(root, 'package.json'), '{ "name": "root", "private": true }\n')
     writeFileSync(join(root, 'pnpm-workspace.yaml'), 'packages:\n  - apps/*\n')
-    for (const [app, version] of [
-      ['frontend', '1.0.0'],
-      ['timelapse', '0.0.0'],
+    for (const [directory, app, version] of [
+      ['frontend', 'frontend', '1.0.0'],
+      ['museum', 'timelapse', '0.0.0'],
     ]) {
-      mkdirSync(join(root, 'apps', app), { recursive: true })
+      mkdirSync(join(root, 'apps', directory), { recursive: true })
       writeFileSync(
-        join(root, 'apps', app, 'package.json'),
+        join(root, 'apps', directory, 'package.json'),
         JSON.stringify({ name: `@caelestis/${app}`, version, private: true }),
       )
     }
@@ -640,7 +632,7 @@ test('the app and archiver releases each version only their own pending Changese
   }
   const state = (root) => ({
     frontend: JSON.parse(readFileSync(join(root, 'apps/frontend/package.json'), 'utf8')).version,
-    timelapse: JSON.parse(readFileSync(join(root, 'apps/timelapse/package.json'), 'utf8')).version,
+    timelapse: JSON.parse(readFileSync(join(root, 'apps/museum/package.json'), 'utf8')).version,
     pending: readdirSync(join(root, '.changeset'))
       .filter((file) => file.endsWith('.md'))
       .map((file) => readFileSync(join(root, '.changeset', file), 'utf8'))

@@ -14,7 +14,7 @@ the files. The choice and its alternatives are in
 ## Rebuilding
 
 GeoNames regenerates its dumps daily and QRank updates every few weeks; rebuild monthly, or
-when a place is missing. From `apps/timelapse`:
+when a place is missing. From `apps/museum`:
 
 ```sh
 pnpm places --sources ~/.cache/wplace-places/sources --out ~/.cache/wplace-places/index

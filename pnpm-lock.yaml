@@ -360,7 +360,7 @@ importers:
         specifier: ^4.173.1
         version: 4.173.1(@types/node@26.6.11)(vitest@5.1.2)
 
-  apps/timelapse:
+  apps/museum:
     devDependencies:
       '@caelestis/social':
         specifier: workspace:*

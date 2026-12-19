@@ -6,7 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [lib]
-# The Worker loads the cdylib (apps/timelapse/scripts/build-card.sh); tests and the example
+# The Worker loads the cdylib (apps/museum/scripts/build-card.sh); tests and the example
 # link the rlib.
 crate-type = ["cdylib", "rlib"]
 

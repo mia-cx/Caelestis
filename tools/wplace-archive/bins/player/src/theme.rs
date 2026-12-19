@@ -1,4 +1,4 @@
-//! The app's two appearances, night and day, as colour roles; apps/timelapse/DESIGN.md names
+//! The app's two appearances, night and day, as colour roles; apps/museum/DESIGN.md names
 //! the same roles for the page, whose CSS holds the same values. egui's [`egui::Theme::Dark`]
 //! is the night look and [`egui::Theme::Light`] the day look; the page picks one
 //! ([`crate::commands::set_theme`]), and the native player stays night.

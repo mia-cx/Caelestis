@@ -1,7 +1,7 @@
 name: Build the Wplace timelapse
 description: >-
-  Builds apps/timelapse, with its wasm player compiled from tools/wplace-archive, into
-  apps/timelapse/.svelte-kit/cloudflare. Run it after pnpm install.
+  Builds apps/museum, with its wasm player compiled from tools/wplace-archive, into
+  apps/museum/.svelte-kit/cloudflare. Run it after pnpm install.
 
 runs:
   using: composite

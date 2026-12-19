@@ -1,4 +1,4 @@
-//! The Worker's way in (apps/timelapse/src/lib/server/card.ts): a plain C ABI over wasm
+//! The Worker's way in (apps/museum/src/lib/server/card.ts): a plain C ABI over wasm
 //! memory, so the Worker needs no generated glue. The caller copies inputs in through
 //! [`alloc`], and reads each call's result (wanted ranges, an image, or an error's message) from
 //! the output buffer at [`output_ptr`] and [`output_len`]; a call returning

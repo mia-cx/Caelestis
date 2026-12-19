@@ -5,7 +5,7 @@
 //! renders one frame without a window: fitted to the timelapse's tiles, or centred on canvas
 //! pixel `X,Y` at `Z` screen pixels per canvas pixel, with the layers asked for over it.
 //!
-//! The web player starts from `wpa_player::web::start` instead (see `apps/timelapse`).
+//! The web player starts from `wpa_player::web::start` instead (see `apps/museum`).
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> anyhow::Result<()> {

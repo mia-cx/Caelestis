@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 /**
- * The Wplace archiver (tools/wplace-archive) and its player site (apps/timelapse) release on their
+ * The Wplace archiver (tools/wplace-archive) and its player site (apps/museum) release on their
  * own pull request, apart from the apps. `@caelestis/timelapse` carries the version and changelog
  * for both.
  *

@@ -1,5 +1,5 @@
 /**
- * Rebuild the city layer with `node scripts/build-regions.ts` from apps/timelapse.
+ * Rebuild the city layer with `node scripts/build-regions.ts` from apps/museum.
  * WplaceRanking's directory is MIT licensed (static/LICENSE-WplaceRanking.txt).
  * Each numbered region is one zoom 9 tile. A city can have disconnected parts.
  */

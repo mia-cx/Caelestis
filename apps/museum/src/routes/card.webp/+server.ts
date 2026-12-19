@@ -20,7 +20,7 @@ const PINNED = 'public, max-age=60'
  *
  *   ffmpeg -f lavfi -i color=0x141518:s=1920x1080 -i brand/logo/caelestis-16.png \
  *     -filter_complex '[1]scale=256:256:flags=neighbor[m];[0][m]overlay=(W-w)/2:(H-h)/2' \
- *     -frames:v 1 -c:v libwebp -lossless 1 apps/timelapse/static/card-fallback.webp
+ *     -frames:v 1 -c:v libwebp -lossless 1 apps/museum/static/card-fallback.webp
  *
  * `HEAD` draws and caches the card without sending it, to warm a link's preview before a
  * crawler asks (`warmPreview` in src/lib/preview.ts).

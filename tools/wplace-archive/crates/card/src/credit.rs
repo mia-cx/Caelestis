@@ -4,7 +4,7 @@ use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Transform};
 
 use crate::SIZE;
 
-// Match the credits in apps/timelapse/src/lib/basemap.ts.
+// Match the credits in apps/museum/src/lib/basemap.ts.
 const CANVAS: &str = "Canvas from wplace.live";
 const STREETS: &str = " · OpenFreeMap © OpenMapTiles Data from OpenStreetMap";
 /// FalseType, Mia's pixel font (SIL OFL 1.1, bins/player/assets/FalseType-OFL.txt): twelve
@@ -17,7 +17,7 @@ const FONT_SCALE: u32 = 3;
 const PAD: [u32; 2] = [6, 2];
 /// The credit banner's rows: one line of FalseType and its padding.
 pub(crate) const CREDIT_HEIGHT: u32 = (FONT_PIXELS_PER_EM + 2 * PAD[1]) * FONT_SCALE;
-/// The credit banner as the archive's export draws it at night (apps/timelapse/DESIGN.md):
+/// The credit banner as the archive's export draws it at night (apps/museum/DESIGN.md):
 /// `muted` on `surface-glass`, here opaque.
 const SURFACE: [u8; 3] = [0x1b, 0x1c, 0x20];
 const MUTED: [u8; 3] = [0x8b, 0x8d, 0x94];
