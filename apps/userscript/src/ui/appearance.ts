@@ -212,7 +212,7 @@ export const handleAppearanceIntent = (
       const patch = markerReset(kind, style, on)
       store.commit({
         properties: Object.keys(patch),
-        label: `${kind} marker settings`,
+        label: m.appearance_marker_settings({ kind }),
         patch: () => patch,
       })
       break
@@ -222,7 +222,7 @@ export const handleAppearanceIntent = (
       if (preset === undefined) break
       store.commit({
         properties: ['templateMarker'],
-        label: 'pixel style',
+        label: m.appearance_pixel_style_setting(),
         patch: (base) => ({ templateMarker: withPixelStylePreset(base.templateMarker, preset) }),
       })
       break
@@ -232,7 +232,7 @@ export const handleAppearanceIntent = (
       const hiddenColours = hiddenForPreset(intent.id)
       store.commit({
         properties: ['hiddenColours'],
-        label: 'colour preset',
+        label: m.appearance_colour_preset_setting(),
         patch: () => ({ hiddenColours }),
       })
       break

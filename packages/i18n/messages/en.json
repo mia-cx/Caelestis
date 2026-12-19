@@ -2314,6 +2314,184 @@
   "level_sign_in": "Sign in to see your level",
   "level_current": "Level {level}",
   "level_goal": "Goal",
+  "update_available": "Caelestis v{version} is available.",
+  "update_userscript": "Update userscript",
+  "palette_jump_mouse": "Middle-click",
+  "palette_jump_key": "Middle-click, or select it and press {key},",
+  "palette_colour_fallback": "Colour {number}",
+  "palette_swatch_label": [
+    {
+      "declarations": ["input label", "input pixels", "input jump", "input order"],
+      "selectors": ["order"],
+      "match": {
+        "order=mismatched": "{label}. {pixels} left in the focused template. {jump} to go to its nearest mismatched, then unpainted pixel.",
+        "order=*": "{label}. {pixels} left in the focused template. {jump} to go to its nearest unpainted, then mismatched pixel."
+      }
+    }
+  ],
+  "palette_pixels_left": "{pixels} left in the focused template",
+  "palette_title": "{title}. {left}",
+  "capture_team": [
+    {
+      "declarations": ["input team"],
+      "selectors": ["team"],
+      "match": {
+        "team=blue": "blue",
+        "team=orange": "orange",
+        "team=green": "green",
+        "team=purple": "purple",
+        "team=*": "open ground"
+      }
+    }
+  ],
+  "capture_proposal": [
+    {
+      "declarations": ["input own", "input target", "input edge"],
+      "selectors": ["own", "edge"],
+      "match": {
+        "own=true, edge=true": "Your wall into {target}, on the canvas edge",
+        "own=true, edge=*": "Your wall into {target}",
+        "own=*, edge=true": "Into {target}, on the canvas edge",
+        "own=*, edge=*": "Into {target}"
+      }
+    }
+  ],
+  "claim_path_full": "A path holds at most {max} anchors.",
+  "claim_drawing_too_large": "That is too large for one drawing.",
+  "claim_raster_too_large": "That drawing is too large for one raster; draw it in parts.",
+  "claim_capture_draw_first": "Draw around the art to capture first.",
+  "quick_claims_limit": "You can hold {max} quick claims while painting.",
+  "quick_claim_too_large": "That quick claim is too large. Draw a smaller one.",
+  "server_checking_connection": "Checking connection…",
+  "network_offline": [
+    {
+      "declarations": ["input retry"],
+      "selectors": ["retry"],
+      "match": {
+        "retry=tags": "You are offline. Reconnect and reload tags.",
+        "retry=*": "You are offline. Reconnect and try again."
+      }
+    }
+  ],
+  "network_unreachable": [
+    {
+      "declarations": ["input retry"],
+      "selectors": ["retry"],
+      "match": {
+        "retry=tags": "Could not reach the server. Check your connection and reload tags.",
+        "retry=*": "Could not reach the server. Check your connection and try again."
+      }
+    }
+  ],
+  "alarm_notice_griefed": [
+    {
+      "declarations": ["input name", "input pixels", "local pixelsText = pixels: number"],
+      "selectors": [],
+      "match": { "": "{name} is still being griefed · {pixelsText} px lost" }
+    }
+  ],
+  "alarm_notice_regressed": [
+    {
+      "declarations": ["input name", "input pixels", "local pixelsText = pixels: number"],
+      "selectors": [],
+      "match": { "": "{name} regressed · {pixelsText} px lost" }
+    }
+  ],
+  "overlay_change_failed": "Could not change {setting} for “{name}”.",
+  "overlay_colour_filter": "the {colour} colour filter",
+  "overlay_selected_colour_filter": "the selected colour filter",
+  "appearance_marker_settings": "{kind} marker settings",
+  "appearance_pixel_style_setting": "pixel style",
+  "appearance_colour_preset_setting": "colour preset",
+  "server_details_unchanged": "Nothing changed.",
+  "server_details_saved": "Saved.",
+  "server_details_uploaded": [
+    {
+      "declarations": ["input kind"],
+      "selectors": ["kind"],
+      "match": { "kind=logo": "Logo uploaded.", "kind=*": "Preview uploaded." }
+    }
+  ],
+  "server_details_removed": [
+    {
+      "declarations": ["input kind"],
+      "selectors": ["kind"],
+      "match": { "kind=logo": "Logo removed.", "kind=*": "Preview removed." }
+    }
+  ],
+  "confirm_cannot_undo": "This action cannot be undone.",
+  "tags_owner_local": "Local · This browser",
+  "tags_owner_server": "{server} · Server",
+  "backfill_request_failed": "Backfill request failed (HTTP {status}).",
+  "backfill_reload_job": "{reason} Reload to check the job.",
+  "backfill_reload_request": "{reason} Reload to check whether the request completed.",
+  "backfill_preview_unavailable": "Artwork preview unavailable: {reason}",
+  "edits_history_full": "Local version history is full. Remove an unused local template to free its history, then try again.",
+  "edits_other_tab": "Another tab changed this template. Reload before trying again.",
+  "edits_version_save_failed": "Could not save the new version in this browser. Check available storage and try again.",
+  "artwork_unavailable_at": "Committed artwork is unavailable at {x}, {y}. Load that area and try again.",
+  "artwork_tile_failed": "Could not load committed Wplace tile {x}/{y}. Load that area and try again.",
+  "official_overlay_name": "Official overlay {number}",
+  "wplace_setting_falsetype": "FalseType font",
+  "wplace_setting_cursors": "Caelestis cursors",
+  "history_invalid": "The server returned invalid progress history.",
+  "server_api_status_route": "Server said {status} to {route}.",
+  "import_local_folder_limit": "Local holds up to {max} folders",
+  "import_folder_hide_failed": "could not hide the folder",
+  "import_archive_folder_failed": "{folder}: imported, but not into that folder",
+  "update_artwork_busy": "This template is already being updated.",
+  "update_artwork_changed": "That template changed during the update. Try again.",
+  "update_artwork_placing": "Finish placing this template before updating it.",
+  "update_artwork_needs_admin": "Admin access to this server is required.",
+  "update_artwork_gone": "The server template is no longer available.",
+  "update_artwork_version_loading": "The current template version has not finished loading. Try again in a moment.",
+  "friends_csv_invalid": "This isn't a Friends book CSV. Its first line should be {header}.",
+  "tags_connection_changed": "The server connection changed. Close and reopen tags.",
+  "tags_alliance_refresh_failed": "The alliance template list could not refresh. Reload tags to retry.",
+  "tags_refresh_failed": "The template list could not refresh. Reload tags to retry.",
+  "tags_select_target": "Select a template or folder to assign tags.",
+  "server_details_connection_changed": "The server connection changed. Close and reopen server details.",
+  "backfill_connection_changed": "Server connection changed. Close and reopen backfill.",
+  "tags_limit": "The {max}-tag limit was reached.",
+  "native_tags_other_tab": "Wplace tags changed in another tab. Reload Wplace before editing.",
+  "native_templates_other_tab": "Wplace templates changed in another tab. Reload Wplace before editing.",
+  "native_template_gone": "The Wplace template is no longer available",
+  "restore_read_failed": "Could not read this template from browser storage. Try again.",
+  "restore_changed": "That template changed while it was loading. Try again.",
+  "copies_load_failed": "Could not load this server template. Try again.",
+  "edits_local_placing": "Finish placing this local template before updating it.",
+  "artwork_open_alliance_canvas": "Open this template’s alliance canvas before updating it.",
+  "artwork_alliance_changed": "The alliance canvas changed. Try again.",
+  "artwork_select_part": "Select part of the template to update.",
+  "artwork_selection_outside": "Keep the capture selection inside the world canvas.",
+  "tags_stored_unreadable": "Stored tags could not be read.",
+  "tags_load_failed": "Could not load local tags.",
+  "tags_name_invalid": "Use 1–64 characters without control characters.",
+  "tags_folder_gone": "Folder no longer exists.",
+  "tags_tag_gone": "Tag no longer exists. Reload and try again.",
+  "tags_name_taken": "A tag with that name already exists.",
+  "tags_template_gone": "Template no longer exists.",
+  "tags_save_failed": "Could not save local tags.",
+  "tags_mirror_unreadable": "Stored tag mirror could not be read.",
+  "tags_mirror_failed": "Could not mirror local tags.",
+  "tree_server_folders_unreachable": "Could not ask that server for its current folders.",
+  "region_season_unknown": "Server season unknown.",
+  "region_sign_in": "Sign in to this server to claim regions.",
+  "region_status": "Server answered {status}.",
+  "region_failed": "Region request failed.",
+  "manifest_too_many_nodes": [
+    {
+      "declarations": ["input max", "local maxText = max: number"],
+      "selectors": [],
+      "match": { "": "Connected server folders exceed the {maxText}-node client limit." }
+    }
+  ],
+  "manifest_too_large": "Connected server templates exceed the client manifest memory budget.",
+  "server_root": "Server root",
+  "refresh_connection_changed_before": "The server connection changed before refresh.",
+  "refresh_connection_changed_during": "The server connection changed during refresh.",
+  "refresh_superseded": "A newer refresh replaced this one.",
+  "refresh_failed": "Could not refresh this server.",
   "build_send_failed": [
     {
       "declarations": ["input build"],

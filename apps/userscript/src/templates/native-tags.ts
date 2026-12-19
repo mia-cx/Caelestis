@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { MAX_TEMPLATE_TAGS, type TemplateTag, tagName, tagNameKey, uuidV7 } from '@caelestis/shared'
 import type { NativeMetadataStore, NativeTemplate } from './native-store.js'
 import type { LocalTag } from './tag-schema.js'
@@ -64,7 +65,7 @@ export const reconcileNativeTags = (
     let tag = next.find((tag) => same(tag.name, name))
     if (tag === undefined) {
       if (next.length >= MAX_TEMPLATE_TAGS)
-        throw new Error(`The ${MAX_TEMPLATE_TAGS}-tag limit was reached.`)
+        throw new Error(m.tags_limit({ max: MAX_TEMPLATE_TAGS }))
       tag = { id: uuidV7(), name, templateIds: [] }
       next.push(tag)
     }

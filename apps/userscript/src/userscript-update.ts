@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { isRecord } from '@caelestis/shared'
 import { userscriptVersion } from './client-metrics.js'
 import { getState } from './settings.js'
@@ -34,8 +35,8 @@ const createUserscriptUpdateCheck = (): (() => Promise<void>) => {
         return
 
       announcedVersion = latest.label
-      showAmbientToast(`Caelestis v${latest.label} is available.`, 'info', {
-        label: 'Update userscript',
+      showAmbientToast(m.update_available({ version: latest.label }), 'info', {
+        label: m.update_userscript(),
         href: __CAELESTIS_RELEASE__.installerUrl,
       })
     } catch {

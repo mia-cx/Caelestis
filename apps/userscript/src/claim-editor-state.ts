@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import {
   boxShape,
   claimDocumentPixels,
@@ -474,7 +475,7 @@ const ensurePath = (s: EditorState, item: RegionItem): PathShape => {
   return path
 }
 
-const pathFullMessage = `A path holds at most ${MAX_PATH_NODES} anchors.`
+const pathFullMessage = m.claim_path_full({ max: MAX_PATH_NODES })
 
 const addAnchorAt = (
   s: EditorState,
@@ -1033,7 +1034,7 @@ const DRAGS: Record<DragKind, DragSpec> = {
         sy = Math.sign(sy) * uniform
       }
       const scaled = scaleShape(base.shape, anchor, sx, sy)
-      if (scaled === null) s.message = 'That is too large for one drawing.'
+      if (scaled === null) s.message = m.claim_drawing_too_large()
       else replaceItem(s, base.id, scaled)
       return true
     },
@@ -1182,7 +1183,7 @@ const finishRaster = (s: EditorState): void => {
   s.raster = null
   s.lastStamp = null
   if (shape === null) {
-    if (tooLarge) s.message = 'That drawing is too large for one raster; draw it in parts.'
+    if (tooLarge) s.message = m.claim_raster_too_large()
     return
   }
   const selected = selectedItem(s)

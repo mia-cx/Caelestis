@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import type { BackfillPreview, BackfillProgress, FolderBackfillPreview } from '@caelestis/shared'
 import { errorText } from '../error-text.js'
 import { hasServerAdminToken, isCurrentServerConnection } from '../server-connections.js'
@@ -32,7 +33,7 @@ export const openBackfill = (target: TreeTarget): void => {
   let preview: BackfillPreview | FolderBackfillPreview | null = null
   const request = async <T>(action: string, body?: object): Promise<T> => {
     if (!isCurrentServerConnection(server) || !hasServerAdminToken(server))
-      throw new Error('Server connection changed. Close and reopen backfill.')
+      throw new Error(m.backfill_connection_changed())
     const { response, body: value } = await serverRequest(server, `${path}/${action}`, {
       ...(body === undefined ? {} : { method: 'POST', json: body }),
       limits: 'interactive',
@@ -46,10 +47,9 @@ export const openBackfill = (target: TreeTarget): void => {
           'error' in value &&
           typeof value.error === 'string'
           ? value.error
-          : `Backfill request failed (HTTP ${response.status}).`,
+          : m.backfill_request_failed({ status: response.status }),
       )
-    if (!isCurrentServerConnection(server))
-      throw new Error('Server connection changed. Close and reopen backfill.')
+    if (!isCurrentServerConnection(server)) throw new Error(m.backfill_connection_changed())
     return value as T
   }
   const poll = (): void => {
@@ -62,7 +62,7 @@ export const openBackfill = (target: TreeTarget): void => {
           poll()
         })
         .catch((error: unknown) =>
-          dialog.update({ error: `${errorText(error)} Reload to check the job.` }),
+          dialog.update({ error: m.backfill_reload_job({ reason: errorText(error) }) }),
         )
     }, 2_000)
   }
@@ -114,7 +114,7 @@ export const openBackfill = (target: TreeTarget): void => {
       dialog.update({ job: await request<BackfillProgress | null>(action, body) })
     } catch (error) {
       dialog.update({
-        error: `${errorText(error)} Reload to check whether the request completed.`,
+        error: m.backfill_reload_request({ reason: errorText(error) }),
       })
     } finally {
       dialog.update({ busy: false })
@@ -160,7 +160,7 @@ export const openBackfill = (target: TreeTarget): void => {
         dialog.update({ previewUrl: imageUrl })
       })
       .catch((error: unknown) =>
-        dialog.update({ error: `Artwork preview unavailable: ${errorText(error)}` }),
+        dialog.update({ error: m.backfill_preview_unavailable({ reason: errorText(error) }) }),
       )
   void reload()
 }

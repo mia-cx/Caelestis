@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import type { Alarm } from '@caelestis/shared'
 import { notifyListeners } from './listeners.js'
 import { activeServerAlarms, onServerAlarmChange } from './server-alarms.js'
@@ -38,8 +39,8 @@ const writeAcknowledged = (acknowledged: ReadonlySet<string>): void => {
 
 const notice = (name: string, alarm: Alarm): string =>
   alarm.kind === 'sustained-griefing'
-    ? `${name} is still being griefed · ${alarm.pixelsLost.toLocaleString()} px lost`
-    : `${name} regressed · ${alarm.pixelsLost.toLocaleString()} px lost`
+    ? m.alarm_notice_griefed({ name, pixels: alarm.pixelsLost })
+    : m.alarm_notice_regressed({ name, pixels: alarm.pixelsLost })
 
 let installed = false
 let acknowledged = new Set<string>()

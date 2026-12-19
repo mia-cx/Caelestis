@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { isRecord, latLngToCanvasPixel, WORLD_TEMPLATE_SURFACE } from '@caelestis/shared'
 import { warn } from '../debug.js'
 import { notifyListeners } from '../listeners.js'
@@ -261,7 +262,7 @@ const mirror = async (map: OverlayMap, layerId: string, index: number): Promise<
   const stored = await putTemplateCopy(
     {
       id,
-      name: fragment?.name ?? `Official overlay ${index}`,
+      name: fragment?.name ?? m.official_overlay_name({ number: index }),
       source: 'wplace',
       originX,
       originY,

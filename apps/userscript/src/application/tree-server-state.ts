@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { type TemplateSurface, WORLD_TEMPLATE_SURFACE } from '@caelestis/shared'
 import { PerServerMap } from '../per-server-map.js'
 import { isCurrentServerConnection, onServerRemoved, serverByUrl } from '../server-connections.js'
@@ -234,7 +235,7 @@ export const refreshServerSnapshot = async (
   if (!isCurrentServerConnection(server)) {
     return {
       status: 'superseded',
-      message: 'The server connection changed before refresh.',
+      message: m.refresh_connection_changed_before(),
     }
   }
   const pending = refreshing.get(server)
@@ -269,19 +270,19 @@ const refreshOnce = async (
   if (!isCurrentServerConnection(server)) {
     return {
       status: 'superseded',
-      message: 'The server connection changed during refresh.',
+      message: m.refresh_connection_changed_during(),
     }
   }
   if (refreshGeneration.get(server.url) !== generation) {
     return {
       status: 'superseded',
-      message: 'A newer refresh replaced this one.',
+      message: m.refresh_superseded(),
     }
   }
   // Unreachable, so nothing is known. The tree keeps drawing what the store holds rather than
   // emptying itself — a server that blinks should not take its folders off your screen.
   const admission = contents === null ? undefined : manifestAdmission(contents)
-  return admission ?? { status: 'failed', message: 'Could not refresh this server.' }
+  return admission ?? { status: 'failed', message: m.refresh_failed() }
 }
 
 onServerRemoved((serverUrl) => {

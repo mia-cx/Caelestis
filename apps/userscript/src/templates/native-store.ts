@@ -234,13 +234,13 @@ export class NativeTemplates {
     const tags = this.readPersistedTags?.()
     if (tags !== this.persistedTags) {
       if (tags !== JSON.stringify(this.metadata.tagCatalog))
-        throw new Error('Wplace tags changed in another tab. Reload Wplace before editing.')
+        throw new Error(m.native_tags_other_tab())
       this.persistedTags = tags
     }
     const persisted = this.readPersisted?.()
     if (persisted === this.persisted) return
     if (persisted !== JSON.stringify(this.metadata.templates.filter((row) => !row.serverManaged)))
-      throw new Error('Wplace templates changed in another tab. Reload Wplace before editing.')
+      throw new Error(m.native_templates_other_tab())
     this.persisted = persisted
   }
 

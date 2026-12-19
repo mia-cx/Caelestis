@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import {
   type ReconciliationReason,
   type SyncTransport,
@@ -226,10 +227,9 @@ const budgetRefusal = (
       0,
     )
   }
-  if (nodes > MAX_TREE_NODES)
-    return `Connected server folders exceed the ${MAX_TREE_NODES.toLocaleString()}-node client limit.`
+  if (nodes > MAX_TREE_NODES) return m.manifest_too_many_nodes({ max: MAX_TREE_NODES })
   if (templates > MAX_MANIFEST_TEMPLATES || chunks > MAX_MANIFEST_CHUNKS)
-    return 'Connected server templates exceed the client manifest memory budget.'
+    return m.manifest_too_large()
   return null
 }
 

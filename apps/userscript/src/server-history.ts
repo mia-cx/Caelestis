@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import {
   type ArchiveProgress,
   type ArchiveProgressSample,
@@ -53,7 +54,7 @@ const parseArchiveSample = (raw: unknown): ArchiveProgressSample | null => {
 }
 
 const malformed = (): never => {
-  throw new Error('The server returned invalid progress history.')
+  throw new Error(m.history_invalid())
 }
 
 /** Every entry parsed, or null when the list or any entry is malformed. */
@@ -89,7 +90,7 @@ const readJson = async (
     read: 'json',
   })
   if (response.status === NOT_FOUND) return null
-  if (!response.ok) throw new Error(`Server said ${response.status} to ${route}.`)
+  if (!response.ok) throw new Error(m.server_api_status_route({ status: response.status, route }))
   return body
 }
 
@@ -148,7 +149,9 @@ const readScope = async (
         partial: response.headers.get('cache-control')?.includes('no-store') === true,
       }
     if (response.status !== NOT_FOUND && response.status !== METHOD_NOT_ALLOWED)
-      throw new Error(`Server said ${response.status} to /telemetry/progress.`)
+      throw new Error(
+        m.server_api_status_route({ status: response.status, route: '/telemetry/progress' }),
+      )
     perTemplateServers.add(server.url)
   }
   const history = await readScopeHistory(templates, templateHistoryReads(server), range, {

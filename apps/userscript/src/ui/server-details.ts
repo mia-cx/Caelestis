@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { type ServerAsset, type ServerAssetKind, serverAssetPath } from '@caelestis/shared'
 import type { ServerDetailsFields } from '@caelestis/ui/elements'
 import { networkFailureText } from '../error-text.js'
@@ -65,7 +66,7 @@ export const openServerDetails = (server: ServerConnection, rerender: () => void
       revision: dialog.model.revision + 1,
     })
   }
-  const failure = (error: unknown): string => networkFailureText(error, 'try again')
+  const failure = (error: unknown): string => networkFailureText(error, 'again')
   const run = async (
     work: () => Promise<{ ok: true } | { ok: false; message: string }>,
     done: string,
@@ -73,8 +74,7 @@ export const openServerDetails = (server: ServerConnection, rerender: () => void
     if (dialog.model.busy) return
     dialog.update({ busy: true, error: undefined, notice: undefined })
     try {
-      if (!isCurrentServerConnection(server))
-        throw new Error('The server connection changed. Close and reopen server details.')
+      if (!isCurrentServerConnection(server)) throw new Error(m.server_details_connection_changed())
       const result = await work()
       if (!result.ok) throw new Error(result.message)
       reseed(done)
@@ -104,13 +104,15 @@ export const openServerDetails = (server: ServerConnection, rerender: () => void
             // newer values.
             const patch = patchBetween(dialog.model, intent.fields)
             if (Object.keys(patch).length === 0) {
-              dialog.update({ notice: 'Nothing changed.' })
+              dialog.update({ notice: m.server_details_unchanged() })
               return
             }
             // A saved edit is done; the dialog closes. Uploads and removals stay open for the next one.
-            void run(() => updateServerDetails(current(), patch), 'Saved.').then(() => {
-              if (dialog.model.error === undefined) dialog.close()
-            })
+            void run(() => updateServerDetails(current(), patch), m.server_details_saved()).then(
+              () => {
+                if (dialog.model.error === undefined) dialog.close()
+              },
+            )
             return
           }
           case 'upload':
@@ -122,13 +124,13 @@ export const openServerDetails = (server: ServerConnection, rerender: () => void
                   new Uint8Array(await intent.file.arrayBuffer()),
                   intent.file.type,
                 ),
-              intent.kind === 'logo' ? 'Logo uploaded.' : 'Preview uploaded.',
+              m.server_details_uploaded({ kind: intent.kind }),
             )
             return
           case 'clear-asset':
             void run(
               () => deleteServerAsset(current(), intent.kind),
-              intent.kind === 'logo' ? 'Logo removed.' : 'Preview removed.',
+              m.server_details_removed({ kind: intent.kind }),
             )
             return
         }
