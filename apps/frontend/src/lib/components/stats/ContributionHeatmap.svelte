@@ -1,4 +1,5 @@
 <script lang="ts">
+import * as m from '@caelestis/i18n/messages'
 import { type ContributionDay, DAY_SECONDS } from '@caelestis/shared'
 
 let {
@@ -84,7 +85,7 @@ const months = $derived.by(() => {
     : labels
 })
 
-const weekdays = ['Mon', '', 'Wed', '', 'Fri', '', '']
+const weekdays = [m.heatmap_monday(), '', m.heatmap_wednesday(), '', m.heatmap_friday(), '', '']
 
 const max = $derived(Math.max(1, ...grid.flatMap((column) => column.map((cell) => cell.placed ?? 0))))
 
@@ -95,7 +96,15 @@ const level = (placed: number): string => {
 }
 
 const label = (day: number, placed: number): string =>
-  `${new Date(day * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })}: ${placed.toLocaleString()} ${imported.has(day) && !reported.has(day) ? 'net correct pixels (imported)' : 'pixels'}`
+  m.heatmap_day({
+    date: new Date(day * 1000).toLocaleDateString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      timeZone: 'UTC',
+    }),
+    count: placed,
+    imported: String(imported.has(day) && !reported.has(day)),
+  })
 </script>
 
 <div bind:clientWidth={width} class="flex flex-col gap-1 text-[12px] leading-none text-base-content/50">

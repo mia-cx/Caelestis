@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { filterLiveProtocols } from '@caelestis/shared'
 import { fetchBackend } from '#lib/server/backend.js'
 import type { RequestHandler } from './$types'
@@ -42,7 +43,7 @@ const proxyRead: RequestHandler = async (event) => {
     })
   } catch (error) {
     console.error('frontend backend proxy failed', error)
-    return Response.json({ error: 'template server unavailable' }, { status: 502 })
+    return Response.json({ error: m.proxy_unavailable() }, { status: 502 })
   }
 }
 

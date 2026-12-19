@@ -1,4 +1,5 @@
 <script lang="ts">
+import * as m from '@caelestis/i18n/messages'
 import type { AccountLinkKind, AccountSummary, LinkedAccountsResponse } from '@caelestis/shared'
 import { untrack } from 'svelte'
 import { ApiError, getLinkedAccounts } from '#lib/api/client.js'
@@ -16,9 +17,9 @@ type View =
 const HASH_LABEL_LENGTH = 6
 
 const KIND_TITLES: Record<AccountLinkKind, string> = {
-  browser: 'Same browser',
-  ip: 'Same network',
-  machine: 'Same machine info',
+  browser: m.accounts_same_browser(),
+  ip: m.accounts_same_network(),
+  machine: m.accounts_same_machine(),
 }
 
 const app = useApp()
@@ -80,16 +81,14 @@ const showAccount = (id: number): void => {
 
 const hashLabel = (hash: string): string => hash.slice(0, HASH_LABEL_LENGTH)
 
-const plural = (count: number, one: string, many: string): string =>
-  `${count.toLocaleString()} ${count === 1 ? one : many}`
 </script>
 
 <svelte:head>
-  <title>Linked accounts</title>
+  <title>{m.accounts_title()}</title>
 </svelte:head>
 
 <div class="flex flex-col gap-6">
-  <h1 class="text-xl font-semibold">Linked accounts</h1>
+  <h1 class="text-xl font-semibold">{m.accounts_title()}</h1>
 
   {#if view.state === 'loading'}
     <div class="flex flex-col gap-4" aria-busy="true">
@@ -98,21 +97,21 @@ const plural = (count: number, one: string, many: string): string =>
     </div>
   {:else if view.state === 'locked'}
     <section class="pixel-card flex flex-col items-start gap-3 bg-base-100 p-4">
-      <p>Linked accounts need an admin access token.</p>
+      <p>{m.accounts_needs_admin()}</p>
       <button class="btn btn-primary btn-sm" onclick={() => (connectOpen = true)}>
-        Enter access token
+        {m.accounts_enter_token()}
       </button>
     </section>
   {:else if view.state === 'failed'}
     <div class="alert alert-error">
-      <span>Could not load linked accounts. {view.message}</span>
-      <button class="btn btn-sm" onclick={load}>Retry</button>
+      <span>{m.accounts_load_failed({ reason: view.message })}</span>
+      <button class="btn btn-sm" onclick={load}>{m.common_retry()}</button>
     </div>
   {:else if data !== null}
     <section class="pixel-card flex flex-col gap-4 bg-base-100 p-4" aria-labelledby="links-heading">
-      <h2 id="links-heading" class="font-semibold">Shared by several accounts</h2>
+      <h2 id="links-heading" class="font-semibold">{m.accounts_shared()}</h2>
       {#if linkKinds.length === 0}
-        <p class="text-sm text-base-content/60">No accounts share a browser, network or machine info.</p>
+        <p class="text-sm text-base-content/60">{m.accounts_none_shared()}</p>
       {/if}
       {#each linkKinds as group (group.kind)}
         <div class="flex flex-col gap-2">
@@ -128,7 +127,7 @@ const plural = (count: number, one: string, many: string): string =>
                 <span class="flex flex-wrap gap-x-3 gap-y-1">
                   {#each link.wplaceUserIds as id (id)}
                     <button class="link link-hover text-left text-sm break-all" onclick={() => showAccount(id)}>
-                      <span class="font-medium">{names.get(id) || `user ${id}`}</span>
+                      <span class="font-medium">{names.get(id) || m.accounts_user_fallback({ id })}</span>
                       <span class="text-xs text-base-content/40 tabular-nums">#{id}</span>
                     </button>
                   {/each}
@@ -147,18 +146,18 @@ const plural = (count: number, one: string, many: string): string =>
     >
       <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h2 id="accounts-heading" class="font-semibold">
-          Accounts <span class="text-sm font-normal text-base-content/50 tabular-nums">{data.accounts.length.toLocaleString()}</span>
+          {m.accounts_heading()} <span class="text-sm font-normal text-base-content/50 tabular-nums">{data.accounts.length.toLocaleString()}</span>
         </h2>
         <label class="input input-sm w-full sm:w-64">
-          <span class="sr-only">Search accounts</span>
-          <input type="search" class="text-base sm:text-sm" placeholder="Name or ID" bind:value={query} />
+          <span class="sr-only">{m.accounts_search()}</span>
+          <input type="search" class="text-base sm:text-sm" placeholder={m.accounts_search_placeholder()} bind:value={query} />
         </label>
       </div>
 
       {#if data.accounts.length === 0}
-        <p class="text-sm text-base-content/60">No painter has connected in the last 30 days.</p>
+        <p class="text-sm text-base-content/60">{m.accounts_none()}</p>
       {:else if accounts.length === 0}
-        <p class="text-sm text-base-content/60">No account matches “{query}”.</p>
+        <p class="text-sm text-base-content/60">{m.accounts_no_match({ query })}</p>
       {/if}
 
       <ul class="flex flex-col divide-y divide-base-300">
@@ -166,25 +165,25 @@ const plural = (count: number, one: string, many: string): string =>
           <li>
             <details class="group py-2" open={accounts.length === 1}>
               <summary class="flex cursor-pointer flex-wrap items-baseline gap-x-2 gap-y-0.5 rounded-sm">
-                <span class="font-medium">{account.displayName || `user ${account.wplaceUserId}`}</span>
+                <span class="font-medium">{account.displayName || m.accounts_user_fallback({ id: account.wplaceUserId })}</span>
                 <span class="text-xs text-base-content/40 tabular-nums">#{account.wplaceUserId}</span>
                 <span class="ml-auto text-xs text-base-content/60">
-                  {plural(account.devices.length, 'device', 'devices')} · {formatTime((account.devices[0]?.lastSeen ?? 0) / 1000)}
+                  {m.accounts_devices({ count: account.devices.length })} · {formatTime((account.devices[0]?.lastSeen ?? 0) / 1000)}
                 </span>
               </summary>
               <ul class="mt-2 flex flex-col gap-2">
                 {#each account.devices as device (`${device.browserHash}:${device.ipHash}`)}
                   <li class="flex flex-col gap-1 rounded-lg bg-base-200/60 p-3 text-xs">
                     <span class="flex flex-wrap gap-x-4 gap-y-1">
-                      <span>Network <code class="text-base-content/70">{device.ipHash === null ? 'unknown' : hashLabel(device.ipHash)}</code></span>
-                      <span>Browser <code class="text-base-content/70">{hashLabel(device.browserHash)}</code></span>
-                      <span class="tabular-nums">{plural(device.connections, 'connection', 'connections')}</span>
+                      <span>{m.accounts_network()} <code class="text-base-content/70">{device.ipHash === null ? m.accounts_unknown() : hashLabel(device.ipHash)}</code></span>
+                      <span>{m.accounts_browser()} <code class="text-base-content/70">{hashLabel(device.browserHash)}</code></span>
+                      <span class="tabular-nums">{m.accounts_connections({ count: device.connections })}</span>
                       <span>{formatTime(device.firstSeen / 1000)} – {formatTime(device.lastSeen / 1000)}</span>
                     </span>
                     <span class="break-words text-base-content/60">
                       {[device.userAgent, device.secChUa, device.secChUaPlatform, device.secChUaMobile, device.acceptLanguage]
                         .filter((part) => part !== null)
-                        .join(' · ') || 'No machine info'}
+                        .join(' · ') || m.accounts_no_machine_info()}
                     </span>
                   </li>
                 {/each}
