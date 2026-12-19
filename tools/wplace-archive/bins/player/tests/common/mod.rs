@@ -24,6 +24,11 @@ impl Server {
     /// Serve `root`, holding the answer to each path `holds` names while
     /// [`holding`](Self::holding).
     pub fn new(root: PathBuf, holds: impl Fn(&str) -> bool + Send + Sync + 'static) -> Self {
+        Self::with_ranges(root, move |path, _| holds(path))
+    }
+
+    /// Like `new`, with the inclusive byte range for packed requests.
+    pub fn with_ranges(root: PathBuf, holds: impl Fn(&str, Option<(usize, usize)>) -> bool + Send + Sync + 'static) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let (held, asked) = (Arc::<Mutex<Vec<String>>>::default(), Arc::<Mutex<Vec<String>>>::default());
@@ -43,13 +48,16 @@ impl Server {
                     while line != "\r\n" {
                         line.clear();
                         reader.read_line(&mut line).unwrap();
-                        if let Some(bytes) = line.strip_prefix("Range: bytes=") {
+                        if let Some((header, bytes)) = line.split_once(':')
+                            && header.eq_ignore_ascii_case("range")
+                            && let Some(bytes) = bytes.trim().strip_prefix("bytes=")
+                        {
                             let (start, end) = bytes.trim().split_once('-').unwrap();
                             range = Some((start.parse::<usize>().unwrap(), end.parse::<usize>().unwrap()));
                         }
                     }
                     asked.lock().unwrap().push(path.clone());
-                    if holds(&path) {
+                    if holds(&path, range) {
                         let (lock, released) = &*gate;
                         let mut holding = lock.lock().unwrap();
                         if *holding {

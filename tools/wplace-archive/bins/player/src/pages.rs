@@ -458,7 +458,7 @@ impl Pages {
         // Let one central detail page race the preview. Even on a stalled preview
         // connection we can draw detail, and on a slow link we don't split it 32 ways.
         let mut centre = None;
-        let (mut drawn, mut later, mut deferred) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut drawn, mut blend, mut later, mut deferred) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for ((tier, ..), job) in self.wanted.drain(..) {
             let hold_detail = head_start && matches!(job, Job::Segment(page, _)
                 if page != TOP_PAGE && !stand_in.contains(&Some(page)) && *centre.get_or_insert(page) != page);
@@ -466,11 +466,13 @@ impl Pages {
                 deferred.push(job);
             } else if tier == 0 {
                 drawn.push(job);
+            } else if tier == 1 {
+                blend.push(job);
             } else {
                 later.push(job);
             }
         }
-        loader.focus(drawn, later, deferred);
+        loader.focus(drawn, blend, later, deferred);
     }
 
     /// The table entries of `frame`'s `grids` of pages, each page requested at urgency
@@ -543,7 +545,7 @@ impl Pages {
                 self.prefetch(page, t, loader);
             }
         }
-        loader.focus(self.wanted.drain(..).map(|(_, job)| job), [], []);
+        loader.focus(self.wanted.drain(..).map(|(_, job)| job), [], [], []);
         // A cancelled seek must leave these offscreen decoders evictable.
         self.frame += 1;
         false

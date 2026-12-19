@@ -305,9 +305,10 @@ uploader's records and the next upload deletes it, whether or not it has anythin
 A reader fetches `manifest.json`, then the chunks it needs, then segments, all by byte range.
 
 **The player** (`wpa-player`) asks for the pages in view each frame. It fetches each chunk
-once, then each page's segments; parts of segments asked for in the same frame that lie in
-the same pack within 64 KiB of each other come in one Range request, and a segment decodes
-once all its parts are in. A viewport of neighbouring pages costs the manifest, a request per
+once, then each page's segments. Neighbouring parts in the same pack within 64 KiB of
+each other can share a Range request. Both visible levels load separately from look-ahead
+so the player can draw them before future segments arrive. A segment decodes once all
+its parts are in. A viewport of neighbouring pages costs the manifest, a request per
 chunk in view, and a request per run of pages in pack order in each pack its segments' parts
 are in: three for a 3×2 viewport inside one chunk whose segments are each in one place, and
 one more for each upload whose frames they still hold apart. A pack missing on the

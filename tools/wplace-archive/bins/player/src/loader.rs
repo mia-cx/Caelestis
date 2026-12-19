@@ -6,11 +6,9 @@
 //! - **Format 4**, as published to a bucket (`wpa_codec::pack`): a page's segments are byte
 //!   ranges of packs, which its index chunk names, a range per part of a segment published in
 //!   parts. The loader fetches the destination's manifest, then each chunk the pages asked
-//!   for, then their segments. Parts asked for in the same frame and lying in the same pack
-//!   less than [`GAP`] apart come in one Range request, so a viewport of neighbouring pages,
-//!   which pack order keeps together, costs a request per run of each pack it reads. A
-//!   segment waits for a decoder once its own parts are in, whatever else its requests
-//!   carry.
+//!   for, then their segments. Nearby parts in the same pack can share a Range request
+//!   within [`GAP`]. Previews, recordings at the playhead and speculative reads travel
+//!   separately so slower downloads cannot hold up an earlier image.
 //! - **Format 3**, a directory as the encoder writes it (`wpa_codec::manifest`): a file per
 //!   page index and segment, fetched one by one. Local development plays these.
 //!
@@ -231,8 +229,10 @@ pub struct Loader {
     /// Each job the last [`Loader::focus`] named, by urgency (0 first); `None` until the
     /// player names any, when everything queued is wanted, first come first served.
     focus: Option<HashMap<Job, usize>>,
-    /// The last rank of what the view draws; ranks after it can wait.
+    /// The last rank using the slots reserved for the dominant level.
     drawn: usize,
+    /// The last rank at the playhead, including the other level of the blend.
+    visible: usize,
     /// Higher ranks stay queued, even with spare connections.
     start_through: usize,
     /// Segments fetched whole and waiting for a decoder, oldest first.
@@ -277,6 +277,7 @@ impl Loader {
             requests: 0,
             focus: None,
             drawn: 0,
+            visible: 0,
             start_through: 0,
             encoded: Vec::new(),
         }
@@ -295,8 +296,8 @@ impl Loader {
         other
     }
 
-    /// Name what is wanted now, each list most urgent first: what the view draws, then what
-    /// can wait, then work to defer for one frame. The next [`drain`](Self::drain)
+    /// Name the dominant level, its blend partner, look-ahead and deferred work,
+    /// each most urgent first. The next [`drain`](Self::drain)
     /// starts queued fetches and decodes in this order. Fetches that can wait use their
     /// own slots once everything drawn has started. Deferred downloads stay queued
     /// only while each frame renews them. Unnamed jobs return as [`Fetched::Dropped`].
@@ -304,24 +305,22 @@ impl Loader {
     pub fn focus(
         &mut self,
         drawn: impl IntoIterator<Item = Job>,
+        blend: impl IntoIterator<Item = Job>,
         later: impl IntoIterator<Item = Job>,
         deferred: impl IntoIterator<Item = Job>,
     ) {
+        fn append(focus: &mut HashMap<Job, usize>, jobs: impl IntoIterator<Item = Job>) -> usize {
+            for job in jobs {
+                let rank = focus.len();
+                focus.entry(job).or_insert(rank);
+            }
+            focus.len() - 1
+        }
         let mut focus = HashMap::from([(Job::Manifest, 0)]);
-        for job in drawn {
-            let rank = focus.len();
-            focus.entry(job).or_insert(rank);
-        }
-        self.drawn = focus.len() - 1;
-        for job in later {
-            let rank = focus.len();
-            focus.entry(job).or_insert(rank);
-        }
-        self.start_through = focus.len() - 1;
-        for job in deferred {
-            let rank = focus.len();
-            focus.entry(job).or_insert(rank);
-        }
+        self.drawn = append(&mut focus, drawn);
+        self.visible = append(&mut focus, blend);
+        self.start_through = append(&mut focus, later);
+        append(&mut focus, deferred);
         self.focus = Some(focus);
     }
 
@@ -471,11 +470,10 @@ impl Loader {
             }
             held |= urgent && waiting.len() > before;
         }
-        // A preview next to a multi-megabyte recording must finish independently.
-        // Otherwise merging their byte ranges defeats progressive rendering.
-        let (images, recordings) = batch.into_iter().partition(|(_, _, n, _)| *n == SNAPSHOT);
-        let mut groups = coalesce(images);
-        groups.extend(coalesce(recordings));
+        // A range only delivers once its last byte arrives. The blend partner
+        // shares request slots with look-ahead, but must finish independently.
+        let class = |&(page, n, ..): &Member| (n == SNAPSHOT, self.rank(&Job::Segment(page, n)) <= self.visible);
+        let mut groups = coalesce(batch, |a, b| class(a) == class(b));
         groups.sort_by_key(|(_, runs)| {
             let ranks = segments_of(runs).map(|(page, n)| self.rank(&Job::Segment(page, n)));
             ranks.min()
@@ -1065,10 +1063,13 @@ fn segments_of(runs: &[Run]) -> impl Iterator<Item = (PageId, usize)> {
 }
 
 /// The segments wanted in `batch` (each with its destination folder and parts in order), as
-/// one request per run of a pack whose gaps are at most [`GAP`], in pack order. Runs holding
+/// one request per compatible run of a pack whose gaps are at most [`GAP`], in pack order. Runs holding
 /// parts of one segment go in one group, with its destination folder: a group is issued
 /// whole, so every segment's parts come in together.
-fn coalesce(batch: Vec<(String, PageId, usize, Vec<Location>)>) -> Vec<(String, Vec<Run>)> {
+fn coalesce(
+    batch: Vec<(String, PageId, usize, Vec<Location>)>,
+    compatible: impl Fn(&Member, &Member) -> bool,
+) -> Vec<(String, Vec<Run>)> {
     let mut parts: Vec<(String, Member)> = batch
         .into_iter()
         .flat_map(|(prefix, page, n, parts)| {
@@ -1082,7 +1083,8 @@ fn coalesce(batch: Vec<(String, PageId, usize, Vec<Location>)>) -> Vec<(String, 
         let at = member.3;
         match runs.last_mut() {
             Some((last, (range, members)))
-                if *last == prefix && members[0].3.pack == at.pack && at.offset <= range.end + GAP =>
+                if *last == prefix && members[0].3.pack == at.pack && at.offset <= range.end + GAP
+                    && compatible(&members[0], &member) =>
             {
                 range.end = range.end.max(at.range().end);
                 members.push(member);

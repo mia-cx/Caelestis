@@ -1,5 +1,5 @@
 //! What the player fetches first when it can't fetch everything at once: the pages and pages
-//! table against a format-3 directory served over HTTP by a server that can hold its answers,
+//! table against a directory or packed archive served over HTTP by a server that can hold its answers,
 //! so what is in flight stays put while the test looks.
 
 mod common;
@@ -14,6 +14,7 @@ use common::{Server, wait_until};
 use wpa_codec::manifest::{
     Activity, FORMAT, MANIFEST, Manifest, PageIndex, TileBounds, index_path, segment_path,
 };
+use wpa_codec::pack::{Chunk, PackedManifest, decode_chunk, pack_key};
 use wpa_codec::{PAGE_SAMPLES, SegmentWriter};
 use wpa_player::camera::Camera;
 use wpa_player::gpu::Slots;
@@ -21,6 +22,7 @@ use wpa_player::loader::{Fetched, Job, Loader};
 use wpa_player::pages::{Beyond, Pages};
 use wpa_player::playback::{Direction, Lead};
 use wpa_player::view::Frame;
+use wpa_publish::{Bucket, Uploader};
 use wpa_pyramid::{PageId, TOP};
 
 const PALETTE: [[u8; 4]; 2] = [[0, 0, 0, 0], [255, 0, 0, 255]];
@@ -209,6 +211,60 @@ fn playback_fetches_the_next_segment_while_detail_is_in_flight() {
         wait_until("look-ahead starts", || server.asked().contains(&segment_path(page, next)));
         server.holding(false);
     }
+}
+
+/// A pending look-ahead range must not hold either visible level in the same response.
+#[test]
+fn packed_playback_draws_both_levels_while_future_ranges_wait() {
+    let view = Frame::new(&Camera { center: [5_500.0; 2], zoom: 0.8 }, [600.0; 2]);
+    let visible = pages_of(&view);
+    assert_eq!(visible.len(), 2);
+    let dir = tempfile::tempdir().unwrap();
+    directory(dir.path(), &visible);
+    let bucket = Bucket::with_env_keys(&format!("file://{}", dir.path().display()), "published").unwrap();
+    let root = bucket.directory().unwrap();
+    Uploader::new(dir.path().to_owned(), bucket).unwrap().upload().unwrap();
+    let manifest: PackedManifest = serde_json::from_slice(&fs::read(root.join(MANIFEST)).unwrap()).unwrap();
+    let future: Vec<_> = visible.iter().map(|&page| {
+        let at = manifest.chunk(page).unwrap();
+        let bytes = fs::read(root.join(pack_key(at.pack))).unwrap();
+        let chunk: Chunk = decode_chunk(&bytes[at.offset as usize..at.range().end as usize]).unwrap();
+        let segments = &chunk.pages[0].segments;
+        assert_eq!(segments[1].at.range().end, segments[2].at.offset);
+        segments[2].at
+    }).collect();
+    let server = Server::with_ranges(root, move |path, range| {
+        range.is_some_and(|(start, end)| future.iter().any(|at| {
+            path == pack_key(at.pack) && (start..=end).contains(&(at.offset as usize))
+        }))
+    });
+    server.holding(true);
+    let mut loader = Loader::new(&server.url, || {});
+    let mut pages = Pages::default();
+    loader.manifest();
+    frame(&mut pages, &mut loader, &view, 2_500, Lead::Still);
+    wait_until("both packed indexes loaded", || {
+        for fetched in loader.drain() {
+            assert_eq!(pages.receive(fetched), None);
+        }
+        !loader.busy()
+    });
+    let indexed = loader.requests();
+    let mut drawn = HashSet::new();
+    wait_until("both visible pages draw before look-ahead finishes", || {
+        for fetched in loader.drain() {
+            assert_eq!(pages.receive(fetched), None);
+        }
+        pages.table(&view, None, &Beyond::default(), manifest.timelapse.tiles, 2_500,
+            Lead::Ahead(Direction::Forward, 500), &mut loader, &mut |page, _, _, _| { drawn.insert(page); });
+        let held = server.held().len();
+        if held == 0 {
+            return false;
+        }
+        assert!(loader.requests() - indexed > held, "every response contains future bytes");
+        visible.iter().all(|page| drawn.contains(page))
+    });
+    server.holding(false);
 }
 
 /// After switching recordings the app drains the old loader without drawing it.
