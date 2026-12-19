@@ -9,8 +9,9 @@ export const ARCHIVE_ROUTE = '/admin/archive'
 /** Response header carrying the cursor of the next export page; absent on the last page. */
 export const ARCHIVE_NEXT_HEADER = 'caelestis-archive-next'
 
-/** One append stays inside a Worker request and a D1 batch. */
-export const MAX_RESTORE_LINES = 500
+/** D1 Free allows 50 statements. Reserve five for auth, lease, read, fence and release.
+ * A legacy end record needs two statements, leaving room for 43 rows plus that record. */
+export const MAX_RESTORE_LINES = 44
 
 /** The most record bytes one append may send. */
 export const MAX_RESTORE_MIB = 64

@@ -42,7 +42,6 @@ import {
 import {
   type ArchiveLease,
   type ArchiveOperationRow,
-  advanceOperation,
   archiveFence,
   readArchiveOperation,
 } from './operation-row.js'
@@ -461,6 +460,8 @@ const appendRestoreHeld = async (
   const next = position + lines.length
   if (ended && state.tables.legacy_paint === undefined)
     statements.push(
+      // An upgrade during a restore already derived rows from the incomplete archive.
+      host.connection.prepare('DELETE FROM legacy_paint'),
       host.connection.prepare('INSERT INTO legacy_paint SELECT * FROM unbucketed_paint'),
     )
   const nextState: RestoreState = { ...state, chain, counts, ended }
@@ -468,8 +469,10 @@ const appendRestoreHeld = async (
   // the lease is still this call's — a stale call commits nothing, rows included.
   try {
     await host.connection.batch([
-      archiveFence(host.connection, operation, lease),
-      advanceOperation(host.connection, operation, JSON.stringify(nextState), next),
+      archiveFence(host.connection, operation, lease, {
+        stateJson: JSON.stringify(nextState),
+        position: next,
+      }),
       ...statements,
     ])
   } catch (cause) {

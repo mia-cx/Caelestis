@@ -1,5 +1,5 @@
-import { millis, sha256Hex } from '@caelestis/shared'
-import { afterEach, describe, expect, it } from 'vitest'
+import { millis, seconds, sha256Hex } from '@caelestis/shared'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MemoryBlobStore } from '../src/adapters/memory/memory-blob-store.js'
 import { coordinatorDatabase } from '../src/adapters/node/coordinator-database.js'
 import { SqlCoordinatorStorage } from '../src/adapters/node/coordinator-storage.js'
@@ -18,6 +18,7 @@ import {
   ARCHIVE_CHAIN_SEED,
   ARCHIVE_OBJECT_PREFIXES,
   ARCHIVE_TABLES,
+  chainLine,
 } from '../src/archive/format.js'
 import { releaseServer } from '../src/archive/operation.js'
 import { readArchiveOperation } from '../src/archive/operation-row.js'
@@ -594,6 +595,65 @@ describe('archive request fencing', () => {
     }
     return host
   }
+
+  it('rebuilds history after an upgrade mid-restore within the D1 Free budget', async () => {
+    const { opened, coordinator } = await relationalStore()
+    const { connection, sql } = opened
+    const host = hostFor(opened, coordinator)
+    const bucket = {
+      template_id: 'mural',
+      resolution: 60,
+      bucket_start_s: 0,
+      placed: 7,
+      correct: 5,
+      repairs: 1,
+    }
+    await readyRestore(coordinator, connection, 'restore-1', {
+      telemetry_buckets: Object.keys(bucket),
+      painter_telemetry_buckets: [...Object.keys(bucket), 'wplace_user_id'],
+    })
+    const first = [bucket, { ...bucket, bucket_start_s: 60 }].map((values) =>
+      JSON.stringify({ kind: 'row', table: 'telemetry_buckets', values }),
+    )
+    await appendRestore(host, 1, first)
+    // Startup ran 0043 before the painter rows arrived. Only the first minute will still need legacy credit.
+    await connection.prepare('INSERT INTO legacy_paint SELECT * FROM unbucketed_paint').run()
+    const last = Array.from({ length: 43 }, (_, index) =>
+      JSON.stringify({
+        kind: 'row',
+        table: 'painter_telemetry_buckets',
+        values: {
+          ...bucket,
+          bucket_start_s: 60,
+          wplace_user_id: index,
+        },
+      }),
+    )
+    let chain = ARCHIVE_CHAIN_SEED
+    for (const line of [...first, ...last]) chain = await chainLine(chain, line)
+    const end = JSON.stringify({
+      kind: 'end',
+      chain,
+      counts: {
+        'row:telemetry_buckets': 2,
+        'row:painter_telemetry_buckets': 43,
+      },
+    })
+    const queries = vi.spyOn(connection, 'execute')
+    expect(await appendRestore(host, 3, [...last, end])).toEqual({ position: 47, ended: true })
+    // Leave one statement for authentication with a stored admin token.
+    expect(queries.mock.calls.length).toBeLessThanOrEqual(49)
+    queries.mockRestore()
+    expect(
+      await sql.readBuckets({
+        templateIds: ['mural'],
+        resolution: 60,
+        exact: true,
+        fromSeconds: seconds(0),
+        toSeconds: seconds(120),
+      }),
+    ).toMatchObject([{ placed: 7 }, { placed: 301 }])
+  })
 
   it('refuses a second archive request while one holds the lease', async () => {
     const { opened, coordinator } = await relationalStore()

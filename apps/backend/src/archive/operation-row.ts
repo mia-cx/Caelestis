@@ -108,8 +108,7 @@ export interface ArchiveLease {
 }
 
 /**
- * Take the archive lease for one request, or null when a live request holds it. The fence is
- * read back under the unique holder id, so a take-over can never borrow another holder's fence.
+ * Take the archive lease and its fence in one statement, or return null while it is held.
  */
 export const acquireArchiveLease = async (
   connection: SqlConnection,
@@ -117,16 +116,11 @@ export const acquireArchiveLease = async (
 ): Promise<ArchiveLease | null> => {
   const holder = uuidV7()
   const expiresAt = now + ARCHIVE_LEASE_TTL_MILLISECONDS
-  const taken = await connection
+  const row = await connection
     .prepare(
-      'UPDATE "archive_lease" SET "holder" = ?, "fence" = "fence" + 1, "expires_at_ms" = ? WHERE "id" = 1 AND ("holder" IS NULL OR "expires_at_ms" < ?)',
+      'UPDATE "archive_lease" SET "holder" = ?, "fence" = "fence" + 1, "expires_at_ms" = ? WHERE "id" = 1 AND ("holder" IS NULL OR "expires_at_ms" < ?) RETURNING "fence"',
     )
     .bind(holder, expiresAt, now)
-    .run()
-  if (taken.meta.changes !== 1) return null
-  const row = await connection
-    .prepare('SELECT "fence" FROM "archive_lease" WHERE "id" = 1 AND "holder" = ?')
-    .bind(holder)
     .first<{ fence: number }>()
   if (row === null) return null
   return {
@@ -154,24 +148,35 @@ export const releaseArchiveLease = async (
  * A batch statement that commits nothing unless the operation row still carries exactly
  * `operation`'s state and `lease` is still this call's. It inserts a row that violates the
  * table's CHECK constraints precisely when either check fails — a missing row, a moved-on state,
- * or a taken-over lease all abort the batch. When both hold it inserts nothing.
+ * or a taken-over lease all abort the batch. Otherwise the conflict on id 1 advances an
+ * append's cursor, or leaves the operation alone for a discard.
  */
 export const archiveFence = (
   connection: SqlConnection,
   operation: ArchiveOperationRow,
   lease: ArchiveLease,
+  next?: Pick<ArchiveOperationRow, 'position' | 'stateJson'>,
 ): SqlStatement =>
   connection
     .prepare(
       `INSERT INTO "archive_operation" ("id", "kind", "operation_id", "started_at_ms", "position", "state_json")
-       SELECT 0, '', '', 0, 0, ''
-       WHERE NOT EXISTS (
+       VALUES (CASE WHEN EXISTS (
          SELECT 1
          FROM "archive_operation", "archive_lease" AS lease
          WHERE ${SAME_OPERATION}
            AND lease."id" = 1
            AND lease."holder" = ?
            AND lease."fence" = ?
-       )`,
+       ) THEN 1 ELSE 0 END, ?, ?, ?, ?, ?)
+       ON CONFLICT ("id") DO ${next ? 'UPDATE SET position = excluded.position, state_json = excluded.state_json' : 'NOTHING'}`,
     )
-    .bind(...sameOperation(operation), lease.holder, lease.fence)
+    .bind(
+      ...sameOperation(operation),
+      lease.holder,
+      lease.fence,
+      operation.kind,
+      operation.operationId,
+      operation.startedAt,
+      next?.position ?? operation.position,
+      next?.stateJson ?? operation.stateJson,
+    )
