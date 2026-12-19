@@ -53,7 +53,46 @@ pub struct Manifest {
     /// Where the timelapse's data came from, when someone else collected it; `None` for the
     /// archive's own captures, and then left out of the file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source: Option<Provenance>,
+    pub source: Option<Sources>,
+}
+
+/// One historical collection. The primary credit stays at the original JSON
+/// keys so older players can read a manifest with additional contributors.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sources {
+    #[serde(flatten)]
+    pub primary: Provenance,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub contributors: Vec<Provenance>,
+    /// All snapshots in display order for mixed collections. Older archives use activity hours.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub snapshots: Vec<Snapshot>,
+}
+
+/// A displayed snapshot and the number of pixels changed at its exact event time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Snapshot {
+    pub at_ms: u64,
+    /// Zero for the primary credit, otherwise a one-based index into contributors.
+    pub source: usize,
+    pub count: u64,
+}
+
+impl Sources {
+    /// The credit of the last snapshot on screen at this Unix millisecond.
+    pub fn at(&self, t: u64) -> &Provenance {
+        let end = self.snapshots.partition_point(|s| s.at_ms <= t);
+        self.snapshots[..end].last()
+            .and_then(|s| s.source.checked_sub(1))
+            .and_then(|i| self.contributors.get(i))
+            .unwrap_or(&self.primary)
+    }
+}
+
+impl From<Provenance> for Sources {
+    fn from(primary: Provenance) -> Self {
+        Self { primary, contributors: Vec::new(), snapshots: Vec::new() }
+    }
 }
 
 fn first_format() -> u8 {

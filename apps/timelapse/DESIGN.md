@@ -39,10 +39,20 @@ hovers stay instant. With reduced motion the theme switches at once.
 | `accent` | `#5fb3a8` | `#2b8075` | The live archive's activity on the timeline; the focused field and focus rings; a switch that is on |
 
 Day's accent is a deeper teal than night's, so focus rings and the timeline's activity keep
-their contrast on light surfaces. A credited archive (Wplace Daily Archives) takes a violet
-pair on the timeline so its span reads apart from the live archive's: `#2b2838` track and
-`#a896e0` activity at night, `#e4dff3` and `#745dc4` by day. Unwatched spans take amber
-hatching over the track in both, or a plain amber shade when too narrow to hatch.
+their contrast on light surfaces. The museum’s own activity keeps that green accent.
+Each historical snapshot gets a thin line in its source's colour on the neutral track,
+even when no pixels changed. When several sources share one column, the line splits
+vertically. Hovering a segment shows its source and the closest capture time from that
+source in the column. Both styles use the same colours. Unwatched spans
+take amber hatching or a plain shade when too narrow to hatch.
+
+| Collection | Night activity | Day activity |
+| --- | --- | --- |
+| Eralyon (Hugi-R) | `#a896e0` | `#745dc4` |
+| Samuel Scheit | `#f8d452` | `#987000` |
+| Snowpity | `#6abefa` | `#1c71b5` |
+| murolem via bczhc | `#fb9299` | `#bd4455` |
+| Other credited archive | `muted` | `muted` |
 
 The street map is in colour: OpenFreeMap's Liberty, with green parks, blue water and
 coloured roads on its own land colour, so a viewer can read where a piece sits. Liberty has
@@ -201,7 +211,7 @@ from the edges.
   with its label centred over it; the activity track, centred on the bar in line with the
   buttons and the time; and, only while zoomed in, an overview strip of the whole archive
   below it like a scrollbar, with the visible window marked (drag or tap it to move the
-  window). Zooming in moves nothing else. The activity is an area, its edge smoothed over a
+  window). Zooming in moves nothing else. Live activity is an area, its edge smoothed over a
   few pixels and fading towards the track's foot: full behind the playhead, fainter ahead
   of it, so what has played reads at a glance. The playhead is a 2 px line down the track
   from a rounded 12 × 14 px handle on the ruler; a thin
@@ -210,7 +220,7 @@ from the edges.
   timeline or press the fit button (two arrows pointing apart, enabled while zoomed in) to
   see the whole archive. On the focused timeline + and − zoom around the playhead and 0
   fits. While playing zoomed in, the window follows the playhead past its edge. The
-  activity re-bins to the window: zoomed in past one bucket per pixel, each bucket is one
+  live activity re-bins to the window: zoomed in past one bucket per pixel, each bucket is one
   bar, never finer. The rows keep their places whether zoomed or not, so nothing shifts
   under the pointer. While daily snapshots play, the map changes only at them, so the
   playhead and the time sit on the snapshot shown, a scrub lands on the nearest one, and the
@@ -361,7 +371,8 @@ blue button, the theme switch a bevelled one, and the scrubber Wplace's slider.
 The view stays where the author framed it. An inert wrapper keeps focus and gestures off
 the canvas so wheel and touch scrolling pass through to the host page. The corner links
 to Wplace and, when visible, the street map providers. Replays that include historic
-snapshots credit Wplace Daily Archives by Hugi-R below the scrubber for the whole loop.
+snapshots name their source below the scrubber. The credit follows each snapshot and
+stays visible through the live portion of the loop.
 A tap on the map or Space
 plays or pauses. Playback pauses when less than a
 quarter of the frame is visible and starts paused with reduced motion. At the end of the

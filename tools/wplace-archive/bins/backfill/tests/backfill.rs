@@ -320,7 +320,7 @@ fn a_converted_archive_plays_back_every_snapshot_with_its_credit() {
 
     let manifest: Manifest =
         serde_json::from_slice(&fs::read(timelapse.join(MANIFEST)).unwrap()).unwrap();
-    assert_eq!(manifest.source, Some(provenance()));
+    assert_eq!(manifest.source, Some(provenance().into()));
     assert_eq!(
         (manifest.start_ms, manifest.end_ms),
         (hour_ms(100), hour_ms(460))

@@ -15,7 +15,7 @@
   import MapCredits from '../../lib/MapCredits.svelte'
   import { loopSpeed, parsePermalink } from '../../lib/permalink.ts'
   import { loadPlayer, type Player, startError, type View } from '../../lib/player.ts'
-  import { HISTORY_CREDIT, showsHistory, sources, warmUp } from '../../lib/startup.ts'
+  import { showsHistory, sources, warmUp } from '../../lib/startup.ts'
   import { storedStyle, storedTheme, storeTheme, type Theme } from '../../lib/theme.ts'
   import Throbber from '../../lib/Throbber.svelte'
   import '../../lib/tokens.css'
@@ -42,8 +42,8 @@
   const pixel = storedStyle() === 'pixel'
   /** Whether the player shows the embedded place and span yet. */
   let ready = $state(false)
-  /** Whether the loop plays the older history, credited throughout. */
-  let archives = $state(false)
+  /** Keep the latest historical credit through the live part of a mixed loop. */
+  let history = $state.raw<View['credit']>(null)
   /** Whether to play when on screen: until the viewer pauses, unless they ask for less motion. */
   let resume = !still()
   let onScreen = false
@@ -67,7 +67,7 @@
     // A span reaching back before the archive began plays the older history too.
     const { place } = link
     const span = embedSpan(link)
-    archives = showsHistory(span?.start, warm.start)
+    const archives = showsHistory(span?.start, warm.start)
     loaded.setTheme(theme, 0)
     loaded.setBar(false)
     if (link.street !== false) basemap = createBasemap({ theme, greyscale: false })
@@ -85,6 +85,7 @@
   function onView(next: View) {
     basemap?.follow(next)
     view = next
+    if (next.credit) history = next.credit
     // The first view already shows the embedded place and span.
     if (ready || !next.span || !player) return
     ready = true
@@ -182,7 +183,7 @@
 {#if view && span && ready}
   <div class="loading"><Throbber active={view.loading} label="Loading the map" chip /></div>
   <p class="credit corner"><MapCredits street={!!basemap} /></p>
-  <div class="strip" class:historic={archives}>
+  <div class="strip" class:historic={!!history}>
     <button class="play caelestis-bevel" aria-label={view.playing ? 'Pause' : 'Play'} title={`${view.playing ? 'Pause' : 'Play'} (Space)`} onclick={toggle}>
       <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
         {#if view.playing}
@@ -206,10 +207,10 @@
       oninput={(event) => player?.seek(Number(event.currentTarget.value))}
     />
     <span class="time">{timeText(view.t, narrow)}</span>
-    {#if archives}
+    {#if history}
       <p class="credit history">
-        <a href={HISTORY_CREDIT.url} target="_blank" rel="noreferrer">{HISTORY_CREDIT.name}</a>
-        by <a href={HISTORY_CREDIT.maintainerUrl} target="_blank" rel="noreferrer">{HISTORY_CREDIT.maintainer}</a>
+        <a href={history.url} target="_blank" rel="noreferrer">{history.name}</a>
+        by <a href={history.maintainerUrl} target="_blank" rel="noreferrer">{history.maintainer}</a>
       </p>
     {/if}
     <button class="theme caelestis-bevel" aria-label="Dark theme" aria-pressed={theme === 'night'} title="Dark theme" onclick={flipTheme}>

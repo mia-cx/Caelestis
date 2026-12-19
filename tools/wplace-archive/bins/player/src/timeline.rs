@@ -9,12 +9,11 @@
 //! window follows the playhead past its edge. On the focused timeline, + and − zoom around
 //! the playhead and 0 shows the whole archive.
 //!
-//! The activity re-bins to the window: a pixel column sums the hourly buckets in it, and
-//! zoomed in past a bucket per column each bucket is drawn as one bar, never finer.
+//! Each historical snapshot is a line at its capture time. Live activity fills its bucket.
 
 use chrono::{DateTime, Datelike, TimeZone, Utc};
 use eframe::egui::{self, Color32, CornerRadius, Key, Pos2, Rect, Sense, Stroke, Vec2};
-use wpa_codec::manifest::Manifest;
+use wpa_codec::manifest::{Manifest, Provenance};
 
 use crate::app::{PIXEL_EDGE, format_time};
 use crate::chain;
@@ -245,11 +244,13 @@ impl Timeline {
         let fit = !window.is_whole(bounds);
         let size = Vec2::new(ui.available_width().max(80.0), HEIGHT);
         let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
-        let track = Rect::from_center_size(rect.center(), Vec2::new(rect.width(), TRACK));
-        let ruler = Rect::from_x_y_ranges(rect.x_range(), track.top() - RULER..=track.top());
+        let frame = Rect::from_center_size(rect.center(), Vec2::new(rect.width(), TRACK));
+        // The ruler, marks and pointer all use the space inside the ink frame.
+        let track = if commands::pixel() { frame.shrink2(Vec2::new(PIXEL_EDGE, 0.0)) } else { frame };
+        let ruler = Rect::from_x_y_ranges(track.x_range(), track.top() - RULER..=track.top());
         let overview_top = track.bottom() + OVERVIEW_GAP;
-        let overview = Rect::from_x_y_ranges(rect.x_range(), overview_top..=overview_top + OVERVIEW);
-        let (left, width) = (rect.left(), rect.width());
+        let overview = Rect::from_x_y_ranges(track.x_range(), overview_top..=overview_top + OVERVIEW);
+        let (left, width) = (track.left(), track.width());
 
         let mut seek = None;
         // Wheel or pinch zooms around the pointer; a sideways swipe pans.
@@ -325,14 +326,18 @@ impl Timeline {
         }
         let x = window.x(t, left, width);
         draw_ruler(&painter, palette, ruler, window);
-        draw_track(&painter, palette, track, chain, window, x);
-        // Where a press would scrub to, while the pointer rests over the timeline.
-        if self.drag.is_none()
+        let hovered = draw_track(&painter, palette, track, chain, window, x);
+        if commands::pixel() {
+            painter.rect_stroke(frame, CornerRadius::ZERO, Stroke::new(PIXEL_EDGE, palette.ink), egui::StrokeKind::Inside);
+        }
+        // The snapshot line itself guides the pointer when hovering a mark.
+        if self.drag.is_none() && hovered.is_none()
             && let Some(pointer) = response.hover_pos()
         {
-            painter.line_segment([Pos2::new(pointer.x, track.top()), Pos2::new(pointer.x, track.bottom())], Stroke::new(1.0, palette.muted));
+            let hover = pointer.x.clamp(left, track.right());
+            painter.line_segment([Pos2::new(hover, track.top()), Pos2::new(hover, track.bottom())], Stroke::new(1.0, palette.muted));
         }
-        if (left..=rect.right()).contains(&x) {
+        if (left..=track.right()).contains(&x) {
             let playhead = palette.playhead;
             painter.line_segment([Pos2::new(x, ruler.center().y), Pos2::new(x, track.bottom() - 2.0)], Stroke::new(2.0, playhead));
             let handle = Rect::from_center_size(Pos2::new(x, ruler.center().y), Vec2::new(HANDLE_WIDTH, RULER - 2.0));
@@ -348,15 +353,15 @@ impl Timeline {
         }
         if response.has_focus() {
             let (corner, colour) = if commands::pixel() { (CornerRadius::ZERO, theme::PRIMARY) } else { (CornerRadius::same(TRACK_CORNER), palette.accent) };
-            painter.rect_stroke(track, corner, Stroke::new(1.5, colour), egui::StrokeKind::Outside);
+            painter.rect_stroke(frame, corner, Stroke::new(1.5, colour), egui::StrokeKind::Outside);
         }
 
         response.on_hover_ui_at_pointer(|ui| {
             if let Some(pointer) = ui.ctx().pointer_hover_pos() {
-                let at = window.time(pointer.x, left, width);
-                ui.label(format_time(at as u64));
-                if let Some(source) = chain::credit(chain, at as u64) {
-                    ui.label(format!("Snapshots from {}", source.name));
+                let at = hovered.unwrap_or_else(|| window.time(pointer.x, left, width) as u64);
+                ui.label(format_time(at));
+                if let Some(source) = chain::credit(chain, at) {
+                    ui.colored_label(palette.snapshot(source), format!("Snapshots from {}", source.name));
                 }
             }
         });
@@ -422,64 +427,85 @@ fn draw_ruler(painter: &egui::Painter, palette: &Palette, ruler: Rect, window: W
     }
 }
 
-/// Activity over the window as an area, each timelapse's only over the span it plays: full
-/// behind the playhead at `played`, fainter ahead of it. Spans from a credited archive are
-/// tinted and spans nobody watched hatched.
-fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&Manifest], window: Window, played: f32) {
+/// One source's part of a line, with the capture time for its tooltip.
+struct Mark<'a> {
+    column: usize,
+    source: Option<&'a Provenance>,
+    at: u64,
+}
+
+/// Draw snapshot lines and live activity. Return the time of the mark under the pointer.
+fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&Manifest], window: Window, played: f32) -> Option<u64> {
     let corner = theme::corner(TRACK_CORNER);
     painter.rect_filled(rect, corner, palette.raised);
     let (left, width) = (rect.left(), rect.width());
     let x = |t: f64| window.x(t, left, width).clamp(left, rect.right());
     let columns = width.max(1.0) as usize;
     let mut heights = vec![0u64; columns];
-    let mut colours = vec![palette.accent; columns];
+    let pointer = painter.ctx().pointer_hover_pos();
+    let pointer_time = pointer.map(|p| window.time(p.x, left, width) as u64);
+    let mut marks = Vec::<Mark>::new();
     for (i, manifest) in chain.iter().enumerate() {
         let [from, to] = chain::span(chain, i).map(|ms| ms as f64);
-        let colour = match manifest.source {
-            Some(_) => {
-                painter.rect_filled(Rect::from_x_y_ranges(x(from)..=x(to), rect.y_range()), corner, palette.archived_track);
-                palette.archived_activity
+        for (at, count) in chain::activity(manifest) {
+            let start = at as f64;
+            if start > window.to || start > to || (start == to && i + 1 < chain.len()) {
+                break;
             }
-            None => palette.accent,
-        };
+            if start < from {
+                continue;
+            }
+            if let Some(sources) = &manifest.source {
+                if start < window.from {
+                    continue;
+                }
+                let column = ((x(start) - left) as usize).min(columns - 1);
+                heights[column] += count;
+                let source = Some(sources.at(at));
+                // Repeated captures from one source share a segment. Name the closest one.
+                let mut here = marks.iter_mut().rev().take_while(|m| m.column == column);
+                if let Some(mark) = here.find(|m| m.source == source) {
+                    if pointer_time.is_some_and(|t| t.abs_diff(at) < t.abs_diff(mark.at)) {
+                        mark.at = at;
+                    }
+                } else {
+                    marks.push(Mark { column, source, at });
+                }
+                continue;
+            }
+            let end = (start + manifest.activity.bucket_ms as f64).min(to);
+            if end <= window.from {
+                continue;
+            }
+            let [x0, x1] = [start, end].map(|t| window.x(t, left, width) - left);
+            // Reserve a gap before the next bar only if a full column remains.
+            let first = x0.max(0.0).ceil() as usize;
+            let last = (x1 - 1.0).min(columns as f32).floor() as usize;
+            let range = if first >= last {
+                let column = ((x0 + x1) / 2.0).clamp(0.0, columns as f32 - 1.0) as usize;
+                heights[column] += count;
+                column..column + 1
+            } else {
+                for height in &mut heights[first..last] {
+                    *height = (*height).max(count);
+                }
+                first..last
+            };
+            // The first live bucket can share a column with the final snapshot.
+            if let Some(mark) = marks.last() && range.contains(&mark.column) && mark.source.is_some() {
+                marks.push(Mark { column: mark.column, source: None, at });
+            }
+        }
         for [gap_from, gap_to] in &manifest.unwatched {
             let (gap_from, gap_to) = ((*gap_from as f64).max(from), (*gap_to as f64).min(to));
             if gap_from < gap_to {
                 hatch(painter, Rect::from_x_y_ranges(x(gap_from)..=x(gap_to), rect.y_range()), palette.unwatched);
             }
         }
-        let activity = &manifest.activity;
-        let bucket_ms = activity.bucket_ms as f64;
-        for (bucket, &count) in activity.counts.iter().enumerate() {
-            let start = manifest.start_ms as f64 + bucket as f64 * bucket_ms;
-            let middle = start + bucket_ms / 2.0;
-            // The last timelapse keeps what it records after its end.
-            let outside = middle < from || (middle >= to && i + 1 < chain.len());
-            if count == 0 || outside || start + bucket_ms < window.from || start > window.to {
-                continue;
-            }
-            let [x0, x1] = [start, start + bucket_ms].map(|t| window.x(t, left, width) - left);
-            if x1 - x0 < 2.0 {
-                // Narrower than two columns: summed into the column its middle falls in.
-                let column = ((x0 + x1) / 2.0).clamp(0.0, columns as f32 - 1.0) as usize;
-                heights[column] += count;
-                colours[column] = colour;
-            } else {
-                // Wider: one bar across its columns, a column's gap from the next bucket.
-                let first = x0.max(0.0).ceil() as usize;
-                let last = (x1 - 1.0).min(columns as f32).floor() as usize;
-                for column in first..last.min(columns) {
-                    heights[column] = heights[column].max(count);
-                    colours[column] = colour;
-                }
-            }
-        }
     }
-    // One strip of quads across the columns, each column's top at its share of the busiest
-    // (square-rooted, so quiet hours still show), its edge smoothed over a few columns and
-    // fading towards the foot.
+    // Use the same activity scale for snapshots and the live recording.
     let shares: Vec<f32> = heights.iter().map(|&h| (h as f32).sqrt()).collect();
-    let smooth: Vec<f32> = (0..columns)
+    let mut smooth: Vec<f32> = (0..columns)
         .map(|c| {
             let near = &shares[c.saturating_sub(SMOOTHING)..(c + SMOOTHING + 1).min(columns)];
             if shares[c] == 0.0 { 0.0 } else { near.iter().sum::<f32>() / near.len() as f32 }
@@ -487,11 +513,33 @@ fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&
         .collect();
     let tallest = smooth.iter().copied().fold(0.0, f32::max).max(f32::EPSILON);
     let (foot, room) = (rect.bottom() - 1.0, rect.height() - 6.0);
+    // When zoomed out, split a line between all the sources sharing its column.
+    // Keep at least two points per source so small insertions are still visible.
+    let mut lines = egui::Mesh::default();
+    let baseline = if commands::pixel() { rect.bottom() - PIXEL_EDGE } else { foot };
+    let mut hovered = None;
+    for group in marks.chunk_by(|a, b| a.column == b.column) {
+        let column = group[0].column;
+        let x = left + column as f32;
+        let share = std::mem::take(&mut smooth[column]);
+        let step = ((1.0 + share / tallest * room) / group.len() as f32).max(2.0);
+        for (i, mark) in group.iter().enumerate() {
+            let bottom = baseline - i as f32 * step;
+            let colour = mark.source.map_or(palette.accent, |source| palette.snapshot(source));
+            let colour = if x + 0.5 <= played { colour } else { colour.gamma_multiply(AHEAD) };
+            let segment = Rect::from_x_y_ranges(x..=x + 1.0, bottom - step..=bottom);
+            lines.add_colored_rect(segment, colour);
+            if pointer.is_some_and(|p| segment.contains(p)) {
+                hovered = Some(mark.at);
+            }
+        }
+    }
+    // The live recording is continuous, fading towards the foot of the track.
     let mut area = egui::Mesh::default();
     for (column, &share) in smooth.iter().enumerate() {
         let x = left + column as f32 + 0.5;
         let top = if share == 0.0 { foot } else { foot - 1.0 - share / tallest * room };
-        let colour = if x <= played { colours[column] } else { colours[column].gamma_multiply(AHEAD) };
+        let colour = if x <= played { palette.accent } else { palette.accent.gamma_multiply(AHEAD) };
         area.colored_vertex(Pos2::new(x, foot), colour.gamma_multiply(AREA_FOOT));
         area.colored_vertex(Pos2::new(x, top), colour);
         if column > 0 {
@@ -501,10 +549,8 @@ fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&
         }
     }
     painter.add(area);
-    // In the pixel style the track is framed in ink, as Wplace frames its sliders' tracks.
-    if commands::pixel() {
-        painter.rect_stroke(rect, CornerRadius::ZERO, Stroke::new(PIXEL_EDGE, palette.ink), egui::StrokeKind::Inside);
-    }
+    painter.add(lines);
+    hovered
 }
 
 /// Diagonal lines across `rect`, clipped to it, or a plain shade when it's too narrow for them.
@@ -526,6 +572,172 @@ mod tests {
     use super::*;
 
     const BOUNDS: [f64; 2] = [0.0, 30.0 * DAY_MS];
+
+    fn mixed_history() -> Manifest {
+        serde_json::from_value(serde_json::json!({
+            "format": 4, "palette": [], "tiles": {"x":[0,0], "y":[0,0]},
+            "start_ms": 0, "end_ms": 135_000, "unwatched": [], "journal_offset": 0,
+            "activity": {"bucket_ms": 60_000, "counts": [1,0,2]},
+            "source": {
+                "name":"Eralyon", "url":"https://wplace.eralyon.net", "maintainer":"Hugi-R",
+                "maintainer_url":"", "note":"", "contributors":[{
+                    "name":"Snowpity", "url":"https://archive.snowpity.lol",
+                    "maintainer":"Snowpity", "maintainer_url":"", "note":""
+                }],
+                "snapshots":[{"at_ms":0,"source":0,"count":1},{"at_ms":135_000,"source":1,"count":2}]
+            }
+        })).unwrap()
+    }
+
+    fn assert_activity(history: &Manifest, width: f32, times: &[u64]) {
+        let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, 24.0));
+        let window = Window::whole([0.0, history.end_ms as f64]);
+        let mut output = egui::Context::default().run_ui(Default::default(), |ui| {
+            draw_track(ui.painter(), &theme::NIGHT, rect, &[history], window, rect.right());
+        });
+        output.textures_delta.clear();
+        for &at in times {
+            let colour = theme::NIGHT.snapshot(chain::credit(&[history], at).unwrap());
+            assert!(output.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Mesh(mesh)
+                if mesh.vertices.iter().any(|v| v.color == colour && v.pos.y < rect.bottom() - 1.0))),
+                "missing activity at {at}");
+        }
+    }
+
+    #[test]
+    fn nearby_snapshots_both_show_activity_at_fractional_zoom() {
+        use wpa_codec::manifest::Snapshot;
+        let mut history = mixed_history();
+        history.end_ms = 3 * DAY_MS as u64;
+        history.activity.bucket_ms = HOUR_MS as u64;
+        // Fifteen minutes apart, the two marks fall at 100.25 and 102.33 on this track.
+        history.source.as_mut().unwrap().snapshots = vec![
+            Snapshot { at_ms: 43_308_000, source: 1, count: 1000 },
+            Snapshot { at_ms: 44_208_000, source: 0, count: 200 },
+        ];
+        assert_activity(&history, 600.0, &[43_308_000, 44_208_000]);
+    }
+
+    #[test]
+    fn tapping_the_ruler_above_a_pixel_edge_mark_selects_its_snapshot() {
+        use wpa_codec::manifest::Snapshot;
+        commands::set_style(true);
+        let mut history = mixed_history();
+        let day = DAY_MS as u64;
+        history.end_ms = 450 * day;
+        history.source.as_mut().unwrap().snapshots = (1..=4)
+            .map(|n| Snapshot { at_ms: n * day, source: usize::from(n == 1), count: 1 })
+            .collect();
+        let chain = [&history];
+        let mut timeline = Timeline::default();
+        let ctx = egui::Context::default();
+        let mut frame = |events| {
+            let mut seek = None;
+            let mut output = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| {
+                ui.set_width(300.0);
+                seek = timeline.show(ui, &theme::NIGHT, &chain, history.end_ms as f64, false);
+            });
+            output.textures_delta.clear();
+            (output.shapes, seek)
+        };
+        let (shapes, _) = frame(vec![]);
+        let colour = theme::NIGHT.snapshot(chain::credit(&chain, day).unwrap());
+        let mut mark = Rect::NOTHING;
+        for shape in shapes {
+            if let egui::Shape::Mesh(mesh) = shape.shape {
+                for v in mesh.vertices.iter().filter(|v| v.color == colour) {
+                    mark.extend_with(v.pos);
+                }
+            }
+        }
+        assert!(mark.is_positive());
+        let pos = Pos2::new(mark.center().x, RULER / 2.0);
+        let button = |pressed| egui::Event::PointerButton {
+            pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE,
+        };
+        frame(vec![egui::Event::PointerMoved(pos), button(true)]);
+        let (_, seek) = frame(vec![button(false)]);
+        assert_eq!(chain::snap(&chain, seek.unwrap()), DAY_MS);
+    }
+
+    fn alternating_history() -> Manifest {
+        use wpa_codec::manifest::Snapshot;
+        let mut history = mixed_history();
+        history.end_ms = 300 * 60_000;
+        history.source.as_mut().unwrap().snapshots = vec![
+            Snapshot { at_ms: 0, source: 0, count: 1 },
+            Snapshot { at_ms: 10_000, source: 1, count: 2 },
+            Snapshot { at_ms: 20_000, source: 0, count: 3 },
+        ];
+        history
+    }
+
+    #[test]
+    fn alternating_sources_remain_visible_in_one_column() {
+        assert_activity(&alternating_history(), 300.0, &[0, 10_000]);
+    }
+
+    #[test]
+    fn a_snapshot_without_pixel_changes_still_marks_its_source() {
+        let mut history = mixed_history();
+        history.source.as_mut().unwrap().snapshots[1].count = 0;
+        history.activity.counts[2] = 0;
+        assert_activity(&history, 300.0, &[history.end_ms]);
+    }
+
+    #[test]
+    fn hovering_a_stacked_line_names_the_capture_under_the_pointer() {
+        let mut history = alternating_history();
+        // Distinct archives can share the fallback colour.
+        let sources = history.source.as_mut().unwrap();
+        sources.primary.url = "https://one.example".into();
+        sources.contributors[0].url = "https://two.example".into();
+        let mut timeline = Timeline::default();
+        let ctx = egui::Context::default();
+        let mut frame = |time, events| {
+            let input = egui::RawInput { time: Some(time), events, ..Default::default() };
+            let mut output = ctx.run_ui(input, |ui| {
+                ui.set_width(300.0);
+                timeline.show(ui, &theme::NIGHT, &[&history], history.end_ms as f64, false);
+            });
+            output.textures_delta.clear();
+            output.shapes
+        };
+        // The column centre maps to 30s (Eralyon), but the upper segment is Snowpity at 10s.
+        frame(0.0, vec![]);
+        for (time, y, source, at) in [(1.0, 26.0, "Snowpity", 10_000), (4.0, 38.0, "Eralyon", 20_000)] {
+            frame(time, vec![egui::Event::PointerMoved(Pos2::new(0.5, y))]);
+            frame(time + 1.0, vec![]);
+            let labels: Vec<_> = frame(time + 2.0, vec![]).into_iter().filter_map(|s| match s.shape {
+                egui::Shape::Text(text) => Some(text.galley.text().to_owned()),
+                _ => None,
+            }).collect();
+            assert!(labels.iter().any(|label| label.contains(source)), "{labels:?}");
+            assert!(labels.contains(&format_time(at)), "{labels:?}");
+        }
+    }
+
+    #[test]
+    fn the_last_snapshot_has_its_own_colour_and_can_be_reached() {
+        let history = mixed_history();
+        let chain = [&history];
+        let end = history.end_ms as f64;
+        let palette = [[0, 0, 0, 0], [255, 0, 0, 255]];
+        let mut pixels = vec![0; wpa_codec::PAGE_SAMPLES];
+        let mut writer = wpa_codec::SegmentWriter::new(0, &pixels, &palette).unwrap();
+        pixels[0] = 1;
+        pixels[1] = 1;
+        writer.push(history.end_ms, &pixels).unwrap();
+        let mut decoder = wpa_codec::Decoder::new(&writer.encode().unwrap(), &palette).unwrap();
+        for (t, pixel, name) in [(134_999, 0, "Eralyon"), (135_000, 1, "Snowpity")] {
+            decoder.seek(chain::shown(&chain, t as f64) as u64);
+            assert_eq!(decoder.state()[0], pixel);
+            assert_eq!(chain::credit(&chain, t).unwrap().name, name);
+        }
+        assert_eq!(chain::snap(&chain, end), end);
+        assert_activity(&history, 3.0, &[history.end_ms]);
+        assert_eq!(chain::step(&chain, 0.0, true), Some(end));
+    }
 
     fn close(a: f64, b: f64) -> bool {
         (a - b).abs() < 1e-6

@@ -1,9 +1,8 @@
 //! The player window: the map filling the window, and a control bar with play backward,
 //! play forward, a timeline of activity to scrub, the current time and the playback speed.
 //!
-//! It plays a [`chain`] of timelapses as one timeline. While one built from someone else's
-//! archive is on screen, the timeline tints that span and the view names the archive for the
-//! page to credit.
+//! It plays a [`chain`] of timelapses as one timeline. Each snapshot line takes its
+//! source's colour and the view names the archive for the page to credit.
 //!
 //! Keys: Space plays forward and Shift+Space backward (again: pause); J plays backward and
 //! L forward (again: faster); K pauses; ← and → skip a second of viewing; [ and ] change the speed; H cycles the heatmap
