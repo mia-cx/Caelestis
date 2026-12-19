@@ -1,0 +1,196 @@
+/**
+ * The capture driver: a disposable headless Chromium, one tab at a time over CDP, and the output
+ * directory each `snap` lands in (one PNG per surface and `manifest.json`).
+ */
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { toImageBox } from './markers.mjs'
+
+/** The screen every surface renders on: 1280×800 CSS pixels, shot at twice that. */
+export const SCREEN = { width: 1280, height: 800, deviceScaleFactor: 2, mobile: false }
+const EXECUTABLE =
+  process.env.CHROMIUM_PATH ??
+  (process.platform === 'darwin' ? '/Applications/Chromium.app/Contents/MacOS/Chromium' : 'chromium')
+
+/** A PNG's pixel size, from its IHDR chunk. */
+const pngSize = (png) => ({ width: png.readUInt32BE(16), height: png.readUInt32BE(20) })
+
+/** Starts a headless Chromium on a fresh profile. `close` stops it and deletes the profile. */
+export const launchBrowser = async () => {
+  const profile = await mkdtemp(join(tmpdir(), 'caelestis-context-'))
+  const child = spawn(
+    EXECUTABLE,
+    [
+      '--headless=new',
+      '--remote-debugging-port=0',
+      `--user-data-dir=${profile}`,
+      '--hide-scrollbars',
+      '--no-first-run',
+      // GitHub's Ubuntu runners forbid the unprivileged namespaces Chromium's sandbox needs.
+      ...(process.env.CI ? ['--no-sandbox'] : []),
+      'about:blank',
+    ],
+    { stdio: 'ignore' },
+  )
+  const close = async () => {
+    if (child.exitCode === null && child.signalCode === null) {
+      const exited = once(child, 'exit')
+      child.kill('SIGTERM')
+      const force = setTimeout(() => child.kill('SIGKILL'), 3000)
+      await exited.finally(() => clearTimeout(force))
+    }
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
+  }
+  try {
+    let port
+    const deadline = Date.now() + 15000
+    while (port === undefined) {
+      if (child.exitCode !== null) throw new Error(`Chromium exited ${child.exitCode}`)
+      if (Date.now() > deadline) throw new Error('Chromium did not expose its CDP port')
+      port = await readFile(join(profile, 'DevToolsActivePort'), 'utf8').then(
+        (text) => text.split('\n')[0],
+        () => undefined,
+      )
+      if (port === undefined) await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    const version = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json())
+    return { endpoint: version.webSocketDebuggerUrl, close }
+  } catch (error) {
+    await close()
+    throw error
+  }
+}
+
+/**
+ * Collects the screenshots and their messages into `dir`. `add` takes what a tab's `contextShot`
+ * binding reported, with its PNG; `finish` writes `manifest.json`.
+ */
+export const createOutput = async (dir, commit) => {
+  await rm(dir, { recursive: true, force: true })
+  await mkdir(dir, { recursive: true })
+  const screenshots = []
+  return {
+    screenshots,
+    async add({ name, clip, messages }, png) {
+      if (screenshots.some((shot) => shot.name === name))
+        throw new Error(`Two surfaces are named ${name}`)
+      const { width, height } = pngSize(png)
+      const scale = width / clip.width
+      const file = `${name.replaceAll('/', '-')}.png`
+      await writeFile(join(dir, file), png)
+      screenshots.push({
+        name,
+        file,
+        width,
+        height,
+        messages: messages.flatMap(({ key, ...box }) => {
+          const placed = toImageBox(box, clip, scale)
+          return placed ? [{ key, ...placed }] : []
+        }),
+      })
+      console.log(`  ${name}: ${screenshots.at(-1).messages.length} messages`)
+    },
+    finish: () =>
+      writeFile(join(dir, 'manifest.json'), `${JSON.stringify({ commit, screenshots }, null, 2)}\n`),
+  }
+}
+
+/**
+ * Opens a tab in the browser at `endpoint`, sized to `SCREEN`, whose snaps go to `output`.
+ * `close` closes the tab and its connection.
+ */
+export const openTab = async (endpoint, output) => {
+  const socket = new WebSocket(endpoint)
+  await once(socket, 'open')
+  const calls = new Map()
+  const listeners = new Map()
+  let sequence = 0
+  let sessionId
+  const call = (method, params = {}, session = sessionId) =>
+    new Promise((resolve, reject) => {
+      const id = ++sequence
+      const timeout = setTimeout(() => {
+        calls.delete(id)
+        reject(new Error(`CDP ${method} timed out`))
+      }, 60000)
+      calls.set(id, (response) => {
+        clearTimeout(timeout)
+        calls.delete(id)
+        if (response.error) reject(new Error(`${method}: ${response.error.message}`))
+        else resolve(response.result)
+      })
+      socket.send(JSON.stringify({ id, method, params, ...(session ? { sessionId: session } : {}) }))
+    })
+  const evaluate = async (expression) => {
+    const result = await call('Runtime.evaluate', {
+      expression,
+      awaitPromise: true,
+      returnByValue: true,
+    })
+    if (result.exceptionDetails)
+      throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text)
+    return result.result.value
+  }
+  const shoot = async (payload) => {
+    const shot = JSON.parse(payload)
+    try {
+      const { data } = await call('Page.captureScreenshot', {
+        format: 'png',
+        clip: { ...shot.clip, scale: 1 },
+      })
+      await output.add(shot, Buffer.from(data, 'base64'))
+      await evaluate(`caelestisContext.done(${shot.id})`)
+    } catch (error) {
+      await evaluate(`caelestisContext.done(${shot.id}, ${JSON.stringify(String(error))})`)
+    }
+  }
+  socket.addEventListener('message', ({ data }) => {
+    const message = JSON.parse(data)
+    if (message.id !== undefined) calls.get(message.id)?.(message)
+    else if (message.method === 'Runtime.bindingCalled' && message.params.name === 'contextShot')
+      void shoot(message.params.payload)
+    else listeners.get(message.method)?.(message.params)
+  })
+  const { targetId } = await call('Target.createTarget', { url: 'about:blank' })
+  ;({ sessionId } = await call('Target.attachToTarget', { targetId, flatten: true }))
+  await call('Page.enable')
+  await call('Runtime.enable')
+  await call('Emulation.setFocusEmulationEnabled', { enabled: true })
+  await call('Emulation.setDeviceMetricsOverride', SCREEN)
+  await call('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
+  })
+  await call('Runtime.addBinding', { name: 'contextShot' })
+  const errors = []
+  // Surface scripts report a surface they could not reach as `[context] ...` and move on.
+  listeners.set('Runtime.consoleAPICalled', ({ args }) => {
+    const text = args.map((arg) => arg.value ?? arg.description).join(' ')
+    if (text.startsWith('[context]')) console.warn(`  ${text}`)
+  })
+  listeners.set('Runtime.exceptionThrown', ({ exceptionDetails }) =>
+    errors.push(exceptionDetails.exception?.description ?? exceptionDetails.text),
+  )
+  return {
+    call,
+    evaluate,
+    /** Handles the CDP event `method`, replacing any earlier handler. */
+    on: (method, handler) => listeners.set(method, handler),
+    /** Uncaught page errors since the last navigation, for diagnosing a surface that won't render. */
+    errors,
+    /** Loads `url` and waits for its load event. */
+    async navigate(url) {
+      errors.length = 0
+      const loaded = new Promise((resolve) => listeners.set('Page.loadEventFired', resolve))
+      const { errorText } = await call('Page.navigate', { url })
+      if (errorText) throw new Error(`${url}: ${errorText}`)
+      await loaded
+    },
+    async close() {
+      await call('Target.closeTarget', { targetId }, null).catch(() => undefined)
+      socket.close()
+    },
+  }
+}
