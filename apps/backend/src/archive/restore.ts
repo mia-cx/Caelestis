@@ -459,6 +459,10 @@ const appendRestoreHeld = async (
   }
 
   const next = position + lines.length
+  if (ended && state.tables.legacy_paint === undefined)
+    statements.push(
+      host.connection.prepare('INSERT INTO legacy_paint SELECT * FROM unbucketed_paint'),
+    )
   const nextState: RestoreState = { ...state, chain, counts, ended }
   // The fence aborts the whole batch unless the operation still carries exactly this state and
   // the lease is still this call's — a stale call commits nothing, rows included.

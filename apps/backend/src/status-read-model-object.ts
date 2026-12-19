@@ -30,7 +30,6 @@ export class StatusReadModelObject extends forwardingObject<Coordinator>()(
     const config = cloudflareConfig(env)
     const {
       stores: { sql, blobs },
-      counters,
     } = cloudflareBindings(env)
     const rooms = durablePresenceRooms(env)
     this.target = new StatusCoordinator(
@@ -38,7 +37,6 @@ export class StatusReadModelObject extends forwardingObject<Coordinator>()(
       season,
       sql,
       blobs,
-      () => counters,
       serverInfo(config, config.serverId),
       () => alarmWatcher(env).schedule(),
       (surface) => rooms(season, surface),

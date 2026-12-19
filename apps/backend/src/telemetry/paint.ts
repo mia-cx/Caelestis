@@ -3,17 +3,15 @@ import {
   millis,
   type PaintEvent,
   paletteIndexFromWplace,
-  type Seconds,
   seconds,
   TILE_SIZE,
   TRANSPARENT_INDEX,
 } from '@caelestis/shared'
 import { Effect } from 'effect'
 import { ingestTimings } from '../metrics/ingest-timing.js'
-import type { BlobStore, CounterDelta, CounterStore } from '../ports/index.js'
+import type { BlobStore } from '../ports/index.js'
 import {
   BlobStoreService,
-  CounterStoreService,
   SqlStoreService,
   StatusReadModelService,
 } from '../runtime/backend-runtime.js'
@@ -23,11 +21,9 @@ import type { TemplateStore } from '../templates/store.js'
 import type { TileBlobStore } from './blobs/store.js'
 import { readDecodedCanvas, readTargetChunk } from './classification.js'
 import { type PainterTelemetryBucket, painterBucketResolution } from './history/ladder.js'
-import type { ContributionDelta, HistoryStore, MissedPixel, PaintMiss } from './history/store.js'
+import type { HistoryStore, MissedPixel, PaintMiss } from './history/store.js'
 import { rescorePaintMisses } from './rescore.js'
 import type { TileStore } from './tiles/store.js'
-
-const SECONDS_PER_DAY = 86_400
 
 /** Statements a paint may spend rescoring a template whose version changed while it was scored. */
 const PAINT_RESCORE_STATEMENTS = 12
@@ -35,14 +31,10 @@ const PAINT_RESCORE_STATEMENTS = 12
 /** Pixels per stored miss row: about 130 kB of JSON, far below D1's 2 MB value limit. */
 const MISSED_PIXELS_PER_ROW = 4_096
 
-const dayOf = (timestamp: Seconds): Seconds =>
-  seconds(Math.floor(timestamp / SECONDS_PER_DAY) * SECONDS_PER_DAY)
-
 const recordPaintPromise = async (
   ports: {
     readonly blobs: BlobStore
     readonly sql: HistoryStore & TemplateStore & TileStore & TileBlobStore
-    readonly counters: CounterStore
   },
   event: PaintEvent,
   reporterTokenHash: string,
@@ -51,14 +43,14 @@ const recordPaintPromise = async (
   const seenAt = millis(Date.now())
   const submitted = event.tiles.reduce((total, tile) => total + tile.pixels.x.length, 0)
   if (event.painted === null || event.painted !== submitted) {
-    const application = await ports.sql.applyPaintEvent(
+    const applied = await ports.sql.applyPaintEvent(
       event.eventId,
       event.wplaceUserId,
       event.displayName,
       seenAt,
-      { counters: [], contributions: [] },
+      { reporterTokenHash, painterBuckets: [] },
     )
-    return application.applied ? 'partial' : 'duplicate'
+    return applied ? 'partial' : 'duplicate'
   }
 
   const totals = new Map<string, { placed: number; correct: number; repairs: number }>()
@@ -117,22 +109,9 @@ const recordPaintPromise = async (
     ingestTimings.record('paint', 'classify', performance.now() - classifyStartedAt)
   }
 
-  const counters: CounterDelta[] = []
-  const contributions: ContributionDelta[] = []
   const painterBuckets: PainterTelemetryBucket[] = []
-  // The painter's bucket lands at whichever ladder tier its window has already reached, so a
-  // report that arrives after the fold still reads at once instead of hiding under a coarser row.
   const painterResolution = painterBucketResolution(event.ts, seconds(Math.floor(seenAt / 1_000)))
   for (const [templateId, total] of totals) {
-    counters.push({ templateId, occurredAt: event.ts, ...total })
-    contributions.push({
-      templateId,
-      wplaceUserId: event.wplaceUserId,
-      day: dayOf(event.ts),
-      reportedWithToken: reporterTokenHash,
-      reportedByUserId: event.wplaceUserId,
-      ...total,
-    })
     painterBuckets.push({
       templateId,
       wplaceUserId: event.wplaceUserId,
@@ -141,8 +120,7 @@ const recordPaintPromise = async (
       ...total,
     })
   }
-  // A paint dated ahead of its receipt would outlive the misses' retention, which counts from the
-  // paint; the counters refuse such a paint too, so it keeps nothing to rescore.
+  // A future-dated paint would outlive the misses' retention, which counts from the paint.
   const future = event.ts > Math.floor(seenAt / 1_000) + COUNTER_GRACE_SECONDS
   const misses = (future ? [] : [...missed]).flatMap(
     ([templateId, { versionId, pixels }]): PaintMiss[] =>
@@ -158,38 +136,34 @@ const recordPaintPromise = async (
         pixels: pixels.slice(part * MISSED_PIXELS_PER_ROW, (part + 1) * MISSED_PIXELS_PER_ROW),
       })),
   )
-  const application = await ingestTimings.timed('paint', 'apply', () =>
+  const applied = await ingestTimings.timed('paint', 'apply', () =>
     ports.sql.applyPaintEvent(
       event.eventId,
       event.wplaceUserId,
       event.displayName,
       seenAt,
-      { counters, contributions, painterBuckets },
+      { reporterTokenHash, painterBuckets },
       misses,
     ),
   )
-  if (application.accounting === null) return 'duplicate'
-  const accounting = application.accounting
-  await ingestTimings.timed('paint', 'counters', () =>
-    ports.counters.record(accounting.counters, event.eventId),
-  )
-  if (application.applied && misses.length > 0) {
+  if (!applied) return 'duplicate'
+  if (misses.length > 0) {
     // A version published while this paint was scored may have rescored before these misses
-    // existed. Rescoring here covers that; the gc job retries a rescore that fails.
+    // existed. Rescoring here covers that; the hourly job retries a rescore that fails.
     // The paint has spent much of its invocation's query budget already, so the rescore gets a
-    // small share of what is left; what it cannot reach stays owed to the gc job.
+    // small share of what is left; what it cannot reach stays owed to the hourly job.
     const budget = { left: PAINT_RESCORE_STATEMENTS }
     const heads = await ports.sql.readTemplateHeads([...missed.keys()])
     for (const { id, currentVersionId } of heads)
       if (currentVersionId !== null && currentVersionId !== missed.get(id)?.versionId)
         await bestEffort(() => rescorePaintMisses(ports, id, budget))
   }
-  return application.applied ? 'recorded' : 'duplicate'
+  return 'recorded'
 }
 
 /**
  * Classify one fully accepted paint against server-owned template chunks and the tile's latest
- * canvas, applying counters and contributions retry-safely by event id.
+ * canvas, crediting each painter once by event id.
  */
 export const recordPaint = (
   event: PaintEvent,
@@ -198,15 +172,14 @@ export const recordPaint = (
 ): Effect.Effect<
   'duplicate' | 'partial' | 'recorded',
   StorageError,
-  BlobStoreService | CounterStoreService | SqlStoreService | StatusReadModelService
+  BlobStoreService | SqlStoreService | StatusReadModelService
 > =>
   Effect.gen(function* () {
     const blobs = yield* BlobStoreService
-    const counters = yield* CounterStoreService
     const sql = yield* SqlStoreService
     const statusReadModel = yield* StatusReadModelService
     const result = yield* storage('recordPaint', () =>
-      recordPaintPromise({ blobs, counters, sql }, event, reporterTokenHash, includeUnpublished),
+      recordPaintPromise({ blobs, sql }, event, reporterTokenHash, includeUnpublished),
     )
     if (result === 'recorded') {
       yield* Effect.promise(() =>

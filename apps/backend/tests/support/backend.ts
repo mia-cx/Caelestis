@@ -21,7 +21,7 @@ export const createTestBackend = async (
   } = {},
 ) => {
   const stores = await openMemoryStores({ sql: options.sql })
-  const { sql, blobs, counters } = stores
+  const { sql, blobs } = stores
   const tokenHash = await hashToken(adminToken)
   await sql.insertAccessToken({
     tokenHash,
@@ -33,7 +33,6 @@ export const createTestBackend = async (
   const context = makeBackendContext(
     blobs,
     sql,
-    counters,
     options.statusReadModel?.(sql),
     options.backfill === undefined ? {} : { backfill: options.backfill },
   )

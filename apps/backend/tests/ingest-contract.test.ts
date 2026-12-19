@@ -17,7 +17,7 @@ import { readMismatchMask } from '../src/telemetry/queries.js'
 import { authorized, createTestBackend } from './support/backend.js'
 
 it('classifies uploaded canvas bytes against persisted artwork and exposes the same mismatch mask', async () => {
-  const { app, sql, blobs, counters } = await createTestBackend()
+  const { app, sql, blobs } = await createTestBackend()
   const artwork = await encodeIndexedPng(4, 1, new Uint8Array([1, 1, 1, TRANSPARENT_INDEX]))
   const form = new FormData()
   form.set('png', new File([artwork], 'art.png', { type: 'image/png' }))
@@ -31,7 +31,7 @@ it('classifies uploaded canvas bytes against persisted artwork and exposes the s
   const indices = new Uint8Array(1000000).fill(TRANSPARENT_INDEX)
   indices.set([1, 2, TRANSPARENT_INDEX, 3], 20010)
   const canvas = await encodeIndexedPng(1000, 1000, indices)
-  const runtime = createBackendRuntime(makeBackendContext(blobs, sql, counters))
+  const runtime = createBackendRuntime(makeBackendContext(blobs, sql))
   const metadata = {
     season: 3,
     tile: { x: 0, y: 0 },
@@ -143,7 +143,7 @@ it('keeps a regression open through partial recovery and ignores follow-ups from
 })
 
 it('tells public live subscribers nothing about tiles only a draft covers', async () => {
-  const { app, sql, blobs, counters } = await createTestBackend()
+  const { app, sql, blobs } = await createTestBackend()
   const form = new FormData()
   form.set('png', new File([await encodeIndexedPng(1, 1, new Uint8Array([1]))], 'art.png'))
   form.set('name', 'Draft')
@@ -154,7 +154,7 @@ it('tells public live subscribers nothing about tiles only a draft covers', asyn
     (await app.fetch(authorized('/admin/templates', { method: 'POST', body: form }))).status,
   ).toBe(201)
   const runtime = createBackendRuntime(
-    makeBackendContext(blobs, sql, counters, new DirectStatusReadModel(sql)),
+    makeBackendContext(blobs, sql, new DirectStatusReadModel(sql)),
   )
   let observedAt = Math.floor(Date.now() / 1000)
   const upload = async (colour: number) => {
@@ -185,7 +185,7 @@ it('tells public live subscribers nothing about tiles only a draft covers', asyn
 })
 
 it('wakes alarm subscribers only when an observation changes an alarm', async () => {
-  const { app, sql, blobs, counters } = await createTestBackend()
+  const { app, sql, blobs } = await createTestBackend()
   const form = new FormData()
   form.set('png', new File([await encodeIndexedPng(3, 1, new Uint8Array([1, 1, 1]))], 'art.png'))
   form.set('name', 'Alarmed')
@@ -201,7 +201,7 @@ it('wakes alarm subscribers only when an observation changes an alarm', async ()
       alarmNotifications++
     }
   })(sql)
-  const runtime = createBackendRuntime(makeBackendContext(blobs, sql, counters, readModel))
+  const runtime = createBackendRuntime(makeBackendContext(blobs, sql, readModel))
   let observedAt = Math.floor(Date.now() / 1000)
   const observe = async (correct: number) => {
     const indices = new Uint8Array(1000000).fill(TRANSPARENT_INDEX)
@@ -273,7 +273,7 @@ it('wakes alarm subscribers from a tile scan only when it changes an alarm', asy
 })
 
 it('wakes alarm subscribers for changes committed before a later alarm evaluation fails', async () => {
-  const { app, sql, blobs, counters } = await createTestBackend()
+  const { app, sql, blobs } = await createTestBackend()
   for (const originY of ['20', '21']) {
     const form = new FormData()
     form.set('png', new File([await encodeIndexedPng(3, 1, new Uint8Array([1, 1, 1]))], 'art.png'))
@@ -291,7 +291,7 @@ it('wakes alarm subscribers for changes committed before a later alarm evaluatio
       alarmNotifications++
     }
   })(sql)
-  const runtime = createBackendRuntime(makeBackendContext(blobs, sql, counters, statusReadModel))
+  const runtime = createBackendRuntime(makeBackendContext(blobs, sql, statusReadModel))
   // Fails the second template's evaluation after the first has committed its alarm change.
   const evaluate = sql.evaluateTemplateAlarm.bind(sql)
   let failSecondEvaluation = false

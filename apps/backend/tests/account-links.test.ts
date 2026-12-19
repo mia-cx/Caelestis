@@ -18,7 +18,7 @@ const REFUSED = 'Refused'
 
 /** A backend behind a proxy that appends the client's address to `X-Forwarded-For`. */
 const backend = async (store: (sql: SqlStore) => SqlStore = (sql) => sql) => {
-  const { sql, blobs, counters } = await openMemoryStores()
+  const { sql, blobs } = await openMemoryStores()
   for (const [token, scope] of [
     [adminToken, 'admin'],
     [READ_TOKEN, 'read'],
@@ -38,7 +38,7 @@ const backend = async (store: (sql: SqlStore) => SqlStore = (sql) => sql) => {
     connect: async ({ painter }: PresenceConnection) =>
       new Response(null, { status: painter.displayName === REFUSED ? 403 : 204 }),
   })
-  const context = makeBackendContext(blobs, store(sql), counters, undefined, { presence })
+  const context = makeBackendContext(blobs, store(sql), undefined, { presence })
   const app = createApp(context, {
     server: {
       id: '00000000-0000-7000-8000-000000000000',

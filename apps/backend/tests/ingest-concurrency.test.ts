@@ -109,10 +109,10 @@ it.each(['before-put', 'before-commit'])(
     })
     const pending: Promise<unknown>[] = []
     try {
-      const { sql, counters } = opened
+      const { sql } = opened
       const blobs = new CountingObjects()
       const { bytes, metadata, history } = await seed(sql, blobs)
-      const runtime = createBackendRuntime(makeBackendContext(blobs, sql, counters))
+      const runtime = createBackendRuntime(makeBackendContext(blobs, sql))
       pending.push(runtime.run(uploadTile(metadata(1), bytes)))
       await entered.promise
       pending.push(runtime.run(uploadTile(metadata(2), bytes)))
@@ -154,9 +154,9 @@ it('settles started offers before reporting batch failure and never starts queue
   })
   let batch: Promise<unknown> | undefined
   try {
-    const { sql, blobs, counters } = opened
+    const { sql, blobs } = opened
     const { bytes, metadata, history } = await seed(sql, blobs)
-    const runtime = createBackendRuntime(makeBackendContext(blobs, sql, counters))
+    const runtime = createBackendRuntime(makeBackendContext(blobs, sql))
     await runtime.run(uploadTile(metadata(1), bytes))
     // Keep the offered hash stored but no longer current, so tile 0 must enter ingestion.
     const newerPixels = new Uint8Array(1_000_000).fill(TRANSPARENT_INDEX)

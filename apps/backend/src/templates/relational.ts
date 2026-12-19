@@ -491,8 +491,6 @@ export class RelationalTemplateStore extends RelationalStore implements Template
     if (distinct.length > MAX_IDS_PER_READ) {
       throw tooManyIds(distinct.length, 'filterPublishedTemplateIds')
     }
-    // Chunked like `readBuckets` for the same bound-parameter budget; membership is per-id, so
-    // concatenating chunk results loses nothing.
     const published = new Set<string>()
     for (const chunk of chunkRows(distinct, IDS_PER_STATEMENT)) {
       const rows = await this.database

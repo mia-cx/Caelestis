@@ -188,10 +188,7 @@ export const painterLines = (
 const observedBefore = (samples: readonly ObservedProgressSample[], to: number): boolean =>
   samples.some((sample) => sample.at < to)
 
-/**
- * Whether the plot has anything to show. Painter buckets are written per report while template
- * buckets wait for the counter flush, so the plot also opens when only painters have reported.
- */
+/** A painter line can arrive before the separate template pace request finishes. */
 export const hasActivity = (
   samples: readonly ObservedProgressSample[],
   buckets: readonly HistoryBucket[],

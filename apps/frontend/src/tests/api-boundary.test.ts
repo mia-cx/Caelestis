@@ -69,7 +69,6 @@ afterEach(() => {
 const createPublishedTemplate = async (backfillClients?: BackfillClients) => {
   const backend = await createTestBackend({
     openAccess: true,
-    clock: () => millis(fixtureNow * 1_000),
     ...(backfillClients === undefined ? {} : { backfillClients }),
   })
   const nodeResponse = await backend.app.fetch(
@@ -154,7 +153,6 @@ const seedTelemetry = async (
   )
   expect(painted.status).toBe(200)
   expect(await painted.json()).toMatchObject({ accepted: true, partial: false })
-  await backend.counters.alarm()
 
   const regression = await upload(
     new Uint8Array(1_000_000).fill(TRANSPARENT_INDEX),

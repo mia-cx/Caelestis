@@ -86,21 +86,23 @@ describe('server archives', { timeout: 60_000 }, () => {
       }
   })
 
-  it('restores a complete server into a new one with its revisions, counters, and imports', async () => {
+  it('restores a complete server into a new one with its revisions, paint credit, and imports', async () => {
     const file = await scratch()
     const source = await server()
     const seeded = await seedServer(source.fetch, source.api)
     await backfillState(source, seeded.templateId).put('job', runningImport(seeded.templateId))
     await backfillState(source, seeded.templateId).put('sample:v:1', { at: 1, correct: 2 })
     const manifest = await (await admin(source, '/manifest')).json()
-    const pending = await source.runtime.counters.readPending([seeded.templateId])
+    const query = { templateIds: [seeded.templateId], includeUnpublished: true }
+    const credit = await source.runtime.sql.readContributions(query)
+    expect(credit).toMatchObject([{ wplaceUserId: 42, placed: 1 }])
 
     const archive = await exportServer(source, file('source.ndjson'))
     const destination = await server()
     await importFromFile(archiveClient(destination.fetch, destination.api), file('source.ndjson'))
 
     expect(await (await admin(destination, '/manifest')).json()).toEqual(manifest)
-    expect(await destination.runtime.counters.readPending([seeded.templateId])).toEqual(pending)
+    expect(await destination.runtime.sql.readContributions(query)).toEqual(credit)
     const restored = backfillState(destination, seeded.templateId)
     expect(await restored.get('job')).toEqual(runningImport(seeded.templateId))
     expect(await restored.get('sample:v:1')).toEqual({ at: 1, correct: 2 })

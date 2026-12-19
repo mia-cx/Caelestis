@@ -55,7 +55,8 @@ describe('SqlStore contract', () => {
   })
 
   it('ranks the leaderboard from reporter-reduced painter days', async () => {
-    expect(await runLeaderboardContract(await store())).toEqual(leaderboardContractExpected)
+    const { sql, connection } = openMemoryDatabase()
+    expect(await runLeaderboardContract(sql, connection)).toEqual(leaderboardContractExpected)
   })
 
   it('credits paint misses once, even against a stale copy', async () => {
@@ -119,18 +120,9 @@ describe('SqlStore contract', () => {
       observedAt: millis(5_000),
     })
 
-    const accounting = { counters: [], contributions: [] }
-    expect(
-      await sql.applyPaintEvent('event-1', 42, 'Mia', millis(5_000), accounting),
-    ).toMatchObject({
-      applied: true,
-    })
-    expect(
-      await sql.applyPaintEvent('event-1', 42, 'Mia', millis(5_001), accounting),
-    ).toMatchObject({
-      applied: false,
-      accounting,
-    })
+    const accounting = { reporterTokenHash: hash, painterBuckets: [] }
+    expect(await sql.applyPaintEvent('event-1', 42, 'Mia', millis(5_000), accounting)).toBe(true)
+    expect(await sql.applyPaintEvent('event-1', 42, 'Mia', millis(5_001), accounting)).toBe(false)
   })
 
   it('orders claims, refuses a different owner, and removes expired ownership', async () => {

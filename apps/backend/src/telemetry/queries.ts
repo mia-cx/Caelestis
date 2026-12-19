@@ -120,7 +120,7 @@ const selectTelemetryResolution = (
 
 const telemetryCoverageStart = (resolution: number, range: HistoryRange, now: Seconds): Seconds => {
   const edge = TELEMETRY_HISTORY_TIERS.find((tier) => tier.resolution === resolution)?.edge
-  if (edge === undefined) return range.fromSeconds
+  if (edge === undefined) return seconds(Math.ceil(range.fromSeconds / resolution) * resolution)
 
   // Folding waits until a complete target bucket crosses the retention cutoff. The target bucket
   // containing that cutoff is therefore the first interval with guaranteed source-tier coverage.
@@ -128,63 +128,6 @@ const telemetryCoverageStart = (resolution: number, range: HistoryRange, now: Se
   const requestedStart = Math.max(range.fromSeconds, retainedStart)
   return seconds(Math.ceil(requestedStart / resolution) * resolution)
 }
-
-interface LadderBucket {
-  readonly resolution: number
-  readonly bucketStart: Seconds
-  readonly placed: number
-  readonly correct: number
-  readonly repairs: number
-}
-
-/**
- * Sum stored buckets onto one resolution's grid. Buckets of different tiers can overlap the same
- * target bucket; the coarsest wins and finer buckets it covers are dropped, so nothing counts
- * twice. `groupOf` names the series a bucket belongs to.
- */
-const coalesceBuckets = <Bucket extends LadderBucket>(
-  buckets: readonly Bucket[],
-  resolution: number,
-  range: HistoryRange,
-  groupOf: (bucket: Bucket) => string,
-) => {
-  const groups = new Map<string, { first: Bucket; bucketStart: Seconds; candidates: Bucket[] }>()
-  for (const bucket of buckets) {
-    const bucketStart = seconds(Math.floor(bucket.bucketStart / resolution) * resolution)
-    if (bucketStart < range.fromSeconds || bucketStart >= range.toSeconds) continue
-    const key = `${groupOf(bucket)}\u0000${bucketStart}`
-    const held = groups.get(key)
-    if (held === undefined) groups.set(key, { first: bucket, bucketStart, candidates: [bucket] })
-    else held.candidates.push(bucket)
-  }
-  return [...groups.values()].map(({ first, bucketStart, candidates }) => {
-    const selected: Bucket[] = []
-    for (const candidate of [...candidates].sort(
-      (left, right) => right.resolution - left.resolution || left.bucketStart - right.bucketStart,
-    )) {
-      const end = candidate.bucketStart + candidate.resolution
-      if (
-        selected.some(
-          (held) =>
-            candidate.bucketStart < held.bucketStart + held.resolution && end > held.bucketStart,
-        )
-      )
-        continue
-      selected.push(candidate)
-    }
-    return {
-      first,
-      resolution,
-      bucketStart,
-      placed: selected.reduce((total, bucket) => total + bucket.placed, 0),
-      correct: selected.reduce((total, bucket) => total + bucket.correct, 0),
-      repairs: selected.reduce((total, bucket) => total + bucket.repairs, 0),
-    }
-  })
-}
-
-const compareIds = (left: string, right: string): number =>
-  left < right ? -1 : left > right ? 1 : 0
 
 /** Keep each tier's observations unless a finer tier covers the same bucket. */
 const mergeTileHistory = (
@@ -287,10 +230,8 @@ export const readHistory = (input: {
         : yield* storage('readBuckets', () =>
             sql.readBuckets({
               templateIds: visibleIds,
-              resolutions:
-                input.legacyResolution === undefined
-                  ? LADDER_RESOLUTIONS.filter((tier) => tier <= resolution)
-                  : [resolution],
+              resolution,
+              exact: input.legacyResolution !== undefined,
               ...input.range,
             }),
           )
@@ -301,16 +242,7 @@ export const readHistory = (input: {
             resolution,
             coverageStart: telemetryCoverageStart(resolution, input.range, readAt),
           }),
-      buckets:
-        input.legacyResolution === undefined
-          ? coalesceBuckets(buckets, resolution, input.range, (bucket) => bucket.templateId)
-              .map(({ first, ...bucket }) => ({ templateId: first.templateId, ...bucket }))
-              .sort(
-                (left, right) =>
-                  compareIds(left.templateId, right.templateId) ||
-                  left.bucketStart - right.bucketStart,
-              )
-          : buckets,
+      buckets,
     }
   })
 
@@ -340,7 +272,7 @@ export const readPainterHistory = (input: {
             sql.readPainterBuckets({
               templateIds: visibleIds,
               wplaceUserIds: input.wplaceUserIds,
-              resolutions: LADDER_RESOLUTIONS.filter((tier) => tier <= resolution),
+              resolution,
               ...input.range,
             }),
           )
@@ -359,25 +291,12 @@ export const readPainterHistory = (input: {
         collectionStart === null ? readAt : Math.ceil(collectionStart / resolution) * resolution,
       ),
     )
-    const folded = coalesceBuckets(
-      buckets,
-      resolution,
-      input.range,
-      (bucket) => `${bucket.templateId}:${bucket.wplaceUserId}`,
-    ).map(({ first, ...bucket }) => ({
-      templateId: first.templateId,
-      wplaceUserId: first.wplaceUserId,
-      displayName: painterLabel(first.wplaceUserId, names.get(first.wplaceUserId)),
-      ...bucket,
-    }))
     return {
       ...(input.maxResolution === undefined ? {} : { resolution, coverageStart }),
-      buckets: folded.sort(
-        (left, right) =>
-          compareIds(left.templateId, right.templateId) ||
-          left.wplaceUserId - right.wplaceUserId ||
-          left.bucketStart - right.bucketStart,
-      ),
+      buckets: buckets.map((bucket) => ({
+        ...bucket,
+        displayName: painterLabel(bucket.wplaceUserId, names.get(bucket.wplaceUserId)),
+      })),
     }
   })
 
@@ -403,7 +322,6 @@ export const readPainterTotals = (input: {
             sql.readPainterTotals(
               {
                 templateIds: visibleIds,
-                resolutions: LADDER_RESOLUTIONS,
                 ...input.range,
                 windows: input.windows,
               },
@@ -428,8 +346,6 @@ export const readContributions = (input: {
 }): Effect.Effect<ContributionsResponse, StorageError, SqlStoreService> =>
   Effect.gen(function* () {
     const sql = yield* SqlStoreService
-    // The store already reduces reporter rows per painter-day. Returning those rows directly avoids
-    // crediting one day once per reporting client.
     const days = yield* storage('readContributions', () =>
       sql.readContributions({
         templateIds: input.templateIds,
@@ -450,7 +366,6 @@ export const readLeaderboard = (input: {
 }): Effect.Effect<LeaderboardResponse, StorageError, SqlStoreService> =>
   Effect.gen(function* () {
     const sql = yield* SqlStoreService
-    // MAX-then-SUM: the store reduces each painter-day across reporters before it sums days.
     const entries = yield* storage('readLeaderboard', () =>
       sql.readLeaderboard(
         {

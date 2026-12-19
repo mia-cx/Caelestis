@@ -23,8 +23,7 @@ export const JOBS = {
    */
   gc: { cron: '0 */6 * * *', every: SCAN_INTERVAL_MS },
   /**
-   * Finish the paint rescores template updates still owe. Its own cron, so it has an invocation's
-   * query budget to itself.
+   * Finish outstanding rescores and fold the painter history in the same hourly invocation.
    */
   rescore: { cron: '30 */1 * * *', every: HOUR },
   /** Render each published template's share GIF. */
@@ -54,7 +53,10 @@ export const portableJobs = (
       await scheduleAlarms()
     }
   },
-  rescore: (): Promise<void> => rescoreOwedPaintMisses(stores),
+  rescore: async (): Promise<void> => {
+    await rescoreOwedPaintMisses(stores)
+    await stores.sql.foldPaintHistory(seconds(Math.floor(Date.now() / 1_000)))
+  },
   gc: async (): Promise<void> => {
     await Promise.all([
       stores.sql.regions.expireRegions(Date.now()),

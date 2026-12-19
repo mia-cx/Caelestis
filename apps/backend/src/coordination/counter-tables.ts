@@ -1,6 +1,6 @@
 import type { CoordinatorDatabase } from './database.js'
 
-export const COUNTER_VALUES = ['placed', 'correct', 'repairs'] as const
+const COUNTER_VALUES = ['placed', 'correct', 'repairs'] as const
 
 interface CounterTable {
   /** The primary key, which also orders an archive's keyset pages. */
@@ -80,37 +80,3 @@ export const initializeCounterTables = async (database: CoordinatorDatabase): Pr
   for (const index of INDEXES) await database.run(`CREATE INDEX IF NOT EXISTS ${index}`)
   await seedCounterTables(database)
 }
-
-/**
- * Activity not yet in D1, one row per contributing bucket: every pending delta, plus the part of
- * a batch being flushed that the last successful flush has not retained. `matches` filters a
- * template id column, so callers choose one template or several.
- */
-export const outstandingRows = (matches: (column: string) => string): string => `
-  SELECT template_id, ${COUNTER_VALUES.join(', ')}
-  FROM pending_counters
-  WHERE ${matches('template_id')}
-  UNION ALL
-  SELECT batch.template_id, ${COUNTER_VALUES.map(
-    (value) => `batch.${value} - COALESCE(retained.${value}, 0) AS ${value}`,
-  ).join(', ')}
-  FROM flush_batch AS batch
-  LEFT JOIN retained_counters AS retained
-    ON retained.template_id = batch.template_id
-   AND retained.bucket_start_s = batch.bucket_start_s
-  WHERE ${matches('batch.template_id')}
-`
-
-/**
- * A bucket's full cumulative value once its pending delta joins it: pending, plus the batch being
- * flushed when there is one and the retained value otherwise. Binds `?1` template and `?2` bucket.
- */
-export const CUMULATIVE_BUCKET = `SELECT ${COUNTER_VALUES.map(
-  (value) => `
-    COALESCE((SELECT ${value} FROM pending_counters WHERE template_id = ?1 AND bucket_start_s = ?2), 0)
-    + COALESCE(
-      (SELECT ${value} FROM flush_batch WHERE template_id = ?1 AND bucket_start_s = ?2),
-      (SELECT ${value} FROM retained_counters WHERE template_id = ?1 AND bucket_start_s = ?2),
-      0
-    ) AS ${value}`,
-).join(',')}`

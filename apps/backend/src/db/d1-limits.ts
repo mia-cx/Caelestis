@@ -23,15 +23,6 @@ export const MAX_IDS_PER_READ = IDS_PER_STATEMENT * ID_STATEMENTS_PER_READ
 export const tooManyIds = (count: number, method: string): Error =>
   new Error(`${method} accepts at most ${MAX_IDS_PER_READ} ids per call; received ${count}`)
 
-/** Bucket rows one counter flush writes, each its own statement in one batch, within the 50. */
-export const FLUSH_BATCH_LIMIT = 40
-
-// A flush folds the templates its buckets name in one statement per tier, binding every id, so a
-// full flush batch must fit one id statement.
-if (FLUSH_BATCH_LIMIT > IDS_PER_STATEMENT) {
-  throw new Error('FLUSH_BATCH_LIMIT must not exceed IDS_PER_STATEMENT')
-}
-
 /*
  * Rows per multi-row statement, each under D1_MAX_BOUND_PARAMETERS. Multi-row writes keep a large
  * upload or fold inside the per-invocation query budget.

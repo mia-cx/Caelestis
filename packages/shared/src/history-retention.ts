@@ -5,29 +5,8 @@ import { type Seconds, seconds } from './time.js'
  * still change and for the tiers that still exist; the backend implements them.
  */
 
-/** Live counters bucket per minute, flush after a grace period, and accept late reports this long. */
-export const COUNTER_RESOLUTION_SECONDS: Seconds = seconds(60)
+/** Clock skew allowed when deciding whether to keep a paint for later rescoring. */
 export const COUNTER_GRACE_SECONDS: Seconds = seconds(30)
-export const COUNTER_RETENTION_SECONDS: Seconds = seconds(3_600)
-
-/**
- * Derived windows, exported so every implementation and the validator share one definition: derive,
- * never restate. Expiry is the sole authority on how late a delta may be, so if the validator's
- * notion of "expired" drifts from the store's by even a second, it accepts a bucket whose retained
- * row has already been pruned — and the promotion join then writes only the late portion, which
- * D1's replace semantics turn into a silent undercount.
- *
- * The store's own pruning defends the same boundary from the other side: a retained row outlives its
- * expiry for as long as pending or flush-batch state still references it, so an in-flight rewrite
- * always has its subtrahend.
- */
-export const COUNTER_FLUSHABLE_AFTER_SECONDS: Seconds = seconds(
-  COUNTER_RESOLUTION_SECONDS + COUNTER_GRACE_SECONDS,
-)
-/** After this long a bucket's counters no longer change, short of a backlog after an outage. */
-export const COUNTER_EXPIRES_AFTER_SECONDS: Seconds = seconds(
-  COUNTER_FLUSHABLE_AFTER_SECONDS + COUNTER_RETENTION_SECONDS,
-)
 
 /** One compaction step: `source`-wide buckets older than `retainSeconds` fold into `target`. */
 export interface DecayEdge {

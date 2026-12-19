@@ -68,7 +68,7 @@ describe('external relational adapter contract', () => {
   it('ranks the leaderboard from reporter-reduced painter days in the selected real database', async () => {
     if (connection === undefined) throw new Error('Integration fixture did not open a database')
     await connection.migrate(migrations)
-    expect(await runLeaderboardContract(relationalSqlStore(connection))).toEqual(
+    expect(await runLeaderboardContract(relationalSqlStore(connection), connection)).toEqual(
       leaderboardContractExpected,
     )
   })

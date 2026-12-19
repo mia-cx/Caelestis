@@ -5,7 +5,7 @@ import { forwardingClient } from './forwarding-object.js'
 const SINGLE_SHARD_NAME = 'telemetry'
 
 /**
- * The telemetry shard's Durable Object as the counter store and archive. A stale-operation
+ * The telemetry shard's Durable Object holds the legacy counter archive. A stale-operation
  * rejection keeps its `name` across RPC, which the restore matches on.
  */
 export const durableCounters = (namespace: DurableObjectNamespace<TelemetryShard>) =>

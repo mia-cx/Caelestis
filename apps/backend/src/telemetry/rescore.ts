@@ -107,6 +107,7 @@ export const rescorePaintMisses = async (
       lost += await ports.sql.creditPaintMisses(call)
     }
     if (lost === 0) continue
+    if (budget.left < 1) return
     // Some rows changed first. A newer version owns what is left; otherwise read again.
     const head = await ports.sql.readTemplate(templateId)
     budget.left -= 1
@@ -132,11 +133,8 @@ const byBytes = (credits: readonly MissCredit[]): MissCredit[][] => {
   return calls
 }
 
-/**
- * Statements the hourly rescore job may spend: its invocation does nothing else but list the
- * templates owed a rescore, so it takes most of D1's 50.
- */
-const JOB_RESCORE_STATEMENTS = 45
+/** Leave nine statements for the four fold pairs and their archive fence, plus the listing. */
+const JOB_RESCORE_STATEMENTS = 39
 
 /** Finish every rescore a version still owes, within one invocation's statement budget. */
 export const rescoreOwedPaintMisses = async (ports: {

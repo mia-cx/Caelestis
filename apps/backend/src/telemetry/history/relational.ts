@@ -6,24 +6,13 @@ import {
   type Seconds,
   seconds,
 } from '@caelestis/shared'
-import { and, asc, desc, eq, gte, inArray, isNotNull, lt, ne, type SQL, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, ne } from 'drizzle-orm'
 import { RelationalStore } from '../../adapters/relational-store.js'
 import type { SqlStatement } from '../../adapters/sql-connection.js'
-import { IDS_PER_STATEMENT, MAX_IDS_PER_READ, tooManyIds } from '../../db/d1-limits.js'
+import { chunkRows, IDS_PER_STATEMENT, MAX_IDS_PER_READ, tooManyIds } from '../../db/d1-limits.js'
+import { painterBucketCollection, painters, paintMisses, templates } from '../../db/schema.js'
+import { foldCutoff, targetWindowStart } from '../decay.js'
 import {
-  appliedEvents,
-  contributions,
-  painterBucketCollection,
-  painters,
-  painterTelemetryBuckets,
-  paintMisses,
-  telemetryBuckets,
-  templates,
-} from '../../db/schema.js'
-import { DECAY_FOLD_GROUP_LIMIT, foldCutoff } from '../decay.js'
-import {
-  assertValidBuckets,
-  assertValidPainterBuckets,
   compareBuckets,
   comparePainterBuckets,
   LADDER_RESOLUTIONS,
@@ -44,35 +33,12 @@ import {
   type MissCredit,
   type MissedPixel,
   type PaintEventAccounting,
-  type PaintEventApplication,
   type PainterBucketQuery,
   type PainterTotalRow,
   type PainterTotalsQuery,
   type PaintMiss,
   painterLabel,
 } from './store.js'
-
-const fromRow = (row: typeof telemetryBuckets.$inferSelect): TelemetryBucket => ({
-  templateId: row.templateId,
-  resolution: row.resolution,
-  bucketStart: seconds(row.bucketStartS),
-  placed: row.placed,
-  correct: row.correct,
-  repairs: row.repairs,
-})
-
-/** One bucket table the decay ladder folds. */
-interface BucketFold {
-  readonly table: 'telemetry_buckets' | 'painter_telemetry_buckets'
-  /** Key columns between the template and the tier, carried through a fold unchanged. */
-  readonly keys: readonly string[]
-  /**
-   * Whether a fold adds into an existing target row. Template buckets hold cumulative totals a
-   * flush rewrites, so the fold replaces; painter buckets hold per-event sums, and a late report may
-   * already sit at the target tier (`painterBucketResolution`), so the fold adds.
-   */
-  readonly additive: boolean
-}
 
 /** A miss row whose every pixel was credited, kept until gc so its claim id stays readable. */
 const EMPTIED = '[]'
@@ -99,40 +65,10 @@ const groupBySize = (misses: readonly PaintMiss[], bytes: number): string[][] =>
   return groups
 }
 
-const TEMPLATE_BUCKETS: BucketFold = { table: 'telemetry_buckets', keys: [], additive: false }
-const PAINTER_BUCKETS: BucketFold = {
-  table: 'painter_telemetry_buckets',
-  keys: ['wplace_user_id'],
-  additive: true,
-}
-
-/**
- * `ids` without repeats, within the read cap. Deduplicate before chunking: each chunk returns its
- * own rows and the merge does not join them, so an id repeated across two chunks would come back
- * twice and double-count it for any consumer summing the result.
- */
 const distinctIds = <Id>(ids: readonly Id[], operation: string): Id[] => {
   const distinct = [...new Set(ids)]
   if (distinct.length > MAX_IDS_PER_READ) throw tooManyIds(distinct.length, operation)
   return distinct
-}
-
-/**
- * Run `read` over `ids` in bound-parameter-sized chunks and concatenate the rows. Concatenated
- * rather than spread into `push`: a spread passes every row as a separate argument, so a chunk
- * returning more rows than V8's argument limit — around 125,000, which 90 templates at minute
- * resolution reach in under a day — throws RangeError instead of answering. The id count is
- * bounded; the row count is bounded only by the window the caller asks for.
- */
-const readIdChunks = async <Id, Row>(
-  ids: readonly Id[],
-  read: (chunk: readonly Id[]) => Promise<readonly Row[]>,
-): Promise<Row[]> => {
-  let rows: Row[] = []
-  for (let offset = 0; offset < ids.length; offset += IDS_PER_STATEMENT) {
-    rows = rows.concat(await read(ids.slice(offset, offset + IDS_PER_STATEMENT)))
-  }
-  return rows
 }
 
 /**
@@ -149,6 +85,16 @@ const upsertPainter = (
     seen_at_ms = excluded.seen_at_ms
   WHERE painters.seen_at_ms <= excluded.seen_at_ms`
 
+/** PostgreSQL returns sums of bigint counters as decimal strings. */
+const numericCounts = <T extends Pick<TelemetryBucket, 'placed' | 'correct' | 'repairs'>>(
+  row: T,
+) => ({
+  ...row,
+  placed: Number(row.placed),
+  correct: Number(row.correct),
+  repairs: Number(row.repairs),
+})
+
 export class RelationalHistoryStore extends RelationalStore implements HistoryStore {
   async applyPaintEvent(
     eventId: string,
@@ -157,8 +103,12 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
     seenAt: Millis,
     accounting: PaintEventAccounting,
     misses: readonly PaintMiss[] = [],
-  ): Promise<PaintEventApplication> {
-    const encodedAccounting = JSON.stringify(accounting)
+  ): Promise<boolean> {
+    const { reporterTokenHash, painterBuckets } = accounting
+    const encodedAccounting = JSON.stringify({
+      reporterTokenHash,
+      templateIds: painterBuckets.map((bucket) => bucket.templateId),
+    })
     const claim = this.client
       .prepare(
         `INSERT INTO applied_events (event_id, wplace_user_id, seen_at_ms, accounting_json)
@@ -167,39 +117,7 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
       )
       .bind(eventId, wplaceUserId, seenAt, encodedAccounting)
     const statements: SqlStatement[] = [claim]
-    if (accounting.contributions.length > 0) {
-      statements.push(
-        this.client
-          .prepare(
-            `INSERT INTO contributions (
-               wplace_user_id, template_id, day_s, reported_with_token, reported_by_user_id,
-               placed, correct, repairs
-             )
-             SELECT
-               ${this.syntax.jsonField('wplaceUserId')},
-               ${this.syntax.jsonField('templateId', 'text')},
-               ${this.syntax.jsonField('day')},
-               ${this.syntax.jsonField('reportedWithToken', 'text')},
-               ${this.syntax.jsonField('reportedByUserId')},
-               ${this.syntax.jsonField('placed')},
-               ${this.syntax.jsonField('correct')},
-               ${this.syntax.jsonField('repairs')}
-             FROM ${this.syntax.jsonEach}
-             WHERE ${this.syntax.previousChanged}
-             ON CONFLICT(wplace_user_id, template_id, day_s, reported_by_user_id) DO UPDATE SET
-               reported_with_token = excluded.reported_with_token,
-               placed = contributions.placed + excluded.placed,
-               correct = contributions.correct + excluded.correct,
-               repairs = contributions.repairs + excluded.repairs`,
-          )
-          .bind(JSON.stringify(accounting.contributions)),
-      )
-    }
-    const painterBuckets = accounting.painterBuckets ?? []
     if (painterBuckets.length > 0) {
-      // Ahead of the batch, so a poison row is a synchronous error naming the column rather than a
-      // CHECK failure that fails the whole paint.
-      assertValidPainterBuckets(painterBuckets)
       statements.push(
         this.client
           .prepare(
@@ -256,20 +174,7 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
         .bind(wplaceUserId, displayName, seenAt),
     )
     const results = await this.client.batch(statements)
-    if (Number(results[0]?.meta.changes) > 0) return { applied: true, accounting }
-
-    const [stored] = await this.database
-      .select({ accountingJson: appliedEvents.accountingJson })
-      .from(appliedEvents)
-      .where(eq(appliedEvents.eventId, eventId))
-      .limit(1)
-    return {
-      applied: false,
-      accounting:
-        stored?.accountingJson === null || stored?.accountingJson === undefined
-          ? null
-          : (JSON.parse(stored.accountingJson) as PaintEventAccounting),
-    }
+    return Number(results[0]?.meta.changes) > 0
   }
 
   async rememberPainter(wplaceUserId: number, displayName: string, seenAt: Millis): Promise<void> {
@@ -345,7 +250,6 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
     const claimed = `paint_misses AS m
       JOIN ${credit} ON c.event_id = m.event_id AND c.part = m.part
       WHERE m.template_id = ? AND m.claim_id = ?`
-    const day = `m.occurred_at_s - m.occurred_at_s % ${DAY_SECONDS}`
     // The painter's rows covering the miss's paint.
     const covering = `FROM painter_telemetry_buckets AS b
       WHERE b.template_id = m.template_id AND b.wplace_user_id = m.wplace_user_id
@@ -369,41 +273,7 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
              )`,
         )
         .bind(versionId, claimId, json, templateId, versionId),
-      // Filled holes are new placements: a paint that placed nothing on the artwork kept no
-      // contribution row, so this may insert one.
-      this.client
-        .prepare(
-          `INSERT INTO contributions (
-             wplace_user_id, template_id, day_s, reported_with_token, reported_by_user_id,
-             placed, correct, repairs
-           )
-           SELECT m.wplace_user_id, m.template_id, ${day}, MAX(m.reported_with_token),
-             m.wplace_user_id, SUM(c.added), SUM(c.added), 0
-           FROM ${claimed} AND c.added > 0
-           GROUP BY m.wplace_user_id, m.template_id, ${day}
-           ON CONFLICT(wplace_user_id, template_id, day_s, reported_by_user_id) DO UPDATE SET
-             placed = contributions.placed + excluded.placed,
-             correct = contributions.correct + excluded.correct`,
-        )
-        .bind(json, templateId, claimId),
-      // Corrected colours were placed and not correct in the row, so `correct` stays within
-      // `placed`; the bound only keeps a damaged row from failing the whole batch.
-      this.client
-        .prepare(
-          `UPDATE contributions
-           SET correct = ${least}(contributions.placed, contributions.correct + g.corrected)
-           FROM (
-             SELECT m.wplace_user_id AS painter, ${day} AS day, SUM(c.corrected) AS corrected
-             FROM ${claimed} AND c.corrected > 0
-             GROUP BY m.wplace_user_id, ${day}
-           ) AS g
-           WHERE contributions.template_id = ? AND contributions.wplace_user_id = g.painter
-             AND contributions.reported_by_user_id = g.painter AND contributions.day_s = g.day`,
-        )
-        .bind(json, templateId, claimId, templateId),
-      // A filled hole joins the row holding the paint's share, else any row of the painter
-      // covering it, else starts one on the finest tier. Tiers nest, so a new row overlaps only
-      // rows covering the same moment, of which there are none: history never hides a row behind it.
+      // Filled holes add a new placement, including when the original paint placed nothing.
       this.client
         .prepare(
           `INSERT INTO painter_telemetry_buckets (
@@ -479,161 +349,105 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
       .run()
   }
 
-  async appendAndFold(buckets: readonly TelemetryBucket[], now: Seconds): Promise<void> {
-    if (buckets.length === 0) return
-    // Ahead of the batch, so a poison row is a synchronous error naming the column rather than a
-    // CHECK failure the shard's alarm retries forever.
-    assertValidBuckets(buckets)
-
-    const statements = buckets.map((bucket) =>
-      this.database
-        .insert(telemetryBuckets)
-        .values({
-          templateId: bucket.templateId,
-          resolution: bucket.resolution,
-          bucketStartS: bucket.bucketStart,
-          placed: bucket.placed,
-          correct: bucket.correct,
-          repairs: bucket.repairs,
-        })
-        .onConflictDoUpdate({
-          target: [
-            telemetryBuckets.templateId,
-            telemetryBuckets.resolution,
-            telemetryBuckets.bucketStartS,
-          ].map((column) => sql`${sql.identifier(column.name)}`),
-          set: {
-            placed: sql`excluded.placed`,
-            correct: sql`excluded.correct`,
-            repairs: sql`excluded.repairs`,
-          },
-        }),
-    )
-
-    await this.database.batch(
-      statements as [(typeof statements)[number], ...Array<(typeof statements)[number]>],
-    )
-    const templateIds = [...new Set(buckets.map((bucket) => bucket.templateId))]
-    await this.#fold(TEMPLATE_BUCKETS, templateIds, now)
-    await this.#fold(PAINTER_BUCKETS, templateIds, now)
+  async foldPaintHistory(now: Seconds): Promise<void> {
+    // All four insert/delete pairs share a transaction and a single D1 archive fence. The
+    // target may already contain late reports. Only source rows are removed.
+    const statements = TELEMETRY_DECAY_EDGES.flatMap((edge) => {
+      const cutoff = targetWindowStart(foldCutoff(edge, now), edge)
+      const start = `bucket_start_s - bucket_start_s % ${edge.target}`
+      const eligible = 'resolution = ? AND bucket_start_s < ?'
+      return [
+        this.client
+          .prepare(`
+          INSERT INTO painter_telemetry_buckets (
+            template_id, wplace_user_id, resolution, bucket_start_s, placed, correct, repairs
+          )
+          SELECT template_id, wplace_user_id, ${edge.target}, ${start},
+            SUM(placed), SUM(correct), SUM(repairs)
+          FROM painter_telemetry_buckets WHERE ${eligible}
+          GROUP BY template_id, wplace_user_id, ${start}
+          ON CONFLICT(template_id, resolution, bucket_start_s, wplace_user_id) DO UPDATE SET
+            placed = painter_telemetry_buckets.placed + excluded.placed,
+            correct = painter_telemetry_buckets.correct + excluded.correct,
+            repairs = painter_telemetry_buckets.repairs + excluded.repairs
+        `)
+          .bind(edge.source, cutoff),
+        this.client
+          .prepare(`DELETE FROM painter_telemetry_buckets WHERE ${eligible}`)
+          .bind(edge.source, cutoff),
+      ]
+    })
+    await this.client.batch(statements)
   }
 
-  /** Fold and prune one bucket table's eligible deltas for the touched templates, tier by tier. */
-  async #fold(fold: BucketFold, templateIds: readonly string[], now: Seconds): Promise<void> {
-    // FLUSH_BATCH_LIMIT keeps a flush's templates inside one statement; see `d1-limits.ts`.
-    if (templateIds.length > IDS_PER_STATEMENT) {
-      throw new RangeError(`a fold binds at most ${IDS_PER_STATEMENT} template ids`)
-    }
-    const idBindings = templateIds.map(() => '?').join(', ')
-    const key = fold.keys.map((column) => `, ${column}`).join('')
-    const sourceKey = fold.keys.map((column) => `, source.${column}`).join('')
-    const merge = (column: string) =>
-      fold.additive
-        ? `${column} = ${fold.table}.${column} + excluded.${column}`
-        : `${column} = excluded.${column}`
-    for (const edge of TELEMETRY_DECAY_EDGES) {
-      const targetStart = `CAST(source.bucket_start_s / ${edge.target} AS BIGINT) * ${edge.target}`
-      // One group per template and target window, across every key beneath the template, so the
-      // group limit bounds windows and a window never half-folds.
-      const chosen = `
-        SELECT source.template_id, ${targetStart} AS target_start
-        FROM ${fold.table} AS source
-        WHERE source.resolution = ${edge.source}
-          AND source.template_id IN (${idBindings})
-          AND ${targetStart} + ${edge.target} <= ?
-          AND NOT EXISTS (
-            SELECT 1 FROM ${fold.table} AS finer
-            WHERE finer.template_id = source.template_id
-              AND finer.resolution < ${edge.source}
-              AND finer.bucket_start_s >= ${targetStart}
-              AND finer.bucket_start_s < ${targetStart} + ${edge.target}
-          )
-        GROUP BY source.template_id, target_start
-        ORDER BY MIN(source.bucket_start_s), source.template_id
-        LIMIT ?`
-      // Insert and delete share one batch, so an additive sum is never applied twice.
-      const insert = `
-        WITH chosen AS (${chosen})
-        INSERT INTO ${fold.table} (
-          template_id${key}, resolution, bucket_start_s, placed, correct, repairs
-        )
-        SELECT source.template_id${sourceKey}, ${edge.target}, chosen.target_start,
-          SUM(source.placed), SUM(source.correct), SUM(source.repairs)
-        FROM ${fold.table} AS source
-        INNER JOIN chosen
-          ON chosen.template_id = source.template_id
-          AND chosen.target_start = CAST(source.bucket_start_s / ${edge.target} AS BIGINT) * ${edge.target}
-        WHERE source.resolution = ${edge.source}
-        GROUP BY source.template_id${sourceKey}, chosen.target_start
-        ON CONFLICT(template_id${key}, resolution, bucket_start_s) DO UPDATE SET
-          ${merge('placed')},
-          ${merge('correct')},
-          ${merge('repairs')}`
-      const remove = `
-        WITH chosen AS (${chosen})
-        DELETE FROM ${fold.table} AS source
-        WHERE source.resolution = ${edge.source}
-          AND EXISTS (
-            SELECT 1 FROM chosen
-            WHERE chosen.template_id = source.template_id
-              AND chosen.target_start = CAST(source.bucket_start_s / ${edge.target} AS BIGINT) * ${edge.target}
-          )`
-      const cutoff = foldCutoff(edge, now)
-      const bindings = [...templateIds, cutoff, DECAY_FOLD_GROUP_LIMIT]
-      await this.client.batch([
-        this.client.prepare(insert).bind(...bindings),
-        this.client.prepare(remove).bind(...bindings),
-      ])
-    }
+  // One JSON binding per id list keeps even 3,600 templates plus 50 painters under D1's cap.
+  #ids() {
+    return `SELECT ${this.syntax.jsonField('id', 'text')} FROM ${this.syntax.jsonEach}`
+  }
+
+  /** Sum every share on the requested grid, including a late row beside an unfolded finer one. */
+  #history(query: BucketQuery, painters?: readonly number[]) {
+    const ids = distinctIds(query.templateIds, 'readBuckets')
+    const { resolution, fromSeconds, toSeconds } = query
+    const painter = painters === undefined ? '' : ', wplace_user_id AS "wplaceUserId"'
+    const filter =
+      painters === undefined ? '' : `AND wplace_user_id IN (${painters.map(() => '?').join(', ')})`
+    // The painter picker counts overlapping source buckets, including the first partial one.
+    // Group by the output grid, so long ranges never send minute rows to the Worker.
+    return this.client
+      .prepare(`
+      SELECT template_id AS "templateId"${painter}, CAST(? AS BIGINT) AS resolution,
+        bucket_start_s - bucket_start_s % CAST(? AS BIGINT) AS "bucketStart",
+        SUM(placed) AS placed, SUM(correct) AS correct, SUM(repairs) AS repairs
+      FROM paint_history
+      WHERE template_id IN (${this.#ids()})
+        AND resolution ${query.exact ? '=' : '<='} ?
+        AND bucket_start_s >= ? AND bucket_start_s < ? AND bucket_start_s + resolution > ?
+        ${filter}
+      GROUP BY template_id${painters === undefined ? '' : ', wplace_user_id'}, "bucketStart"
+      HAVING SUM(placed) > 0
+    `)
+      .bind(
+        resolution,
+        resolution,
+        JSON.stringify(ids.map((id) => ({ id }))),
+        resolution,
+        query.exact ? fromSeconds : fromSeconds - resolution + 1,
+        toSeconds,
+        fromSeconds,
+        ...(painters ?? []),
+      )
+  }
+
+  async readBuckets(query: BucketQuery): Promise<readonly TelemetryBucket[]> {
+    if (!query.templateIds.length) return []
+    const { results } = await this.#history(query).all<TelemetryBucket>()
+    return results.map(numericCounts).sort(compareBuckets)
   }
 
   async readPainterBuckets(query: PainterBucketQuery): Promise<readonly PainterTelemetryBucket[]> {
-    const wplaceUserIds = [...new Set(query.wplaceUserIds)]
-    if (wplaceUserIds.length > MAX_PAINTER_HISTORY_IDS) {
+    const ids = [...new Set(query.wplaceUserIds)]
+    if (ids.length > MAX_PAINTER_HISTORY_IDS) {
       throw new Error(
-        `readPainterBuckets accepts at most ${MAX_PAINTER_HISTORY_IDS} painters per call; received ${wplaceUserIds.length}`,
+        `readPainterBuckets accepts at most ${MAX_PAINTER_HISTORY_IDS} painters per call; received ${ids.length}`,
       )
     }
-    if (query.templateIds.length === 0 || wplaceUserIds.length === 0) return []
-    const resolutions = [...new Set(query.resolutions)]
-    if (resolutions.length === 0) return []
-    const templateIds = distinctIds(query.templateIds, 'readPainterBuckets')
-    const rows = await readIdChunks(templateIds, (chunk) =>
-      this.database
-        .select()
-        .from(painterTelemetryBuckets)
-        .where(
-          and(
-            inArray(painterTelemetryBuckets.resolution, resolutions),
-            gte(painterTelemetryBuckets.bucketStartS, query.fromSeconds),
-            lt(painterTelemetryBuckets.bucketStartS, query.toSeconds),
-            inArray(painterTelemetryBuckets.templateId, chunk),
-            inArray(painterTelemetryBuckets.wplaceUserId, wplaceUserIds),
-          ),
-        ),
-    )
-    return rows
-      .map(
-        (row): PainterTelemetryBucket => ({
-          templateId: row.templateId,
-          wplaceUserId: row.wplaceUserId,
-          resolution: row.resolution,
-          bucketStart: row.bucketStartS,
-          placed: row.placed,
-          correct: row.correct,
-          repairs: row.repairs,
-        }),
-      )
-      .sort(comparePainterBuckets)
+    if (!query.templateIds.length || !ids.length) return []
+    const { results } = await this.#history(query, ids).all<PainterTelemetryBucket>()
+    return results.map(numericCounts).sort(comparePainterBuckets)
   }
 
   async readPainterNames(wplaceUserIds: readonly number[]): Promise<ReadonlyMap<number, string>> {
-    const rows = await readIdChunks(distinctIds(wplaceUserIds, 'readPainterNames'), (chunk) =>
-      this.database
-        .select({ wplaceUserId: painters.wplaceUserId, displayName: painters.displayName })
-        .from(painters)
-        .where(inArray(painters.wplaceUserId, chunk)),
-    )
+    const ids = distinctIds(wplaceUserIds, 'readPainterNames')
+    const rows = []
+    for (const chunk of chunkRows(ids, IDS_PER_STATEMENT)) {
+      rows.push(
+        ...(await this.database
+          .select({ wplaceUserId: painters.wplaceUserId, displayName: painters.displayName })
+          .from(painters)
+          .where(inArray(painters.wplaceUserId, chunk))),
+      )
+    }
     return new Map(rows.map((row) => [row.wplaceUserId, row.displayName]))
   }
 
@@ -642,10 +456,8 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
     limit: number,
   ): Promise<readonly PainterTotalRow[]> {
     if (query.templateIds.length === 0) return []
-    const resolutions = [...new Set(query.resolutions)]
-    if (resolutions.length === 0) return []
     const templateIds = distinctIds(query.templateIds, 'readPainterTotals')
-    const earliestBucket = query.fromSeconds - Math.max(...resolutions) + 1
+    const earliestBucket = query.fromSeconds - Math.max(...LADDER_RESOLUTIONS) + 1
     const windows = templateIds.map((id) => {
       const window = query.windows.get(id)
       return {
@@ -671,19 +483,14 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
         AND bucket.bucket_start_s < window_bounds.end_s
         AND bucket.bucket_start_s + bucket.resolution > ?
         AND (window_bounds.cap_s IS NULL OR bucket.bucket_start_s + bucket.resolution <= window_bounds.cap_s)
-      WHERE bucket.resolution IN (${resolutions.map(() => '?').join(', ')})
+      WHERE bucket.placed > 0
       GROUP BY bucket.wplace_user_id
       ORDER BY correct DESC, placed DESC, bucket.wplace_user_id
       LIMIT ?
     `)
-      .bind(JSON.stringify(windows), query.fromSeconds, ...resolutions, limit)
+      .bind(JSON.stringify(windows), query.fromSeconds, limit)
       .all<PainterTotalRow>()
-    return results.map(({ wplaceUserId, placed, correct, repairs }) => ({
-      wplaceUserId: Number(wplaceUserId),
-      placed: Number(placed),
-      correct: Number(correct),
-      repairs: Number(repairs),
-    }))
+    return results.map(numericCounts)
   }
 
   async readPainterCollectionStart(): Promise<Seconds | null> {
@@ -695,98 +502,55 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
     return row?.sinceS ?? null
   }
 
-  async readBuckets(query: BucketQuery): Promise<readonly TelemetryBucket[]> {
-    if (query.templateIds.length === 0) return []
-    const resolutions = [...new Set(query.resolutions)]
-    if (resolutions.length === 0) return []
-    const templateIds = distinctIds(query.templateIds, 'readBuckets')
-    const rows = await readIdChunks(templateIds, (chunk) =>
-      this.database
-        .select()
-        .from(telemetryBuckets)
-        .where(
-          and(
-            inArray(telemetryBuckets.resolution, resolutions),
-            gte(telemetryBuckets.bucketStartS, query.fromSeconds),
-            lt(telemetryBuckets.bucketStartS, query.toSeconds),
-            inArray(telemetryBuckets.templateId, chunk),
-          ),
-        )
-        .orderBy(asc(telemetryBuckets.templateId), asc(telemetryBuckets.bucketStartS)),
-    )
-
-    // Each chunk is ordered, but the concatenation of ordered chunks is not: template ids are
-    // distributed across chunks in input order, not sort order. The contract is a single ordered
-    // result, so the merge has to re-sort.
-    return rows.map(fromRow).sort(compareBuckets)
-  }
-
-  /** The contribution rows `query` may see, narrowed to `chunk` when it names template ids. */
-  #contributionFilter(query: ContributionQuery, chunk: readonly string[] | SQL | null) {
-    // The season and publish filters are one IN-subquery rather than a join, so one builder shape
-    // serves the season-only, ids-only and intersected forms — and the group key stays the three
-    // columns the reduction is defined over, with nothing joined in to widen it. The publish gate
-    // applies to explicit-id queries too: a read-scoped caller holding a stale id must get the
-    // same nothing the manifest gives it.
-    const templateGate =
-      query.season === undefined && query.includeUnpublished
-        ? undefined
-        : inArray(
-            contributions.templateId,
-            this.database
-              .select({ id: templates.id })
-              .from(templates)
-              .where(
-                and(
-                  query.season === undefined ? undefined : eq(templates.season, query.season),
-                  query.includeUnpublished ? undefined : isNotNull(templates.publishedAt),
-                ),
-              ),
-          )
-    return and(
-      chunk === null ? undefined : inArray(contributions.templateId, chunk),
-      templateGate,
-      query.fromSeconds === undefined ? undefined : gte(contributions.dayS, query.fromSeconds),
-      query.toSeconds === undefined ? undefined : lt(contributions.dayS, query.toSeconds),
-    )
+  /** Group once per painter, template and UTC day. Every tier divides a day exactly. */
+  #days(query: ContributionQuery) {
+    assertValidContributionQuery(query)
+    const filters = ['b.wplace_user_id >= 0']
+    const bindings: (string | number)[] = []
+    if (!query.includeUnpublished) filters.push('t.published_at IS NOT NULL')
+    if (query.season !== undefined) {
+      filters.push('t.season = ?')
+      bindings.push(query.season)
+    }
+    if (query.templateIds !== undefined) {
+      filters.push(`b.template_id IN (${this.#ids()})`)
+      bindings.push(JSON.stringify([...new Set(query.templateIds)].map((id) => ({ id }))))
+    }
+    // Range endpoints constrain UTC midnights, including when a client sends a partial day.
+    for (const [op, time] of [
+      ['>=', query.fromSeconds],
+      ['<', query.toSeconds],
+    ] as const) {
+      if (time === undefined) continue
+      filters.push(`b.bucket_start_s ${op} ?`)
+      bindings.push(Math.ceil(time / DAY_SECONDS) * DAY_SECONDS)
+    }
+    const day = `b.bucket_start_s - b.bucket_start_s % ${DAY_SECONDS}`
+    return {
+      bindings,
+      sql: `SELECT b.template_id, b.wplace_user_id, ${day} AS day_s,
+        SUM(b.placed) AS placed, SUM(b.correct) AS correct, SUM(b.repairs) AS repairs
+      FROM paint_history AS b JOIN templates AS t ON t.id = b.template_id
+      WHERE ${filters.join(' AND ')}
+      GROUP BY b.template_id, b.wplace_user_id, ${day}
+      HAVING SUM(b.placed) > 0`,
+    }
   }
 
   async readContributions(query: ContributionQuery): Promise<readonly ContributionDay[]> {
-    assertValidContributionQuery(query)
-    const readChunk = (chunk: readonly string[] | null) =>
-      this.database
-        .select({
-          templateId: contributions.templateId,
-          day: contributions.dayS,
-          wplaceUserId: contributions.wplaceUserId,
-          // MAX-then-SUM, and this is the MAX: one row per reporter describes the same painter-day,
-          // so the largest view per counter is the day's truth and summing reporter rows multiplies
-          // credit by reporter count. See the rollup note on the `contributions` schema.
-          displayName: sql<string | null>`max(${painters.displayName})`,
-          placed: sql<number>`max(${contributions.placed})`,
-          correct: sql<number>`max(${contributions.correct})`,
-          repairs: sql<number>`max(${contributions.repairs})`,
-        })
-        .from(contributions)
-        .leftJoin(painters, eq(painters.wplaceUserId, contributions.wplaceUserId))
-        .where(this.#contributionFilter(query, chunk))
-        .groupBy(contributions.templateId, contributions.dayS, contributions.wplaceUserId)
-
-    // Chunked like `readBuckets`, and safe for the same structural reason: the group key contains
-    // the template id, so every group lands wholly inside one chunk and concatenation loses nothing.
-    const rows =
-      query.templateIds === undefined
-        ? await readChunk(null)
-        : await readIdChunks([...new Set(query.templateIds)], readChunk)
-    return rows
+    const days = this.#days(query)
+    const { results } = await this.client
+      .prepare(`
+      SELECT d.template_id AS "templateId", d.day_s AS day, d.wplace_user_id AS "wplaceUserId",
+        p.display_name AS "displayName", d.placed, d.correct, d.repairs
+      FROM (${days.sql}) AS d LEFT JOIN painters AS p ON p.wplace_user_id = d.wplace_user_id
+    `)
+      .bind(...days.bindings)
+      .all<ContributionDay>()
+    return results
       .map((row) => ({
-        templateId: row.templateId,
-        day: row.day,
-        wplaceUserId: row.wplaceUserId,
+        ...numericCounts(row),
         displayName: painterLabel(row.wplaceUserId, row.displayName),
-        placed: row.placed,
-        correct: row.correct,
-        repairs: row.repairs,
       }))
       .sort(compareContributionDays)
   }
@@ -795,54 +559,21 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
     query: ContributionQuery,
     limit: number,
   ): Promise<readonly LeaderboardEntry[]> {
-    assertValidContributionQuery(query)
-    // Every id travels in one JSON parameter, so one statement sees a painter's whole total however
-    // many templates are named, within D1's bound-parameter budget.
-    const [beforeIds = '', afterIds = ''] = this.syntax.jsonEach.split('?')
-    const idsJson = JSON.stringify([...new Set(query.templateIds ?? [])].map((id) => ({ id })))
-    const templateIds =
-      query.templateIds === undefined
-        ? null
-        : sql`(SELECT ${sql.raw(this.syntax.jsonField('id', 'text'))} FROM ${sql.raw(beforeIds)}${idsJson}${sql.raw(afterIds)})`
-    // The MAX per painter-day that `readContributions` returns, then the SUM per painter, ranked
-    // and limited in the database rather than shipped out row by row.
-    const days = this.database
-      .select({
-        wplaceUserId: contributions.wplaceUserId,
-        day: contributions.dayS,
-        placed: sql<number>`max(${contributions.placed})`.as('placed'),
-        correct: sql<number>`max(${contributions.correct})`.as('correct'),
-        repairs: sql<number>`max(${contributions.repairs})`.as('repairs'),
-      })
-      .from(contributions)
-      .where(this.#contributionFilter(query, templateIds))
-      .groupBy(contributions.templateId, contributions.dayS, contributions.wplaceUserId)
-      .as('painter_days')
-    const correct = sql<number>`sum(${days.correct})`
-    const placed = sql<number>`sum(${days.placed})`
-    const rows = await this.database
-      .select({
-        wplaceUserId: days.wplaceUserId,
-        displayName: sql<string | null>`max(${painters.displayName})`,
-        placed,
-        correct,
-        repairs: sql<number>`sum(${days.repairs})`,
-        activeDays: sql<number>`count(distinct ${days.day})`,
-        lastDay: sql<number>`max(${days.day})`,
-      })
-      .from(days)
-      .leftJoin(painters, eq(painters.wplaceUserId, days.wplaceUserId))
-      .groupBy(days.wplaceUserId)
-      // The id is only a stable tiebreak. It is not part of the advertised ranking.
-      .orderBy(desc(correct), desc(placed), asc(days.wplaceUserId))
-      .limit(limit)
-    // PostgreSQL returns sums and counts as bigint strings.
-    return rows.map((row) => ({
-      wplaceUserId: row.wplaceUserId,
+    const days = this.#days(query)
+    const { results } = await this.client
+      .prepare(`
+      SELECT d.wplace_user_id AS "wplaceUserId", MAX(p.display_name) AS "displayName",
+        SUM(d.placed) AS placed, SUM(d.correct) AS correct, SUM(d.repairs) AS repairs,
+        COUNT(DISTINCT d.day_s) AS "activeDays", MAX(d.day_s) AS "lastDay"
+      FROM (${days.sql}) AS d LEFT JOIN painters AS p ON p.wplace_user_id = d.wplace_user_id
+      GROUP BY d.wplace_user_id
+      ORDER BY correct DESC, placed DESC, d.wplace_user_id LIMIT ?
+    `)
+      .bind(...days.bindings, limit)
+      .all<LeaderboardEntry>()
+    return results.map((row) => ({
+      ...numericCounts(row),
       displayName: painterLabel(row.wplaceUserId, row.displayName),
-      placed: Number(row.placed),
-      correct: Number(row.correct),
-      repairs: Number(row.repairs),
       activeDays: Number(row.activeDays),
       lastDay: seconds(Number(row.lastDay)),
     }))

@@ -1,5 +1,5 @@
 import { millis, sha256Hex } from '@caelestis/shared'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { MemoryBlobStore } from '../src/adapters/memory/memory-blob-store.js'
 import { coordinatorDatabase } from '../src/adapters/node/coordinator-database.js'
 import { SqlCoordinatorStorage } from '../src/adapters/node/coordinator-storage.js'
@@ -25,11 +25,9 @@ import type { ArchiveHost } from '../src/archive/port.js'
 import { appendRestore, beginRestore, discardRestore } from '../src/archive/restore.js'
 import { TemplateBackfill } from '../src/backfill/import.js'
 import type { BackfillStorage } from '../src/backfill/port.js'
-import type { AlarmStorage } from '../src/coordination/database.js'
 import { TelemetryCoordinator } from '../src/coordination/telemetry.js'
 import { openMemoryDatabase } from '../src/node/memory-stores.js'
 import { makeBackendContext } from '../src/runtime/backend-runtime.js'
-import { RelationalHistoryStore } from '../src/telemetry/history/relational.js'
 import { MemoryObjectStorage, runningImport } from './support/archive.js'
 
 const closes: Array<() => Promise<void>> = []
@@ -179,14 +177,8 @@ describe('archive snapshot boundary', () => {
       batch: (statements) => opened.connection.batch(statements),
     }
     const store = relationalSqlStore(d1)
-    const counters = new TelemetryCoordinator(
-      coordinatorDatabase(opened.connection),
-      { getAlarm: async () => null, setAlarm: async () => {}, deleteAlarm: async () => {} },
-      store,
-    )
-    await counters.initialize()
     const admin = 'race-admin'
-    const app = createApp(makeBackendContext(new MemoryBlobStore(), store, counters), {
+    const app = createApp(makeBackendContext(new MemoryBlobStore(), store), {
       server: { id: '00000000-0000-7000-8000-000000000000', name: 'Race', auth: 'access_token' },
       currentSeason: 0,
       bootstrapAdminToken: admin,
@@ -202,118 +194,6 @@ describe('archive snapshot boundary', () => {
     expect(response.status).toBe(503)
     expect(response.headers.get('retry-after')).toBe('60')
     expect((await opened.sql.readServerSettings()).name).toBeNull()
-  })
-
-  it('refuses counter records while frozen and keeps expired rows until it thaws', async () => {
-    const opened = await relational()
-    const alarms: AlarmStorage = {
-      getAlarm: async () => null,
-      setAlarm: async () => {},
-      deleteAlarm: async () => {},
-    }
-    let now = millis(100_000)
-    const open = async () => {
-      const coordinator = new TelemetryCoordinator(
-        coordinatorDatabase(opened.connection),
-        alarms,
-        opened.sql,
-        () => now,
-      )
-      await coordinator.initialize()
-      return coordinator
-    }
-    const coordinator = await open()
-    const retained = { template_id: 'mural', bucket_start_s: 0, placed: 1, correct: 1, repairs: 0 }
-    await coordinator.freeze('restore-1')
-    await coordinator.beginCounterImport('restore-1')
-    await coordinator.importCounterRows('restore-1', 'retained_counters', [retained])
-    await coordinator.thaw('restore-1')
-    await holdRow(opened.connection, 'export-1')
-    await coordinator.freeze('export-1')
-    const delta = { templateId: 'mural', occurredAt: 99, placed: 1, correct: 1, repairs: 0 }
-    await expect(coordinator.record([delta as never])).rejects.toBeInstanceOf(
-      ArchiveOperationActiveError,
-    )
-
-    // A restart long after the row's retention ends must not prune what the archive is reading.
-    now = millis(100_000_000_000)
-    const restarted = await open()
-    expect(await restarted.exportCounterRows('retained_counters', null, 10)).toEqual([retained])
-    await expect(restarted.record([delta as never])).rejects.toBeInstanceOf(
-      ArchiveOperationActiveError,
-    )
-    // A late thaw for an older operation leaves this freeze in place.
-    await restarted.thaw('export-0')
-    await expect(restarted.record([delta as never])).rejects.toBeInstanceOf(
-      ArchiveOperationActiveError,
-    )
-    await restarted.thaw('export-1')
-    await open()
-    expect(await restarted.exportCounterRows('retained_counters', null, 10)).toEqual([])
-
-    // A freeze whose holder died before undoing it, with no operation left, clears itself.
-    await restarted.freeze('crashed-resume')
-    await opened.connection.prepare('DELETE FROM "archive_operation"').run()
-    await restarted.record([delta as never])
-  })
-
-  it('waits for a flush admitted before the freeze, through its failure path', async () => {
-    const opened = await relational()
-    let entered: () => void = () => {}
-    const flushing = new Promise<void>((resolve) => {
-      entered = resolve
-    })
-    let fail: () => void = () => {}
-    const failed = new Promise<void>((resolve) => {
-      fail = resolve
-    })
-    /** Holds the bucket write so the flush is mid-flight when the freeze arrives. */
-    class HeldFlush extends RelationalHistoryStore {
-      override async appendAndFold(): Promise<never> {
-        entered()
-        await failed
-        throw new Error('bucket write failed after the freeze')
-      }
-    }
-    const alarms: AlarmStorage = {
-      getAlarm: async () => null,
-      setAlarm: async () => {},
-      deleteAlarm: async () => {},
-    }
-    const coordinator = new TelemetryCoordinator(
-      coordinatorDatabase(opened.connection),
-      alarms,
-      relationalSqlStore(opened.connection, { history: HeldFlush }),
-      () => millis(100_000),
-    )
-    await coordinator.initialize()
-    const delta = { templateId: 'mural', occurredAt: 0, placed: 3, correct: 2, repairs: 1 }
-    await coordinator.record([delta as never], 'delivery-1')
-    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const flush = coordinator.alarm()
-    await flushing
-    await holdRow(opened.connection, 'export-1')
-    let frozen = false
-    const freezing = coordinator.freeze('export-1').then(() => {
-      frozen = true
-    })
-    await settle()
-    expect(frozen).toBe(false)
-    fail()
-    await flush
-    await freezing
-    const snapshot = async () =>
-      Promise.all(
-        (['pending_counters', 'flush_batch', 'flush_retry_state'] as const).map((table) =>
-          coordinator.exportCounterRows(table, null, 10),
-        ),
-      )
-    const archived = await snapshot()
-    // The failure path already ran before freeze returned; a frozen alarm only re-arms.
-    expect(archived[2]).toEqual([{ singleton: 1, consecutive_failures: 1 }])
-    await coordinator.alarm()
-    expect(await snapshot()).toEqual(archived)
-    errors.mockRestore()
   })
 
   it('pauses an Eralyon import without changing the state an export reads', async () => {
@@ -436,16 +316,7 @@ describe('archive operation lifecycle', () => {
 
   const coordinatorHost = async () => {
     const opened = await relational()
-    const alarms: AlarmStorage = {
-      getAlarm: async () => null,
-      setAlarm: async () => {},
-      deleteAlarm: async () => {},
-    }
-    const coordinator = new TelemetryCoordinator(
-      coordinatorDatabase(opened.connection),
-      alarms,
-      opened.sql,
-    )
+    const coordinator = new TelemetryCoordinator(coordinatorDatabase(opened.connection))
     await coordinator.initialize()
     const visits = { count: 0 }
     let thawFailures = 0
@@ -500,10 +371,9 @@ describe('archive operation lifecycle', () => {
       delayFreeze,
     }
   }
-  const delta = { templateId: 'mural', occurredAt: 99, placed: 1, correct: 1, repairs: 0 }
 
   it('undoes a delayed freeze whose export was already finished', async () => {
-    const { host, coordinator, opened, delayFreeze } = await coordinatorHost()
+    const { host, opened, delayFreeze } = await coordinatorHost()
     const delayed = delayFreeze()
     const start = startExport(host)
     await delayed.reached
@@ -514,23 +384,19 @@ describe('archive operation lifecycle', () => {
     expect(await finishExport(host)).toBe(true)
     delayed.reply()
     await expect(start).rejects.toThrow('Another request changed')
-    // Nothing is left holding the server: relational writes and counters both work.
     expect(await readArchiveOperation(opened.connection)).toBeNull()
     expect(await opened.sql.archiveOperationActive({ fresh: true })).toBe(false)
-    await coordinator.record([delta as never])
     await opened.sql.writeServerSettings({ name: 'Open again' })
     expect(await finishExport(host)).toBe(false)
   })
 
   it('opens the server when a release dies between deleting the row and thawing', async () => {
-    const { host, coordinator, opened, failNextThaw } = await coordinatorHost()
+    const { host, opened, failNextThaw } = await coordinatorHost()
     await startExport(host)
     failNextThaw()
     await expect(finishExport(host)).rejects.toThrow('thaw RPC failed')
-    // The operation row was already deleted: the leftover freeze clears itself, and the
-    // in-process gate was reopened because the operation no longer holds the server.
+    // Deleting the operation row reopens the in-process gate, even if thaw fails.
     expect(await readArchiveOperation(opened.connection)).toBeNull()
-    await coordinator.record([delta as never])
     await opened.sql.writeServerSettings({ name: 'Open again' })
   })
 
@@ -541,51 +407,6 @@ describe('archive operation lifecycle', () => {
     await expect(finishExport(host)).rejects.toThrow('thaw RPC failed')
     const next = await startExport(host)
     expect(await readArchiveOperation(opened.connection)).toMatchObject({ operationId: next.id })
-  })
-
-  it('keeps a freeze whose row a stale read missed, refusing records until it thaws', async () => {
-    const { coordinator, opened } = await coordinatorHost()
-    await holdRow(opened.connection, 'export-1')
-    await coordinator.freeze('export-1')
-    // What a concurrent reader sees before this freeze's insert commits: an empty table. The
-    // in-memory hold is the truth, so records stay refused.
-    await opened.connection.prepare('DELETE FROM counter_freeze').run()
-    await expect(coordinator.record([delta as never])).rejects.toBeInstanceOf(
-      ArchiveOperationActiveError,
-    )
-  })
-
-  it('keeps counters frozen through overlapping discards of one restore', async () => {
-    const { host, coordinator, opened } = await coordinatorHost()
-    await coordinator.freeze('restore-1')
-    await opened.connection
-      .prepare(
-        'INSERT INTO "archive_operation" ("id", "kind", "operation_id", "started_at_ms", "position", "state_json") VALUES (1, \'import\', \'restore-1\', 0, 0, ?)',
-      )
-      .bind(
-        JSON.stringify({
-          archiveId: 'archive-1',
-          sourceServerId: 'source-1',
-          tables: {},
-          chain: '',
-          counts: {},
-          ended: false,
-          phase: 'ready',
-          preservedTokens: [],
-        }),
-      )
-      .run()
-    const [first, second] = await Promise.allSettled([discardRestore(host), discardRestore(host)])
-    // Exactly one claim wins; the loser changed nothing, so neither thawed the hold.
-    expect([first.status, second.status].sort()).toEqual(['fulfilled', 'rejected'])
-    await expect(coordinator.record([delta as never])).rejects.toBeInstanceOf(
-      ArchiveOperationActiveError,
-    )
-    // Records stay refused until the discard's release finishes.
-    while (!(await discardRestore(host))) {
-      /* one bounded step per call */
-    }
-    await coordinator.record([delta as never])
   })
 
   it('refuses counter rows for an operation whose freeze is gone, under a newer freeze', async () => {
@@ -628,11 +449,7 @@ describe('archive operation lifecycle', () => {
 describe('archive request fencing', () => {
   const relationalStore = async () => {
     const opened = await relational()
-    const coordinator = new TelemetryCoordinator(
-      coordinatorDatabase(opened.connection),
-      { getAlarm: async () => null, setAlarm: async () => {}, deleteAlarm: async () => {} },
-      opened.sql,
-    )
+    const coordinator = new TelemetryCoordinator(coordinatorDatabase(opened.connection))
     await coordinator.initialize()
     return { opened, coordinator }
   }
@@ -879,7 +696,7 @@ describe('archive request fencing', () => {
     expect(begun.position).toBe(1)
   })
 
-  it('keeps live counters when a stale discard resumes after another released', async () => {
+  it('keeps a later import when a stale discard resumes after another released', async () => {
     const { opened, coordinator } = await relationalStore()
     const host = hostFor(opened, coordinator)
     await readyRestore(coordinator, opened.connection, 'restore-1')
@@ -891,14 +708,11 @@ describe('archive request fencing', () => {
     await paused.reachedAt
     await expireLease(opened.connection)
     for (;;) if (await discardRestore(host)) break
-    const delta = {
-      templateId: 'mural',
-      occurredAt: Math.floor(Date.now() / 1000),
-      placed: 1,
-      correct: 0,
-      repairs: 0,
-    }
-    await coordinator.record([delta as never])
+    await coordinator.freeze('restore-2')
+    await coordinator.beginCounterImport('restore-2')
+    await coordinator.importCounterRows('restore-2', 'pending_counters', [
+      { template_id: 'mural', bucket_start_s: 0, placed: 1, correct: 0, repairs: 0 },
+    ])
     paused.resume()
     await expect(discardA).rejects.toThrow()
     expect(await coordinator.exportCounterRows('pending_counters', null, 10)).toHaveLength(1)

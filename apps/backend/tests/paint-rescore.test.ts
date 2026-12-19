@@ -42,7 +42,13 @@ const update = async (server: Backend, templateId: string, ...row: number[]) => 
 }
 
 /** One painter's paint of both artwork pixels, in palette indices. */
-const paint = async (server: Backend, eventId: string, left: number, right: number) => {
+const paint = async (
+  server: Backend,
+  eventId: string,
+  left: number,
+  right: number,
+  ts = Math.floor(Date.now() / 1_000),
+) => {
   const response = await server.app.fetch(
     authorized('/telemetry/paints', {
       method: 'POST',
@@ -52,7 +58,7 @@ const paint = async (server: Backend, eventId: string, left: number, right: numb
         wplaceUserId: 7,
         displayName: 'Painter',
         season: 3,
-        ts: Math.floor(Date.now() / 1_000),
+        ts,
         // Wplace numbers colours from 1; 0 is transparent.
         tiles: [{ x: 0, y: 0, pixels: { x: [0, 1], y: [0, 0], colors: [left + 1, right + 1] } }],
         painted: 2,
@@ -86,6 +92,10 @@ const credit = async (server: Backend, templateId: string) => {
     server,
     `/telemetry/painter-history?${range}&painters=7`,
   )
+  const pace = await read<{ buckets: { placed: number; correct: number }[] }>(
+    server,
+    `/telemetry/history?${range}`,
+  )
   const sum = (rows: readonly { placed: number; correct: number }[]) => ({
     placed: rows.reduce((total, row) => total + row.placed, 0),
     correct: rows.reduce((total, row) => total + row.correct, 0),
@@ -95,6 +105,7 @@ const credit = async (server: Backend, templateId: string) => {
     leaderboard: sum(entries),
     painters: sum(painters),
     history: sum(buckets),
+    pace: sum(pace.buckets),
   }
 }
 
@@ -103,9 +114,24 @@ const everywhere = (placed: number, correct: number) => ({
   leaderboard: { placed, correct },
   painters: { placed, correct },
   history: { placed, correct },
+  pace: { placed, correct },
 })
 
 describe('paint credit across template versions', () => {
+  it('counts a late report alongside an earlier minute that has yet to fold', async () => {
+    const server = await createTestBackend()
+    const templateId = await create(server, 1, 2)
+    const at = Math.floor(Date.now() / 1_000)
+    await paint(server, '01890f3e-7b2c-7abc-8def-0123456789a2', 1, 2, at)
+    vi.spyOn(Date, 'now').mockReturnValue((at + 7 * 3_600) * 1_000)
+    await paint(server, '01890f3e-7b2c-7abc-8def-0123456789a3', 1, 3, at)
+    expect(await credit(server, templateId)).toEqual(everywhere(4, 3))
+    await portableJobs(server, { season: 3, tileGc: 'dry-run' }, async () => {}).rescore()
+    expect(await credit(server, templateId)).toEqual(everywhere(4, 3))
+    await update(server, templateId, 1, 3)
+    expect(await credit(server, templateId)).toEqual(everywhere(4, 4))
+  })
+
   it('credits pixels painted ahead of the update that asks for them, once', async () => {
     const server = await createTestBackend()
     const templateId = await create(server, 1, 2)
@@ -198,8 +224,8 @@ describe('paint credit across template versions', () => {
   it('spreads a rescore too large for one query budget over the update and the rescore job', async () => {
     const server = await createTestBackend()
     const templateId = await create(server, 1, 2)
-    // An update's rescore reaches three pages of forty paints within its query budget.
-    const paints = 130
+    // An update's rescore reaches four pages of forty paints within its query budget.
+    const paints = 170
     for (let index = 0; index < paints; index++)
       await paint(server, `01890f3e-7b2c-7abc-8def-${String(index).padStart(12, '0')}`, 3, 2)
 
