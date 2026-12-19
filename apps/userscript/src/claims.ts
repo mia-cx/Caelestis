@@ -74,8 +74,8 @@ const isShownClaim = (region: RegionClaim): boolean =>
 /** "rectangle" for one shape, "3 shapes" for several. */
 export const shapesName = (document: RegionDocument): string =>
   document.items.length === 1
-    ? (document.items[0]?.shape.kind ?? 'shape')
-    : `${document.items.length} shapes`
+    ? m.claim_shape_kind({ kind: document.items[0]?.shape.kind ?? '' })
+    : m.claim_shapes({ count: document.items.length })
 
 /** A document's shapes and pixel count, for the toast after a save. */
 const documentName = (document: RegionDocument): string => {
@@ -83,7 +83,7 @@ const documentName = (document: RegionDocument): string => {
     (total, part) => total + (claimDocumentPixels(part)?.count ?? 0),
     0,
   )
-  return `${shapesName(document)} · ${pixels.toLocaleString()} px`
+  return m.claim_document_name({ shapes: shapesName(document), pixels })
 }
 
 const templateRect = (template: PlacedTemplate): PresenceRect => ({

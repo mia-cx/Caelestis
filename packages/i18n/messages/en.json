@@ -2227,7 +2227,6 @@
       }
     }
   ],
-  "overlay_display_options": "{name} display options",
   "overlay_display_options_title": "{name} — display options",
   "overlay_apply_position": "Apply template position",
   "overlay_cancel_move": "Cancel template move",
@@ -2466,10 +2465,8 @@
   "artwork_selection_outside": "Keep the capture selection inside the world canvas.",
   "tags_stored_unreadable": "Stored tags could not be read.",
   "tags_load_failed": "Could not load local tags.",
-  "tags_name_invalid": "Use 1–64 characters without control characters.",
   "tags_folder_gone": "Folder no longer exists.",
   "tags_tag_gone": "Tag no longer exists. Reload and try again.",
-  "tags_name_taken": "A tag with that name already exists.",
   "tags_template_gone": "Template no longer exists.",
   "tags_save_failed": "Could not save local tags.",
   "tags_mirror_unreadable": "Stored tag mirror could not be read.",
@@ -2492,6 +2489,50 @@
   "refresh_connection_changed_during": "The server connection changed during refresh.",
   "refresh_superseded": "A newer refresh replaced this one.",
   "refresh_failed": "Could not refresh this server.",
+  "server_status_token_expired": "authorization expired",
+  "server_status_admin_required": "admin access required",
+  "server_status_rejected": "rejected",
+  "friends_imported": [
+    {
+      "declarations": [
+        "input count",
+        "input added",
+        "input updated",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Imported {count} friend: {added} new, {updated} updated.",
+        "countPlural=*": "Imported {count} friends: {added} new, {updated} updated."
+      }
+    }
+  ],
+  "official_seal": "Seal {numeral}",
+  "official_fragment_in_seal": "{seal} · Fragment {number}",
+  "official_fragment": "Fragment {number}",
+  "claim_shape_kind": [
+    {
+      "declarations": ["input kind"],
+      "selectors": ["kind"],
+      "match": {
+        "kind=rectangle": "rectangle",
+        "kind=ellipse": "ellipse",
+        "kind=polygon": "polygon",
+        "kind=path": "path",
+        "kind=*": "shape"
+      }
+    }
+  ],
+  "claim_document_name": [
+    {
+      "declarations": ["input shapes", "input pixels", "local pixelsText = pixels: number"],
+      "selectors": [],
+      "match": { "": "{shapes} · {pixelsText} px" }
+    }
+  ],
+  "residency_load_failed": "Could not load this template. Try again.",
+  "overlay_this_template": "this template",
+  "manifest_superseded": "A newer manifest replaced this one.",
   "build_send_failed": [
     {
       "declarations": ["input build"],

@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import type { CaelestisElement, FriendsMenuIntent } from '@caelestis/ui/elements'
 import {
   type Friend,
@@ -150,9 +151,7 @@ const act = (intent: FriendsMenuIntent): void => {
         const added = importFriends(incoming)
         const updated = incoming.length - added
         importError = undefined
-        showToast(
-          `Imported ${incoming.length} ${incoming.length === 1 ? 'friend' : 'friends'}: ${added} new, ${updated} updated.`,
-        )
+        showToast(m.friends_imported({ count: incoming.length, added, updated }))
       } catch (error) {
         importError = error instanceof Error ? error.message : String(error)
       }

@@ -58,7 +58,7 @@ export const openServerDetails = (server: ServerConnection, rerender: () => void
     const latest = current()
     dialog.update({
       ...fieldsFor(latest),
-      owner: `${latest.info?.name ?? latest.url} · Server`,
+      owner: m.tags_owner_server({ server: latest.info?.name ?? latest.url }),
       logoImageUrl: assetUrl(latest, 'logo', latest.info?.logoImage),
       previewImageUrl: assetUrl(latest, 'preview', latest.info?.previewImage),
       notice,
@@ -88,7 +88,7 @@ export const openServerDetails = (server: ServerConnection, rerender: () => void
   const dialog = openModalHost(
     'caelestis-server-details',
     {
-      owner: `${server.info?.name ?? server.url} · Server`,
+      owner: m.tags_owner_server({ server: server.info?.name ?? server.url }),
       ...fieldsFor(server),
       logoImageUrl: assetUrl(server, 'logo', server.info?.logoImage),
       previewImageUrl: assetUrl(server, 'preview', server.info?.previewImage),

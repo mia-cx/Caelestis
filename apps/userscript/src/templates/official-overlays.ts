@@ -135,14 +135,14 @@ const readEvent = (module: Record<string, unknown>): OfficialEvent | null => {
       return null
     let group = groups.get(sealIndex as number)
     if (group === undefined) {
-      group = { id: `${info.id}:seal-${sealIndex}`, name: `Seal ${numeral}` }
+      group = { id: `${info.id}:seal-${sealIndex}`, name: m.official_seal({ numeral }) }
       groups.set(sealIndex as number, group)
     }
     fragments.push({
       index: index as number,
       templateId: templateIdOf(index as number),
-      name: `${group.name} · Fragment ${number}`,
-      shortName: `Fragment ${number}`,
+      name: m.official_fragment_in_seal({ seal: group.name, number: number as number }),
+      shortName: m.official_fragment({ number: number as number }),
       group,
       x: x as number,
       y: y as number,

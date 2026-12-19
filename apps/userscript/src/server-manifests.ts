@@ -337,7 +337,7 @@ const superseded = (manifest: ServerManifest): ServerContents => {
     nodes: manifest.nodes,
     templates: manifest.templates,
   }
-  admissions.set(contents, { status: 'superseded', message: 'A newer manifest replaced this one.' })
+  admissions.set(contents, { status: 'superseded', message: m.manifest_superseded() })
   return contents
 }
 

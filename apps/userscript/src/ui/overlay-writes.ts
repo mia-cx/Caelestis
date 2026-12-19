@@ -54,7 +54,7 @@ export const templateFor = (id: string): PlacedTemplate | undefined =>
   frameTemplates?.get(id) ?? templateById(id)
 
 /** The template's name as it is *now*: a name captured at build time goes stale on a rename. */
-export const nameFor = (id: string): string => templateFor(id)?.name ?? 'this template'
+export const nameFor = (id: string): string => templateFor(id)?.name ?? m.overlay_this_template()
 
 const storedAppearance = (id: string): Appearance => {
   const template = templateFor(id)
