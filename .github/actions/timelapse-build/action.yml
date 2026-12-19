@@ -37,4 +37,4 @@ runs:
 
     - name: Build the timelapse and its workspace dependencies
       shell: bash
-      run: pnpm --filter '@caelestis/timelapse...' build
+      run: pnpm --filter '@caelestis/wplace-museum...' build

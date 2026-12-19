@@ -581,6 +581,7 @@ test('the app and archiver releases each version only their own pending Changese
   const config = JSON.parse(
     readFileSync(new URL('../../.changeset/config.json', import.meta.url), 'utf8'),
   )
+  const legacy = "---\n'@caelestis/timelapse': minor\n---\n\nOlder change.\n"
   const workspace = () => {
     const root = mkdtempSync(join(tmpdir(), 'caelestis-release-split-'))
     t.after(() => rmSync(root, { recursive: true, force: true }))
@@ -588,7 +589,7 @@ test('the app and archiver releases each version only their own pending Changese
     writeFileSync(join(root, 'pnpm-workspace.yaml'), 'packages:\n  - apps/*\n')
     for (const [directory, app, version] of [
       ['frontend', 'frontend', '1.0.0'],
-      ['museum', 'timelapse', '0.0.0'],
+      ['museum', 'wplace-museum', '0.2.0'],
     ]) {
       mkdirSync(join(root, 'apps', directory), { recursive: true })
       writeFileSync(
@@ -602,10 +603,12 @@ test('the app and archiver releases each version only their own pending Changese
       join(root, '.changeset', 'config.json'),
       JSON.stringify({ ...config, changelog: false }),
     )
-    // Through the documented command: the shared config must offer the timelapse.
+    // Include a pending note from before the package rename.
+    writeFileSync(join(root, '.changeset', 'legacy.md'), legacy)
+    // Through the documented command: the shared config must offer the museum.
     for (const [bump, name, summary] of [
       ['--patch', '@caelestis/frontend', 'App.'],
-      ['--minor', '@caelestis/timelapse', 'Archiver.'],
+      ['--patch', '@caelestis/wplace-museum', 'Archiver.'],
     ]) {
       execFileSync(process.execPath, [changesetCli, 'add', bump, name, '-m', summary], {
         cwd: root,
@@ -636,36 +639,38 @@ test('the app and archiver releases each version only their own pending Changese
     pending: readdirSync(join(root, '.changeset'))
       .filter((file) => file.endsWith('.md'))
       .map((file) => readFileSync(join(root, '.changeset', file), 'utf8'))
-      .map((content) => (content.includes('@caelestis/timelapse') ? 'archiver' : 'app'))
+      .map((content) => content.match(/@caelestis\/([\w-]+)/)?.[1])
       .sort(),
   })
 
   // Whichever release runs first must leave the other's Changeset, and its notes, pending.
   const appFirst = workspace()
-  version(appFirst, 'apps')
+  assert.equal(version(appFirst, 'apps'), 0)
+  assert.equal(readFileSync(join(appFirst, '.changeset', 'legacy.md'), 'utf8'), legacy)
   assert.deepEqual(state(appFirst), {
     frontend: '1.0.1',
-    timelapse: '0.0.0',
-    pending: ['archiver'],
+    timelapse: '0.2.0',
+    pending: ['timelapse', 'wplace-museum'],
   })
-  version(appFirst, 'archiver')
-  assert.deepEqual(state(appFirst), { frontend: '1.0.1', timelapse: '0.1.0', pending: [] })
+  assert.equal(version(appFirst, 'archiver'), 0)
+  assert.deepEqual(state(appFirst), { frontend: '1.0.1', timelapse: '0.3.0', pending: [] })
 
   const archiverFirst = workspace()
-  version(archiverFirst, 'archiver')
+  assert.equal(version(archiverFirst, 'archiver'), 0)
   assert.deepEqual(state(archiverFirst), {
     frontend: '1.0.0',
-    timelapse: '0.1.0',
-    pending: ['app'],
+    timelapse: '0.3.0',
+    pending: ['frontend'],
   })
 
   // Changesets rejects a note mixing both; the config still comes back as it was.
   const mixed = workspace()
   writeFileSync(
     join(mixed, '.changeset', 'mixed.md'),
-    '---\n"@caelestis/frontend": patch\n"@caelestis/timelapse": patch\n---\n\nBoth.\n',
+    '---\n"@caelestis/frontend": patch\n"@caelestis/wplace-museum": patch\n---\n\nBoth.\n',
   )
   assert.notEqual(version(mixed, 'apps'), 0)
+  assert.equal(readFileSync(join(mixed, '.changeset', 'legacy.md'), 'utf8'), legacy)
 })
 
 test('only the exact merged release commit from this repository authorizes publication', () => {
@@ -924,9 +929,9 @@ test('announcements preserve release identity and bound content without triggeri
     notes,
     repository: 'owner/project',
   })
-  assert.equal(timelapse.embeds[0].title, 'Caelestis timelapse v0.1.0')
+  assert.equal(timelapse.embeds[0].title, 'Wplace Museum v0.1.0')
   assert.match(timelapse.embeds[0].url, /owner\/project\/releases\/tag\/timelapse-v0.1.0$/)
-  assert.equal(timelapse.components[0].components[0].url, 'https://archive.caelest.is/')
+  assert.equal(timelapse.components[0].components[0].url, 'https://wplace.museum/')
   const huge = `### Patch Changes\n\n${Array.from({ length: 50 }, (_, i) => `- ${i}: ${'A'.repeat(250)}.`).join('\n')}`
   const [bounded] = releaseAnnouncementPayloads({
     app: 'frontend',

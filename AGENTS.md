@@ -17,10 +17,11 @@ Chromium removes the override when that session closes.
 # App release notes
 
 Add one new Changeset file for each atomic, user-visible change. Target every affected deployable
-app: userscript (which also covers the browser extension), frontend, backend, or timelapse (which
-also covers the Wplace archiver in `tools/wplace-archive`). The product site (`apps/web`) and the
-docs ship unversioned with each release, so a change to them alone takes no Changeset. The timelapse releases on its own pull
-request, so give it a Changeset of its own, never one shared with another app. Never target shared, ui, or wire-schema. Use one short summary
+app: userscript (which also covers the browser extension), frontend, backend, or
+`@caelestis/wplace-museum` (which also covers the Wplace archiver in `tools/wplace-archive`).
+The product site (`apps/web`) and the docs ship unversioned with each release, so a change to
+them alone takes no Changeset. Wplace Museum releases on its own pull request, so give it a
+separate Changeset. Never target shared, ui, or wire-schema. Use one short summary
 sentence. Add nested bullets only for closely related parts of the same change. Keep pending
 Changeset files immutable so each released top-level bullet stays linked to its own commit.
 A pull request with a Changeset links its issue as `Ships #N`, never `Closes #N`, so the release

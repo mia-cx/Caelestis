@@ -27,7 +27,7 @@
     "lint": "biome check .",
     "format": "biome check --write .",
     "clean": "turbo clean && rm -rf node_modules",
-    "changeset": "changeset",
+    "changeset": "node .github/scripts/release-scope.mjs all changeset",
     "inject": "pnpm --filter @caelestis/userscript inject",
     "inject:watch": "pnpm --filter @caelestis/userscript inject:watch",
     "browser": "pnpm --filter @caelestis/userscript browser",

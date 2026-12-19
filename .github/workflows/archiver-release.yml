@@ -1,7 +1,7 @@
 name: Archiver release
 
 # The Wplace archiver (tools/wplace-archive) and its timelapse site (apps/museum) release apart
-# from the apps. @caelestis/timelapse carries the version and changelog for both
+# from the apps. @caelestis/wplace-museum carries the version and changelog for both
 # (.github/scripts/release-scope.mjs).
 #
 # Each push to main keeps the archiver release pull request up to date with the pending archiver
@@ -70,7 +70,7 @@ jobs:
         id: pending
         run: |
           status="$RUNNER_TEMP/changeset-status.json"
-          node .github/scripts/release-scope.mjs archiver pnpm changeset status --output="$status"
+          node .github/scripts/release-scope.mjs archiver pnpm exec changeset status --output="$status"
           echo "pending=$(jq '.releases | length > 0' "$status")" >> "$GITHUB_OUTPUT"
 
       # Versioning deletes the pending Changesets, so read the issues they ship first.
@@ -90,13 +90,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ISSUES: ${{ steps.issues.outputs.pending }}
         run: |
-          node .github/scripts/release-scope.mjs archiver pnpm changeset version
+          node .github/scripts/release-scope.mjs archiver pnpm exec changeset version
           version="$(jq -r .version apps/museum/package.json)"
           node .github/scripts/prepare-app-release.mjs --app timelapse --output-dir "$RUNNER_TEMP/notes"
           body="$RUNNER_TEMP/body.md"
           {
             printf 'Merging this deploys wplace.museum and tags the archiver image as `v%s`.\n\n' "$version"
-            printf '## @caelestis/timelapse@%s\n\n' "$version"
+            printf '## @caelestis/wplace-museum@%s\n\n' "$version"
             cat "$RUNNER_TEMP/notes/release-notes.md"
           } > "$body"
 

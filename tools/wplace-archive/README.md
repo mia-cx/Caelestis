@@ -211,8 +211,8 @@ responses, a `206` with the requested `Content-Range` and a cache hit on a repea
 `ghcr.io/mia-cx/wplace-archive:<short git sha>`, with every binary but the player in
 `/usr/local/bin`. It reads its config from `/config/archive.toml` and keeps its store in `/data`.
 
-The archiver releases with the timelapse site, on its own Changesets pull request
-(`chore(release): version the archiver`). `@caelestis/timelapse` carries the version and
+The archiver releases with Wplace Museum on its own Changesets pull request
+(`chore(release): version the archiver`). `@caelestis/wplace-museum` carries the version and
 changelog for both. Merging that pull request deploys wplace.museum, tags the image as
 `ghcr.io/mia-cx/wplace-archive:v<version>`, and prints its digest in the run summary for the
 cluster to pin. Each push to `main` deploys the site to staging.wplace.museum.

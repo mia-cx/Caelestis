@@ -39,9 +39,10 @@ const RELEASES = {
     link: () => ({ label: 'Open dashboard', url: 'https://caelest.is/frontend/' }),
   },
   timelapse: {
+    name: 'Wplace Museum',
     notes: (repository, tag) =>
       `https://github.com/${repository}/releases/tag/${encodeURIComponent(tag)}`,
-    link: () => ({ label: 'Open timelapse', url: 'https://archive.caelest.is/' }),
+    link: () => ({ label: 'Visit the museum', url: 'https://wplace.museum/' }),
   },
 }
 
@@ -151,7 +152,7 @@ export const releaseAnnouncementPayloads = ({
       allowed_mentions: { parse: [] },
       embeds: [
         {
-          title: `Caelestis ${app} v${version}`,
+          title: `${release.name ?? `Caelestis ${app}`} v${version}`,
           url: notesUrl,
           description: renderSummary(changes),
           color: 0x6366f1,
