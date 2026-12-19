@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import MenuStyles from '../foundations/MenuStyles.svelte'
   import { isWorkIdentity, type PainterIdentity } from '@caelestis/shared'
   import type { Snippet } from 'svelte'
@@ -45,8 +46,8 @@
 <MenuStyles />
 
 <button bind:this={trigger} class="marker" type="button" popovertarget={popupId}
-  aria-label={`Claims for ${name}`} aria-haspopup="dialog" aria-expanded={open}
-  title={model.people.length > 0 ? model.people.map((person) => `${person.displayName} #${person.wplaceUserId}`).join(', ') : 'Assign someone'}
+  aria-label={m.favourites_claims_for({ name })} aria-haspopup="dialog" aria-expanded={open}
+  title={model.people.length > 0 ? model.people.map((person) => `${person.displayName} #${person.wplaceUserId}`).join(', ') : m.favourites_assign()}
   onclick={(event) => {
     event.preventDefault()
     event.stopPropagation()
@@ -58,13 +59,13 @@
   {@render children()}
   {#if model.people.length > 0}<span class="count caelestis-badge" class:mine={model.mine} aria-hidden="true">{model.people.length > 99 ? '99+' : model.people.length}</span>{/if}
 </button>
-<div bind:this={popup} id={popupId} class="favourites caelestis-menu caelestis-dropdown" popover="auto" role="dialog" tabindex="-1" aria-label={`Claims for ${name}`}
+<div bind:this={popup} id={popupId} class="favourites caelestis-menu caelestis-dropdown" popover="auto" role="dialog" tabindex="-1" aria-label={m.favourites_claims_for({ name })}
   onbeforetoggle={(event) => { open = event.newState === 'open'; if (!open) assigning = false }}
   onclick={(event) => event.stopPropagation()}
   onkeydown={(event) => { event.stopPropagation(); if (event.key === 'Escape') { event.preventDefault(); close(true) } }}>
   <div class="head">
     <span class="title">{name}</span>
-    <span class="meta">{model.people.length === 0 ? 'No claims' : `${model.people.length} ${model.people.length === 1 ? 'claim' : 'claims'}`}</span>
+    <span class="meta">{model.people.length === 0 ? m.favourites_no_claims() : m.favourites_claims({ count: model.people.length })}</span>
   </div>
   <ul class="people">
     {#each model.people as person (person.wplaceUserId)}
@@ -72,8 +73,8 @@
         <span class="who"><span class="name">{person.displayName}</span> <small>#{person.wplaceUserId}</small></span>
         {#if model.canAssign}
           <Button
-            label={`Remove ${person.displayName}'s claim`}
-            title={`Remove ${person.displayName}'s claim`}
+            label={m.favourites_remove_claim({ name: person.displayName })}
+            title={m.favourites_remove_claim({ name: person.displayName })}
             kind="ghost"
             size="compact"
             iconOnly
@@ -82,7 +83,7 @@
         {/if}
       </li>
     {:else}
-      <li class="person empty"><span class="who">Nobody has claimed this yet.</span></li>
+      <li class="person empty"><span class="who">{m.favourites_nobody()}</span></li>
     {/each}
   </ul>
   {#if model.canClaim || model.canAssign}
@@ -90,13 +91,13 @@
       {#if model.canClaim}
         <button type="button" class="action caelestis-menu-item" onclick={() => onChange(model.mine)}>
           <Icon name={model.mine ? 'close' : 'check'} />
-          <span>{model.mine ? 'Unfavourite' : 'Favourite'}</span>
+          <span>{model.mine ? m.favourites_unfavourite() : m.favourites_favourite()}</span>
         </button>
       {/if}
       {#if model.canAssign}
         <button type="button" class="action caelestis-menu-item" aria-expanded={assigning} onclick={() => (assigning = !assigning)}>
           <Icon name="rename" />
-          <span>Assign someone…</span>
+          <span>{m.favourites_assign_choose()}</span>
         </button>
       {/if}
     </div>
@@ -109,7 +110,7 @@
       }}
     >
       <label
-        ><span>Wplace username</span><input
+        ><span>{m.favourites_username()}</span><input
           required
           maxlength="128"
           autocomplete="off"
@@ -117,7 +118,7 @@
         /></label
       >
       <label
-        ><span>Wplace #ID</span><input
+        ><span>{m.favourites_user_id()}</span><input
           required
           inputmode="numeric"
           pattern="[0-9]+"
@@ -126,9 +127,9 @@
         /></label
       >
       <div class="form-actions">
-        <Button label="Cancel" kind="ghost" size="compact" onclick={() => (assigning = false)} />
+        <Button label={m.common_cancel()} kind="ghost" size="compact" onclick={() => (assigning = false)} />
         <Button
-          label="Assign"
+          label={m.favourites_assign_submit()}
           type="submit"
           kind="primary"
           size="compact"

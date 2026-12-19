@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import MenuStyles from '../foundations/MenuStyles.svelte'
   import { defaultTemplateSort, isTemplateSortField, TEMPLATE_SORTS, type TemplateSortField, type TemplateSortOrder } from '@caelestis/shared'
   import Icon from '../foundations/Icon.svelte'
@@ -10,8 +11,23 @@
   let open = $state(false)
   const menuId = $props.id()
   const fields = Object.keys(TEMPLATE_SORTS).filter(isTemplateSortField)
-  const selectedLabel = $derived(`${TEMPLATE_SORTS[sort.field].label}${sort.field === 'custom' ? '' : `, ${sort.direction === 'asc' ? 'ascending' : 'descending'}`}`)
-  const label = $derived(`Sort templates: ${selectedLabel}`)
+  /** Each sort's name in the reader's language; @caelestis/shared keeps the fields and directions. */
+  const FIELD_LABELS: Record<TemplateSortField, string> = {
+    custom: m.tree_sort_custom(),
+    recent: m.tree_sort_recent(),
+    name: m.tree_sort_name(),
+    progress: m.tree_sort_progress(),
+    size: m.tree_sort_size(),
+    mismatched: m.tree_sort_mismatched(),
+  }
+  const selectedLabel = $derived(
+    sort.field === 'custom'
+      ? FIELD_LABELS.custom
+      : sort.direction === 'asc'
+        ? m.tree_sort_ascending({ field: FIELD_LABELS[sort.field] })
+        : m.tree_sort_descending({ field: FIELD_LABELS[sort.field] }),
+  )
+  const label = $derived(m.tree_sort_label({ sort: selectedLabel }))
 
   const close = (restoreFocus = false): void => {
     menu?.hidePopover()
@@ -61,11 +77,11 @@
 <button bind:this={trigger} class="sort-trigger caelestis-field-look caelestis-bevel" type="button" popovertarget={menuId} aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} onclick={(event) => { event.preventDefault(); open ? close(true) : show() }} onkeydown={triggerKeydown}>
   <Icon name="sort" />
 </button>
-<div bind:this={menu} id={menuId} class="sort-menu caelestis-menu caelestis-dropdown" popover="auto" role="menu" aria-label="Sort templates" tabindex="-1" onbeforetoggle={(event) => open = event.newState === 'open'} onkeydown={menuKeydown}>
+<div bind:this={menu} id={menuId} class="sort-menu caelestis-menu caelestis-dropdown" popover="auto" role="menu" aria-label={m.tree_sort_templates()} tabindex="-1" onbeforetoggle={(event) => open = event.newState === 'open'} onkeydown={menuKeydown}>
   {#each fields as field}
-    <button class="caelestis-menu-item" type="button" tabindex="-1" role="menuitemradio" aria-checked={sort.field === field} aria-label={sort.field === field ? selectedLabel : TEMPLATE_SORTS[field].label} title={sort.field === field && field !== 'custom' ? 'Click again to reverse order' : undefined} onclick={() => choose(field)}>
+    <button class="caelestis-menu-item" type="button" tabindex="-1" role="menuitemradio" aria-checked={sort.field === field} aria-label={sort.field === field ? selectedLabel : FIELD_LABELS[field]} title={sort.field === field && field !== 'custom' ? m.tree_sort_reverse_hint() : undefined} onclick={() => choose(field)}>
       <span class="check" style:rotate={field === 'custom' ? undefined : sort.direction === 'asc' ? '90deg' : '-90deg'}>{#if sort.field === field}<Icon name={field === 'custom' ? 'check' : 'arrowBack'} />{/if}</span>
-      <span>{TEMPLATE_SORTS[field].label}</span>
+      <span>{FIELD_LABELS[field]}</span>
     </button>
   {/each}
 </div>
