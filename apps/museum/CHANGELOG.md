@@ -1,5 +1,30 @@
 # @caelestis/wplace-museum
 
+## 0.3.0
+
+### Minor Changes
+
+- 822e827: Turn on Regions in Layers to see Wplace city boundaries over the artwork and zoom in to find numbered regions.
+- 6c1d18b: Compare two moments on the same map with a draggable divider and choose which side follows the timeline.
+
+### Patch Changes
+
+- 53cb3d9: When you scrub quickly, the player uses a lower-resolution view of the selected moment while detailed tiles catch up.
+- 4ae21fe: Download a PNG or WebP with Street map off to save the whole painting without a credit banner.
+- 08711a4: Downloads put the timestamp and credits below the artwork so every selected pixel stays visible.
+- dbdf2bf: Changing heatmap opacity now leaves the artwork underneath at its own opacity.
+- bf64ab1: Wplace Museum now credits Snowpity, murolem and bczhc alongside Eralyon and Samuel Scheit on its About page.
+- a08df45: Clarify which recordings Wplace Museum makes and where its historical snapshots come from.
+- 1a9c460: Keep artwork visible when playback crosses between historical snapshots and the museum’s own recording.
+- 0b56874: Walk through the new pixel art entrance on the About page and compare two moments in Kyoto.
+- d33b1ef: Read black lettering in the Kyoto comparison against a light street map.
+- 6749d2c: The title scrolls with the museum as the path widens towards you.
+- a6dbfb0: Open the introduction from the map menu and share Wplace Museum links with the new preview.
+- 81e2ee4: The timeline colours historical snapshots by source and keeps the museum’s own recordings green.
+- 1041dd0: Keep the preview image and Discord button on the same host when sharing a link to the map.
+- b562a72: Meet Wplace Museum at `/about` and drag the divider to see how Kyoto changed between August 2025 and April 2026.
+- 01425a4: Wplace Museum is available at wplace.museum, and existing archive links still work.
+
 ## 0.2.0
 
 ### Minor Changes
