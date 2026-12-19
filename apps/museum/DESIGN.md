@@ -354,15 +354,29 @@ the introduction and also works without JavaScript. The same link is in the map 
 Shared views keep their own preview URL, image and time range.
 
 The introduction opens on the museum gardens at dusk. **Visit the museum** leads
-straight to the map. Scrolling towards Kyoto brings on nightfall in browsers with
-scroll timelines. Reduced motion keeps the scene at dusk.
+straight to the map. As you scroll towards Kyoto, the foreground garden moves
+with the page. The museum, skyline, clouds and sky sit at increasing distances
+behind it. A CSS scroll timeline moves the perspective origin down the header
+so the more distant layers move more slowly. Each layer fades to its night
+colours over the first 55% of the scroll. Reduced motion and browsers without
+scroll timelines keep the scene still at dusk.
 
 The [layered scene](../../brand/museum/Entrance.aseprite) uses Wplace's 63 paints
-at their game indices, with transparency at 63. Export each frame as a lossless
-WebP with the four top layers hidden. The two FalseType words and the gallery
-ornaments export separately so the title can stack on phones. For the share image,
-show both words at dusk, crop to 600 × 315 at (180, 168) and double with nearest
-neighbour scaling.
+at their game indices, with transparency at 63. Export these groups from both
+frames as lossless WebPs. Keep the 960 × 500 canvas intact so the layers align.
+
+| File suffix | Aseprite layers |
+| --- | --- |
+| sky | Sky and Stars |
+| clouds | Clouds |
+| city | City |
+| hall | Terrace through Visitors, including the gardens beside the steps |
+| garden | Foreground |
+
+Export the two FalseType words and the gallery ornaments separately so the
+title can stack on phones with the dot after Wplace. For the share image,
+show both words at dusk, crop to 600 × 315 at (180, 168) and double with
+nearest neighbour scaling.
 
 The gallery compares the same spot in Kyoto in August 2025 and April 2026.
 The divider works across the whole picture. In the player,

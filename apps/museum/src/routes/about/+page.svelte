@@ -3,8 +3,8 @@
   import Divider from '../../lib/Divider.svelte'
   import { HISTORY_CREDIT as history } from '../../lib/startup.ts'
   import '../../lib/tokens.css'
-  import dusk from './dusk.webp'
-  import night from './night.webp'
+  import hall from './dusk-hall.webp'
+  import garden from './dusk-garden.webp'
   import wplace from './wplace.webp'
   import museum from './museum.webp'
   import august from './kyoto-august.webp'
@@ -16,12 +16,22 @@
   let split = $state(48)
 </script>
 
+<svelte:head>
+  <link rel="preload" as="image" href={hall} fetchpriority="high" />
+  <link rel="preload" as="image" href={garden} fetchpriority="high" />
+</svelte:head>
+
 <PixelStyles />
 
 <main data-sveltekit-reload>
   <header>
-    <img class="scene" src={dusk} width="960" height="500" alt="" fetchpriority="high" />
-    <img class="scene night" src={night} width="960" height="500" alt="" fetchpriority="low" />
+    <div class="scene" aria-hidden="true">
+      <div class="sky"></div>
+      <div class="clouds"></div>
+      <div class="city"></div>
+      <div class="hall"></div>
+      <div class="garden"></div>
+    </div>
     <h1>
       <span>Wplace.Museum</span>
       <img src={wplace} width="206" height="54" alt="" />
@@ -44,8 +54,10 @@
   <div class="gallery" id="kyoto">
     <figure>
       <div class="compare" style:--split={split + '%'}>
-        <img class="before" src={august} alt="An orange fox and a framed bouquet on the Wplace canvas in Kyoto" width="760" height="400" />
-        <img class="after" src={april} alt="A pagoda now stands where the fox was, beside a river and a purple street grid" width="760" height="400" />
+        <img class="before" src={august} alt="An orange fox and a framed bouquet on the Wplace canvas in Kyoto"
+          width="760" height="400" loading="lazy" fetchpriority="low" />
+        <img class="after" src={april} alt="A pagoda now stands where the fox was, beside a river and a purple street grid"
+          width="760" height="400" loading="lazy" fetchpriority="low" />
         <Divider whole {split} label="Compare Kyoto in August 2025 and April 2026" onChange={(value) => (split = value)} />
       </div>
       <figcaption>
@@ -114,22 +126,81 @@
     position: absolute;
     z-index: -1;
     inset: auto 0 0;
-    width: 100%;
     /* The top 140 rows of sky leave room for the stacked wordmark on phones. */
     height: calc(100% * 500 / 360);
-    object-fit: cover;
-    object-position: center bottom;
+    image-rendering: pixelated;
   }
 
-  .night { opacity: 0; }
+  .scene > div, .scene > div::after {
+    position: absolute;
+    inset: 0;
+    background-position: center bottom;
+    background-size: cover;
+    background-repeat: no-repeat;
+  }
+
+  .sky {
+    --depth: 85;
+    background-image: url('./dusk-sky.webp');
+    --night: url('./night-sky.webp');
+  }
+
+  .clouds {
+    --depth: 47;
+    background-image: url('./dusk-clouds.webp');
+    --night: url('./night-clouds.webp');
+  }
+
+  .city {
+    --depth: 24;
+    background-image: url('./dusk-city.webp');
+    --night: url('./night-city.webp');
+  }
+
+  .hall {
+    --depth: 9;
+    background-image: url('./dusk-hall.webp');
+    --night: url('./night-hall.webp');
+  }
+
+  .garden {
+    background-image: url('./dusk-garden.webp');
+    --night: url('./night-garden.webp');
+  }
 
   @keyframes nightfall {
+    from { opacity: 0; }
     to { opacity: 1; }
+  }
+
+  /* Move the vanishing point with the viewport as the header scrolls out. */
+  @keyframes parallax {
+    from { perspective-origin: center top; }
+    to { perspective-origin: center bottom; }
   }
 
   @media (prefers-reduced-motion: no-preference) {
     @supports (animation-timeline: view()) {
-      .night {
+      header {
+        --perspective: 100;
+        perspective: calc(var(--perspective) * 1px);
+        animation: parallax linear both;
+        animation-timeline: --entrance;
+        animation-range: exit;
+      }
+
+      .scene { transform-style: preserve-3d; }
+
+      /* Align the first visible row (140 of 500) and cancel perspective shrink
+         at rest. The foreground garden stays at z = 0. */
+      .scene > div:not(.garden) {
+        transform-origin: center 28%;
+        transform: translateZ(calc(-1px * var(--depth))) scale(calc(1 + var(--depth) / var(--perspective)));
+      }
+
+      .scene > div::after {
+        content: '';
+        background-image: var(--night);
         animation: nightfall linear both;
         animation-timeline: --entrance;
         animation-range: exit 0% exit 55%;
@@ -328,6 +399,7 @@
   @media (max-aspect-ratio: 4/5) {
     header { height: clamp(42rem, 100svh, 218vw); }
     .scene { height: 100%; }
+    .scene > div:not(.garden) { transform-origin: center top; }
     h1 {
       width: min(80%, 43svh);
       flex-direction: column;
