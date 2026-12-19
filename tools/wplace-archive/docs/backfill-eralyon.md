@@ -4,10 +4,12 @@ For the canvas before the archive started watching Wplace, `wpa-backfill`
 builds a second timelapse from [Wplace Daily Archives](https://wplace.eralyon.net), the
 near-daily snapshots of the whole canvas that Hugi-R collects and publishes
 ([source](https://github.com/Hugi-R/wplace-daily-archives); also u/EralyonDotnet on Reddit).
-It runs from August 2025 to mid-November 2026, one snapshot about every day.
+The weekly files run from August 2025 through December 8, 2026. Hugi-R's
+[incrementals](https://huggingface.co/buckets/Hugi-R/wplace-archives/tree/incremental)
+for December 9 and 10 add two more daily snapshots before the museum's own recording starts.
 
 The pixels are the art of Wplace's players; Hugi-R collected the snapshots and shared the
-archive with this project over torrent for this timelapse. The timelapse credits the archive
+weekly files with this project over torrent for this timelapse. The timelapse credits the archive
 and its maintainer wherever it is shown:
 
 - Its manifest carries the credit in `source` (`wpa_codec::manifest::Provenance`): the
