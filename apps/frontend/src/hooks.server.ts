@@ -3,6 +3,7 @@ import { R2ObjectStorage } from '@caelestis/storage/r2'
 import type { Handle } from '@sveltejs/kit/hooks'
 import { DEV_TUNNEL_HOST, STORAGE_KEYS, THEMES } from '#lib/deployment.js'
 import { MOVE_URL, receiveMove } from '#lib/server/dashboard-move.js'
+import { inRequestLocale } from '#lib/server/locale.js'
 import { dev } from '$app/env'
 
 /** The Caelestis docs. A self-hosted dashboard forwards its `/docs` paths there. */
@@ -36,12 +37,19 @@ export const handle: Handle = ({ event, resolve }) => {
   // A meta tag, not a header: proxied API and WebSocket responses have immutable headers.
   const robotsContent = event.locals.backendEnvironment.ROBOTS
   const robots = robotsContent ? `<meta name="robots" content="${robotsContent}" />` : ''
-  return resolve(event, {
-    transformPageChunk: ({ html }) =>
-      html
-        .replace('%caelestis.theme-key%', STORAGE_KEYS.theme)
-        .replace('%caelestis.theme-light%', THEMES.light)
-        .replace('%caelestis.theme-dark%', THEMES.dark)
-        .replace('%caelestis.robots%', robots),
+  return inRequestLocale(event.request, async (locale) => {
+    const response = await resolve(event, {
+      transformPageChunk: ({ html }) =>
+        html
+          .replace('%caelestis.lang%', locale)
+          .replace('%caelestis.theme-key%', STORAGE_KEYS.theme)
+          .replace('%caelestis.theme-light%', THEMES.light)
+          .replace('%caelestis.theme-dark%', THEMES.dark)
+          .replace('%caelestis.robots%', robots),
+    })
+    // A page is rendered in the request's language, so a cache keys it on that header too.
+    if (response.headers.get('content-type')?.includes('text/html'))
+      response.headers.append('vary', 'Accept-Language')
+    return response
   })
 }
