@@ -189,6 +189,12 @@ enum Segment {
     Failed(Option<Instant>),
 }
 
+enum Prefetch {
+    Loading,
+    Decoded,
+    Unavailable,
+}
+
 /// The native player's pools, [`Slots::MAX`].
 impl Default for Pages {
     fn default() -> Self {
@@ -339,9 +345,15 @@ impl Pages {
                 self.pools[pool(*page)].used[*slot as usize] = self.frame;
             }
         }
-        // Before the levels in view, which find it as their ancestor once it has loaded.
+        // Without an overview, save the first upload for a page the view actually
+        // uses. The stand-in grid extends half a screen beyond each edge.
+        let missing_top = self.resolved.get(&TOP_PAGE) == Some(&Ready::Empty);
         for &page in stand_in.iter().flatten() {
-            self.resolve(page, Some(0), t, loader, write);
+            if missing_top {
+                self.prefetch(page, t, loader);
+            } else {
+                self.resolve(page, Some(0), t, loader, write);
+            }
         }
         if let (Some(destination), Some(landing)) = (destination, &landing) {
             self.resolve_grids(destination, landing, None, t, loader, write);
@@ -402,10 +414,19 @@ impl Pages {
 
     /// Load the next recording without writing into the current recording's slots.
     /// Once the top page is decoded, `table` uploads it first and can cover the whole
-    /// view. Missing or failed pages go through normal drawing and retry handling.
+    /// view. If it is unavailable, wait for a drawable fallback or a known empty view.
     pub fn prepare_handoff(&mut self, frame: &Frame, tiles: TileBounds, t: u64, loader: &mut Loader) -> bool {
-        if self.prefetch(TOP_PAGE, t, loader) {
-            return true;
+        match self.prefetch(TOP_PAGE, t, loader) {
+            Prefetch::Decoded => return true,
+            Prefetch::Unavailable => {
+                // Use the renderer's actual coverage and retry decisions. Discard its
+                // provisional slots so the first real draw uploads every page it uses.
+                let beyond = Beyond { stand_in: frame.stand_in(), finer: Vec::new() };
+                let table = self.table(frame, None, &beyond, tiles, t, Lead::Still, loader, &mut |_, _, _, _| {});
+                self.release_slots();
+                return table.iter().any(|&entry| entry != 0) || (!loader.busy() && self.next_frame().is_none());
+            }
+            Prefetch::Loading => {}
         }
         // Start detail in parallel so the handoff doesn't add a round trip.
         for grid in frame.stand_in().iter().chain(&frame.grids) {
@@ -563,8 +584,7 @@ impl Pages {
     /// Load `page`'s index and the segment it plays at `t`, at urgency [`FINER`], without
     /// drawing it: a zoom in finds it decoded and only fills its slot. It keeps no other
     /// segment, so a page waiting under the pointer while playback runs holds just one.
-    /// Returns true once the fetch has finished, including a missing page or failure.
-    fn prefetch(&mut self, page: PageId, t: u64, loader: &mut Loader) -> bool {
+    fn prefetch(&mut self, page: PageId, t: u64, loader: &mut Loader) -> Prefetch {
         let seq = self.wanted.len();
         let entry = self.entries.entry(page).or_default();
         entry.touched = self.frame;
@@ -582,15 +602,17 @@ impl Pages {
                     loader.segment(page, n);
                     Segment::Loading
                 });
-                if !matches!(segment, Segment::Loading) {
-                    return true;
+                match segment {
+                    Segment::Ready(_) => return Prefetch::Decoded,
+                    Segment::Failed(_) => return Prefetch::Unavailable,
+                    Segment::Loading => {}
                 }
                 Job::Segment(page, n)
             }
-            Index::Absent | Index::Failed(_) => return true,
+            Index::Absent | Index::Failed(_) => return Prefetch::Unavailable,
         };
         self.wanted.push(((FINER, 0, seq), job));
-        false
+        Prefetch::Loading
     }
 
     fn resolve(&mut self, page: PageId, grid: Option<u8>, t: u64, loader: &mut Loader, write: &mut Write<'_>) -> Ready {

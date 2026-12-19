@@ -628,6 +628,9 @@ impl PlayerApp {
                 && !incoming.pages.prepare_handoff(&frame, manifest.tiles, t, &mut incoming.loader)
             {
                 held = Some(previous);
+                if let Some(after) = incoming.pages.next_frame() {
+                    ui.ctx().request_repaint_after(after);
+                }
             } else {
                 self.gpu.set_palette(&manifest.palette);
                 let part = &mut self.parts[self.drawing];
