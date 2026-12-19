@@ -3,7 +3,7 @@ title: World timelapse
 order: 2
 ---
 
-Watch any part of the Wplace map change over time, and save a picture or an animation of it. Open [archive.caelest.is](https://archive.caelest.is) in a browser. It needs no account, no extension and no server. To follow your group's own templates instead, use the [dashboard](Dashboard).
+Watch any part of the Wplace map change over time, and save a picture or an animation of it. Open [Wplace Museum](https://wplace.museum/) in a browser. It needs no account, no extension and no server. To follow your group's own templates instead, use the [dashboard](Dashboard).
 
 ## Find a place
 

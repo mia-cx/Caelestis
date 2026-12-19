@@ -1,4 +1,5 @@
 import { env } from 'cloudflare:workers'
+import { readFileSync } from 'node:fs'
 import type { RequestEvent } from '@sveltejs/kit'
 import { afterEach, describe, expect, it } from 'vitest'
 import { handle } from './hooks.server.ts'
@@ -16,6 +17,21 @@ async function serveCard() {
 afterEach(() => delete env.ROBOTS)
 
 describe('the Worker', () => {
+  it('links the map to the introduction before JavaScript runs on a mirror', async () => {
+    const event = { url: new URL('https://wplace.caelest.is/'), route: { id: '/' } }
+    const response = await handle({
+      event: event as RequestEvent,
+      resolve: async (_, options) => {
+        const html = readFileSync(new URL('./app.html', import.meta.url), 'utf8')
+        return new Response(await options?.transformPageChunk?.({ html, done: true }))
+      },
+    })
+    const page = await response.text()
+    expect(page).toContain('<link rel="canonical" href="https://wplace.museum/"')
+    expect(page).toMatch(/<h1>Wplace Museum/)
+    expect(page).toContain('href="/about"')
+  })
+
   it('keeps staging out of search, cards included', async () => {
     env.ROBOTS = 'noindex'
     const response = await serveCard()

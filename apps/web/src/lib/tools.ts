@@ -26,7 +26,7 @@ export const TOOL_GROUPS: readonly ToolGroup[] = [
     heading: 'Watch the map',
     tools: [
       {
-        name: 'Wplace archive',
+        name: 'Wplace Museum',
         blurb: 'Rewind any corner of the map, and save it as a picture or an animation.',
         href: ARCHIVE_URL,
       },

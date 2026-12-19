@@ -12,17 +12,12 @@
   let split = $state(48)
 </script>
 
-<svelte:head>
-  <title>Wplace Museum · Pixel art archive and timelapses</title>
-  <meta name="description" content="Explore the history of the Wplace pixel art map. Compare two dates in Kyoto, find your own artwork and save a timelapse." />
-</svelte:head>
-
 <PixelStyles />
 
 <main data-sveltekit-reload>
   <header>
     <h1>Wplace Museum</h1>
-    <p>Find the pixel art you remember, even if it’s been painted over. Rewind the Wplace map or compare two dates side by side.</p>
+    <p>Find the pixel art you remember, even if it’s been painted over. Rewind the Wplace map, compare two dates or save a timelapse for free.</p>
     <a class="open caelestis-bevel" href="/">
       Visit the museum
       <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -61,6 +56,15 @@
       </p>
     </figcaption>
   </figure>
+
+  <section>
+    <h2>How do I find my old Wplace art?</h2>
+    <p><a href="/">Open the map</a> and paste a Wplace link into the search box, or search for your town.
+      Drag the timeline back to when you painted. For older dates, open Layers and turn on the daily snapshots from Eralyon.</p>
+    <h2>Can I make a timelapse if I didn’t record it?</h2>
+    <p>Yes. Choose Share or download, draw a box around your art and open Download.
+      Pick Animation, set the start and end dates and save a GIF. You don’t need an account or a browser extension.</p>
+  </section>
 </main>
 
 <style>
@@ -211,6 +215,20 @@
   }
 
   .credits a { white-space: nowrap; }
+
+  section {
+    max-width: 46rem;
+    margin: 3rem auto;
+    font-size: 1.125rem;
+    line-height: 1.5;
+  }
+
+  h2 {
+    margin: 2rem 0 0.5rem;
+    font-size: 1.5rem;
+    line-height: 1.2;
+    font-weight: normal;
+  }
 
   :global([data-caelestis-style='classic']) h1 {
     font-weight: 700;

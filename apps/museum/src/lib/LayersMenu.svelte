@@ -138,7 +138,7 @@
         </label>
       {/if}
       <div class="archives">
-        <label class="row" title="Play daily snapshots from before this archive began, Aug 2025 to Nov 2026">
+        <label class="row" title="Play daily snapshots from before the museum began recording">
           <span class="name">Historic daily snapshots from Eralyon</span>
           <Switch checked={archives} onchange={(event) => onArchives(event.currentTarget.checked)} />
         </label>

@@ -7,6 +7,7 @@
 
 import { placeQuery } from './geo.ts'
 import { formatSpan, loopSpeed, type Permalink, parsePermalink, type Span } from './permalink.ts'
+import { MUSEUM } from './startup.ts'
 
 /** The snippet's size in CSS pixels, a 16:9 frame. */
 export const EMBED_SIZE = { width: 640, height: 360 }
@@ -81,7 +82,7 @@ export function oembed(request: URL) {
     version: '1.0',
     type: 'rich',
     title: TITLE,
-    provider_name: TITLE,
+    provider_name: MUSEUM,
     provider_url: `${request.origin}/`,
     html: embedCode(src, { width, height }),
     width,

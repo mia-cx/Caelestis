@@ -23,7 +23,7 @@ The v2 milestone holds personal authentication, campaign coordination, and serve
 
 caelest.is/tools lists the tools a painter can use without the extension: the archive, template making (Ditherette, Aseprite and the Wplace palettes), and finish-time and level calculators. Tools that live elsewhere are linked, never mirrored.
 
-**[Wplace Museum](https://archive.caelest.is/)** lets painters replay the map or compare two moments at the same place. The introduction at `/about` demonstrates the comparison in Kyoto and leads into the player at `/`. We own `wplace.museum`. Its [data host](tools/wplace-archive/README.md#museum-cdn) shares the archive bucket with `cdn.caelest.is`.
+**Wplace Museum** lets painters replay the map or compare two moments at the same place. The introduction at `/about` demonstrates the comparison in Kyoto and leads into the player at `/`. The next release uses [wplace.museum](https://wplace.museum/) as its primary address. Its [data host](tools/wplace-archive/README.md#museum-cdn) shares the archive bucket with `cdn.caelest.is`.
 
 Eralyon history includes Hugi-R's daily snapshots through December 10, 2026, when the museum's own recording takes over. For earlier dates, merge Samuel Scheit, Snowpity and murolem via bczhc by tile, preserving when each image was seen and who collected it. The [insertion study](tools/wplace-archive/docs/research/history-insertion.md) compares ways to reuse the existing archive.
 

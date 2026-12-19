@@ -91,14 +91,14 @@ jobs:
             --define "__CAELESTIS_DEPLOYMENT_VERSION__:\"$CAELESTIS_BUILD_ID\"" \
             --define "__CAELESTIS_BACKEND_VERSION__:\"$(node -p "require('./apps/backend/package.json').version")\""
 
-      # The archive ships separately. Leave the current site live if its new player isn't ready.
-      - name: Check the archive player
+      # Wplace Museum ships separately. Check the same host as the Kyoto iframe.
+      - name: Check the Museum player
         if: inputs.app == 'web'
         run: |
           response="$(curl --silent --show-error --retry 2 --max-time 10 --output /dev/null \
-            --write-out '%{http_code} %{content_type}' https://archive.caelest.is/embed)"
+            --write-out '%{http_code} %{content_type}' https://wplace.museum/embed)"
           if [[ "$response" != "200 text/html"* ]]; then
-            echo "::error::Archive /embed returned $response. Verify the archive release, then re-run the product site job."
+            echo "::error::wplace.museum/embed returned $response. Verify the Museum release, then re-run the product site job."
             exit 1
           fi
 
