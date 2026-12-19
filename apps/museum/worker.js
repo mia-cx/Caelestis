@@ -9,6 +9,11 @@ export default {
       url.protocol = 'https:'
       return Response.redirect(url.href, 301)
     }
+    // The adapter only recognises the extensionless paths. Keep Cloudflare's redirects
+    // for links to the prerendered HTML files, including their replay queries.
+    if (url.pathname === '/embed.html' || url.pathname === '/about.html') {
+      return env.ASSETS.fetch(request)
+    }
     return player.fetch(request, env, ctx)
   },
 }
