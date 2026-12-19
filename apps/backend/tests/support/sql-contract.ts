@@ -271,7 +271,7 @@ export const runLeaderboardContract = async (sql: SqlStore, connection: SqlConne
       .prepare(`INSERT INTO contributions (
       template_id, wplace_user_id, day_s, reported_with_token, reported_by_user_id, placed, correct, repairs
     ) VALUES (?, 10, ?, ?, 10, 4, 3, 1), (?, 10, ?, ?, 11, 3, 2, 2), (?, 20, ?, ?, 20, 0, 0, 0)`)
-      .bind(template, firstDay, hash, template, firstDay, hash, template, secondDay, hash),
+      .bind(template, firstDay, hash, template, firstDay, hash, template, firstDay - 86400, hash),
     connection
       .prepare(
         'INSERT INTO telemetry_buckets (template_id, resolution, bucket_start_s, placed, correct, repairs) VALUES (?, 300, ?, 4, 3, 2), (?, 60, ?, 2, 2, 1), (?, 60, ?, 7, 5, 1)',

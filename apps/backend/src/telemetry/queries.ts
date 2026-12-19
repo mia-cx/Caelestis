@@ -120,7 +120,7 @@ const selectTelemetryResolution = (
 
 const telemetryCoverageStart = (resolution: number, range: HistoryRange, now: Seconds): Seconds => {
   const edge = TELEMETRY_HISTORY_TIERS.find((tier) => tier.resolution === resolution)?.edge
-  if (edge === undefined) return seconds(Math.ceil(range.fromSeconds / resolution) * resolution)
+  if (edge === undefined) return range.fromSeconds
 
   // Folding waits until a complete target bucket crosses the retention cutoff. The target bucket
   // containing that cutoff is therefore the first interval with guaranteed source-tier coverage.

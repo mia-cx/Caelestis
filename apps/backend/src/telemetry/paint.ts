@@ -111,7 +111,10 @@ const recordPaintPromise = async (
   }
 
   const painterBuckets: PainterTelemetryBucket[] = []
-  const painterResolution = painterBucketResolution(event.ts, now)
+  const painterResolution = await ports.sql.paintResolution(
+    event.ts,
+    painterBucketResolution(event.ts, now),
+  )
   for (const [templateId, total] of totals) {
     painterBuckets.push({
       templateId,

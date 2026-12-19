@@ -157,6 +157,9 @@ export interface MissCredit {
 
 /** From the cutover on, all paint reads sum the same additive painter buckets. */
 export interface HistoryStore {
+  /** Coarsest tier up to the age-based target that preserves progress window boundaries. */
+  paintResolution(at: Seconds, target: number): Promise<number>
+
   /** Fold complete post-cutover windows without changing any painter's credit. */
   foldPaintHistory(now: Seconds): Promise<void>
 

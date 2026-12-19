@@ -49,6 +49,17 @@ const EMPTIED = '[]'
 /** The ladder's finest tier, where a credit with no row to join starts one. */
 const FINEST_TIER = LADDER_RESOLUTIONS[0] ?? 60
 
+// The picker requires whole buckets. A template can inherit either bound from a folder
+// or sibling. Ingest and folding must both keep detail across every such boundary.
+const fitsProgressWindows = (start: string, tier: number) => `${start} NOT IN (
+  SELECT boundary - boundary % ${tier} FROM (
+    SELECT progress_start_seconds AS boundary FROM templates
+    UNION ALL SELECT progress_end_seconds FROM templates
+    UNION ALL SELECT progress_start_seconds FROM nodes
+    UNION ALL SELECT progress_end_seconds FROM nodes
+  ) AS bounds WHERE boundary % ${tier} <> 0
+)`
+
 /** JSON bound to one miss insert: about a dozen full rows, well under D1's 2 MB value limit. */
 const MISS_INSERT_BYTES = 1_500_000
 
@@ -99,6 +110,20 @@ const numericCounts = <T extends Pick<TelemetryBucket, 'placed' | 'correct' | 'r
 })
 
 export class RelationalHistoryStore extends RelationalStore implements HistoryStore {
+  async paintResolution(at: Seconds, target: number): Promise<number> {
+    if (target === FINEST_TIER) return target
+    const choices = LADDER_RESOLUTIONS.filter(
+      (tier) => tier > FINEST_TIER && tier <= target,
+    ).reverse()
+    const row = await this.client
+      .prepare(`SELECT CASE
+      ${choices.map((tier) => `WHEN ${fitsProgressWindows('?', tier)} THEN ${tier}`).join(' ')}
+      ELSE ${FINEST_TIER} END AS tier`)
+      .bind(...choices.map((tier) => at - (at % tier)))
+      .first<{ tier: number }>()
+    return row?.tier ?? FINEST_TIER
+  }
+
   async applyPaintEvent(
     eventId: string,
     wplaceUserId: number,
@@ -469,19 +494,9 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
     const statements = TELEMETRY_DECAY_EDGES.flatMap((edge) => {
       const cutoff = targetWindowStart(foldCutoff(edge, now), edge)
       const start = `bucket_start_s - bucket_start_s % ${edge.target}`
-      // The picker counts only buckets wholly inside the progress window. A template can
-      // inherit either bound from a folder or sibling, so retain detail across every such
-      // boundary. Midnight bounds already align with every tier and cost no extra rows.
       // Historical tiers are frozen. Exact clients can still request each original grid.
       const eligible = `resolution = ? AND bucket_start_s < ? AND bucket_start_s >= ${CUTOVER}
-        AND ${start} NOT IN (
-          SELECT boundary - boundary % ${edge.target} FROM (
-            SELECT progress_start_seconds AS boundary FROM templates
-            UNION ALL SELECT progress_end_seconds FROM templates
-            UNION ALL SELECT progress_start_seconds FROM nodes
-            UNION ALL SELECT progress_end_seconds FROM nodes
-          ) AS bounds WHERE boundary % ${edge.target} <> 0
-        )`
+        AND ${fitsProgressWindows(start, edge.target)}`
       return [
         this.client
           .prepare(`
@@ -518,10 +533,13 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
     const key = painters === undefined ? '' : ', wplace_user_id'
     const filter =
       painters === undefined ? '' : 'AND wplace_user_id IN (SELECT id FROM requested_painters)'
-    const range = `template_id IN (SELECT id FROM requested)
-      AND resolution ${exact ? '=' : '<='} ?
+    const range = (storedTier: boolean) => `template_id IN (SELECT id FROM requested)
+      AND resolution ${storedTier ? '=' : '<='} ?
       AND bucket_start_s >= ? AND bucket_start_s < ?`
-    const bounds = [resolution, Math.ceil(fromSeconds / resolution) * resolution, toSeconds]
+    // Historical reads clipped the source rows at the raw upper bound. New pages own
+    // complete output cells by their start, including detail later in the final cell.
+    const start = Math.ceil(fromSeconds / resolution) * resolution
+    const end = Math.ceil(toSeconds / resolution) * resolution
     const historical = painters === undefined ? 'telemetry_buckets' : 'painter_telemetry_buckets'
     // Nested tiers are aligned. A preceding wider row covers a finer one exactly when
     // its end is past the finer start. Filter the source interval before coalescing.
@@ -537,10 +555,10 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
       ${painters === undefined ? '' : `requested_painters(id) AS (SELECT ${this.syntax.jsonField('id')} FROM ${this.syntax.jsonEach}),`}
       buckets AS (
         SELECT template_id${key}, bucket_start_s, placed, correct, repairs, ${covered} AS covered_until
-        FROM ${historical} WHERE ${range} AND bucket_start_s < ${CUTOVER} ${filter}
+        FROM ${historical} WHERE ${range(!!exact)} AND bucket_start_s < ${CUTOVER} ${filter}
         UNION ALL
         SELECT template_id${key}, bucket_start_s, placed, correct, repairs, NULL
-        FROM painter_telemetry_buckets WHERE ${range} AND bucket_start_s >= ${CUTOVER}
+        FROM painter_telemetry_buckets WHERE ${range(false)} AND bucket_start_s >= ${CUTOVER}
           AND placed > 0 ${filter}
       )
       SELECT template_id AS "templateId"${painters === undefined ? '' : ', wplace_user_id AS "wplaceUserId"'},
@@ -553,8 +571,12 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
       .bind(
         JSON.stringify(ids.map((id) => ({ id }))),
         ...(painters === undefined ? [] : [JSON.stringify(painters.map((id) => ({ id })))]),
-        ...bounds,
-        ...bounds,
+        resolution,
+        start,
+        toSeconds,
+        resolution,
+        start,
+        end,
         resolution,
         resolution,
       )
@@ -677,7 +699,7 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
       bindings: [...bindings, ...bindings],
       sql: `SELECT b.template_id, b.wplace_user_id, b.day_s,
         MAX(placed) AS placed, MAX(correct) AS correct, MAX(repairs) AS repairs
-      FROM contributions AS b WHERE ${where('day_s')} AND b.day_s < ${CUTOVER}
+      FROM contributions AS b WHERE ${where('day_s')} AND b.day_s < ${CUTOVER} AND b.placed > 0
       GROUP BY b.template_id, b.wplace_user_id, b.day_s
       UNION ALL
       SELECT b.template_id, b.wplace_user_id, ${day} AS day_s,

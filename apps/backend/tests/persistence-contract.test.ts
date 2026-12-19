@@ -87,8 +87,8 @@ describe('SqlStore contract', () => {
       connection
         .prepare(`INSERT INTO contributions (
         template_id,wplace_user_id,day_s,reported_with_token,reported_by_user_id,placed,correct,repairs
-      ) VALUES (?,42,0,?,42,34,8,2),(?,42,0,?,43,30,10,1)`)
-        .bind(templateId, hash, templateId, hash),
+      ) VALUES (?,42,0,?,42,34,8,2),(?,42,0,?,43,30,10,1),(?,42,86400,?,42,0,0,0)`)
+        .bind(templateId, hash, templateId, hash, templateId, hash),
     ])
     upgrade()
     const row = await connection
@@ -165,6 +165,9 @@ describe('SqlStore contract', () => {
       expect(await sql.readLeaderboard(unaligned, 10)).toEqual([])
     }
     await checkHistorical()
+    expect(await sql.readLeaderboard({ templateIds, includeUnpublished: true }, 10)).toMatchObject([
+      { activeDays: 1, lastDay: 0 },
+    ])
     await sql.applyPaintEvent('first-new', 42, 'Mia', millis(boundary * 1000), {
       reporterTokenHash: hash,
       painterBuckets: [

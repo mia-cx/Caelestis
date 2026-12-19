@@ -125,7 +125,92 @@ const everywhere = (placed: number, correct: number) => ({
   pace: { placed, correct },
 })
 
+/** A server with one historical minute, now seven hours into its first new day. */
+const upgraded = async () => {
+  const stores = beforePaintCutover()
+  const server = await createTestBackend({ stores })
+  const templateId = await create(server, 1, 2)
+  await stores.connection
+    .prepare('INSERT INTO telemetry_buckets VALUES (?, 60, 120, 1, 1, 0)')
+    .bind(templateId)
+    .run()
+  await stores.connection.prepare('UPDATE painter_bucket_collection SET since_s = 0').run()
+  stores.upgrade()
+  const row = await stores.connection
+    .prepare('SELECT since_s FROM paint_cutover')
+    .first<{ since_s: number }>()
+  if (!row) throw new Error('Missing cutover')
+  const start = row.since_s
+  const clock = vi.spyOn(Date, 'now').mockReturnValue((start + 7 * 3600) * 1000)
+  return { server, templateId, start, clock, connection: stores.connection }
+}
+
 describe('paint credit across template versions', () => {
+  it('keeps a late paint in a three-minute progress window before and after folding', async () => {
+    const { server, templateId, start } = await upgraded()
+    const progressWindow = { start: seconds(start + 60), end: seconds(start + 240) }
+    await server.sql.updateTemplate(templateId, { progressWindow }, millis(Date.now()))
+    await paint(server, '01890f3e-7b2c-7abc-8def-0123456789a3', 1, 3, start + 120)
+    const range = `templateIds=${templateId}&from=${start}&to=${start + 600}`
+    const check = async () => {
+      expect(await read(server, `/telemetry/history?${range}`)).toMatchObject({
+        buckets: [{ placed: 2 }],
+      })
+      expect(
+        await read(
+          server,
+          `/telemetry/painters?${range}&windows=${progressWindow.start}:${progressWindow.end}:0&limit=10`,
+        ),
+      ).toMatchObject({ painters: [{ placed: 2 }] })
+    }
+    await check()
+    await server.sql.foldPaintHistory(seconds(start + 32 * DAY))
+    await check()
+  })
+  it('keeps the original permanent coverage start on both historical graphs', async () => {
+    const { server, templateId } = await upgraded()
+    for (const route of ['history', 'painter-history']) {
+      expect(
+        await read(
+          server,
+          `/telemetry/${route}?templateIds=${templateId}&painters=7&from=1&to=600&maxResolution=21600`,
+        ),
+      ).toMatchObject({ resolution: 21600, coverageStart: 1 })
+    }
+  })
+
+  it('assigns the whole new grid cell to one page on both history endpoints', async () => {
+    const { server, templateId, start, clock } = await upgraded()
+    clock.mockReturnValue((start + 120) * 1000)
+    await paint(server, '01890f3e-7b2c-7abc-8def-0123456789a2', 1, 2, start + 120)
+    clock.mockReturnValue((start + 7 * 3600) * 1000)
+    for (const route of ['history', 'painter-history']) {
+      const page = async (from: number, to: number) =>
+        (
+          await read<{ buckets: unknown[] }>(
+            server,
+            `/telemetry/${route}?templateIds=${templateId}&painters=7&from=${start + from}&to=${start + to}&maxResolution=300`,
+          )
+        ).buckets
+      const full = await page(0, 600)
+      expect(full).toMatchObject([{ bucketStart: start, placed: 2 }])
+      expect([...(await page(0, 90)), ...(await page(90, 600))]).toEqual(full)
+    }
+  })
+
+  it('combines on-time and late paint on an exact grid after upgrade', async () => {
+    const { server, templateId, start, clock } = await upgraded()
+    clock.mockReturnValue((start + 120) * 1000)
+    await paint(server, '01890f3e-7b2c-7abc-8def-0123456789a2', 1, 2, start + 120)
+    clock.mockReturnValue((start + 7 * 3600) * 1000)
+    await paint(server, '01890f3e-7b2c-7abc-8def-0123456789a3', 1, 3, start + 120)
+    const url = `/telemetry/history?templateIds=${templateId}&from=${start}&to=${start + 600}`
+    for (const param of ['maxResolution', 'resolution']) {
+      expect(await read(server, `${url}&${param}=300`)).toMatchObject({
+        buckets: [{ placed: 4, correct: 3 }],
+      })
+    }
+  })
   it('keeps reporter maxima without counting a correction twice after migration', async () => {
     const stores = beforePaintCutover()
     const server = await createTestBackend({ stores })
