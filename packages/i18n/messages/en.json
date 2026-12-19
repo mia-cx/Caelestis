@@ -2155,6 +2155,165 @@
   "tree_progress_window_order": "Set the start on or before the end.",
   "tree_progress_window_connection": "The server connection changed. Close and reopen progress dates.",
   "tree_not_placed": "“{name}” has not been placed yet.",
+  "patch_hover_canvas": "Stop idle redraws",
+  "patch_hover_canvas_hint": "Wplace redraws the whole map every frame for its hover crosshair, even when nothing moves. The crosshair still follows the pointer.",
+  "patch_highlight_order": "Settle event outlines",
+  "patch_highlight_order_hint": "Stops Wplace re-sorting the event outline's layers on every map update, which also kept the map redrawing.",
+  "patch_tile_refresh": "Download changed tiles only",
+  "patch_tile_refresh_hint": "Every few seconds, checks each visible tile and downloads only the ones that changed. Every tile is still downloaded again about once a minute.",
+  "patch_draft_refresh": "Reload drafted tiles only",
+  "patch_draft_refresh_hint": "Placing or erasing a draft pixel reloads only the tiles whose drafts changed, not every visible tile.",
+  "patch_pick_tile": "Pick from loaded tiles",
+  "patch_pick_tile_hint": "Wplace's colour picker reads the tile already on screen instead of downloading it again.",
+  "patch_capture_dedupe": "Skip identical tile reads",
+  "patch_capture_dedupe_hint": "Caelestis skips re-reading a tile's pixels when Wplace downloads an identical copy.",
+  "patch_marker_animations": "Pause hidden marker animations",
+  "patch_marker_animations_hint": "Stops the event marker's animations while it is hidden, zoomed in.",
+  "artwork_update_title": "Use canvas artwork for “{name}”?",
+  "artwork_update_body": [
+    {
+      "declarations": ["input shared"],
+      "selectors": ["shared"],
+      "match": {
+        "shared=true": "Merge committed canvas artwork with the current template. Current mismatches will be treated as correct in the new canonical version. This changes the target for everyone using this server template. You cannot currently revert to a previous version.",
+        "shared=*": "Merge committed canvas artwork with the current template. Current mismatches will be treated as correct in the new canonical version. You cannot currently revert to a previous version."
+      }
+    }
+  ],
+  "artwork_update_confirm": "Use canvas artwork",
+  "artwork_update_changed": "That template changed while confirmation was open. Try again.",
+  "artwork_update_saved": "Saved a new template version from the committed artwork.",
+  "artwork_area_world_only": "Area updates work on the world canvas. Leave the alliance canvas first.",
+  "artwork_area_unchanged": "No canvas art in this selection differs from the template.",
+  "artwork_area_title": [
+    {
+      "declarations": [
+        "input count",
+        "input name",
+        "local countPlural = count: plural",
+        "local countText = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Update {countText} pixel of “{name}”?",
+        "countPlural=*": "Update {countText} pixels of “{name}”?"
+      }
+    }
+  ],
+  "artwork_area_body": [
+    {
+      "declarations": ["input shared"],
+      "selectors": ["shared"],
+      "match": {
+        "shared=true": "Committed canvas artwork replaces the template inside your selection. This changes the target for everyone using this server template. You cannot currently revert to a previous version.",
+        "shared=*": "Committed canvas artwork replaces the template inside your selection. You cannot currently revert to a previous version."
+      }
+    }
+  ],
+  "artwork_area_confirm": "Update template",
+  "artwork_area_leave_claim_mode": "Leave claim mode, then update the template.",
+  "artwork_area_template_unchanged": "Template unchanged.",
+  "artwork_area_updated": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local countText = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Updated {countText} pixel from the canvas.",
+        "countPlural=*": "Updated {countText} pixels from the canvas."
+      }
+    }
+  ],
+  "overlay_display_options": "{name} display options",
+  "overlay_display_options_title": "{name} — display options",
+  "overlay_apply_position": "Apply template position",
+  "overlay_cancel_move": "Cancel template move",
+  "capture_names": "{first} and {last}",
+  "capture_drafts_unseen": "Can't see the drafts of {names}. Centre the map on them to start.",
+  "capture_drafts_too_wide": "Can't read the drafts of {names}: they spread too wide.",
+  "capture_editor_open": "Finish or cancel the open editor first.",
+  "capture_planning_failed": "Planning failed. It tries again shortly.",
+  "capture_no_wall_fits": "No wall fits here. Centre the map just outside your border, or draw one.",
+  "capture_centre_on_arena": "Centre the map on the arena where you want a wall.",
+  "capture_lobby_fallback": "Lobby",
+  "capture_join_event_first": "Join the event in Wplace's event panel first.",
+  "capture_team_unknown": "Caelestis hasn't read your event team yet. Paint one pixel in the arena, then try again.",
+  "capture_team_read_failed": "Couldn't read your event team from Wplace. Try again.",
+  "capture_not_connected": "Not connected to that server yet. Try again in a moment.",
+  "capture_code_refused": "Couldn't join with that code. Check it with the host: a lobby counting down takes no one new.",
+  "panel_close_paint_drawer": "Close the paint drawer to edit the layout.",
+  "panel_tags_load_failed": "Could not load local tags. Reload the page to try again.",
+  "layout_save_failed": "Could not save the layouts.",
+  "claim_sign_in": "Sign in to Wplace to claim regions.",
+  "claim_unavailable": "That claim is no longer available.",
+  "claim_same_season": "Connect servers for the same season, then retry.",
+  "claim_save_failed": "Could not save claims: {reason}",
+  "claim_delete_failed": "Could not save deletion: {reason}",
+  "claim_templates_loading": "Server templates are still loading. The claim will retry.",
+  "claim_no_server": "No compatible server is connected. The claim will retry.",
+  "presence_quick_claim_tag": "Quick claim · Ctrl+click to remove",
+  "presence_painting_here": "{name} · painting here",
+  "presence_painter": "Painter",
+  "import_local_refused": "{name}: {reason}. Local refused it too: {error}",
+  "import_upload_placement_open": "{name}: placement is still open",
+  "import_upload_encode_failed": "{name}: could not encode the template",
+  "import_upload_changed": "{name}: changed while it was being encoded",
+  "import_upload_copy_kept": "{name}: uploaded, but its temporary Local copy could not be removed",
+  "import_named_failure": "{name}: {reason}",
+  "import_needs_admin": "This server needs an admin code before it can accept templates.",
+  "import_placement_started": "Another placement started. Import the image again when it is finished.",
+  "native_template_changed": "The Wplace template changed. Try again.",
+  "charges_offer_calendar": ", add to calendar",
+  "charges_offer_notification": ", you'll be notified",
+  "charges_full_event": "Wplace charges full",
+  "charges_full": "Charges full",
+  "charges_full_in": "Full in {countdown}",
+  "charges_count": "{count} of {max} charges",
+  "presence_ban_event": "Ban {painter} from the event on {server}? They and their browser can't join it again until you unban them.",
+  "presence_ban_server": "Ban {painter} from {server}? They and their browser can't join it again, on any canvas or season, until you unban them.",
+  "presence_you": "You",
+  "presence_clear_claim_failed": "Could not clear the claim. Retry.",
+  "presence_painter_gone": "That painter is no longer here.",
+  "presence_claim_gone": "That claim is no longer here.",
+  "tokens_refresh_failed": "Could not refresh the token list — showing the last result.",
+  "tokens_load_more_failed": "Could not load more tokens — try again.",
+  "tokens_delete_title": "Delete this token?",
+  "tokens_delete_body": "{label} will stop working immediately.",
+  "tokens_delete_note": "Anyone using it will lose access to this server. This cannot be undone.",
+  "claim_world_only": "Claims live on the world canvas. Leave the alliance artboard to claim.",
+  "claim_needs_presence": "Connect to a server that supports painter presence to claim regions.",
+  "claim_needs_token": "Add your access token for {server} to claim regions.",
+  "claim_saved": "Saved your regions: {names}.",
+  "work_identity_unavailable": "Wplace identity unavailable. Sign in, then retry.",
+  "work_sign_in": "Sign in to Wplace before claiming a template.",
+  "work_local_claim_failed": "Could not save the local claim.",
+  "work_needs_report_token": "A report or admin token is required to claim templates on this server.",
+  "work_needs_admin_token": "An admin token is required to assign claims.",
+  "panel_title_headquarters": "Headquarters overlays",
+  "panel_title_picture": "Picture overlays",
+  "panel_title_banner": "Banner overlays",
+  "level_ready_now": "Ready now",
+  "level_duration_minutes": "{minutes} min",
+  "level_duration_hours": "{hours} h {minutes} min",
+  "level_duration_days": "{days} d {hours} h",
+  "level_at_charge_rate": "{duration} at your charge rate",
+  "level_pixels": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local countText = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": { "countPlural=one": "{countText} pixel", "countPlural=*": "{countText} pixels" }
+    }
+  ],
+  "level_sign_in": "Sign in to see your level",
+  "level_current": "Level {level}",
+  "level_goal": "Goal",
   "build_send_failed": [
     {
       "declarations": ["input build"],

@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import {
   canvasPixelToLatLng,
   encodeIndexedPng,
@@ -85,7 +86,7 @@ export interface NativeSnapshot {
 
 export class NativeConflict extends Error {
   constructor() {
-    super('The Wplace template changed. Try again.')
+    super(m.native_template_changed())
   }
 }
 

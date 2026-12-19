@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { drawIcon } from '@caelestis/ui/elements'
 import { type CalendarEvent, calendarFile } from '../calendar-event.js'
 import type { Stop } from '../listeners.js'
@@ -48,9 +49,9 @@ interface Chip {
 type Offer = 'calendar' | 'notification'
 
 /** The rest of the chip's accessible name, after the countdown. */
-const OFFER_ACTION: Record<Offer, string> = {
-  calendar: ', add to calendar',
-  notification: ", you'll be notified",
+const OFFER_ACTION: Record<Offer, () => string> = {
+  calendar: m.charges_offer_calendar,
+  notification: m.charges_offer_notification,
 }
 
 /** Rounded up to the minute, the precision calendars show, so neither event nor notification comes early. */
@@ -72,7 +73,7 @@ const chargesFullEvent = (start: number): CalendarEvent => {
     uid: `charges-full-${start}@caelestis`,
     start: new Date(start),
     end: new Date(start + EVENT_LENGTH_MS),
-    summary: 'Wplace charges full',
+    summary: m.charges_full_event(),
     description: 'https://wplace.live/',
   }
 }
@@ -227,7 +228,9 @@ export const renderChargeForecast = (): void => {
   if (forecast === null) return
   // Written only on change: the tick runs every second, and a rewrite is DOM churn even when the
   // countdown reads the same.
-  const text = forecast.full ? 'Charges full' : `Full in ${formatCountdown(forecast.fullInMs)}`
+  const text = forecast.full
+    ? m.charges_full()
+    : m.charges_full_in({ countdown: formatCountdown(forecast.fullInMs) })
   const shown = forecast.full ? null : offer
   // The offer drawn is kept on the button, so a chip rebuilt after Wplace's re-render draws it anew.
   if (label.textContent !== text || button.dataset.offer !== (shown ?? '')) {
@@ -242,11 +245,11 @@ export const renderChargeForecast = (): void => {
     // Redrawn with the text, so it follows a change of icon set.
     if (shown !== null) drawIcon(icon, shown === 'calendar' ? 'calendarAdd' : 'bell')
     action.hidden = shown === null
-    if (shown !== null) action.textContent = OFFER_ACTION[shown]
+    if (shown !== null) action.textContent = OFFER_ACTION[shown]()
     // A new width moves its centre.
     positionChargeForecast()
   }
-  button.title = `${Math.floor(forecast.count)} of ${forecast.max} charges`
+  button.title = m.charges_count({ count: Math.floor(forecast.count), max: forecast.max })
 }
 
 /**

@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { encodeIndexedPng, type TemplateSurface, WORLD_TEMPLATE_SURFACE } from '@caelestis/shared'
 import { errorText } from '../error-text.js'
 import { patchTemplate, uploadTemplate } from '../server-api.js'
@@ -118,9 +119,11 @@ const uploadImported = async (
     // Only a template the server did not take joins Local, as an ordinary Local template.
     try {
       await addLocalTemplate(template, to.surface, placed)
-      failures.push(`${template.name}: ${failure}`)
+      failures.push(m.import_named_failure({ name: template.name, reason: failure }))
     } catch (error) {
-      unsaved.push(`${template.name}: ${failure}. Local refused it too: ${errorText(error)}`)
+      unsaved.push(
+        m.import_local_refused({ name: template.name, reason: failure, error: errorText(error) }),
+      )
     }
   }
   return await settle(to, rerender, { uploaded, failures, unsaved, drafts })
@@ -141,31 +144,29 @@ const uploadStaged = async (
       const template = templateById(templateId)
       if (template === undefined) continue
       if (movingId() === template.id) {
-        failures.push(`${template.name}: placement is still open`)
+        failures.push(m.import_upload_placement_open({ name: template.name }))
         continue
       }
 
       const png = await templateAsPng(template)
       if (png === null) {
-        failures.push(`${template.name}: could not encode the template`)
+        failures.push(m.import_upload_encode_failed({ name: template.name }))
         continue
       }
       if (!isCurrentTemplate(template) || movingId() === template.id) {
-        failures.push(`${template.name}: changed while it was being encoded`)
+        failures.push(m.import_upload_changed({ name: template.name }))
         continue
       }
 
       const failure = await send(to, template, png, await authoringOf(template), drafts)
       if (failure !== null) {
-        failures.push(`${template.name}: ${failure}`)
+        failures.push(m.import_named_failure({ name: template.name, reason: failure }))
         continue
       }
 
       uploaded++
       if (!(await removeLocalTemplate(template.id))) {
-        failures.push(
-          `${template.name}: uploaded, but its temporary Local copy could not be removed`,
-        )
+        failures.push(m.import_upload_copy_kept({ name: template.name }))
       }
     }
   } finally {
@@ -210,7 +211,7 @@ export const importTemplatesToServer = async (
     return {
       started: false,
       failures: [],
-      refusal: 'This server needs an admin code before it can accept templates.',
+      refusal: m.import_needs_admin(),
     }
   }
 
@@ -243,7 +244,7 @@ export const importTemplatesToServer = async (
         await addLocalTemplate(template, surface, false, true)
         admitted.push(template.id)
       } catch (error) {
-        failures.push(`${template.name}: ${String(error)}`)
+        failures.push(m.import_named_failure({ name: template.name, reason: String(error) }))
       }
     }
     signal?.throwIfAborted()
@@ -267,7 +268,7 @@ export const importTemplatesToServer = async (
       return {
         started: false,
         failures,
-        refusal: 'Another placement started. Import the image again when it is finished.',
+        refusal: m.import_placement_started(),
       }
     }
     return { started: true, failures, placementStarted: true, upload }

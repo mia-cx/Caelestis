@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import {
   claimDocumentPixels,
   claimDocuments,
@@ -52,20 +53,16 @@ const unavailable = (reason: string): ClaimAvailability => ({ ready: false, reas
  */
 export const claimAvailability = (): ClaimAvailability => {
   const view = presenceView()
-  if (currentSurface().kind !== 'world')
-    return unavailable('Claims live on the world canvas. Leave the alliance artboard to claim.')
-  if (view.me === null) return unavailable('Sign in to Wplace to claim regions.')
+  if (currentSurface().kind !== 'world') return unavailable(m.claim_world_only())
+  if (view.me === null) return unavailable(m.claim_sign_in())
   const servers = claimServers()
   const signedIn = servers.filter((server) => activeServerToken(server) !== null)
   const server = signedIn[0] ?? servers[0]
-  if (!view.connected || server === undefined)
-    return unavailable('Connect to a server that supports painter presence to claim regions.')
+  if (!view.connected || server === undefined) return unavailable(m.claim_needs_presence())
   if (new Set(signedIn.map((held) => held.season)).size !== 1)
-    return unavailable('Connect servers for the same season, then retry.')
+    return unavailable(m.claim_same_season())
   if (activeServerToken(server) === null)
-    return unavailable(
-      `Add your access token for ${server.info?.name ?? server.url} to claim regions.`,
-    )
+    return unavailable(m.claim_needs_token({ server: server.info?.name ?? server.url }))
   return { ready: true }
 }
 
@@ -129,7 +126,9 @@ const editorHost: ClaimEditorHost = {
     const result = await claimRouter.saveAll(ids, documents)
     if (result.error === null && documents.length > 0)
       showToast(
-        `Saved your regions: ${documentName({ items: documents.flatMap((document) => document.items) })}.`,
+        m.claim_saved({
+          names: documentName({ items: documents.flatMap((document) => document.items) }),
+        }),
       )
     return result
   },
