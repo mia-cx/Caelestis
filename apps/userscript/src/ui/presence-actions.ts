@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import {
   type PresenceBanScope,
   type PresencePeer,
@@ -107,8 +108,8 @@ export const banRow = (key: string, scope: PresenceBanScope): void => {
   if (
     !window.confirm(
       scope === 'event'
-        ? `Ban ${painter} from the event on ${name}? They and their browser can't join it again until you unban them.`
-        : `Ban ${painter} from ${name}? They and their browser can't join it again, on any canvas or season, until you unban them.`,
+        ? m.presence_ban_event({ painter, server: name })
+        : m.presence_ban_server({ painter, server: name }),
     )
   )
     return
@@ -161,7 +162,7 @@ const claimRows = (view: PresenceView): ClaimRowModel[] => {
   const clearable = clearableClaimIds(view)
   const row = (region: RegionClaim, isMine: boolean): ClaimRowModel => ({
     key: region.id,
-    name: isMine ? 'You' : region.claimant.displayName,
+    name: isMine ? m.presence_you() : region.claimant.displayName,
     userId: region.claimant.wplaceUserId,
     colour: presenceCss(region.claimant.wplaceUserId),
     description: claimSummary(region),
@@ -181,7 +182,7 @@ export const clearClaim = async (id: string, changed: () => void): Promise<void>
     const error = await claimRouter.remove(id)
     if (error !== null) showToast(error, 'error')
   } catch (error) {
-    showToast(error instanceof Error ? error.message : 'Could not clear the claim. Retry.', 'error')
+    showToast(error instanceof Error ? error.message : m.presence_clear_claim_failed(), 'error')
   } finally {
     clearing.delete(id)
     changed()
@@ -221,7 +222,7 @@ const flyToRect = (rect: PresenceRect): void => {
 export const flyToPainter = (sessionId: string): boolean => {
   const rect = painterLocation(presenceView(), sessionId)
   if (rect === null) {
-    showToast('That painter is no longer here.', 'error')
+    showToast(m.presence_painter_gone(), 'error')
     return false
   }
   flyToRect(rect)
@@ -236,7 +237,7 @@ export const flyToClaim = (id: string): boolean => {
   const { mine, others } = knownClaims(presenceView())
   const region = [...mine, ...others].find((held) => held.id === id)
   if (region === undefined) {
-    showToast('That claim is no longer here.', 'error')
+    showToast(m.presence_claim_gone(), 'error')
     return false
   }
   flyToRect(region.rect)

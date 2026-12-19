@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import {
     DANGEROUS_SETTINGS,
     keyBindingCodes,
@@ -78,7 +79,7 @@
   const activeSet = $derived(sets.find((set) => set.id === activeSetId))
   let drawFrame = 0
 
-  const NO_KEY = 'Not set'
+  const NO_KEY = m.shortcuts_not_set()
 
   const drawConnectors = (): void => {
     drawFrame = 0
@@ -145,111 +146,110 @@
     const switchedOff = (id: ShortcutId): boolean => simulatedShortcutNote(id, simulatedInput) !== undefined
     return [
       {
-        id: 'colour-cycle', category: 'Painting', title: 'Cycle unfinished colours',
+        id: 'colour-cycle', category: 'Painting', title: m.shortcut_help_cycle(),
         shortcuts: ['cycle-colour-previous', 'cycle-colour-next'],
         sentence: (key, id) => {
-          const which = id === 'cycle-colour-previous' ? 'previous' : 'next'
-          return switchedOff(id)
-            ? `${key} selects the ${which} unfinished colour, once switched on under ${DANGEROUS_SETTINGS}.`
-            : `${key} selects the ${which} unfinished colour.`
+          const previous = id === 'cycle-colour-previous'
+          if (switchedOff(id))
+            return previous
+              ? m.shortcut_help_cycle_previous_off({ key, where: DANGEROUS_SETTINGS })
+              : m.shortcut_help_cycle_next_off({ key, where: DANGEROUS_SETTINGS })
+          return previous ? m.shortcut_help_cycle_previous({ key }) : m.shortcut_help_cycle_next({ key })
         },
       },
       {
-        id: 'paint', category: 'Painting', title: 'Open, commit, or cancel a paint draft',
+        id: 'paint', category: 'Painting', title: m.shortcut_help_paint(),
         shortcuts: ['paint-action', 'cancel-paint'],
         sentence: (key, id) =>
           id !== 'paint-action'
-            ? `${key} cancels and discards the open draft.`
+            ? m.shortcut_help_paint_cancel({ key })
             : switchedOff(id)
-              ? `${key} opens Wplace’s paint drawer. Committing its draft with ${key} is off under ${DANGEROUS_SETTINGS}.`
-              : `${key} opens Wplace’s paint drawer, then commits its draft.`,
+              ? m.shortcut_help_paint_off({ key, where: DANGEROUS_SETTINGS })
+              : m.shortcut_help_paint_on({ key }),
       },
       {
-        id: 'shade-swap', category: 'Painting', title: 'Swap shades in the territory event',
+        id: 'shade-swap', category: 'Painting', title: m.shortcut_help_shade_swap(),
         shortcuts: ['shade-swap'],
         sentence: (key, id) =>
           switchedOff(id)
-            ? `${key} opens Wplace’s Swap shade. Committing the swap with ${key} is off under ${DANGEROUS_SETTINGS}.`
-            : `${key} opens Wplace’s Swap shade, then commits the swap.`,
+            ? m.shortcut_help_shade_swap_off({ key, where: DANGEROUS_SETTINGS })
+            : m.shortcut_help_shade_swap_on({ key }),
       },
       {
-        id: 'fly', category: 'Painting', title: 'Jump to the selected colour',
+        id: 'fly', category: 'Painting', title: m.shortcut_help_fly(),
         shortcuts: ['fly-to-colour'],
-        sentence: (key) => `${key} flies to the nearest unfinished pixel of the currently selected colour.`,
+        sentence: (key) => m.shortcut_help_fly_sentence({ key }),
       },
       {
-        id: 'peek', category: 'Painting', title: 'Peek at the map',
+        id: 'peek', category: 'Painting', title: m.shortcut_help_peek(),
         shortcuts: ['peek-overlays'],
-        sentence: (key) => `Hold ${key} to hide the overlays temporarily. Releasing it restores them.`,
+        sentence: (key) => m.shortcut_help_peek_sentence({ key }),
       },
       {
-        id: 'history', category: 'Painting', title: 'Move through draft history',
+        id: 'history', category: 'Painting', title: m.shortcut_help_history(),
         shortcuts: ['undo-paint', 'redo-paint'],
         sentence: (key, id) =>
-          id === 'undo-paint'
-            ? `Hold ${key} to undo drafted pixels in recency order.`
-            : `Hold ${key} to redo them.`,
+          id === 'undo-paint' ? m.shortcut_help_history_undo({ key }) : m.shortcut_help_history_redo({ key }),
       },
       {
-        id: 'panel', category: 'Overlay', title: 'Open the Caelestis panel',
+        id: 'panel', category: 'Overlay', title: m.shortcut_help_panel(),
         shortcuts: ['toggle-panel'],
-        sentence: (key) => `${key} toggles the main template and settings panel.`,
+        sentence: (key) => m.shortcut_help_panel_sentence({ key }),
       },
       {
-        id: 'theme', category: 'Overlay', title: 'Toggle Wplace theme',
+        id: 'theme', category: 'Overlay', title: m.shortcut_help_theme(),
         shortcuts: ['toggle-theme'],
-        sentence: (key) => `${key} switches Wplace between its native light and dark themes.`,
+        sentence: (key) => m.shortcut_help_theme_sentence({ key }),
       },
       {
-        id: 'claim', category: 'Overlay', title: 'Claim mode',
+        id: 'claim', category: 'Overlay', title: m.shortcut_help_claim(),
         shortcuts: ['claim-mode'],
-        sentence: (key) => `${key} enters claim mode with the rectangle tool. Inside, the keys follow Illustrator: V selection (drag empty canvas for a marquee; rotate from the grip or just outside a corner), A direct selection (anchors on every shape), Q lasso, P pen (on a selected path: click an end to continue, a segment to add an anchor, an anchor to delete it), + and − add or delete anchors, Shift+C the anchor-point tool, N pencil (pixels), B paintbrush, E eraser, M rectangle, L ellipse, H hand or hold Space to pan; scroll pans, Alt/Option or Ctrl/Cmd+scroll zooms; Enter saves your claims, Delete removes the selection, Escape leaves. Hold or right-click a drawer button for its other tools.`,
+        sentence: (key) => m.shortcut_help_claim_sentence({ key }),
       },
       {
-        id: 'presence', category: 'Overlay', title: 'Show or hide other painters',
+        id: 'presence', category: 'Overlay', title: m.shortcut_help_presence(),
         shortcuts: ['toggle-presence'],
-        sentence: (key) => `${key} hides other painters’ viewports and every claimed region, and shows them again.`,
+        sentence: (key) => m.shortcut_help_presence_sentence({ key }),
       },
       {
-        id: 'rings', category: 'Overlay', title: 'Toggle contrast rings',
+        id: 'rings', category: 'Overlay', title: m.shortcut_help_rings(),
         shortcuts: ['toggle-rings'],
-        sentence: (key) => `${key} toggles pixel-scaled contrast rings for the focused template or the defaults.`,
+        sentence: (key) => m.shortcut_help_rings_sentence({ key }),
       },
       {
-        id: 'selected-colour', category: 'Overlay', title: 'Show only the selected colour',
+        id: 'selected-colour', category: 'Overlay', title: m.shortcut_help_selected_colour(),
         shortcuts: ['toggle-colour'],
-        sentence: (key) => `${key} filters the overlay and its contrast rings to the selected palette colour.`,
+        sentence: (key) => m.shortcut_help_selected_colour_sentence({ key }),
       },
       {
-        id: 'template-menu', category: 'Overlay', title: 'Open template display controls',
+        id: 'template-menu', category: 'Overlay', title: m.shortcut_help_template_menu(),
         shortcuts: ['toggle-template-menu'],
-        sentence: (key) => `${key} opens the display menu for the template nearest the map centre.`,
+        sentence: (key) => m.shortcut_help_template_menu_sentence({ key }),
       },
       {
-        id: 'visibility', category: 'Overlay', title: 'Toggle template visibility',
+        id: 'visibility', category: 'Overlay', title: m.shortcut_help_visibility(),
         shortcuts: ['toggle-visibility'],
-        sentence: (key) => `${key} shows or hides the focused template.`,
+        sentence: (key) => m.shortcut_help_visibility_sentence({ key }),
       },
       {
-        id: 'mismatch-markers', category: 'Overlay', title: 'Toggle mismatch markers',
+        id: 'mismatch-markers', category: 'Overlay', title: m.shortcut_help_mismatch_markers(),
         shortcuts: ['toggle-markers'],
-        sentence: (key) => `${key} shows or hides markers on pixels whose painted colour is not the desired one.`,
+        sentence: (key) => m.shortcut_help_mismatch_markers_sentence({ key }),
       },
       {
-        id: 'selected-markers', category: 'Overlay', title: 'Toggle selected-colour markers',
+        id: 'selected-markers', category: 'Overlay', title: m.shortcut_help_selected_markers(),
         shortcuts: ['toggle-selected-colour-markers'],
-        sentence: (key) => `${key} marks unfinished pixels belonging to the selected palette colour.`,
+        sentence: (key) => m.shortcut_help_selected_markers_sentence({ key }),
       },
       {
-        id: 'opacity', category: 'Overlay', title: 'Set overlay opacity',
+        id: 'opacity', category: 'Overlay', title: m.shortcut_help_opacity(),
         shortcuts: OPACITY_SHORTCUTS,
-        sentence: (key, id) =>
-          `${key} sets ${opacityPercent(id)} opacity on the focused template if it keeps its own pixel settings, otherwise on the defaults.`,
+        sentence: (key, id) => m.shortcut_help_opacity_sentence({ key, opacity: opacityPercent(id) }),
       },
       {
-        id: 'help', category: 'Overlay', title: 'Open keyboard shortcuts',
+        id: 'help', category: 'Overlay', title: m.shortcut_help_help(),
         shortcuts: ['show-shortcut-help'],
-        sentence: (key) => `Press ${key} to open or close this reference.`,
+        sentence: (key) => m.shortcut_help_help_sentence({ key }),
       },
     ]
   }
@@ -261,18 +261,18 @@
   ): readonly ShortcutSet[] {
     const labelOf = (id: ShortcutId): string => shortcutLabel(bindings[id], platform)
     const pencil: ShortcutSet = {
-      id: 'pencil', category: 'Painting', title: 'Switch pencil and eraser',
-      description: 'E uses Wplace’s own pencil / eraser shortcut while the paint drawer is open.',
-      rows: [{ key: 'E', label: 'Pencil / eraser (Wplace)' }], keyboardKeys: ['KeyE'],
+      id: 'pencil', category: 'Painting', title: m.shortcut_help_pencil(),
+      description: m.shortcut_help_pencil_description(),
+      rows: [{ key: 'E', label: m.shortcut_help_pencil_row() }], keyboardKeys: ['KeyE'],
     }
     const sets = setDefinitions(simulatedInput).map((definition): ShortcutSet => {
       const bound = definition.shortcuts.filter((id) => bindings[id].length > 0)
       const sentences = bound.map((id) => definition.sentence(labelOf(id), id))
       const digitRow = digitOpacityRow(definition, labelOf)
       const description = digitRow !== null
-        ? '1–5 set 20%, 40%, 60%, 80% or 100% opacity on the focused template if it keeps its own pixel settings, otherwise on the defaults.'
+        ? m.shortcut_help_opacity_digits()
         : sentences.length === 0
-          ? 'No key is assigned. Choose one under Settings › Keyboard shortcuts.'
+          ? m.shortcut_help_no_key()
           : sentences.join(' ')
       const rows = digitRow ?? rowsFor(definition, labelOf, simulatedInput)
       const keyboardKeys = [...new Set(
@@ -290,7 +290,7 @@
     if (definition.id !== 'opacity') return null
     const labels = definition.shortcuts.map(labelOf)
     const consecutiveDigits = labels.every((label, index) => label === String(index + 1))
-    return consecutiveDigits ? [{ key: '1–5', label: 'Overlay opacity' }] : null
+    return consecutiveDigits ? [{ key: '1–5', label: m.shortcut_help_overlay_opacity() }] : null
   }
 
   function rowsFor(
@@ -373,8 +373,8 @@
 >
   <div class="caelestis-shortcut-box caelestis-panel-surface">
     <header>
-      <h2 id="caelestis-shortcut-help-title">Keyboard shortcuts</h2>
-      <span bind:this={closeControl}><Button label="Close" kind="ghost" size="small" onclick={() => emit({ type: 'close' })}>Close</Button></span>
+      <h2 id="caelestis-shortcut-help-title">{m.shortcut_help_title()}</h2>
+      <span bind:this={closeControl}><Button label={m.common_close()} kind="ghost" size="small" onclick={() => emit({ type: 'close' })}>{m.common_close()}</Button></span>
     </header>
 
     <div class="content">
@@ -382,7 +382,7 @@
         <div class="caelestis-shortcut-groups">
           {#each ['Painting', 'Overlay'] as category}
             <section>
-              <h3 class="caelestis-shortcut-group-title">{category}</h3>
+              <h3 class="caelestis-shortcut-group-title">{category === 'Painting' ? m.shortcuts_category_painting() : m.shortcuts_category_overlay()}</h3>
               <dl class="caelestis-shortcut-list">
                 {#each sets.filter((set) => set.category === category).flatMap((set) => set.rows) as row}
                   <dt><kbd class:caelestis-shortcut-unset={row.key === NO_KEY}>{row.key}</kbd></dt>
@@ -398,7 +398,7 @@
           class="caelestis-keymap"
           data-platform={model.platform}
           data-active-set={activeSetId}
-          aria-label="QWERTY keyboard"
+          aria-label={m.shortcut_help_keyboard()}
         >
           <div bind:this={keyboard} class="caelestis-keymap-keyboard">
             {#each rows as keys, rowIndex}
@@ -440,7 +440,7 @@
           </div>
 
           <aside bind:this={callout} id="caelestis-keymap-callout" class="caelestis-keymap-callout" aria-live="polite">
-            <p class="caelestis-keymap-callout-hint">Hover, focus or tap a highlighted key.</p>
+            <p class="caelestis-keymap-callout-hint">{m.shortcut_help_callout_hint()}</p>
             <!-- Every description sits invisibly in the same cell, so the callout keeps the height of
                  the longest one and the keyboard never shifts out from under the pointer. -->
             {#each sets as set (set.id)}
@@ -459,7 +459,7 @@
           <svg bind:this={connectors} class="caelestis-keymap-connectors" aria-hidden="true"></svg>
         </section>
       </div>
-      <p class="caelestis-shortcut-note">Shortcuts pause while you are typing in a field. Change any key under Settings › Keyboard shortcuts.</p>
+      <p class="caelestis-shortcut-note">{m.shortcut_help_note()}</p>
     </div>
   </div>
 </dialog>

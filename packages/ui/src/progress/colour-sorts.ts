@@ -1,18 +1,29 @@
+import * as m from '@caelestis/i18n/messages'
 import { type ColourProgress, WPLACE_PALETTE } from '@caelestis/shared'
 
-/** The orderings a colour progress list offers, in menu order, for any host that renders the picker. */
+const sort = <Key extends string>(key: Key, label: () => string) => ({
+  key,
+  get label() {
+    return label()
+  },
+})
+
+/**
+ * The orderings a colour progress list offers, in menu order, for any host that renders the picker.
+ * Labels read the catalog when shown, so a server render takes each request's language.
+ */
 export const COLOUR_PROGRESS_SORTS = [
-  { key: 'index', label: 'palette index' },
-  { key: 'name', label: 'name' },
-  { key: 'progress', label: 'highest %' },
-  { key: 'progress-asc', label: 'lowest %' },
-  { key: 'remaining', label: 'most left' },
-  { key: 'remaining-asc', label: 'least left' },
-  { key: 'mismatched', label: 'most mismatched' },
-  { key: 'unpainted', label: 'most unpainted' },
-  { key: 'total', label: 'biggest' },
-  { key: 'free', label: 'free first' },
-  { key: 'premium', label: 'premium first' },
+  sort('index', m.colour_sort_index),
+  sort('name', m.colour_sort_name),
+  sort('progress', m.colour_sort_progress),
+  sort('progress-asc', m.colour_sort_progress_asc),
+  sort('remaining', m.colour_sort_remaining),
+  sort('remaining-asc', m.colour_sort_remaining_asc),
+  sort('mismatched', m.colour_sort_mismatched),
+  sort('unpainted', m.colour_sort_unpainted),
+  sort('total', m.colour_sort_total),
+  sort('free', m.colour_sort_free),
+  sort('premium', m.colour_sort_premium),
 ] as const
 
 export type ColourProgressSort = (typeof COLOUR_PROGRESS_SORTS)[number]['key']

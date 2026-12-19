@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import type { TemplateSurface } from '@caelestis/shared'
 import { busyRefusal } from '../application/template-busy.js'
 import {
@@ -82,15 +83,14 @@ export const moveBranch = async (
     return draggedKey
   }
 
-  const sourceName = sourceServer === null ? 'Local' : serverLabel(sourceServer)
-  const destinationName = destination.kind === 'local' ? 'Local' : serverLabel(destination.server)
+  const sourceName = sourceServer === null ? m.tree_local_root() : serverLabel(sourceServer)
+  const destinationName =
+    destination.kind === 'local' ? m.tree_local_root() : serverLabel(destination.server)
   const confirmed = await requestConfirmation({
-    title: `Move this folder to ${destinationName}?`,
-    body: `Everything inside it is copied to ${destinationName} first, and only then removed from ${sourceName}.`,
-    ...(sourceServer === null
-      ? {}
-      : { note: `Everyone connected to ${sourceName} will stop seeing it.` }),
-    confirmLabel: 'Move',
+    title: m.drop_move_folder_title({ destination: destinationName }),
+    body: m.drop_move_folder_body({ destination: destinationName, source: sourceName }),
+    ...(sourceServer === null ? {} : { note: m.drop_source_loses({ source: sourceName }) }),
+    confirmLabel: m.menu_move(),
   })
   if (!confirmed) return null
 
@@ -99,7 +99,7 @@ export const moveBranch = async (
       ? { kind: 'local', folderId: sourceId }
       : { kind: 'server', server: sourceServer, nodeId: sourceId }
 
-  showToast('Moving…')
+  showToast(m.drop_moving())
   const result = await transplant(source, destination, rerender, surface)
   showToast(result.message, result.tone)
   rerender()
@@ -127,20 +127,20 @@ export const copyServerTemplateToLocal = async (
   if (source === undefined) return null
   const drawn = templateById(serverTemplateKey(found.serverUrl, found.template.id, surface))
   if (drawn?.origin !== 'server' || drawn.version !== found.template.version) {
-    showToast('That template has not finished loading yet — try again in a moment.', 'warning')
+    showToast(m.transfer_loading(), 'warning')
     return null
   }
   if (!canCopyAsLocalTemplate(drawn)) {
-    showToast('Wrapped server templates cannot be moved into Local yet.', 'warning')
+    showToast(m.drop_wrapped_to_local(), 'warning')
     return null
   }
 
   const sourceName = serverLabel(source)
   const confirmed = await requestConfirmation({
-    title: `Move “${found.template.name}” into Local?`,
-    body: `It is copied into this browser first, and only then removed from ${sourceName}.`,
-    note: `Everyone connected to ${sourceName} will stop seeing it.`,
-    confirmLabel: 'Move',
+    title: m.drop_move_to_local_title({ name: found.template.name }),
+    body: m.drop_move_to_local_body({ source: sourceName }),
+    note: m.drop_source_loses({ source: sourceName }),
+    confirmLabel: m.menu_move(),
   })
   if (!confirmed) return null
 
@@ -186,13 +186,13 @@ export const dropOnServerNode = async (
     if (local === undefined) return null
     // The refusal the Copy dialog makes: a drag onto a server folder is the same upload by another
     // gesture.
-    const busy = busyRefusal(local, 'copying it')
+    const busy = busyRefusal(local, 'copy')
     if (busy !== null) {
       showToast(busy, 'warning')
       return null
     }
     const result = await copyLocalTemplateToServer(local, server, nodeId, rerender)
-    if (result.ok) showToast(`Uploaded “${local.name}” to ${serverLabel(server)}.`)
+    if (result.ok) showToast(m.drop_uploaded({ name: local.name, server: serverLabel(server) }))
     else showToast(result.message, result.retryable === true ? 'warning' : 'error')
     return result.ok ? serverTemplateTreeKey(server, result.id) : null
   }
@@ -226,10 +226,10 @@ export const dropOnServerNode = async (
   const sourceName = serverLabel(source)
   const destinationName = serverLabel(server)
   const confirmed = await requestConfirmation({
-    title: `Move “${found.template.name}” to ${destinationName}?`,
-    body: `It will be uploaded to ${destinationName} and removed from ${sourceName}.`,
-    note: `Everyone connected to ${sourceName} will stop seeing it.`,
-    confirmLabel: 'Move',
+    title: m.drop_move_template_title({ name: found.template.name, destination: destinationName }),
+    body: m.drop_move_template_body({ destination: destinationName, source: sourceName }),
+    note: m.drop_source_loses({ source: sourceName }),
+    confirmLabel: m.menu_move(),
   })
   if (!confirmed) return null
 
@@ -237,7 +237,7 @@ export const dropOnServerNode = async (
   // server's own chunks — so a cross-server move needs no second download.
   const drawn = templateById(serverTemplateKey(found.serverUrl, templateId, surface))
   if (drawn === undefined) {
-    showToast('That template has not finished loading yet — try again in a moment.', 'warning')
+    showToast(m.transfer_loading(), 'warning')
     return null
   }
   const result = await moveServerTemplateToServer(

@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { channelValue, type Rgb } from '../colour.js'
 import {
   type ColourChannel,
@@ -44,18 +45,26 @@ const steps = (count: number, end = 1): number[] =>
 /** OKLCH hue of an sRGB colour, from 0 through 1. */
 const hueOf = (rgb: Rgb): number => channelValue({ model: 'oklch', channel: 'hue' }, rgb)
 
+/** A slider's window, named from the catalog when shown. */
+const range = (label: () => string, centre: number) => ({
+  get label() {
+    return label()
+  },
+  centre,
+})
+
 const COLOUR_RANGES = (
   [
-    ['Reds', [255, 0, 0]],
-    ['Oranges', [255, 136, 0]],
-    ['Yellows', [255, 255, 0]],
-    ['Greens', [0, 255, 0]],
-    ['Aquas', [0, 255, 255]],
-    ['Blues', [0, 0, 255]],
-    ['Purples', [136, 0, 255]],
-    ['Magentas', [255, 0, 255]],
+    [m.studio_mask_reds, [255, 0, 0]],
+    [m.studio_mask_oranges, [255, 136, 0]],
+    [m.studio_mask_yellows, [255, 255, 0]],
+    [m.studio_mask_greens, [0, 255, 0]],
+    [m.studio_mask_aquas, [0, 255, 255]],
+    [m.studio_mask_blues, [0, 0, 255]],
+    [m.studio_mask_purples, [136, 0, 255]],
+    [m.studio_mask_magentas, [255, 0, 255]],
   ] as const
-).map(([label, rgb]) => ({ label, centre: hueOf(rgb) }))
+).map(([label, rgb]) => range(label, hueOf(rgb)))
 
 /**
  * Colour knots: the seam, every centre, and the midpoints of the widest gaps, up to the package's
@@ -78,31 +87,34 @@ const COLOUR_KNOTS = (() => {
 /** Tones, Colours, and Saturation. */
 export const MASK_PRESETS: readonly MaskPreset[] = [
   {
-    label: 'Tones',
+    get label() {
+      return m.studio_mask_tones()
+    },
     channel: { model: 'oklch', channel: 'lightness' },
     ranges: [
-      { label: 'Shadows', centre: 0 },
-      { label: 'Midtones', centre: 0.5 },
-      { label: 'Highlights', centre: 1 },
+      range(m.studio_mask_shadows, 0),
+      range(m.studio_mask_midtones, 0.5),
+      range(m.studio_mask_highlights, 1),
     ],
     cyclic: false,
     knots: steps(8),
   },
   {
-    label: 'Colours',
+    get label() {
+      return m.studio_mask_colours()
+    },
     channel: { model: 'oklch', channel: 'hue' },
     ranges: COLOUR_RANGES,
     cyclic: true,
     knots: COLOUR_KNOTS,
   },
   {
-    label: 'Saturation',
+    get label() {
+      return m.studio_channel_saturation()
+    },
     // Normalised chroma is C / 0.4, so Muted falls to 0 at C = 0.2, halfway along.
     channel: { model: 'oklch', channel: 'chroma' },
-    ranges: [
-      { label: 'Muted', centre: 0 },
-      { label: 'Vivid', centre: 0.5 },
-    ],
+    ranges: [range(m.studio_mask_muted, 0), range(m.studio_mask_vivid, 0.5)],
     cyclic: false,
     knots: [...steps(8, 0.5), 1],
   },

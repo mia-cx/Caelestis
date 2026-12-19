@@ -1,4 +1,4 @@
-import { plural } from '../application/plural.js'
+import * as m from '@caelestis/i18n/messages'
 import { refreshEditedSurface } from '../application/tree-server.js'
 import { warn } from '../debug.js'
 import { removeLocalFolder } from '../local-folders.js'
@@ -20,17 +20,17 @@ import type { TreeTarget } from './tree-context.js'
  * client, so it always asks first.
  */
 const askToDelete = (
-  kind: string,
+  title: string,
   name: string,
   note: string,
   restoreFocusTo: HTMLElement | null,
 ): Promise<boolean> =>
   requestConfirmation({
     // Their shape: the heading asks, the body names the thing and says what happens to it.
-    title: `Delete ${kind}?`,
-    body: `${name} will be permanently removed.`,
+    title,
+    body: m.delete_body({ name }),
     note,
-    confirmLabel: 'Delete',
+    confirmLabel: m.menu_delete(),
     restoreFocusTo,
   })
 
@@ -42,9 +42,9 @@ const deleteLocalTemplate = async (
 ): Promise<void> => {
   if (
     !(await askToDelete(
-      'template',
+      m.delete_template_title(),
       target.name,
-      'It is stored in this browser only.',
+      m.delete_note_local(),
       restoreFocusTo,
     ))
   ) {
@@ -55,12 +55,12 @@ const deleteLocalTemplate = async (
   // known to have succeeded; a failed delete restores exactly the preview the user was moving.
   const stoppedMove = stopMoveForDeletion(templateId)
   const failed = (): void => {
-    showToast(`Could not delete “${target.name}”.`, 'error')
+    showToast(m.delete_failed({ name: target.name }), 'error')
     if (
       stoppedMove !== null &&
       !stoppedMove.reservation.start(templateId, rerender, stoppedMove.origin)
     ) {
-      showToast(`Could not restore placement for “${target.name}”.`, 'error')
+      showToast(m.delete_restore_placement_failed({ name: target.name }), 'error')
     }
   }
   try {
@@ -85,11 +85,11 @@ const deleteLocalFolder = async (
   restoreFocusTo: HTMLElement | null,
 ): Promise<void> => {
   const confirmed = await requestConfirmation({
-    title: `Delete “${target.name}”?`,
-    body: 'The folder will be removed.',
+    title: m.delete_folder_title({ name: target.name }),
+    body: m.delete_local_folder_body(),
     // Say where things go, because "delete" on a container reads as "delete what is inside it".
-    note: 'Anything inside it moves up one level rather than being deleted.',
-    confirmLabel: 'Delete',
+    note: m.delete_local_folder_note(),
+    confirmLabel: m.menu_delete(),
     restoreFocusTo,
   })
   if (!confirmed) return
@@ -100,12 +100,12 @@ const deleteLocalFolder = async (
   const parentId = getState().localFolders.find((f) => f.id === folderId)?.parentId ?? null
   const children = templateIdsInLocalFolder(folderId)
   if (!(await setTemplatesFolder(children, parentId))) {
-    showToast(`Could not move everything out of “${target.name}”, so the folder was kept.`, 'error')
+    showToast(m.delete_local_folder_kept({ name: target.name }), 'error')
     rerender()
     return
   }
   if (!removeLocalFolder(folderId)) {
-    showToast(`Everything was moved out, but “${target.name}” could not be deleted.`, 'error')
+    showToast(m.delete_local_folder_failed({ name: target.name }), 'error')
     rerender()
     return
   }
@@ -128,35 +128,38 @@ const deleteServerFolder = async (
 ): Promise<void> => {
   const holding = await countNodeSubtree(target.server, nodeId)
   if (holding === null) {
-    showToast(`Could not count what is inside “${target.name}”, so the folder was kept.`, 'error')
+    showToast(m.delete_server_folder_uncounted({ name: target.name }), 'error')
     return
   }
   const inside =
     holding.nodes === 1 && holding.templates === 0
       ? null
       : { folders: holding.nodes - 1, templates: holding.templates }
+  const folders =
+    inside !== null && inside.folders > 0
+      ? m.delete_subfolder_count({ count: inside.folders })
+      : null
+  const templates =
+    inside !== null && inside.templates > 0
+      ? m.delete_template_count({ count: inside.templates })
+      : null
   const contents =
-    inside === null || (inside.folders === 0 && inside.templates === 0)
-      ? null
-      : [
-          inside.folders > 0 ? plural(inside.folders, 'subfolder') : '',
-          inside.templates > 0 ? plural(inside.templates, 'template') : '',
-        ]
-          .filter((part) => part !== '')
-          .join(' and ')
+    folders !== null && templates !== null
+      ? m.delete_contents_both({ folders, templates })
+      : (folders ?? templates)
 
   const confirmed = await requestConfirmation({
-    title: `Delete “${target.name}”?`,
+    title: m.delete_folder_title({ name: target.name }),
     body:
       contents === null
-        ? `${target.name} will be permanently removed.`
-        : `${target.name} and everything in it — ${contents} — will be permanently removed.`,
+        ? m.delete_body({ name: target.name })
+        : m.delete_server_folder_body({ name: target.name, contents }),
     ...(contents === null
       ? {}
       : {
-          note: 'Everyone connected to this server loses all of it, and it cannot be undone.',
+          note: m.delete_server_folder_note(),
         }),
-    confirmLabel: 'Delete',
+    confirmLabel: m.menu_delete(),
     restoreFocusTo,
   })
   if (!confirmed) return
@@ -187,15 +190,15 @@ export const deleteTreeRow = async (
   const { server } = target
   if (server !== null && target.templateId !== undefined) {
     if (target.templateVersion === undefined || target.templateUpdatedAt === undefined) {
-      showToast('That template revision is no longer available. Refresh and try again.', 'warning')
+      showToast(m.delete_revision_gone(), 'warning')
       return
     }
     const confirmed = await askToDelete(
-      'published template',
+      m.delete_published_title(),
       target.name,
       // Said plainly because it is the one delete here that reaches other people: everyone
       // connected to this server loses it, not just this browser.
-      'Everyone connected to this server will stop seeing it.',
+      m.delete_note_server(),
       restoreFocusTo,
     )
     if (!confirmed) return
@@ -208,7 +211,7 @@ export const deleteTreeRow = async (
     return
   }
   if (server === null || target.nodeId === null) {
-    showToast('Nothing to delete here yet.', 'warning')
+    showToast(m.delete_nothing_yet(), 'warning')
     return
   }
   await deleteServerFolder({ ...target, server }, target.nodeId, rerender, restoreFocusTo)

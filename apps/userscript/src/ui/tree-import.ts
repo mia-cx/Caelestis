@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import {
   encodeIndexedPng,
   type TemplateSurface,
@@ -9,7 +10,6 @@ import { allianceSurfaceCentre, currentSurface } from '../alliance-surface.js'
 import { backUpEnvironment, backupFilename } from '../application/environment-backup.js'
 import { type ArchiveDestination, admitArchive } from '../application/import-archive.js'
 import { importTemplatesToServer, type ServerUpload } from '../application/import-to-server.js'
-import { plural } from '../application/plural.js'
 import { startCaptureMode } from '../claim-editor.js'
 import { errorText } from '../error-text.js'
 import { viewportCentre } from '../map-view.js'
@@ -86,14 +86,14 @@ export const restoreBackup = (target: TreeTarget, rerender: () => void): void =>
 
 /** Back up the environment at a tree root to one file, or say why it cannot be backed up. */
 export const backUp = async (target: TreeTarget): Promise<void> => {
-  showToast(`Backing up ${target.name}…`)
+  showToast(m.backup_backing_up({ name: target.name }))
   try {
     const { file, templates } = await backUpEnvironment(target.server, target.surface)
     download(file, backupFilename(target.name))
-    showToast(`Backed up ${plural(templates, 'template')} from ${target.name}.`)
+    showToast(m.backup_backed_up({ count: templates, name: target.name }))
   } catch (error) {
     const reason = errorText(error).replace(/\.$/, '')
-    showToast(`Could not back up ${target.name}: ${reason}.`, 'error')
+    showToast(m.backup_failed({ name: target.name, reason }), 'error')
   }
 }
 
@@ -122,7 +122,7 @@ export const createFromImage = (
     },
     image,
   )
-  if (!opened) showToast('Finish the current placement or template, then try again.', 'warning')
+  if (!opened) showToast(m.import_finish_current(), 'warning')
 }
 
 /** Template files carry their own placement; anything else is an image for the studio. */
@@ -144,7 +144,7 @@ const importArchiveFile = async (
   centre: { readonly x: number; readonly y: number },
 ): Promise<boolean> => {
   try {
-    showToast(`Reading ${file.name}…`)
+    showToast(m.import_reading({ file: file.name }))
     const { templates, folders, skipped } = await importArchive(file, centre)
     const destination: ArchiveDestination =
       target.server === null
@@ -159,33 +159,32 @@ const importArchiveFile = async (
       ? { placed: 0, failures: [] }
       : await admitArchive({ templates, folders }, destination, surface, rerender)
     rerender()
-    const kept =
-      keptLocal === 0
+    const imported = [
+      m.import_archive_imported({ count: placed, file: file.name }),
+      keptLocal === 0 ? '' : m.import_archive_kept_local({ count: keptLocal }),
+      drafts.length === 0
         ? ''
-        : ` ${keptLocal.toLocaleString()} without a saved position went to Local, to place first.`
-    const imported =
-      (placed === 1
-        ? `Imported 1 template from ${file.name}.`
-        : `Imported ${placed.toLocaleString()} templates from ${file.name}.`) +
-      kept +
-      (drafts.length === 0
-        ? ''
-        : ` Not published, so only admins see them: ${drafts.map((name) => `“${name}”`).join(', ')}.`)
+        : m.import_archive_unpublished({ names: drafts.map((name) => `“${name}”`).join(', ') }),
+    ]
+      .filter(Boolean)
+      .join(' ')
     const missed = [...skipped.map(({ path, reason }) => `${path}: ${reason}`), ...failures]
-    const notImported = `Not imported: ${missed.map((line) => line.replace(/\.$/, '')).join('. ')}.`
+    const notImported = m.import_not_imported({
+      reasons: missed.map((line) => line.replace(/\.$/, '')).join('. '),
+    })
     // One toast, so the count of what landed isn't replaced by the list of what didn't.
     const landed = placed + keptLocal > 0 || folders.length > 0
     if (missed.length > 0)
       showToast(landed ? `${imported} ${notImported}` : notImported, landed ? 'warning' : 'error')
     else if (landed) showToast(imported, drafts.length === 0 ? undefined : 'warning')
-    else showToast('Nothing importable in that file.', 'error')
+    else showToast(m.import_nothing_importable(), 'error')
     const located = templates.find(({ template }) => template.source !== 'image')?.template
     if (placed > 0 && located !== undefined && surface.kind === 'world')
       navigateTo(centreOf(located))
     return landed
   } catch (error) {
     const reason = errorText(error).replace(/\.$/, '')
-    showToast(`Could not import “${file.name}”: ${reason}.`, 'error')
+    showToast(m.import_file_failed({ file: file.name, reason }), 'error')
     return false
   }
 }
@@ -204,16 +203,16 @@ const importTemplateFile = async (
     return true
   }
   try {
-    showToast(`Reading ${file.name}…`)
+    showToast(m.import_reading({ file: file.name }))
     const imported = await importFile(file, centre)
     if (imported.length === 0) {
-      showToast('Nothing importable in that file.', 'error')
+      showToast(m.import_nothing_importable(), 'error')
       return false
     }
     return await importTemplateData(imported, target, rerender, surface, null)
   } catch (error) {
     const reason = errorText(error).replace(/\.$/, '')
-    showToast(`Could not import “${file.name}”: ${reason}.`, 'error')
+    showToast(m.import_file_failed({ file: file.name, reason }), 'error')
     return false
   }
 }
@@ -225,17 +224,13 @@ const announceUpload = (
 ): boolean => {
   const serverName = server.info?.name ?? server.url
   if (uploaded > 0) {
-    showToast(
-      uploaded === 1
-        ? `Imported template into ${serverName}.`
-        : `Imported ${uploaded} templates into ${serverName}.`,
-    )
+    showToast(m.import_uploaded({ count: uploaded, server: serverName }))
   }
   if (failures.length > 0) {
-    showToast(`Kept in Local: ${failures.join('. ')}`, 'error')
+    showToast(m.import_kept_in_local({ reasons: failures.join('. ') }), 'error')
   }
   if (unsaved.length > 0) {
-    showToast(`Not saved: ${unsaved.join('. ')}`, 'error')
+    showToast(m.import_not_saved({ reasons: unsaved.join('. ') }), 'error')
   }
   return unsaved.length === 0
 }
@@ -275,7 +270,7 @@ const importTemplateData = async (
     const announced = result.upload.then((upload) => announceUpload(server, upload))
     // The template studio stays open on false, so a template saved nowhere is not lost.
     if (!result.placementStarted) return await announced
-    showToast(`Place “${first.name}”, then Apply to upload it.`, 'warning')
+    showToast(m.import_place_then_apply({ name: first.name }), 'warning')
     void announced
     return true
   }
@@ -294,7 +289,7 @@ const importTemplateData = async (
         await addLocalTemplate(template, surface, placed)
         admitted.push(template.id)
         if (folderId !== null && !(await setTemplateFolder(template.id, folderId)))
-          failed.push(`${template.name} was imported, but not into that folder`)
+          failed.push(m.import_not_into_folder({ name: template.name }))
       } catch (error) {
         failed.push(`${template.name}: ${String(error)}`)
       }
@@ -305,13 +300,13 @@ const importTemplateData = async (
     if (!admitted.includes(first.id)) return false
 
     if (placed) {
-      showToast(`Created ${first.name} — ${first.width}x${first.height}`)
+      showToast(m.import_created({ name: first.name, width: first.width, height: first.height }))
       return true
     }
     const moved = first.moved
+    const size = { name: first.name, width: first.width, height: first.height }
     showToast(
-      `Imported ${first.name} — ${first.width}x${first.height}` +
-        (moved > 0 ? `, ${moved.toLocaleString()} pixels quantised` : ''),
+      moved > 0 ? m.import_imported_quantised({ ...size, count: moved }) : m.import_imported(size),
     )
     if (first.source === 'image') {
       signal?.throwIfAborted()
@@ -320,7 +315,7 @@ const importTemplateData = async (
       if (reservation === null || !reservation.start(first.id, rerender)) {
         for (const template of imported) await removeLocalTemplate(template.id)
         rerender()
-        showToast('Another placement started. Finish it, then import this image again.', 'warning')
+        showToast(m.import_another_placement(), 'warning')
         return false
       }
     } else {
@@ -359,7 +354,7 @@ export const captureTemplate = (
     return
   }
   if (currentSurface().kind !== 'world') {
-    showToast('Capture works on the world canvas. Leave the alliance canvas first.', 'warning')
+    showToast(m.canvas_capture_world_only(), 'warning')
     return
   }
   const started = startCaptureMode({
@@ -367,8 +362,7 @@ export const captureTemplate = (
     capture: async (selection, action, signal) => {
       signal.throwIfAborted()
       const reservation = action === 'template' ? reserveMove() : null
-      if (action === 'template' && reservation === null)
-        return 'Finish the current placement, then try again.'
+      if (action === 'template' && reservation === null) return m.canvas_capture_finish_placement()
       try {
         const indices = await captureSelectedArtwork(selection, signal)
         signal.throwIfAborted()
@@ -376,17 +370,20 @@ export const captureTemplate = (
           (count, index) => count + Number(index !== TRANSPARENT_INDEX),
           0,
         )
-        if (opaque === 0) return 'There is no painted art in this selection.'
+        if (opaque === 0) return m.canvas_capture_no_art()
         const { x, y, w, h } = selection.rect
         // Blue Marble's coordinates: tile, then pixel within it.
-        const name = `${purpose === 'snapshot' ? 'Snapshot' : 'Capture'} ${Math.floor(x / TILE_SIZE)}-${Math.floor(y / TILE_SIZE)}-${x % TILE_SIZE}-${y % TILE_SIZE}`
+        const name = m.canvas_capture_name({
+          purpose,
+          coordinates: `${Math.floor(x / TILE_SIZE)}-${Math.floor(y / TILE_SIZE)}-${x % TILE_SIZE}-${y % TILE_SIZE}`,
+        })
         if (action === 'download') {
           const png = new Blob([Uint8Array.from(await encodeIndexedPng(w, h, indices))], {
             type: 'image/png',
           })
           signal.throwIfAborted()
           download(png, `${name}.png`)
-          showToast(`Downloaded ${name}.png.`)
+          showToast(m.canvas_capture_downloaded({ file: `${name}.png` }))
           return null
         }
         const template: ImportedTemplate = {
@@ -410,11 +407,11 @@ export const captureTemplate = (
           signal,
         )
         signal.throwIfAborted()
-        return started ? null : 'Could not add the template. Try again.'
+        return started ? null : m.canvas_capture_add_failed()
       } finally {
         reservation?.release()
       }
     },
   })
-  if (!started) showToast('Leave claim mode, then capture.', 'warning')
+  if (!started) showToast(m.canvas_capture_leave_claim_mode(), 'warning')
 }

@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { encodeIndexedPng } from '@caelestis/shared'
 import { refreshAllianceManifest } from '../alliance-server-sync.js'
 import { uploadTemplateVersion } from '../server-api.js'
@@ -21,19 +22,18 @@ export const updateArtwork = async (
   id: string,
   capture: (template: PlacedTemplate) => Promise<Uint8Array | null>,
 ): Promise<boolean> => {
-  if (templateBusy(id, 'updating')) throw new Error('This template is already being updated.')
+  if (templateBusy(id, 'updating')) throw new Error(m.update_artwork_busy())
   const release = holdUpdating(id)
   try {
     const template = templateById(id)
-    if (template === undefined)
-      throw new Error('This template has not finished loading. Try again in a moment.')
+    if (template === undefined) throw new Error(m.tree_template_loading())
     const surface = template.surface
     const server = template.origin === 'server' ? serverByUrl(template.server.url) : undefined
     const checkCurrent = (): void => {
       if (!isCurrentTemplate(template) || templateBusy(id, 'deleting'))
-        throw new Error('That template changed during the update. Try again.')
+        throw new Error(m.update_artwork_changed())
       if (templateBusy(id, 'placing') || (template.source === 'image' && !template.everPlaced))
-        throw new Error('Finish placing this template before updating it.')
+        throw new Error(m.update_artwork_placing())
       if (template.origin === 'local') return
       if (
         template.origin !== 'server' ||
@@ -41,14 +41,12 @@ export const updateArtwork = async (
         !hasServerAdminToken(server) ||
         !isCurrentServerConnection(server)
       )
-        throw new Error('Admin access to this server is required.')
+        throw new Error(m.update_artwork_needs_admin())
       const current = admittedManifest(server, surface)?.templates.find(
         (candidate) => candidate.id === template.serverTemplateId,
       )
       if (current === undefined || current.version !== template.version)
-        throw new Error(
-          'The current template version has not finished loading. Try again in a moment.',
-        )
+        throw new Error(m.update_artwork_version_loading())
     }
     checkCurrent()
     const indices = await capture(template)
@@ -63,7 +61,7 @@ export const updateArtwork = async (
       { type: 'image/png' },
     )
     checkCurrent()
-    if (template.origin !== 'server') throw new Error('The server template is no longer available.')
+    if (template.origin !== 'server') throw new Error(m.update_artwork_gone())
     const result = await uploadTemplateVersion(server, template.serverTemplateId, {
       originX: template.originX,
       originY: template.originY,

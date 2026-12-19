@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import type { Stop } from '../listeners.js'
 import { storedValue, storeValue } from '../stored-values.js'
 import { onChargesChange } from '../wplace-charges.js'
@@ -49,20 +50,19 @@ const STYLE = `
  * only matters once the charges on hand run out; until then it's "Ready now".
  */
 export const timeToGoal = (ms: number): string => {
-  if (ms <= 0) return 'Ready now'
+  if (ms <= 0) return m.level_ready_now()
   const minutes = Math.ceil(ms / MINUTE_MS)
   const hours = Math.floor(minutes / HOUR_MINUTES)
   const duration =
     minutes < HOUR_MINUTES
-      ? `${minutes} min`
+      ? m.level_duration_minutes({ minutes })
       : minutes < DAY_MINUTES
-        ? `${hours} h ${minutes % HOUR_MINUTES} min`
-        : `${Math.floor(minutes / DAY_MINUTES)} d ${hours % 24} h`
-  return `${duration} at your charge rate`
+        ? m.level_duration_hours({ hours, minutes: minutes % HOUR_MINUTES })
+        : m.level_duration_days({ days: Math.floor(minutes / DAY_MINUTES), hours: hours % 24 })
+  return m.level_at_charge_rate({ duration })
 }
 
-const pixelCount = (count: number): string =>
-  `${count.toLocaleString()} ${count === 1 ? 'pixel' : 'pixels'}`
+const pixelCount = (count: number): string => m.level_pixels({ count })
 
 const readTarget = (): number | null => {
   try {
@@ -100,10 +100,10 @@ export const renderLevelCalculator = (): void => {
   if (result === null) return
   for (const el of [goal, pixels, time]) el.hidden = result === 'signed-out'
   if (result === 'signed-out') {
-    setText(level, 'Sign in to see your level')
+    setText(level, m.level_sign_in())
     return
   }
-  setText(level, `Level ${Math.floor(result.level)}`)
+  setText(level, m.level_current({ level: Math.floor(result.level) }))
   input.min = String(Math.floor(result.level) + 1)
   // Never rewrite what the painter is typing.
   if (document.activeElement !== input) input.value = String(result.target)
@@ -119,13 +119,13 @@ const mountParts = (): Parts => {
   const root = document.createElement('div')
   root.id = LEVEL_CALCULATOR_ID
   root.setAttribute('role', 'group')
-  root.setAttribute('aria-label', 'Level calculator')
+  root.setAttribute('aria-label', m.feature_level_calculator())
   applyWplaceTheme(root)
   const top = document.createElement('div')
   top.dataset.row = ''
   const level = document.createElement('span')
   const goal = document.createElement('label')
-  goal.append('Goal')
+  goal.append(m.level_goal())
   const input = document.createElement('input')
   input.type = 'number'
   input.inputMode = 'numeric'

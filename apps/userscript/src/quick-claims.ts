@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import {
   MAX_PRESENCE_REGION_PIXELS,
   MAX_QUICK_CLAIMS,
@@ -131,10 +132,8 @@ const finish = (event: PointerEvent): void => {
   }
   changed()
   const next = withQuickClaim(rects, quickClaimRect(held.start, held.current))
-  if (next === 'limit')
-    showToast(`You can hold ${MAX_QUICK_CLAIMS} quick claims while painting.`, 'warning')
-  else if (next === 'area')
-    showToast('That quick claim is too large. Draw a smaller one.', 'warning')
+  if (next === 'limit') showToast(m.quick_claims_limit({ max: MAX_QUICK_CLAIMS }), 'warning')
+  else if (next === 'area') showToast(m.quick_claim_too_large(), 'warning')
   else {
     setPresenceQuickClaims(next)
     log('quick claim added', { count: next.length })

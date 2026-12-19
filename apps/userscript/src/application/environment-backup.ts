@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import type { TemplateSurface } from '@caelestis/shared'
 import type { ServerConnection } from '../settings.js'
 import { BACKUP_MANIFEST, backupManifest } from '../templates/backup.js'
@@ -29,18 +30,14 @@ export interface EnvironmentBackup {
 /** Check a backup against what an import reads, so a backup never makes a file it cannot restore. */
 const checkBounds = ({ folders, items }: EnvironmentContents): void => {
   if (folders.length + items.length + 1 > MAX_ARCHIVE_ENTRIES)
-    throw new Error(
-      `a backup holds up to ${(MAX_ARCHIVE_ENTRIES - 1).toLocaleString()} folders and templates`,
-    )
+    throw new Error(m.backup_too_many_entries({ max: MAX_ARCHIVE_ENTRIES - 1 }))
   const area = items.reduce(
     (total, { template }) =>
       typeof template === 'string' ? total : total + template.width * template.height,
     0,
   )
   if (area > MAX_ARCHIVE_PIXELS)
-    throw new Error(
-      `a backup holds up to ${MAX_ARCHIVE_PIXELS.toLocaleString()} template pixels, and this holds ${area.toLocaleString()}`,
-    )
+    throw new Error(m.backup_too_many_pixels({ max: MAX_ARCHIVE_PIXELS, area }))
 }
 
 /**
@@ -62,13 +59,13 @@ export const backUpEnvironment = async (
     ),
   }
   checkBounds(contents)
-  const written = await writeContents(contents, '.wplace', async (template) => {
+  const written = await writeContents(contents, '.wplace', async (template, name) => {
     const file = await templateAsWplace(template, await authoringOf(template))
-    if (file === null) return 'changed while it was backed up'
-    return file.size > MAX_IMAGE_BYTES ? 'is too large to restore' : file
+    if (file === null) return m.backup_changed({ name })
+    return file.size > MAX_IMAGE_BYTES ? m.backup_too_large_to_restore({ name }) : file
   })
   if (written.problems.length > 0)
-    throw new Error(namedProblems(written.problems, 'cannot be backed up'))
+    throw new Error(namedProblems(written.problems, m.backup_others_failed))
 
   const manifest = JSON.stringify(
     backupManifest(
@@ -95,9 +92,7 @@ export const backUpEnvironment = async (
     ...written.files,
   ])
   if (file.size > MAX_ARCHIVE_BYTES)
-    throw new Error(
-      `a backup holds up to ${MAX_ARCHIVE_BYTES / 1024 / 1024} MB, and this would be larger`,
-    )
+    throw new Error(m.backup_too_large({ megabytes: MAX_ARCHIVE_BYTES / 1024 / 1024 }))
   return { file, templates: written.templates.length }
 }
 

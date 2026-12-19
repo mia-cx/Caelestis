@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import {
   encodeIndexedPng,
   MAX_TEMPLATE_PIXELS,
@@ -198,7 +199,7 @@ const loadPixels = async (template: PlacedTemplate, evict: boolean): Promise<Spa
     template.origin === 'local'
       ? await pixelLoaders.local?.(template)
       : await pixelLoaders.copy?.(template)
-  if (pixels === undefined) throw new Error('Could not load this template. Try again.')
+  if (pixels === undefined) throw new Error(m.residency_load_failed())
   const area = storedArea(pixels)
   if (evict ? makeRoom(area, template.id) : fitsResident(area)) {
     setPixels(template, pixels)

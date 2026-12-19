@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import {
   canonicalServerUrl,
   defaultTemplateSort,
@@ -273,7 +274,7 @@ const decodeServers = (stored: unknown): ServerConnection[] => {
       info,
       token: typeof candidate.token === 'string' ? candidate.token : null,
       status: 'unreachable',
-      error: 'Checking connection…',
+      error: m.server_checking_connection(),
       isAdmin: false,
       season: null,
       lastVerified,

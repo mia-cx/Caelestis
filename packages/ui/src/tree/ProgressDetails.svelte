@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import MenuStyles from '../foundations/MenuStyles.svelte'
   import { type ColourProgress as Colour, formatCount, formatPixels, type Progress } from '@caelestis/shared'
   import Button from '../foundations/Button.svelte'
@@ -24,19 +25,19 @@
 
 <MenuStyles />
 
-<aside aria-label={`Progress for ${name}`}>
+<aside aria-label={m.tree_progress_for({ name })}>
   <header>
-    <div><h3>{name}</h3><p>{formatPixels(progress.total)} total</p></div>
-    <Button label="Close progress" title="Close progress" kind="ghost" size="compact" iconOnly onclick={onClose}><Icon name="close" /></Button>
+    <div><h3>{name}</h3><p>{m.tree_progress_total({ total: formatPixels(progress.total) })}</p></div>
+    <Button label={m.tree_progress_close()} title={m.tree_progress_close()} kind="ghost" size="compact" iconOnly onclick={onClose}><Icon name="close" /></Button>
   </header>
   <div class="summary">
     <ProgressMeter {progress} />
     <dl>
-      <dt class="completed">Complete</dt><dd title={formatPixels(progress.completed)}>{formatCount(progress.completed)}</dd>
-      <dt class="mismatched">Mismatched</dt><dd title={formatPixels(progress.mismatched)}>{formatCount(progress.mismatched)}</dd>
-      <dt class="unpainted">Unpainted</dt><dd title={formatPixels(progress.unpainted)}>{formatCount(progress.unpainted)}</dd>
+      <dt class="completed">{m.progress_complete()}</dt><dd title={formatPixels(progress.completed)}>{formatCount(progress.completed)}</dd>
+      <dt class="mismatched">{m.tree_progress_mismatched()}</dt><dd title={formatPixels(progress.mismatched)}>{formatCount(progress.mismatched)}</dd>
+      <dt class="unpainted">{m.appearance_marking_unpainted()}</dt><dd title={formatPixels(progress.unpainted)}>{formatCount(progress.unpainted)}</dd>
       {#if progress.known < progress.total}
-        <dt class="unscanned">Not scanned</dt><dd title={formatPixels(progress.total - progress.known)}>{formatCount(progress.total - progress.known)}</dd>
+        <dt class="unscanned">{m.tree_progress_unscanned()}</dt><dd title={formatPixels(progress.total - progress.known)}>{formatCount(progress.total - progress.known)}</dd>
       {/if}
     </dl>
   </div>
@@ -45,8 +46,8 @@
   {/if}
   {#if colours.length > 0}
     <div class="colour-toolbar">
-      <h4>Colours <span>{colours.length}</span></h4>
-      <select class="caelestis-select" aria-label="Sort colours" bind:value={sort}>
+      <h4>{m.appearance_colours()} <span>{colours.length}</span></h4>
+      <select class="caelestis-select" aria-label={m.tree_progress_sort_colours()} bind:value={sort}>
         {#each COLOUR_PROGRESS_SORTS as option (option.key)}<option value={option.key}>{option.label}</option>{/each}
       </select>
     </div>

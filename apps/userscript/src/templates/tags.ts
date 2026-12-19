@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import {
   MAX_TEMPLATE_TAGS,
   parseTemplateTags,
@@ -80,7 +81,7 @@ const parseStoredTags = (value: unknown): readonly LocalTag[] => {
             tag.folderIds.some((id: unknown) => typeof id !== 'string'))),
     )
   ) {
-    throw new Error('Stored tags could not be read.')
+    throw new Error(m.tags_stored_unreadable())
   }
   const folders = new Set(getState().localFolders.map((folder) => folder.id))
   return (value as readonly LocalTag[]).map((tag) =>
@@ -104,8 +105,7 @@ export const readLocalTags = async (): Promise<readonly LocalTag[]> => {
           reject(error)
         }
       }
-      transaction.onabort = () =>
-        reject(transaction.error ?? new Error('Could not load local tags.'))
+      transaction.onabort = () => reject(transaction.error ?? new Error(m.tags_load_failed()))
     })
     updateSnapshot(tags)
     return tags
@@ -120,12 +120,12 @@ export const ensureLocalTags = (): Promise<readonly LocalTag[]> => (hydration ??
 /** Serialize tag lifecycle and assignment checks in one IndexedDB transaction. */
 const mutateStoredTag = async (mutation: LocalTagMutation): Promise<readonly LocalTag[]> => {
   const name = 'name' in mutation ? tagName(mutation.name) : undefined
-  if (name === null) throw new Error('Use 1–64 characters without control characters.')
+  if (name === null) throw new Error(m.tags_name_invalid())
   const database = await openCaelestisDb()
   const releaseFolder =
     mutation.type === 'assign-folder' ? leaseLocalFolder(mutation.folderId) : undefined
   try {
-    if (releaseFolder === null) throw new Error('Folder no longer exists.')
+    if (releaseFolder === null) throw new Error(m.tags_folder_gone())
     const tags = await new Promise<readonly LocalTag[]>((resolve, reject) => {
       const transaction = database.transaction(
         [LOCAL_TAGS_STORE, LOCAL_TEMPLATES_STORE],
@@ -145,16 +145,16 @@ const mutateStoredTag = async (mutation: LocalTagMutation): Promise<readonly Loc
           const existing =
             'id' in mutation ? current.find((tag) => tag.id === mutation.id) : undefined
           if (mutation.type !== 'create' && existing === undefined)
-            throw new Error('Tag no longer exists. Reload and try again.')
+            throw new Error(m.tags_tag_gone())
           if (
             name !== undefined &&
             current.some(
               (tag) => tag.id !== existing?.id && tagNameKey(tag.name) === tagNameKey(name),
             )
           )
-            throw new Error('A tag with that name already exists.')
+            throw new Error(m.tags_name_taken())
           if (mutation.type === 'create' && current.length >= MAX_TEMPLATE_TAGS)
-            throw new Error(`The ${MAX_TEMPLATE_TAGS}-tag limit was reached.`)
+            throw new Error(m.tags_limit({ max: MAX_TEMPLATE_TAGS }))
           if (mutation.type === 'create') {
             const tag: LocalTag = { id: uuidV7(), name: name ?? '', templateIds: [] }
             store.add(tag)
@@ -185,7 +185,7 @@ const mutateStoredTag = async (mutation: LocalTagMutation): Promise<readonly Loc
           const template = transaction.objectStore(LOCAL_TEMPLATES_STORE).get(mutation.templateId)
           template.onsuccess = () => {
             if (template.result === undefined) {
-              fail(new Error('Template no longer exists.'))
+              fail(new Error(m.tags_template_gone()))
               return
             }
             const templateIds = new Set(existing.templateIds)
@@ -199,7 +199,7 @@ const mutateStoredTag = async (mutation: LocalTagMutation): Promise<readonly Loc
       }
       transaction.oncomplete = () => resolve(next)
       transaction.onabort = () =>
-        reject(failure ?? transaction.error ?? new Error('Could not save local tags.'))
+        reject(failure ?? transaction.error ?? new Error(m.tags_save_failed()))
     })
     updateSnapshot(tags)
     return tags
@@ -242,7 +242,7 @@ export const synchronizeLocalTemplateTags = async (
             return
           const tags = parseStoredTags(tagsRequest.result)
           const baseline = parseTemplateTags(template.nativeTags ?? [])
-          if (baseline === null) throw new Error('Stored tag mirror could not be read.')
+          if (baseline === null) throw new Error(m.tags_mirror_unreadable())
           const retired = (native.metadata.tagCatalog ?? [])
             .filter(
               (entry) =>
@@ -286,7 +286,7 @@ export const synchronizeLocalTemplateTags = async (
         resolve(changed)
       }
       transaction.onabort = () =>
-        reject(failure ?? transaction.error ?? new Error('Could not mirror local tags.'))
+        reject(failure ?? transaction.error ?? new Error(m.tags_mirror_failed()))
     })
   } finally {
     database.close()

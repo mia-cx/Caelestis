@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { PALETTE_SIZE, TRANSPARENT_INDEX, WPLACE_PALETTE } from '@caelestis/shared'
 import {
   type MarkerGeometry,
@@ -445,26 +446,34 @@ export const PIXEL_STYLE_PRESETS: ReadonlyArray<{
 }> = [
   {
     id: 'small',
-    label: 'Small pixel',
+    get label() {
+      return m.appearance_preset_small()
+    },
     values: { size: 0.6, outerRounding: 0, offsetX: 0, offsetY: 0, rotation: 0, opacity: 1 },
     outline: true,
   },
   {
     id: 'full',
-    label: 'Full pixel',
+    get label() {
+      return m.appearance_preset_full()
+    },
     values: { size: 1, outerRounding: 0, offsetX: 0, offsetY: 0, rotation: 0, opacity: 0.6 },
     outline: false,
   },
   {
     id: 'corner',
-    label: 'Corner',
+    get label() {
+      return m.appearance_preset_corner()
+    },
     values: { size: 1.5, outerRounding: 0, offsetX: -0.75, offsetY: 0, rotation: 45, opacity: 1 },
     outline: false,
   },
   {
     // Rounded by a quarter of its side, as the first diamond was.
     id: 'diamond',
-    label: 'Diamond',
+    get label() {
+      return m.appearance_preset_diamond()
+    },
     values: { size: 0.45, outerRounding: 0.1125, offsetX: 0, offsetY: 0, rotation: 45, opacity: 1 },
     outline: true,
   },
@@ -508,36 +517,38 @@ export const pixelStylePresetOf = (style: MarkerStyle): PixelStylePresetId | nul
 }
 
 /** What each marker control is called, in the editor and in a refusal. */
-export const MARKER_LABELS: Record<keyof MarkerStyle, string> = {
-  shape: 'Shape',
-  unit: 'Measured in',
-  sides: 'Sides',
-  splitSize: 'Separate width and height',
-  size: 'Size',
-  width: 'Width',
-  height: 'Height',
-  points: 'Points',
-  outerRadius: 'Outer radius',
-  innerRadius: 'Inner radius',
-  arms: 'Arms',
-  length: 'Length',
-  thickness: 'Thickness',
-  outerRounding: 'Outer corners',
-  innerRounding: 'Inner corners',
-  sprite: 'Image',
-  rotation: 'Rotation',
-  offsetX: 'Offset X',
-  offsetY: 'Offset Y',
-  opacity: 'Opacity',
-  outline: 'Contrast outline',
-  outlineUnit: 'Outline measured in',
-  outlineThickness: 'Outline thickness',
-  colour: 'Colour',
+export const MARKER_LABELS: Record<keyof MarkerStyle, () => string> = {
+  shape: m.appearance_marker_shape,
+  unit: m.appearance_marker_unit,
+  sides: m.appearance_marker_sides,
+  splitSize: m.appearance_marker_split_size,
+  size: m.appearance_marker_size,
+  width: m.appearance_marker_width,
+  height: m.appearance_marker_height,
+  points: m.appearance_marker_points,
+  outerRadius: m.appearance_marker_outer_radius,
+  innerRadius: m.appearance_marker_inner_radius,
+  arms: m.appearance_marker_arms,
+  length: m.appearance_marker_length,
+  thickness: m.appearance_marker_thickness,
+  outerRounding: m.appearance_marker_outer_rounding,
+  innerRounding: m.appearance_marker_inner_rounding,
+  sprite: m.appearance_marker_sprite,
+  rotation: m.appearance_marker_rotation,
+  offsetX: m.appearance_marker_offset_x,
+  offsetY: m.appearance_marker_offset_y,
+  opacity: m.appearance_marker_opacity,
+  outline: m.appearance_marker_outline,
+  outlineUnit: m.appearance_marker_outline_unit,
+  outlineThickness: m.appearance_marker_outline_thickness,
+  colour: m.appearance_marker_colour,
 }
 
 /** A control's label on `style`: a polygon has only outer corners, so they are just Corners. */
 export const markerLabel = (style: MarkerStyle, key: keyof MarkerStyle): string =>
-  key === 'outerRounding' && style.shape === 'polygon' ? 'Corners' : MARKER_LABELS[key]
+  key === 'outerRounding' && style.shape === 'polygon'
+    ? m.appearance_marker_corners()
+    : MARKER_LABELS[key]()
 
 /** The number controls of a style's shape section, in order (docs/marker-styles.md). */
 export const shapeControls = (style: MarkerStyle): readonly MarkerNumberKey[] => {
@@ -589,13 +600,23 @@ const KIND_SLIDER_LIMITS: Record<
   MarkerLimits & { readonly label: string; readonly format: AppearanceSliderModel['format'] }
 > = {
   unpaintedLimit: {
-    label: 'Only under',
+    get label() {
+      return m.appearance_unpainted_limit()
+    },
     min: 0,
     max: UNPAINTED_LIMIT_MAX,
     step: 0.005,
     format: 'percent',
   },
-  otherOpacity: { label: 'Faded to', min: 0.05, max: 1, step: 0.05, format: 'percent' },
+  otherOpacity: {
+    get label() {
+      return m.appearance_other_opacity()
+    },
+    min: 0.05,
+    max: 1,
+    step: 0.05,
+    format: 'percent',
+  },
 }
 
 export const kindSliderLabel = (key: AppearanceNumberKey): string => KIND_SLIDER_LIMITS[key].label
@@ -690,11 +711,11 @@ export const appearanceSliders = (
 /** Named colour sets an overlay can show at once: all, free, premium, or the painter's own. */
 export type ColourPresetId = 'all' | 'free' | 'premium' | 'owned'
 
-export const COLOUR_PRESETS: readonly (readonly [ColourPresetId, string])[] = [
-  ['all', 'All'],
-  ['free', 'Free'],
-  ['premium', 'Premium'],
-  ['owned', 'Owned'],
+export const COLOUR_PRESETS: readonly (readonly [ColourPresetId, () => string])[] = [
+  ['all', m.appearance_colours_all],
+  ['free', m.appearance_colours_free],
+  ['premium', m.appearance_colours_premium],
+  ['owned', m.appearance_colours_owned],
 ]
 
 /**
@@ -768,7 +789,7 @@ export const appearancePresets = (
     })),
     colourPresets: COLOUR_PRESETS.map(([id, label]) => ({
       id,
-      label,
+      label: label(),
       active: id === activeColour,
       ...(id === 'owned' && owned === null ? { disabled: true } : {}),
     })),

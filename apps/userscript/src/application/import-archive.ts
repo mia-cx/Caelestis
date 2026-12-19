@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { nodeSlug, sameTemplateSurface, type TemplateSurface } from '@caelestis/shared'
 import { errorText } from '../error-text.js'
 import { createLocalFolder, setLocalFolderVisible } from '../local-folders.js'
@@ -102,10 +103,10 @@ const localChild = (surface: TemplateSurface): MakeFolder<string | null> => {
       return existing.id
     }
     const folder = createLocalFolder(parentId, name, surface)
-    if (folder === null) throw new Error(`Local holds up to ${MAX_LOCAL_FOLDERS} folders`)
+    if (folder === null) throw new Error(m.import_local_folder_limit({ max: MAX_LOCAL_FOLDERS }))
     claimed.add(folder.id)
     if (!visible && !setLocalFolderVisible(folder.id, false))
-      throw new Error('could not hide the folder')
+      throw new Error(m.import_folder_hide_failed())
     return folder.id
   }
 }
@@ -155,12 +156,14 @@ const admitLocal = async (
         await admitLocalTemplate(archived, surface)
         admitted.push(archived.template.id)
       } catch (error) {
-        failures.push(`${archived.template.name}: ${errorText(error)}`)
+        failures.push(
+          m.import_named_failure({ name: archived.template.name, reason: errorText(error) }),
+        )
       }
     }
     placed += admitted.length
     if (folderId !== null && !(await setTemplatesFolder(admitted, folderId)))
-      failures.push(`${group.folder.join('/')}: imported, but not into that folder`)
+      failures.push(m.import_archive_folder_failed({ folder: group.folder.join('/') }))
   }
   return { placed, failures }
 }
@@ -175,7 +178,7 @@ const admitServer = async (
   if (!server.isAdmin)
     return {
       placed: 0,
-      failures: ['This server needs an admin code before it can accept templates'],
+      failures: [m.import_needs_admin()],
     }
   const listed = await listServerNodes(server, undefined, surface)
   if (listed.status !== 'ok') return { placed: 0, failures: [serverNodesFailure(listed)] }

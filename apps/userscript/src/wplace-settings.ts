@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 /**
  * Caelestis's own rows inside Wplace's Settings › Accessibility panel.
  *
@@ -39,7 +40,7 @@ interface Row {
 const ROWS: readonly Row[] = [
   {
     key: 'falseType',
-    label: 'FalseType font',
+    label: m.wplace_setting_falsetype(),
     after: 'first', // Legacy UI
     attribute: FALSETYPE_ATTRIBUTE,
     hint: '<span class="text-base-content/80 mt-1 block text-sm leading-relaxed"><a class="link" href="https://github.com/patchstep/FalseType" target="_blank" rel="noopener noreferrer">patchstep/FalseType</a></span>',
@@ -47,7 +48,7 @@ const ROWS: readonly Row[] = [
   },
   {
     key: 'cursors',
-    label: 'Caelestis cursors',
+    label: m.wplace_setting_cursors(),
     after: 'last', // Use native OS cursor
     attribute: CURSORS_ATTRIBUTE,
     disabled: (root) =>

@@ -3,7 +3,8 @@ import { svelte } from '@sveltejs/vite-plugin-svelte'
 import { defineConfig } from 'vite'
 
 // The compiler options live in svelte.config.js; the element bundle injects its CSS into each
-// shadow root instead of emitting a stylesheet.
+// shadow root instead of emitting a stylesheet. The message catalog stays external, so the
+// userscript's one Paraglide runtime decides the locale for these elements too.
 export default defineConfig({
   test: { environment: 'happy-dom' },
   resolve: {
@@ -19,5 +20,6 @@ export default defineConfig({
       formats: ['es'],
       fileName: () => 'elements/index.js',
     },
+    rolldownOptions: { external: [/^@caelestis\/i18n\//] },
   },
 })

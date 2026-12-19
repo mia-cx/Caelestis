@@ -1,10 +1,10 @@
+import * as m from '@caelestis/i18n/messages'
 import { namedProblems } from '../application/environment-archive.js'
 import {
   type ExportFormat,
   exportFolder,
   folderExportFilename,
 } from '../application/folder-export.js'
-import { plural } from '../application/plural.js'
 import { authoringOf } from '../application/template-authoring.js'
 import { templateBusy } from '../application/template-busy.js'
 import {
@@ -73,37 +73,37 @@ const exportTemplate = async (target: TreeTarget, format: ExportFormat): Promise
       : null)
   const template = id === null ? undefined : templateById(id)
   if (template === undefined) {
-    showToast('That template has not finished loading yet.', 'warning')
+    showToast(m.export_not_loaded(), 'warning')
     return
   }
   // A template that was never placed has no origin to export yet.
   if (!template.everPlaced || templateBusy(template.id, 'placing')) {
-    showToast(`Finish placing “${template.name}” before exporting it.`, 'warning')
+    showToast(m.export_finish_placing({ name: template.name }), 'warning')
     return
   }
 
-  showToast(`Preparing “${template.name}”…`)
+  showToast(m.export_preparing({ name: template.name }))
   try {
     const file =
       format === 'png'
         ? await templateAsPng(template)
         : await templateAsWplace(template, await authoringOf(template))
     if (file === null) {
-      showToast(`“${template.name}” changed while it was being exported. Try again.`, 'warning')
+      showToast(m.export_changed({ name: template.name }), 'warning')
       return
     }
     download(file, exportFilename(template.name, format))
-    showToast(`Exported “${template.name}”.`)
+    showToast(m.export_done({ name: template.name }))
   } catch (error) {
     warn(`could not export ${template.name}`, String(error))
-    showToast(`Could not export “${template.name}”.`, 'error')
+    showToast(m.export_failed({ name: template.name }), 'error')
   }
 }
 
 /** Download every template in a folder or category as one ZIP, naming any it had to leave out. */
 const exportFolderAs = async (target: TreeTarget, format: ExportFormat): Promise<void> => {
   const folderId = target.server === null ? localFolderIdOf(target.key) : target.nodeId
-  showToast(`Preparing “${target.name}”…`)
+  showToast(m.export_preparing({ name: target.name }))
   try {
     const { file, templates, skipped } = await exportFolder(
       target.server,
@@ -111,22 +111,25 @@ const exportFolderAs = async (target: TreeTarget, format: ExportFormat): Promise
       folderId,
       format,
     )
-    const left = namedProblems(skipped, 'could not be exported')
+    const left = namedProblems(skipped, m.export_others_failed)
     if (file === null) {
       showToast(
         skipped.length === 0
-          ? `“${target.name}” has no templates to export.`
-          : `Could not export “${target.name}”: ${left}.`,
+          ? m.export_folder_empty({ name: target.name })
+          : m.export_folder_failed({ name: target.name, reason: left }),
         'warning',
       )
       return
     }
     download(file, folderExportFilename(target.name))
-    const exported = `Exported ${plural(templates, 'template')} from “${target.name}”.`
+    const exported = m.export_folder_done({ count: templates, name: target.name })
     if (skipped.length === 0) showToast(exported)
-    else showToast(`${exported} ${left}.`, 'warning')
+    else showToast(m.export_folder_partial({ exported, left }), 'warning')
   } catch (error) {
-    showToast(`Could not export “${target.name}”: ${errorText(error).replace(/\.$/, '')}.`, 'error')
+    showToast(
+      m.export_folder_failed({ name: target.name, reason: errorText(error).replace(/\.$/, '') }),
+      'error',
+    )
   }
 }
 
@@ -165,14 +168,14 @@ export const openContextMenu = (
     surface.kind === 'world'
       ? {
           icon: 'fitScreen',
-          label: 'Update an area',
+          label: m.menu_update_area(),
           returnToCanvas: true,
           run: whenDrawn((id) => requestTemplateAreaUpdate(id, rerender)),
         }
       : null
   const rename: MenuEntry = {
     icon: 'rename',
-    label: 'Rename',
+    label: m.menu_rename(),
     run: () => {
       startRenaming(target.key)
       rerender()
@@ -185,7 +188,7 @@ export const openContextMenu = (
     (target.server !== null && target.key === serverScopeKey(target.server.url))
   const tags: MenuEntry = {
     icon: 'tag',
-    label: isRoot ? 'Manage tags' : 'Edit tags',
+    label: isRoot ? m.tags_manage() : m.menu_edit_tags(),
     run: () => openTagManager(target, rerender),
   }
   const server = target.server
@@ -193,19 +196,23 @@ export const openContextMenu = (
     isRoot && server !== null
       ? {
           icon: 'tune',
-          label: 'Edit server details',
+          label: m.server_details_title(),
           run: () => openServerDetails(server, rerender),
         }
       : null
   const remove: MenuEntry = {
     icon: 'trash',
-    label: 'Delete',
+    label: m.menu_delete(),
     danger: true,
     run: () => void deleteTreeRow(target, rerender),
   }
   const exportEntries: MenuEntry[] = [
-    { icon: 'download', label: 'Export .wplace', run: () => void exportTemplate(target, 'wplace') },
-    { icon: 'download', label: 'Export .png', run: () => void exportTemplate(target, 'png') },
+    {
+      icon: 'download',
+      label: m.menu_export_wplace(),
+      run: () => void exportTemplate(target, 'wplace'),
+    },
+    { icon: 'download', label: m.menu_export_png(), run: () => void exportTemplate(target, 'png') },
   ]
   const showOnly = target.showOnly
   const showOnlyEntry: MenuEntry | null =
@@ -213,10 +220,10 @@ export const openContextMenu = (
       ? null
       : {
           icon: 'eye',
-          label: 'Show only this',
+          label: m.menu_show_only(),
           run: () =>
             void showOnly().then((saved) => {
-              if (!saved) showToast(`Could not change visibility for “${target.name}”.`, 'error')
+              if (!saved) showToast(m.menu_visibility_failed({ name: target.name }), 'error')
               rerender()
             }),
         }
@@ -229,7 +236,7 @@ export const openContextMenu = (
       ? null
       : {
           icon: 'check',
-          label: 'Dismiss grief alert',
+          label: m.menu_dismiss_grief(),
           run: () => {
             const server = target.server
             if (server === null) return
@@ -251,40 +258,44 @@ export const openContextMenu = (
       : folderPublished
         ? {
             icon: 'eyeOff',
-            label: 'Unpublish folder',
+            label: m.menu_unpublish_folder(),
             run: () => void setServerFolderPublished(target, false, rerender),
           }
         : {
             icon: 'eye',
-            label: 'Publish folder',
+            label: m.menu_publish_folder(),
             run: () => void setServerFolderPublished(target, true, rerender),
           }
   const folderBackfill: MenuEntry | null =
     folderTemplates !== null && canBackfill(target)
-      ? { icon: 'download', label: 'Backfill history', run: () => openBackfill(target) }
+      ? { icon: 'download', label: m.menu_backfill_history(), run: () => openBackfill(target) }
       : null
   const progressDates: MenuEntry | null =
     target.server !== null &&
     hasServerAdminToken(target.server) &&
     surface.kind === 'world' &&
     (target.templateId !== undefined || target.nodeId !== null)
-      ? { icon: 'rename', label: 'Progress dates', run: () => editProgressWindow(target, rerender) }
+      ? {
+          icon: 'rename',
+          label: m.progress_dates_title(),
+          run: () => editProgressWindow(target, rerender),
+        }
       : null
   const finished = lifecycle?.finished ?? false
   const frozen = lifecycle?.timelapseFrozen === true
   const markAs: MenuEntry = {
     icon: 'taskAlt',
-    label: 'Mark as…',
+    label: m.menu_mark_as(),
     children: [
       {
         icon: 'flag',
-        label: 'Finished',
+        label: m.template_finished(),
         checked: finished,
         run: () => void patchServerTemplate(target, { finished: !finished }, rerender),
       },
       {
         icon: 'snowflake',
-        label: 'Frozen',
+        label: m.menu_frozen(),
         checked: frozen,
         run: () => void patchServerTemplate(target, { timelapseFrozen: !frozen }, rerender),
       },
@@ -300,7 +311,7 @@ export const openContextMenu = (
             organise: [
               {
                 icon: 'move',
-                label: 'Move to folder',
+                label: m.menu_move_to_folder(),
                 run: () => void moveServerTemplate(target, rerender),
               },
               ...exportEntries,
@@ -309,12 +320,12 @@ export const openContextMenu = (
               published
                 ? {
                     icon: 'eyeOff',
-                    label: 'Unpublish',
+                    label: m.menu_unpublish(),
                     run: () => void patchServerTemplate(target, { published: false }, rerender),
                   }
                 : {
                     icon: 'eye',
-                    label: 'Publish',
+                    label: m.menu_publish(),
                     run: () => void patchServerTemplate(target, { published: true }, rerender),
                   },
               dismissGrief,
@@ -323,21 +334,21 @@ export const openContextMenu = (
             artwork: [
               {
                 icon: 'uploadFile',
-                label: 'Replace artwork',
+                label: m.menu_replace_artwork(),
                 run: whenDrawn(() => void replaceServerArtwork(target, rerender)),
               },
               {
                 icon: 'image',
-                label: 'Replace from image',
+                label: m.menu_replace_from_image(),
                 returnToCanvas: true,
                 run: whenDrawn((id) => void replaceFromImage(target, id, rerender)),
               },
-              { icon: 'reset', label: 'Use canvas artwork', run: updateArtwork },
+              { icon: 'reset', label: m.overlay_use_canvas_artwork(), run: updateArtwork },
               updateArea,
               canBackfill(target)
                 ? {
                     icon: 'download',
-                    label: 'Backfill history',
+                    label: m.menu_backfill_history(),
                     run: () => openBackfill(target),
                   }
                 : null,
@@ -350,25 +361,25 @@ export const openContextMenu = (
             organise: [
               {
                 icon: 'createFolder',
-                label: 'New folder',
+                label: m.menu_new_folder(),
                 run: () => void createFolder(target, rerender),
               },
               {
                 icon: 'uploadFile',
-                label: 'Import template',
+                label: m.menu_import_template(),
                 returnToCanvas: true,
                 run: () => void importTemplate(target, rerender),
               },
               {
                 icon: 'image',
-                label: 'Create from image',
+                label: m.menu_create_from_image(),
                 returnToCanvas: true,
                 run: () => createFromImage(target, rerender),
               },
               surface.kind === 'world'
                 ? {
                     icon: 'capture',
-                    label: 'Capture from canvas',
+                    label: m.menu_capture_from_canvas(),
                     returnToCanvas: true,
                     run: () => captureTemplate(target, rerender),
                   }
@@ -376,7 +387,7 @@ export const openContextMenu = (
               surface.kind === 'world'
                 ? {
                     icon: 'snapshot',
-                    label: 'Snapshot from canvas',
+                    label: m.menu_snapshot_from_canvas(),
                     returnToCanvas: true,
                     run: () => captureTemplate(target, rerender, 'snapshot'),
                   }
@@ -392,7 +403,7 @@ export const openContextMenu = (
             navigate: [
               {
                 icon: 'flyTo',
-                label: 'Fly to',
+                label: m.menu_fly_to(),
                 returnToCanvas: true,
                 run: () => goToLocalTemplate(templateId),
               },
@@ -401,28 +412,24 @@ export const openContextMenu = (
             organise: [
               {
                 icon: 'move',
-                label: 'Move',
+                label: m.menu_move(),
                 returnToCanvas: true,
                 run: whenDrawn((id) => {
                   // `beginMove` refuses while another placement is running, while the template is
                   // mid-delete, and when it has gone. Without this the menu entry would do nothing
                   // at all, with no placement and no explanation.
-                  if (!beginMove(id, rerender))
-                    showToast(
-                      'Finish the placement already in progress, then move this one.',
-                      'warning',
-                    )
+                  if (!beginMove(id, rerender)) showToast(m.menu_move_busy(), 'warning')
                 }),
               },
               {
                 icon: 'uploadFile',
-                label: 'Copy to a server',
+                label: m.menu_copy_to_server(),
                 run: () => void copyToServer(templateId, rerender),
               },
               ...exportEntries,
             ],
             artwork: [
-              { icon: 'reset', label: 'Use canvas artwork', run: updateArtwork },
+              { icon: 'reset', label: m.overlay_use_canvas_artwork(), run: updateArtwork },
               updateArea,
             ],
             edit: [rename, tags],
@@ -435,11 +442,11 @@ export const openContextMenu = (
       : {}
   const backupEntries: ReadonlyArray<MenuEntry | null> = isRoot
     ? [
-        { icon: 'download', label: 'Back up', run: () => void backUp(target) },
+        { icon: 'download', label: m.menu_back_up(), run: () => void backUp(target) },
         target.server === null || target.server.isAdmin
           ? {
               icon: 'uploadFile',
-              label: 'Restore backup',
+              label: m.menu_restore_backup(),
               returnToCanvas: true,
               run: () => restoreBackup(target, rerender),
             }
@@ -452,10 +459,14 @@ export const openContextMenu = (
       ? [
           {
             icon: 'download',
-            label: 'Export .wplace',
+            label: m.menu_export_wplace(),
             run: () => void exportFolderAs(target, 'wplace'),
           },
-          { icon: 'download', label: 'Export .png', run: () => void exportFolderAs(target, 'png') },
+          {
+            icon: 'download',
+            label: m.menu_export_png(),
+            run: () => void exportFolderAs(target, 'png'),
+          },
         ]
       : []
   const groups: MenuGroups = {
@@ -465,7 +476,7 @@ export const openContextMenu = (
         ? null
         : {
             icon: 'flyTo',
-            label: 'Fly to',
+            label: m.menu_fly_to(),
             returnToCanvas: true,
             run: () => goToServerTemplate(lifecycle.bbox, surface),
           },
@@ -476,7 +487,7 @@ export const openContextMenu = (
         ? [
             {
               icon: 'check',
-              label: claimed ? 'Unfavourite' : 'Favourite',
+              label: claimed ? m.favourites_unfavourite() : m.favourites_favourite(),
               run: () => void claimTemplate(target, rerender, claimed),
             },
           ]

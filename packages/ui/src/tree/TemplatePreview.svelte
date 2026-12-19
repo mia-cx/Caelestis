@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import type { TreePreviewArt, TreeRowModel } from './model.js'
   import { previewPixels } from './preview-pixels.js'
 
@@ -55,8 +56,8 @@
 </script>
 
 <div class="preview">
-  <canvas bind:this={canvas} width="1" height="1" style:aspect-ratio={`${preview.width} / ${preview.height}`} aria-label={`${name} template art`}></canvas>
-  {#if unavailable}<span class="unavailable">Preview unavailable</span>{/if}
+  <canvas bind:this={canvas} width="1" height="1" style:aspect-ratio={`${preview.width} / ${preview.height}`} aria-label={m.tree_preview_label({ name })}></canvas>
+  {#if unavailable}<span class="unavailable">{m.tree_preview_unavailable()}</span>{/if}
 </div>
 
 <style>

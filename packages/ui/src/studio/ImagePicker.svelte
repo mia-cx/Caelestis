@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import Button from '../foundations/Button.svelte'
   import type { TemplateStudioIntent, TemplateStudioModel } from './model.js'
 
@@ -26,16 +27,16 @@
 <fieldset disabled={model.pending}>
   <div class="actions-row">
     <label class="file caelestis-bevel">
-      <span>Choose file</span>
+      <span>{m.studio_choose_file()}</span>
       <input type="file" accept="image/*" onchange={chooseFile} />
     </label>
-    <Button label="Paste" size="small" onclick={() => onIntent({ type: 'paste' })} />
+    <Button label={m.studio_paste()} size="small" onclick={() => onIntent({ type: 'paste' })} />
   </div>
   <form class="url" onsubmit={submitUrl}>
-    <label class="field-label" for="{id}-url">Image address</label>
+    <label class="field-label" for="{id}-url">{m.studio_image_address()}</label>
     <div class="url-row">
       <input id="{id}-url" class="caelestis-field" type="url" inputmode="url" placeholder="https://" bind:value={url} />
-      <Button type="submit" label="Load" size="small" disabled={url.trim() === ''} />
+      <Button type="submit" label={m.studio_load()} size="small" disabled={url.trim() === ''} />
     </div>
   </form>
 </fieldset>

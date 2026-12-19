@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import MenuStyles from '../../foundations/MenuStyles.svelte'
   import { selectFace } from '../../foundations/select-face.js'
   import type { TemplateStudioIntent, TemplateStudioModel } from '../model.js'
@@ -18,7 +19,7 @@
 
 <fieldset disabled={model.pending}>
   <div class="field-row">
-    <label class="field-label" for="{id}-space">Matching</label>
+    <label class="field-label" for="{id}-space">{m.studio_matching()}</label>
     <select
       id="{id}-space"
       class="caelestis-select"
@@ -33,9 +34,9 @@
   </div>
   <p class="hint">{space.description}</p>
 
-  <p class="section">Transparency</p>
+  <p class="section">{m.studio_transparency()}</p>
   <div class="field-row">
-    <label class="field-label" for="{id}-alpha">Alpha</label>
+    <label class="field-label" for="{id}-alpha">{m.studio_alpha()}</label>
     <select
       id="{id}-alpha"
       class="caelestis-select"
@@ -50,7 +51,7 @@
   </div>
   {#if model.alpha.mode === 'preserve'}
     <RangeField
-      label="Threshold"
+      label={m.studio_threshold()}
       value={model.alpha.threshold}
       min={0}
       max={255}
@@ -59,7 +60,7 @@
     />
   {:else if model.alpha.mode === 'matte'}
     <div class="field-row">
-      <label class="field-label" for="{id}-matte">Matte</label>
+      <label class="field-label" for="{id}-matte">{m.studio_alpha_matte()}</label>
       <select
         id="{id}-matte"
         class="caelestis-select"

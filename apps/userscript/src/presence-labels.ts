@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import {
   claimDocumentPixels,
   type Point,
@@ -366,8 +367,8 @@ const presenceTagsAt = (
       id: item.id,
       aside: item.aside,
       text: item.mine
-        ? 'Quick claim · Ctrl+click to remove'
-        : `${item.painter?.displayName ?? 'Painter'} · painting here`,
+        ? m.presence_quick_claim_tag()
+        : m.presence_painting_here({ name: item.painter?.displayName ?? m.presence_painter() }),
       colour:
         item.painter === null
           ? 'rgba(255, 255, 255, 0.85)'

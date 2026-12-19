@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import type { Effect } from '../ditherette.js'
   import CurvesEditor from './CurvesEditor.svelte'
   import { NUMBER_FIELDS } from './fields.js'
@@ -34,17 +35,17 @@
 </script>
 
 {#if step.effect === 'levels'}
-  <ToneGraph label="Levels response" curves={[{ map: levelsTone(step), colour: LEVELS_STROKE[step.channel] }]} />
+  <ToneGraph label={m.studio_levels_response()} curves={[{ map: levelsTone(step), colour: LEVELS_STROKE[step.channel] }]} />
   <LevelsEditor {step} {onChange} />
 {:else if step.effect === 'curves'}
   <CurvesEditor {id} {step} {onChange} />
 {:else if step.effect === 'palette-fit'}
   <PaletteFitEditor {id} {step} {analysing} {onChange} {onAnalyse} />
 {:else if step.effect === 'brightness-contrast'}
-  <ToneGraph label="Brightness and contrast response" curves={[{ map: brightnessContrastTone(step), colour: 'currentColor' }]} />
+  <ToneGraph label={m.studio_brightness_contrast_response()} curves={[{ map: brightnessContrastTone(step), colour: 'currentColor' }]} />
   <NumberFieldsEditor {step} fields={NUMBER_FIELDS[step.effect]} {onChange} />
 {:else if step.effect === 'exposure'}
-  <ToneGraph label="Exposure response" curves={[{ map: exposureTone(step), colour: 'currentColor' }]} />
+  <ToneGraph label={m.studio_exposure_response()} curves={[{ map: exposureTone(step), colour: 'currentColor' }]} />
   <NumberFieldsEditor {step} fields={NUMBER_FIELDS[step.effect]} {onChange} />
 {:else if step.effect === 'white-balance'}
   <NumberFieldsEditor {step} fields={NUMBER_FIELDS[step.effect]} {onChange} />

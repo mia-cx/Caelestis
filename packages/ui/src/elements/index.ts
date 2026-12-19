@@ -36,6 +36,7 @@ export {
 export type * from '../finish-calendar/model.js'
 // The userscript bundles this entry as a separate module instance, so it needs its own export.
 export { drawIcon, type IconSet, useIconSet } from '../foundations/icons.svelte.js'
+export { slot } from '../foundations/sentence.js'
 export type * from '../friends/model.js'
 export type * from '../layout/model.js'
 export type * from '../notifications/model.js'

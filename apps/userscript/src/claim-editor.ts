@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { type RegionDocument, type RegionShapePixels, typingInTextField } from '@caelestis/shared'
 import {
   type CaelestisElement,
@@ -396,7 +397,7 @@ const capture = async (action: CaptureAction): Promise<void> => {
   const { error, pixels } = derive(s)
   const selection = pixels?.parts[0]
   if (error !== null || selection === undefined) {
-    s.message = error ?? 'Draw around the art to capture first.'
+    s.message = error ?? m.claim_capture_draw_first()
     notify()
     return
   }

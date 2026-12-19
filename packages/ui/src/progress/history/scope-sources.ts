@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import type { HistoryTemplate, ScopeHistory, ScopeHistoryRange } from '@caelestis/shared'
 
 /** Reads a scope's summed history from the server that keeps it, in one request. */
@@ -22,7 +23,7 @@ export const readHistorySources = (
   const read = sources[0]?.read
   if (read === undefined) return Promise.resolve(EMPTY)
   if (sources.some((source) => source.read !== read))
-    return Promise.reject(new Error('A progress graph reads from one server.'))
+    return Promise.reject(new Error(m.progress_one_server()))
   return read(
     sources.map((source) => source.template),
     range,

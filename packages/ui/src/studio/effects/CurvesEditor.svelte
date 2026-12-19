@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import { selectFace } from '../../foundations/select-face.js'
   import { type ColourChannel, type Curve, type CurvesEffect, MAX_CURVES } from '../ditherette.js'
   import { CURVE_CHANNELS, channelFor, channelInfo, channelKey, channelLabel, FLAT, neutralCurve, STRAIGHT, sameChannel } from './catalog.js'
@@ -35,7 +36,8 @@
     const oneModel = x.model === y.model && (!x2 || x2.model === x.model)
     const name = (part: typeof x): string => (oneModel ? part.name : `${part.name} (${part.model})`)
     const inputs = x2 ? `${name(x)} × ${name(x2)}` : name(x)
-    return `${inputs} vs ${name(y)}${oneModel ? ` (${x.model})` : ''}`
+    const versus = m.studio_curve_versus({ inputs, output: name(y) })
+    return oneModel ? `${versus} (${x.model})` : versus
   }
 
   const reading = (curve: Curve, x: ColourChannel, x2?: ColourChannel): Curve =>
@@ -63,11 +65,11 @@
 
 <CurveListEditor
   {id}
-  label="Curves"
-  addLabel="Add curve"
+  label={m.studio_effect_curves()}
+  addLabel={m.studio_add_curve()}
   curves={step.curves}
   max={MAX_CURVES}
-  valueLabel="Adjustment"
+  valueLabel={m.studio_curve_adjustment()}
   neutral={0.5}
   onChange={(curves) => onChange({ ...step, curves })}
   added={() => NEW_CURVE}
@@ -89,13 +91,13 @@
           ? [{ points: other.points, colour: tone(index) }]
           : [],
       )}
-      axes={{ x: channelLabel(one.x), y: one.kind === 'remap' ? channelLabel(one.y) : 'Adjustment' }}
+      axes={{ x: channelLabel(one.x), y: one.kind === 'remap' ? channelLabel(one.y) : m.studio_curve_adjustment() }}
       onChange={(points) => replace({ ...one, points })}
     />
   {/snippet}
   {#snippet rows(curve, replace)}
     <div class="field-row">
-      <label class="field-label" for="{id}-y">Changes</label>
+      <label class="field-label" for="{id}-y">{m.studio_curve_changes()}</label>
       <select id="{id}-y" class="caelestis-select" {@attach selectFace} value={channelKey(curve.y)} onchange={(event) => setOutput(curve, event.currentTarget.value, replace)}>
         {#each CURVE_CHANNELS as option (channelKey(option.channel))}
           <option value={channelKey(option.channel)}>{option.label}</option>
@@ -104,13 +106,13 @@
     </div>
     {#if !curve.x2}
       <div class="field-row">
-        <span class="field-label">Kind</span>
+        <span class="field-label">{m.studio_curve_kind()}</span>
         <Segmented
-          label="Kind"
+          label={m.studio_curve_kind()}
           value={curve.kind}
           options={sameChannel(curve.x, curve.y)
-            ? [{ id: 'remap', label: 'Remap' }, { id: 'adjust', label: 'Adjust' }]
-            : [{ id: 'adjust', label: 'Adjust' }]}
+            ? [{ id: 'remap', label: m.studio_curve_remap() }, { id: 'adjust', label: m.studio_curve_adjust() }]
+            : [{ id: 'adjust', label: m.studio_curve_adjust() }]}
           onChange={(kind) => setKind(curve, kind, replace)}
         />
       </div>

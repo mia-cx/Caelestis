@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import type { TreeNode } from '../server-manifest.js'
 
 interface ServerDestinationChoice {
@@ -9,6 +10,6 @@ interface ServerDestinationChoice {
 export const serverDestinations = (
   nodes: readonly TreeNode[],
 ): readonly ServerDestinationChoice[] => [
-  { nodeId: null, label: 'Server root' },
+  { nodeId: null, label: m.server_root() },
   ...nodes.map((node) => ({ nodeId: node.id, label: node.path })),
 ]

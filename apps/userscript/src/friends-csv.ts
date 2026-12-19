@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { type Friend, formatTags, friendFrom, parseTags } from './friends.js'
 
 /**
@@ -84,7 +85,7 @@ export const parseFriendsCsv = (text: string): Friend[] => {
   const [header, ...rows] = records(text.replace(/^﻿/, ''))
   const columns = header?.join(',').trim()
   if (columns !== HEADER && columns !== DATED_HEADER) {
-    throw new Error(`This isn't a Friends book CSV. Its first line should be ${HEADER}.`)
+    throw new Error(m.friends_csv_invalid({ header: HEADER }))
   }
   return rows.flatMap(
     ([id, name, equippedFlag, allianceId, allianceName, memo, tagColor = '', tagName = '']) => {

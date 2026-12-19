@@ -1,4 +1,5 @@
 import plannerSource from 'worker:capture-planner'
+import * as m from '@caelestis/i18n/messages'
 import {
   type ArenaPixel,
   CAPTURE_BOUNDS,
@@ -501,8 +502,7 @@ const freeGroups = (
 ): { readonly groups: string[][] } | { readonly unread: string } => {
   const drafts = sessionDrafts(server)
   const unseen = run.members.filter(({ sessionId }) => !drafts.has(sessionId))
-  if (unseen.length > 0)
-    return { unread: `Can't see the drafts of ${names(unseen)}. Centre the map on them to start.` }
+  if (unseen.length > 0) return { unread: m.capture_drafts_unseen({ names: names(unseen) }) }
   const pixels = new Map(
     run.members.map(({ sessionId }) => {
       const draft = drafts.get(sessionId) ?? null
@@ -514,8 +514,7 @@ const freeGroups = (
     }),
   )
   const wide = run.members.filter(({ sessionId }) => pixels.get(sessionId) === null)
-  if (wide.length > 0)
-    return { unread: `Can't read the drafts of ${names(wide)}: they spread too wide.` }
+  if (wide.length > 0) return { unread: m.capture_drafts_too_wide({ names: names(wide) }) }
   const read = new Map([...pixels].flatMap(([id, cells]) => (cells === null ? [] : [[id, cells]])))
   return { groups: reachGroups(read, (x, y) => heldPixel(run.team, { x, y })) }
 }
@@ -523,7 +522,9 @@ const freeGroups = (
 /** Members' names for a sentence: "Wren", "Wren and Lark", "Wren, Lark and Finch". */
 const names = (members: readonly CaptureMember[]): string => {
   const all = members.map(({ painter }) => painter.displayName)
-  return all.length < 2 ? (all[0] ?? '') : `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`
+  return all.length < 2
+    ? (all[0] ?? '')
+    : m.capture_names({ first: all.slice(0, -1).join(', '), last: all.at(-1) ?? '' })
 }
 
 const draftedOn = (team: TerritoryTeam, line: readonly number[]): number =>
@@ -963,7 +964,7 @@ const drawWall = (run: CaptureRun): void => {
     drawn?.run === lobby ? drawn.document : undefined,
   )
   if (opened) drawing = true
-  else message = 'Finish or cancel the open editor first.'
+  else message = m.capture_editor_open()
 }
 
 /** The server and run live planning works for, or null when it is not planning. */
@@ -1064,13 +1065,11 @@ const plannedSnapshot = async (): Promise<typeof snapshotRead> => {
   }
 }
 
-const PLANNING_FAILED = 'Planning failed. It tries again shortly.'
+const PLANNING_FAILED = m.capture_planning_failed()
 
 /** What the card says about the proposals planning last made. */
 const planMessage = (): string | undefined =>
-  proposals.length === 0
-    ? 'No wall fits here. Centre the map just outside your border, or draw one.'
-    : undefined
+  proposals.length === 0 ? m.capture_no_wall_fits() : undefined
 
 /** One pass: re-plan the run if the map or where it is centred changed since the last plan. */
 const planPass = async (run: CaptureRun, bound: Planning): Promise<void> => {
@@ -1085,7 +1084,7 @@ const planPass = async (run: CaptureRun, bound: Planning): Promise<void> => {
     if (focus === null && own === null) {
       proposals = []
       planInputs = ''
-      message = 'Centre the map on the arena where you want a wall.'
+      message = m.capture_centre_on_arena()
       render()
       return
     }
@@ -1497,7 +1496,9 @@ const serversOf = (views: readonly Shown[]): CaptureRunModel['servers'] =>
       lobbies: view.runs
         .map((run) => ({
           id: run.id,
-          name: captureEveryone(run)[captureHostIndex(run)]?.painter.displayName ?? 'Lobby',
+          name:
+            captureEveryone(run)[captureHostIndex(run)]?.painter.displayName ??
+            m.capture_lobby_fallback(),
           // Those waiting for a lock-in count; places left empty since one don't, nor watchers.
           members: captureEveryone(run).filter(({ left }) => left !== true).length,
           started: run.startsAt !== null,
@@ -1569,9 +1570,7 @@ const handleIntent = (intent: CaptureRunIntent): void => {
           if (chosen?.canWrite !== true || views.some(({ run }) => run !== null)) return
           setPresenceTeam(team)
           if (team === null)
-            message = eventTeamUnjoined()
-              ? "Join the event in Wplace's event panel first."
-              : "Caelestis hasn't read your event team yet. Paint one pixel in the arena, then try again."
+            message = eventTeamUnjoined() ? m.capture_join_event_first() : m.capture_team_unknown()
           else {
             primeCaptureAudio()
             // Settings saved on a server that plans for more painters than this one fit it.
@@ -1588,7 +1587,7 @@ const handleIntent = (intent: CaptureRunIntent): void => {
           }
         })
         .catch(() => {
-          message = "Couldn't read your event team from Wplace. Try again."
+          message = m.capture_team_read_failed()
         })
         .finally(render)
       break
@@ -1614,7 +1613,7 @@ const handleIntent = (intent: CaptureRunIntent): void => {
       if (chosen === undefined || code === null) break
       primeCaptureAudio()
       if (!sendCapture(chosen.server, { type: 'capture-join-code', code })) {
-        message = 'Not connected to that server yet. Try again in a moment.'
+        message = m.capture_not_connected()
         break
       }
       syncCaptureClock(chosen.server)
@@ -1625,8 +1624,7 @@ const handleIntent = (intent: CaptureRunIntent): void => {
         if (attempt !== codeAttempts) return
         const after = eventViews().find((shown) => shown.server.url === intent.server)
         if (after === undefined || after.run !== null) return
-        message =
-          "Couldn't join with that code. Check it with the host: a lobby counting down takes no one new."
+        message = m.capture_code_refused()
         render()
       }, CODE_ANSWER_MS)
       break

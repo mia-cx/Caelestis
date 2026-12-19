@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import { shift, tokenized } from '../foundations/motion.js'
   import Button from '../foundations/Button.svelte'
   import Icon from '../foundations/Icon.svelte'
@@ -28,7 +29,7 @@
   const current = $derived(claimToolEntry(model.tool))
   const corners = $derived(current.options.find((option) => option === 'sides' || option === 'points'))
   const deleteLabel = $derived(
-    model.selectedCount > 1 ? `Delete ${model.selectedCount} shapes` : 'Delete shape',
+    model.selectedCount > 1 ? m.claim_delete_shapes({ count: model.selectedCount }) : m.claim_delete_shape(),
   )
   const range = (option: ClaimOption) => claimOptionRange(option, model.tool)
   const setOption = (option: ClaimOption, event: Event & { currentTarget: HTMLInputElement }) =>
@@ -36,7 +37,7 @@
 
   const shownIn = (group: ClaimToolGroup): ClaimToolEntry => claimToolEntry(model.shown[group.id])
   const title = (entry: ClaimToolEntry): string =>
-    entry.key === '' ? entry.label : `${entry.label} (${entry.key})`
+    entry.key === '' ? entry.label : m.claim_tool_with_key({ tool: entry.label, key: entry.key })
 
   /** The group whose flyout is open, if any. */
   let open = $state<ClaimToolGroupId | null>(null)
@@ -94,8 +95,8 @@
 
 <svelte:window onkeydowncapture={onWindowKeydown} />
 
-<div class="mode" aria-label={wall ? 'Wall mode' : capture ? 'Capture mode' : 'Claim mode'}>
-  <nav class="drawer caelestis-surface" aria-label={wall ? 'Wall tools' : capture ? 'Selection tools' : 'Claim tools'}>
+<div class="mode" aria-label={wall ? m.claim_mode_wall() : capture ? m.claim_mode_capture() : m.claim_mode_claim()}>
+  <nav class="drawer caelestis-surface" aria-label={wall ? m.claim_tools_wall() : capture ? m.claim_group_selection() : m.claim_tools_claim()}>
     {#each CLAIM_TOOL_GROUPS as group (group.id)}
       {@const entry = shownIn(group)}
       <div class="slot">
@@ -104,7 +105,7 @@
           class="tool"
           class:active={model.tool === entry.tool || group.tools.some((held) => held.tool === model.tool)}
           class:stacked={group.tools.length > 1}
-          title={group.tools.length > 1 ? `${title(entry)} · hold or right-click for more` : title(entry)}
+          title={group.tools.length > 1 ? m.claim_tool_more({ tool: title(entry) }) : title(entry)}
           aria-label={entry.label}
           aria-pressed={group.tools.some((held) => held.tool === model.tool)}
           aria-haspopup={group.tools.length > 1 ? 'menu' : undefined}
@@ -144,14 +145,14 @@
     {/each}
   </nav>
 
-  <div class="bar caelestis-surface" role="toolbar" aria-label={wall ? 'Wall' : capture ? 'Capture' : 'Claims'}>
+  <div class="bar caelestis-surface" role="toolbar" aria-label={wall ? m.claim_bar_wall() : capture ? m.claim_bar_capture() : m.claim_bar_claims()}>
     <div class="row">
-      <div class="group tool-group" aria-label="Tool">
+      <div class="group tool-group" aria-label={m.claim_tool()}>
         <span class="tool-name"><Icon name={current.icon} size="1rem" />{current.label}</span>
         <div class="options">
           {#if corners !== undefined}
             <label class="option">
-              <span>{corners === 'sides' ? 'Corners' : 'Points'}</span>
+              <span>{corners === 'sides' ? m.claim_option_corners() : m.claim_option_points()}</span>
               <input
                 class="caelestis-field"
                 type="number"
@@ -165,27 +166,27 @@
           {/if}
           {#if current.options.includes('inner')}
             <label class="option">
-              <span>Inner %</span>
+              <span>{m.claim_option_inner()}</span>
               <input class="caelestis-field" type="number" min={range('inner').min} max={range('inner').max} value={model.options.inner} disabled={model.pending} onchange={(event) => setOption('inner', event)} />
             </label>
           {/if}
           {#if current.options.includes('width')}
             <label class="option">
-              <span>Width</span>
+              <span>{m.claim_option_width()}</span>
               <input class="caelestis-field" type="number" min={range('width').min} max={range('width').max} value={model.options.width} disabled={model.pending} onchange={(event) => setOption('width', event)} />
             </label>
           {/if}
         </div>
         {#if current.subtracts}
           <label class="option">
-            <Toggle label="Subtract" compact checked={model.subtract} disabled={model.pending} onChange={(subtract) => onIntent({ type: 'set-subtract', subtract })} />
-            <span>Subtract</span>
+            <Toggle label={m.claim_subtract()} compact checked={model.subtract} disabled={model.pending} onChange={(subtract) => onIntent({ type: 'set-subtract', subtract })} />
+            <span>{m.claim_subtract()}</span>
           </label>
         {/if}
       </div>
 
-      <div class="group status" aria-label={wall ? 'Wall' : capture ? 'Selection' : 'Claims'}>
-        <span class="count">{model.items} {model.items === 1 ? 'shape' : 'shapes'}</span>
+      <div class="group status" aria-label={wall ? m.claim_bar_wall() : capture ? m.claim_status_selection() : m.claim_bar_claims()}>
+        <span class="count">{m.claim_shapes({ count: model.items })}</span>
         <span class="dot" aria-hidden="true"></span>
         <span class="count">{model.pixels.toLocaleString()} px</span>
         <span class="delete" class:hidden={!model.selected}>
@@ -195,23 +196,23 @@
 
       <div class="group actions">
         {#if wall}
-          {#if model.items > 0}<Button label="Remove wall" size="compact" kind="danger-ghost" disabled={model.pending} onclick={() => onIntent({ type: 'remove-wall' })} />{/if}
-          <Button label="Cancel" size="compact" kind="ghost" disabled={model.pending} onclick={() => onIntent({ type: 'cancel' })} />
-          <Button label="Use wall" size="compact" kind="primary" disabled={model.pending || model.pixels === 0} onclick={() => onIntent({ type: 'capture', action: 'wall' })} />
+          {#if model.items > 0}<Button label={m.capture_remove_wall()} size="compact" kind="danger-ghost" disabled={model.pending} onclick={() => onIntent({ type: 'remove-wall' })} />{/if}
+          <Button label={m.common_cancel()} size="compact" kind="ghost" disabled={model.pending} onclick={() => onIntent({ type: 'cancel' })} />
+          <Button label={m.claim_use_wall()} size="compact" kind="primary" disabled={model.pending || model.pixels === 0} onclick={() => onIntent({ type: 'capture', action: 'wall' })} />
         {:else if model.purpose === 'update'}
-          <Button label="Cancel" size="compact" kind="ghost" disabled={model.pending} onclick={() => onIntent({ type: 'cancel' })} />
-          <Button label="Update template" size="compact" kind="primary" disabled={model.pending || model.pixels === 0} onclick={() => onIntent({ type: 'capture', action: 'update' })} />
+          <Button label={m.common_cancel()} size="compact" kind="ghost" disabled={model.pending} onclick={() => onIntent({ type: 'cancel' })} />
+          <Button label={m.claim_update_template()} size="compact" kind="primary" disabled={model.pending || model.pixels === 0} onclick={() => onIntent({ type: 'capture', action: 'update' })} />
         {:else if model.purpose === 'snapshot'}
-          <Button label="Cancel" size="compact" kind="ghost" disabled={model.pending} onclick={() => onIntent({ type: 'cancel' })} />
-          <Button label="Export to PNG" size="compact" kind="primary" disabled={model.pending || model.pixels === 0} onclick={() => onIntent({ type: 'capture', action: 'download' })} />
+          <Button label={m.common_cancel()} size="compact" kind="ghost" disabled={model.pending} onclick={() => onIntent({ type: 'cancel' })} />
+          <Button label={m.claim_export_png()} size="compact" kind="primary" disabled={model.pending || model.pixels === 0} onclick={() => onIntent({ type: 'capture', action: 'download' })} />
         {:else if capture}
-          <Button label="Cancel" size="compact" kind="ghost" disabled={model.pending} onclick={() => onIntent({ type: 'cancel' })} />
-          <Button label="Download PNG" size="compact" disabled={model.pending || model.pixels === 0} onclick={() => onIntent({ type: 'capture', action: 'download' })} />
-          <Button label="Add as template" size="compact" kind="primary" disabled={model.pending || model.pixels === 0} onclick={() => onIntent({ type: 'capture', action: 'template' })} />
+          <Button label={m.common_cancel()} size="compact" kind="ghost" disabled={model.pending} onclick={() => onIntent({ type: 'cancel' })} />
+          <Button label={m.claim_download_png()} size="compact" disabled={model.pending || model.pixels === 0} onclick={() => onIntent({ type: 'capture', action: 'download' })} />
+          <Button label={m.claim_add_as_template()} size="compact" kind="primary" disabled={model.pending || model.pixels === 0} onclick={() => onIntent({ type: 'capture', action: 'template' })} />
         {:else}
-          <span class="unsaved" class:visible={model.dirty} aria-live="polite">{model.dirty ? 'Unsaved' : ''}</span>
-          <Button label="Cancel" size="compact" kind="ghost" disabled={model.pending} onclick={() => onIntent({ type: 'cancel' })} />
-          <Button label="Save claims" size="compact" kind="primary" disabled={model.pending || !model.dirty} onclick={() => onIntent({ type: 'confirm' })} />
+          <span class="unsaved" class:visible={model.dirty} aria-live="polite">{model.dirty ? m.claim_unsaved() : ''}</span>
+          <Button label={m.common_cancel()} size="compact" kind="ghost" disabled={model.pending} onclick={() => onIntent({ type: 'cancel' })} />
+          <Button label={m.claim_save()} size="compact" kind="primary" disabled={model.pending || !model.dirty} onclick={() => onIntent({ type: 'confirm' })} />
         {/if}
       </div>
     </div>

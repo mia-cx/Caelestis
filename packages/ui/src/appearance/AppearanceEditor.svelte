@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import MenuStyles from '../foundations/MenuStyles.svelte'
   import { prefersReducedMotion } from '../foundations/motion.js'
   import ResetButton from '../foundations/ResetButton.svelte'
@@ -32,10 +33,10 @@
 
   /** The marker groups on the page, in order, with their titles and, for a switched kind, its switch. */
   const KINDS: readonly { readonly kind: MarkerKind; readonly title: string; readonly switchLabel?: string; readonly note?: string }[] = [
-    { kind: 'template', title: 'Template markers' },
-    { kind: 'mismatch', title: 'Mismatch markers', switchLabel: 'Mark mismatched pixels', note: 'Pixels that differ from the template.' },
-    { kind: 'target', title: 'Target markers', switchLabel: 'Mark target pixels', note: 'Pixels that still need the colour selected in Wplace.' },
-    { kind: 'overflow', title: 'Overflow markers', switchLabel: 'Mark overflow', note: 'Drafts outside every template, or on a correct pixel. Shows while painting.' },
+    { kind: 'template', title: m.appearance_template_markers() },
+    { kind: 'mismatch', title: m.appearance_mismatch_markers(), switchLabel: m.appearance_mismatch_switch(), note: m.appearance_mismatch_note() },
+    { kind: 'target', title: m.appearance_target_markers(), switchLabel: m.appearance_target_switch(), note: m.appearance_target_note() },
+    { kind: 'overflow', title: m.appearance_overflow_markers(), switchLabel: m.appearance_overflow_switch(), note: m.appearance_overflow_note() },
   ]
 
   /** Each group on the page, and the appearance group a template owns it through. */
@@ -110,7 +111,7 @@
     <SectionHeader {title} expanded={expanded[key]} onToggle={() => toggleGroup(key)}>
       {#snippet actions()}
         {#if group(key) !== undefined}
-          <label class="defaults"><Toggle label={`Use default ${title.toLowerCase()}`} compact checked={!group(key)?.owned} disabled={model.disabled || group(key)?.locked === true} onChange={(checked) => emit({ type: 'set-group-owned', group: OWNER[key], owned: !checked })} /> Use defaults</label>
+          <label class="defaults"><Toggle label={m.appearance_use_default_group({ group: title.toLowerCase() })} compact checked={!group(key)?.owned} disabled={model.disabled || group(key)?.locked === true} onChange={(checked) => emit({ type: 'set-group-owned', group: OWNER[key], owned: !checked })} /> {m.appearance_use_defaults()}</label>
         {/if}
         {#if controls !== undefined}{@render controls()}{/if}
       {/snippet}
@@ -134,23 +135,24 @@
   {@const off = !model.values.markMismatch}
   {@const values = model.values}
   {@const defaults = model.defaults}
-  <Subsection title="Marking" summary={`${values.markUnpainted ? 'Unpainted' : 'Wrong colours'}${values.dimOthers ? ' · others dimmed' : ''}`} open={marking} disabled={off} {compact} onToggle={() => { marking = !marking }}>
-    <SettingRow label="Include unpainted pixels" {compact} depth={0} disabled={off} reset={{ atDefault: values.markUnpainted === defaults.markUnpainted, onReset: () => emit({ type: 'set-boolean', key: 'markUnpainted', value: defaults.markUnpainted }) }}>
+  {@const marked = values.markUnpainted ? m.appearance_marking_unpainted() : m.appearance_marking_wrong_colours()}
+  <Subsection title={m.appearance_marking()} summary={values.dimOthers ? m.appearance_marking_others_dimmed({ marked }) : marked} open={marking} disabled={off} {compact} onToggle={() => { marking = !marking }}>
+    <SettingRow label={m.appearance_include_unpainted()} {compact} depth={0} disabled={off} reset={{ atDefault: values.markUnpainted === defaults.markUnpainted, onReset: () => emit({ type: 'set-boolean', key: 'markUnpainted', value: defaults.markUnpainted }) }}>
       {#snippet children()}
-        <Toggle label="Include unpainted pixels" checked={values.markUnpainted} {compact} disabled={off} onChange={(value) => emit({ type: 'set-boolean', key: 'markUnpainted', value })} />
+        <Toggle label={m.appearance_include_unpainted()} checked={values.markUnpainted} {compact} disabled={off} onChange={(value) => emit({ type: 'set-boolean', key: 'markUnpainted', value })} />
       {/snippet}
     </SettingRow>
     {@render kindSettings('unpaintedLimit', off || !values.markUnpainted)}
-    <SettingRow label="Dim other colours" hint="While following the selected colour" {compact} depth={0} disabled={off} reset={{ atDefault: values.dimOthers === defaults.dimOthers, onReset: () => emit({ type: 'set-boolean', key: 'dimOthers', value: defaults.dimOthers }) }}>
+    <SettingRow label={m.appearance_dim_others()} hint={m.appearance_dim_others_hint()} {compact} depth={0} disabled={off} reset={{ atDefault: values.dimOthers === defaults.dimOthers, onReset: () => emit({ type: 'set-boolean', key: 'dimOthers', value: defaults.dimOthers }) }}>
       {#snippet children()}
-        <Toggle label="Dim other colours" checked={values.dimOthers} {compact} disabled={off} onChange={(value) => emit({ type: 'set-boolean', key: 'dimOthers', value })} />
+        <Toggle label={m.appearance_dim_others()} checked={values.dimOthers} {compact} disabled={off} onChange={(value) => emit({ type: 'set-boolean', key: 'dimOthers', value })} />
       {/snippet}
     </SettingRow>
     {@render kindSettings('otherOpacity', off || !values.dimOthers)}
-    <SettingRow label="Marked in" {compact} depth={0} disabled={off || !values.dimOthers} reset={{ atDefault: values.otherColour === defaults.otherColour, onReset: () => emit({ type: 'set-colour', key: 'otherColour', value: defaults.otherColour }) }}>
+    <SettingRow label={m.appearance_other_colour()} {compact} depth={0} disabled={off || !values.dimOthers} reset={{ atDefault: values.otherColour === defaults.otherColour, onReset: () => emit({ type: 'set-colour', key: 'otherColour', value: defaults.otherColour }) }}>
       {#snippet children()}
-        <ColourInput label="Colour for other colours" value={values.otherColour ?? values.mismatchMarker.colour} disabled={off || !values.dimOthers} onPreview={(value) => emit({ type: 'preview-colour', key: 'otherColour', value })} onCommit={(value) => emit({ type: 'commit-colour', key: 'otherColour', value })} onOpenChange={pickerChange} />
-        <button class="choice caelestis-bevel" type="button" class:active={values.otherColour === null} aria-pressed={values.otherColour === null} disabled={off || !values.dimOthers} onclick={() => emit({ type: 'set-colour', key: 'otherColour', value: null })}>Same</button>
+        <ColourInput label={m.appearance_other_colour_label()} value={values.otherColour ?? values.mismatchMarker.colour} disabled={off || !values.dimOthers} onPreview={(value) => emit({ type: 'preview-colour', key: 'otherColour', value })} onCommit={(value) => emit({ type: 'commit-colour', key: 'otherColour', value })} onOpenChange={pickerChange} />
+        <button class="choice caelestis-bevel" type="button" class:active={values.otherColour === null} aria-pressed={values.otherColour === null} disabled={off || !values.dimOthers} onclick={() => emit({ type: 'set-colour', key: 'otherColour', value: null })}>{m.appearance_other_colour_same()}</button>
       {/snippet}
     </SettingRow>
   </Subsection>
@@ -158,21 +160,21 @@
 
 {#snippet colours()}
     <div class="colour-toolbar">
-      <div class="presets" role="group" aria-label="Colour presets">
+      <div class="presets" role="group" aria-label={m.appearance_colour_presets()}>
         {#each model.colourPresets as preset (preset.id)}
           <button class="choice caelestis-bevel" type="button" class:active={preset.active} disabled={preset.disabled} aria-pressed={preset.active} onclick={() => emit({ type: 'colour-preset', id: preset.id })}>{preset.label}</button>
         {/each}
       </div>
       {#if model.showOnlySelectedColour !== false}
-        <button class="choice only-selected caelestis-bevel" type="button" class:active={model.onlySelectedColour} aria-label="Highlight the selected colour" aria-pressed={model.onlySelectedColour} title={model.paintOpen ? 'Highlight the selected colour' : 'Open Wplace’s paint drawer to pick a colour'} onclick={() => emit({ type: 'only-selected-colour', value: !model.onlySelectedColour })}>
+        <button class="choice only-selected caelestis-bevel" type="button" class:active={model.onlySelectedColour} aria-label={m.appearance_only_selected()} aria-pressed={model.onlySelectedColour} title={model.paintOpen ? m.appearance_only_selected() : m.appearance_only_selected_closed()} onclick={() => emit({ type: 'only-selected-colour', value: !model.onlySelectedColour })}>
           <Icon name="palette" size="1rem" />
         </button>
       {/if}
     </div>
     <div class="swatches">
-      <div class="palette" role="group" aria-label="Visible colours">
+      <div class="palette" role="group" aria-label={m.appearance_visible_colours()}>
         {#each model.palette as colour (colour.index)}
-          <button type="button" class="palette-swatch" data-on={colour.visible} style:background={colour.hex} aria-label={`${colour.name}, ${colour.kind}`} aria-pressed={colour.visible} aria-disabled={model.disabled} title={`${colour.name} · ${colour.kind}`} onclick={() => { if (!model.disabled) emit({ type: 'toggle-colour', index: colour.index, visible: !colour.visible }) }}>
+          <button type="button" class="palette-swatch" data-on={colour.visible} style:background={colour.hex} aria-label={m.appearance_colour_label({ name: colour.name, kind: colour.kind })} aria-pressed={colour.visible} aria-disabled={model.disabled} title={m.appearance_colour_title({ name: colour.name, kind: colour.kind })} onclick={() => { if (!model.disabled) emit({ type: 'toggle-colour', index: colour.index, visible: !colour.visible }) }}>
             <span class="swatch-badge" aria-hidden="true"><span><Icon name={colour.visible ? 'eye' : 'eyeOff'} size="78%" /></span></span>
           </button>
         {/each}
@@ -200,9 +202,9 @@
           {/if}
           <MarkerPreview {kind} {title} template={model.values.templateMarker} {style} on={!off} />
           {#if kind === 'template'}
-            <SettingRow label="Presets" {compact} depth={0} reset="empty">
+            <SettingRow label={m.appearance_presets()} {compact} depth={0} reset="empty">
               {#snippet children()}
-                <div class="presets" role="group" aria-label="Presets">
+                <div class="presets" role="group" aria-label={m.appearance_presets()}>
                   {#each model.pixelPresets as preset (preset.id)}
                     <PixelPreset {preset} onclick={() => emit({ type: 'pixel-preset', id: preset.id })} />
                   {/each}
@@ -219,12 +221,12 @@
         {#if key !== null && switchLabel !== undefined}
           <span class="switch" title={switchLabel}><Toggle label={switchLabel} checked={model.values[key]} compact disabled={groupDisabled(kind)} onChange={(value) => switchKind(kind, value)} /></span>
         {/if}
-        <ResetButton label={`all ${title.toLowerCase()} settings`} atDefault={isMarkerAtDefault(model.values, model.defaults, kind)} disabled={groupDisabled(kind)} onReset={() => resetKind(kind)} />
+        <ResetButton label={m.appearance_reset_group({ group: title.toLowerCase() })} atDefault={isMarkerAtDefault(model.values, model.defaults, kind)} disabled={groupDisabled(kind)} onReset={() => resetKind(kind)} />
       {/snippet}
       {@render section(kind, title, body, compact ? undefined : header)}
     {/if}
   {/each}
-  {@render section('colours', 'Colours', colours)}
+  {@render section('colours', m.appearance_colours(), colours)}
 </div>
 
 <style>

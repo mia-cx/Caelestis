@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import {
   isRecord,
   MAX_TEMPLATE_PIXELS,
@@ -319,7 +320,7 @@ export const copyWplaceTemplate = async (id: string): Promise<void> => {
   const source = localTemplates().find(
     (template) => template.id === id && template.origin === 'wplace',
   )
-  if (source === undefined) throw new Error('The Wplace template is no longer available')
+  if (source === undefined) throw new Error(m.native_template_gone())
   await addLocalTemplate(
     {
       id: newTemplateId(),

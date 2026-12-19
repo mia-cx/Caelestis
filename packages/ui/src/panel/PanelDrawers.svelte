@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import Toggle from '../foundations/Toggle.svelte'
   import Button from '../foundations/Button.svelte'
   import Icon from '../foundations/Icon.svelte'
@@ -19,15 +20,15 @@
   let paintersOpen = $state(false)
 </script>
 
-<section class="drawer t-acc" data-open={String(open)} aria-label="Favourites drawer">
+<section class="drawer t-acc" data-open={String(open)} aria-label={m.favourites_drawer()}>
   <div class="t-acc-panel" id={favouritesId} inert={!open} aria-hidden={!open}>
     <div class="t-acc-panel-inner">
       <div class="list">
         {#if model.canShowOthers}
           <div class="options">
-            <SettingRow label="Show everyone's favourites" compact>
+            <SettingRow label={m.favourites_show_everyone()} compact>
               <Toggle
-                label="Show everyone's favourites"
+                label={m.favourites_show_everyone()}
                 compact
                 checked={model.showOthers}
                 onChange={(show) => onIntent({ type: 'favourites-visibility', showOthers: show })}
@@ -38,11 +39,11 @@
         {#if model.error}
           <div class="notice" role="status">
             <span>{model.error}</span>
-            <Button label="Retry" size="compact" onclick={() => onIntent({ type: 'favourites-retry' })} />
+            <Button label={m.common_retry()} size="compact" onclick={() => onIntent({ type: 'favourites-retry' })} />
           </div>
         {/if}
         {#if count === 0}
-          <p class="empty">No favourites yet. Right-click a template and choose Favourite to keep it here.</p>
+          <p class="empty">{m.favourites_empty()}</p>
         {:else}
           <TemplateTree model={{ ...model.tree, displayMode: undefined }} toolbar={false} onIntent={(intent) => onIntent({ type: 'favourites-tree', intent })} />
         {/if}
@@ -57,21 +58,21 @@
       open = !open
     }}
   >
-    <span>Favourites <span class="count">{count}</span></span>
+    <span>{m.favourites_title()} <span class="count">{count}</span></span>
     <span class="t-acc-chevron" aria-hidden="true"><Icon name="expandLess" /></span>
   </button>
 </section>
 
 {#if presence !== undefined}
-  <section class="drawer t-acc" data-open={String(paintersOpen)} aria-label="Painters drawer">
+  <section class="drawer t-acc" data-open={String(paintersOpen)} aria-label={m.presence_drawer()}>
     <div class="t-acc-panel" id={paintersId} inert={!paintersOpen} aria-hidden={!paintersOpen}>
       <div class="t-acc-panel-inner">
         <div class="list presence">
           {#if presence.claims !== undefined}
             <div class="claim-actions">
               <Button
-                label="Claim a region"
-                title={`Draw a rectangle, ellipse, polygon, or star on the map${presence.claimShortcut}`}
+                label={m.presence_claim_region()}
+                title={m.presence_claim_region_hint({ shortcut: presence.claimShortcut })}
                 size="compact"
                 kind="ghost"
                 disabled={!presence.canClaim || presence.pending === true}
@@ -83,9 +84,9 @@
             <p class="notice" role="alert">{presence.message}</p>
           {/if}
           {#if presence.players.length === 0}
-            <p class="empty">Nobody else is nearby. Painters show up here as you pan towards them.</p>
+            <p class="empty">{m.presence_empty()}</p>
           {:else}
-            <ul class="players" aria-label="Painters nearby">
+            <ul class="players" aria-label={m.presence_nearby()}>
               {#each presence.players as player (player.key)}
                 <li class="player">
                   <span class="swatch" style:background={player.colour} aria-hidden="true"></span>
@@ -101,12 +102,12 @@
                   </span>
                   <span class="player-actions">
                     {#if player.canFly}
-                      <Button label={`Fly to ${player.name}`} size="compact" kind="ghost" iconOnly onclick={() => onIntent({ type: 'presence-fly', key: player.key })}>
+                      <Button label={m.presence_fly_to({ name: player.name })} size="compact" kind="ghost" iconOnly onclick={() => onIntent({ type: 'presence-fly', key: player.key })}>
                         <Icon name="flyTo" size="1rem" />
                       </Button>
                     {/if}
                     {#each player.banScopes ?? [] as scope (scope)}
-                      <Button label={`Ban ${player.name} from ${scope}`} size="compact" kind="danger-ghost" onclick={() => onIntent({ type: 'presence-ban', key: player.key, scope })}>Ban<span class="hidden">{` ${player.name}`}</span> from {scope}</Button>
+                      <Button label={m.presence_ban_name({ name: player.name, scope })} size="compact" kind="danger-ghost" onclick={() => onIntent({ type: 'presence-ban', key: player.key, scope })}>{m.presence_ban()}<span class="hidden">{` ${player.name}`}</span> {m.presence_from_scope({ scope })}</Button>
                     {/each}
                   </span>
                 </li>
@@ -114,7 +115,7 @@
             </ul>
           {/if}
           {#if presence.banned !== undefined && presence.banned.length > 0}
-            <p class="group-label" id={bannedId}>Banned <span class="count">{presence.banned.length}</span></p>
+            <p class="group-label" id={bannedId}>{m.presence_banned()} <span class="count">{presence.banned.length}</span></p>
             <ul class="players" aria-labelledby={bannedId}>
               {#each presence.banned as banned (banned.key)}
                 <li class="player">
@@ -123,10 +124,10 @@
                       <strong>{banned.name}</strong>
                       <small>#{banned.userId}</small>
                     </span>
-                    <span class="player-activity">from {banned.scope}{#if banned.server}{` · ${banned.server}`}{/if}</span>
+                    <span class="player-activity">{m.presence_from_scope({ scope: banned.scope })}{#if banned.server}{` · ${banned.server}`}{/if}</span>
                   </span>
                   <span class="player-actions">
-                    <Button label={`Unban ${banned.name} from ${banned.scope}`} size="compact" kind="ghost" onclick={() => onIntent({ type: 'presence-unban', key: banned.key })}>Unban<span class="hidden">{` ${banned.name} from ${banned.scope}`}</span></Button>
+                    <Button label={m.presence_unban_name({ name: banned.name, scope: banned.scope })} size="compact" kind="ghost" onclick={() => onIntent({ type: 'presence-unban', key: banned.key })}>{m.presence_unban()}<span class="hidden">{` ${m.presence_name_from_scope({ name: banned.name, scope: banned.scope })}`}</span></Button>
                   </span>
                 </li>
               {/each}
@@ -134,8 +135,8 @@
           {/if}
           {#if presence.claims !== undefined}
             {#if claims.length === 0}
-              <p class="group-label" id={claimsId}>Claims</p>
-              <p class="empty">No claims yet. Claim a region to reserve part of the canvas.</p>
+              <p class="group-label" id={claimsId}>{m.claim_bar_claims()}</p>
+              <p class="empty">{m.presence_claims_empty()}</p>
             {:else}
               {#snippet claimList(rows: readonly ClaimRowModel[], label: string, id: string)}
                 <p class="group-label" {id}>{label} <span class="count">{rows.length}</span></p>
@@ -152,11 +153,11 @@
                       </span>
                       <span class="player-actions">
                         {#if claim.canClear}
-                          <Button label="Clear claim" size="compact" kind="ghost" iconOnly disabled={claim.clearing ?? false} onclick={() => onIntent({ type: 'claim-clear', key: claim.key })}>
+                          <Button label={m.presence_clear_claim()} size="compact" kind="ghost" iconOnly disabled={claim.clearing ?? false} onclick={() => onIntent({ type: 'claim-clear', key: claim.key })}>
                             <Icon name="trash" size="1rem" />
                           </Button>
                         {/if}
-                        <Button label={`Fly to ${claim.mine ? 'your' : `${claim.name}'s`} claim`} size="compact" kind="ghost" iconOnly onclick={() => onIntent({ type: 'claim-fly', key: claim.key })}>
+                        <Button label={claim.mine ? m.presence_fly_to_your_claim() : m.presence_fly_to_claim({ name: claim.name })} size="compact" kind="ghost" iconOnly onclick={() => onIntent({ type: 'claim-fly', key: claim.key })}>
                           <Icon name="flyTo" size="1rem" />
                         </Button>
                       </span>
@@ -165,10 +166,10 @@
                 </ul>
               {/snippet}
               {#if myClaims.length > 0}
-                {@render claimList(myClaims, 'Your claims', claimsId)}
+                {@render claimList(myClaims, m.presence_your_claims(), claimsId)}
               {/if}
               {#if otherClaims.length > 0}
-                {@render claimList(otherClaims, "Others' claims", `${claimsId}-others`)}
+                {@render claimList(otherClaims, m.presence_other_claims(), `${claimsId}-others`)}
               {/if}
             {/if}
           {/if}
@@ -184,9 +185,9 @@
       }}
     >
       <span>
-        Painters
+        {m.presence_title()}
         <span class="count">
-          {#if presence.connected}{presence.online} nearby{:else}offline{/if}
+          {#if presence.connected}{m.presence_online({ count: presence.online })}{:else}{m.presence_offline()}{/if}
         </span>
       </span>
       <span class="t-acc-chevron" aria-hidden="true"><Icon name="expandLess" /></span>

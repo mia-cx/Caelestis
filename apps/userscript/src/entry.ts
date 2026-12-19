@@ -1,3 +1,4 @@
+import './locale.js'
 import {
   handedOff,
   linkOtherBuild,

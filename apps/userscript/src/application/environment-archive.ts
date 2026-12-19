@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { sameTemplateSurface, type TemplateSurface } from '@caelestis/shared'
 import { errorText } from '../error-text.js'
 import { manifestRows } from '../server-manifests.js'
@@ -6,7 +7,6 @@ import { localTemplates, type PlacedTemplate, templateById } from '../templates/
 import { serverTemplatesSettled } from '../templates/server-sync.js'
 import type { ZipFile } from '../templates/zip.js'
 import { nodeScopeKey, serverTemplateKey } from '../tree-keys.js'
-import { plural } from './plural.js'
 
 /**
  * Writing an environment's folders and templates into a ZIP: what Local or a server holds, each
@@ -22,7 +22,7 @@ export interface ArchiveFolder {
 
 export interface ArchiveItem {
   readonly folderId: string | null
-  /** The drawn template, or why there is none to write. */
+  /** The drawn template, or why there is none to write, naming it. */
   readonly template: PlacedTemplate | string
   readonly name: string
   /** A server template's publication. */
@@ -54,7 +54,7 @@ const serverContents = async (
 ): Promise<EnvironmentContents> => {
   await serverTemplatesSettled(server, surface)
   const rows = manifestRows(server, surface)
-  if (rows === undefined) throw new Error('this server’s templates have not loaded yet')
+  if (rows === undefined) throw new Error(m.archive_server_not_loaded())
   return {
     folders: rows.nodes.map((node) => ({
       id: node.id,
@@ -71,7 +71,7 @@ const serverContents = async (
         template:
           drawn?.origin === 'server' && drawn.version === row.version
             ? drawn
-            : 'has not loaded yet',
+            : m.archive_template_not_loaded({ name: row.name }),
       }
     }),
   }
@@ -183,18 +183,18 @@ export interface WrittenContents {
   readonly files: readonly ZipFile[]
   readonly folders: ReadonlyArray<{ readonly path: string; readonly folder: ArchiveFolder }>
   readonly templates: readonly WrittenTemplate[]
-  /** Each template that was not written, as `“name” reason`. */
+  /** Why each template that was not written was left out, naming it. */
   readonly problems: readonly string[]
 }
 
 /**
  * Write `contents` as archive entries. `write` turns a template into its file, or says why it
- * cannot; each file takes the template's name and `extension`, unique within its directory.
+ * cannot, naming it as `name`; each file takes the template's name and `extension`, unique within its directory.
  */
 export const writeContents = async (
   { folders, items }: EnvironmentContents,
   extension: string,
-  write: (template: PlacedTemplate) => Promise<Blob | string>,
+  write: (template: PlacedTemplate, name: string) => Promise<Blob | string>,
 ): Promise<WrittenContents> => {
   const names = new Map<string, NameAllocator>()
   const namesIn = (directory: string): NameAllocator => {
@@ -216,15 +216,14 @@ export const writeContents = async (
   const problems: string[] = []
   for (const item of items) {
     const { folderId, template, name } = item
-    const refuse = (reason: string) => problems.push(`“${name}” ${reason}`)
     if (typeof template === 'string') {
-      refuse(template)
+      problems.push(template)
       continue
     }
     try {
-      const file = await write(template)
+      const file = await write(template, name)
       if (typeof file === 'string') {
-        refuse(file)
+        problems.push(file)
         continue
       }
       const directory = paths.get(folderId) ?? ''
@@ -232,7 +231,7 @@ export const writeContents = async (
       files.push({ path, data: file })
       templates.push({ path, item, template })
     } catch (error) {
-      refuse(`could not be written: ${errorText(error).replace(/\.$/, '')}`)
+      problems.push(m.archive_not_written({ name, error: errorText(error).replace(/\.$/, '') }))
     }
   }
   return { files, folders: written, templates, problems }
@@ -241,9 +240,12 @@ export const writeContents = async (
 /** At most this many templates are named in a message; the rest are counted. */
 const MAX_NAMED = 3
 
-/** Name the first few `problems`, then count the rest as templates that `outcome`. */
-export const namedProblems = (problems: readonly string[], outcome: string): string => {
+/** Name the first few `problems`, then count the rest with `others`, such as "and 2 other templates…". */
+export const namedProblems = (
+  problems: readonly string[],
+  others: (inputs: { count: number }) => string,
+): string => {
   const named = problems.slice(0, MAX_NAMED).join('; ')
   const more = problems.length - MAX_NAMED
-  return more > 0 ? `${named}; and ${plural(more, 'other template')} ${outcome}` : named
+  return more > 0 ? `${named}; ${others({ count: more })}` : named
 }

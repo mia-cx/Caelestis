@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import {
   currentShortcutPlatform,
   formatCount,
@@ -45,11 +46,9 @@ const wired = new WeakMap<HTMLElement, Stop>()
 /** Whether the palette progress feature is switched on and started. */
 let running = false
 
-/** How a swatch's label tells the user to jump: by mouse, and by key while one is assigned. */
-const jumpInstruction = (): string => {
-  const key = shortcutLabel(activeShortcutBindings()['fly-to-colour'], currentShortcutPlatform())
-  return key === '' ? 'Middle-click' : `Middle-click, or select it and press ${key},`
-}
+/** The key that jumps to a swatch's pixel, or '' while none is assigned and only the mouse does. */
+const jumpKey = (): string =>
+  shortcutLabel(activeShortcutBindings()['fly-to-colour'], currentShortcutPlatform())
 
 const wire = (swatch: HTMLElement, index: number): void => {
   if (wired.has(swatch)) return
@@ -89,7 +88,8 @@ const render = (): void => {
   // every visible template and aggregate its colour totals for a UI that has no mounted consumer.
   if (swatches.length === 0) return
   const progress = new Map(paintPaletteProgress().map((entry) => [entry.index, entry]))
-  const navigationLabel = colourKindOrder().join(', then ')
+  const [order = 'unpainted'] = colourKindOrder()
+  const key = jumpKey()
   count('paint:palette progress colours', progress.size)
   for (const element of swatches) {
     const index = paintPaletteIndexOf(element)
@@ -105,15 +105,24 @@ const render = (): void => {
       continue
     }
     const label =
-      originalLabels.get(element) ?? element.getAttribute('aria-label') ?? `Colour ${index + 1}`
+      originalLabels.get(element) ??
+      element.getAttribute('aria-label') ??
+      m.palette_colour_fallback({ number: index + 1 })
     originalLabels.set(element, label)
     element.setAttribute(
       'aria-label',
-      `${label}. ${formatPixels(remaining)} left in the focused template. ${jumpInstruction()} to go to its nearest ${navigationLabel} pixel.`,
+      m.palette_swatch_label({
+        label,
+        pixels: formatPixels(remaining),
+        key,
+        keyed: String(key !== ''),
+        order,
+      }),
     )
     if (!originalTitles.has(element)) originalTitles.set(element, element.getAttribute('title'))
     const originalTitle = originalTitles.get(element)
-    element.title = `${originalTitle ? `${originalTitle}. ` : ''}${formatPixels(remaining)} left in the focused template`
+    const left = m.palette_pixels_left({ pixels: formatPixels(remaining) })
+    element.title = originalTitle ? m.palette_title({ title: originalTitle, left }) : left
     const badge = existing ?? document.createElement('caelestis-palette-progress')
     badge.className = 'caelestis-palette-progress'
     if (existing === null) applyWplaceTheme(badge)
