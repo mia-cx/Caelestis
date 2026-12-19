@@ -11,7 +11,16 @@ afterEach(() => {
 })
 
 const link = createRawSnippet(() => ({ render: () => '<a href="/docs/">the docs</a>' }))
-const html = () => document.body.innerHTML.replace(/<!--.*?-->/g, '')
+
+/** The rendered markup, without Svelte's comment anchors. */
+const html = (): string => {
+  const copy = document.body.cloneNode(true)
+  const comments = document.createTreeWalker(copy, NodeFilter.SHOW_COMMENT)
+  const found: Node[] = []
+  while (comments.nextNode()) found.push(comments.currentNode)
+  for (const comment of found) comment.parentNode?.removeChild(comment)
+  return (copy as HTMLElement).innerHTML
+}
 
 it('puts each element where the translated sentence places it', () => {
   // As a translation might order it: the link first, the words after.
@@ -36,4 +45,14 @@ it('wraps the words in the given snippet and leaves the element as it is', () =>
   expect(html()).toBe(
     '<span class="hidden">Read </span><a href="/docs/">the docs</a><span class="hidden"> first</span>',
   )
+})
+
+it('reads a name that holds the slot delimiters as words', () => {
+  // A server or lobby name is free text, and can hold any character.
+  const name = '\uE000docs\uE001 \uE000\uE001'
+  const text = `${slot('docs')} by ${name}`
+  component = mount(Sentence, { target: document.body, props: { text, elements: { docs: link } } })
+  flushSync()
+
+  expect(html()).toBe(`<a href="/docs/">the docs</a> by ${name}`)
 })
