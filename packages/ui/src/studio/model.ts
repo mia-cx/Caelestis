@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import type { EffectLayer } from './effects/layers.js'
 import type {
   AlphaMode,
@@ -9,14 +10,26 @@ import type {
 } from './options.js'
 import type { Samples, ScopeStage } from './scopes/scopes.js'
 
+const studioWindow = <const Id extends string, const Edge extends 'start' | 'end'>(
+  id: Id,
+  edge: Edge,
+  title: () => string,
+) => ({
+  id,
+  edge,
+  get title() {
+    return title()
+  },
+})
+
 /** The studio's panels, in Panels-menu order, with the edge each opens at. */
 export const STUDIO_WINDOWS = [
-  { id: 'dimensions', title: 'Size', edge: 'start' },
-  { id: 'dither', title: 'Dither', edge: 'start' },
-  { id: 'palette', title: 'Palette', edge: 'start' },
-  { id: 'colour', title: 'Colour', edge: 'start' },
-  { id: 'effects', title: 'Effects', edge: 'end' },
-  { id: 'scopes', title: 'Scopes', edge: 'end' },
+  studioWindow('dimensions', 'start', m.studio_window_size),
+  studioWindow('dither', 'start', m.studio_window_dither),
+  studioWindow('palette', 'start', m.studio_window_palette),
+  studioWindow('colour', 'start', m.studio_window_colour),
+  studioWindow('effects', 'end', m.studio_window_effects),
+  studioWindow('scopes', 'end', m.studio_window_scopes),
 ] as const
 
 export type StudioWindowId = (typeof STUDIO_WINDOWS)[number]['id']
