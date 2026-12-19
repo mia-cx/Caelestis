@@ -1,14 +1,14 @@
 <script lang="ts">
+import * as m from '@caelestis/i18n/messages'
 import FolderSection from '#lib/components/FolderSection.svelte'
 import HomeCopy from '#lib/components/HomeCopy.svelte'
 import TemplateCard from '#lib/components/TemplateCard.svelte'
-import { HOME_HEADING, pageTitle } from '#lib/server-info.js'
+import { pageTitle } from '#lib/server-info.js'
 import { useApp } from '#lib/state/app.svelte.js'
 
 const app = useApp()
 const tree = $derived(app.tree)
 const homeCopy = $derived(app.server?.homeCopy)
-const serverName = $derived(app.server?.name ?? 'Caelestis')
 const activeAlarms = $derived([...app.alarms.values()])
 const sustainedAlarms = $derived(
   activeAlarms.filter((alarm) => alarm.kind === 'sustained-griefing').length,
@@ -16,15 +16,15 @@ const sustainedAlarms = $derived(
 </script>
 
 <svelte:head>
-  <title>{pageTitle(app.server?.name, HOME_HEADING)}</title>
+  <title>{pageTitle(app.server?.name, m.dashboard_home_heading())}</title>
 </svelte:head>
 
-<h1 class="mb-4 text-2xl font-bold">{HOME_HEADING}</h1>
+<h1 class="mb-4 text-2xl font-bold">{m.dashboard_home_heading()}</h1>
 
 {#if app.error !== null}
   <div class="alert alert-error">
-    <span>Could not reach the template server. {app.error}</span>
-    <button class="btn btn-sm" onclick={() => app.load()}>Retry</button>
+    <span>{m.dashboard_unreachable({ reason: app.error })}</span>
+    <button class="btn btn-sm" onclick={() => app.load()}>{m.common_retry()}</button>
   </div>
 {:else if tree === null}
   <div class="flex flex-col gap-4">
@@ -36,7 +36,7 @@ const sustainedAlarms = $derived(
     {#if homeCopy !== undefined}
       <section
         class="pixel-card bg-base-100 p-4"
-        aria-label={`About ${serverName}`}
+        aria-label={m.dashboard_about({ server: app.server?.name ?? 'Caelestis' })}
       >
         <HomeCopy copy={homeCopy} />
       </section>
@@ -44,8 +44,8 @@ const sustainedAlarms = $derived(
     {#if activeAlarms.length > 0}
       <div class="alert alert-error" role="status">
         <span>
-          {activeAlarms.length} active {activeAlarms.length === 1 ? 'template warning' : 'template warnings'}{#if sustainedAlarms > 0}
-            · {sustainedAlarms} sustained {sustainedAlarms === 1 ? 'griefing alarm' : 'griefing alarms'}{/if}
+          {m.dashboard_active_warnings({ count: activeAlarms.length })}{#if sustainedAlarms > 0}
+            · {m.dashboard_sustained_alarms({ count: sustainedAlarms })}{/if}
         </span>
       </div>
     {/if}
@@ -55,7 +55,7 @@ const sustainedAlarms = $derived(
 
     {#if tree.templates.length > 0}
       <section class="pixel-card bg-base-100 p-3">
-        <h2 class="px-1 pb-3 font-semibold">Ungrouped templates</h2>
+        <h2 class="px-1 pb-3 font-semibold">{m.dashboard_ungrouped()}</h2>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {#each tree.templates as entry (entry.template.id)}
             <TemplateCard {entry} />
@@ -66,9 +66,9 @@ const sustainedAlarms = $derived(
 
     {#if tree.templateCount === 0}
       <div class="rounded-2xl border-[1.5px] border-dashed border-base-300 p-10 text-center text-base-content/60">
-        <p class="font-semibold">No templates yet</p>
+        <p class="font-semibold">{m.dashboard_no_templates()}</p>
         <p class="mt-1 text-sm">
-          Upload templates in the userscript. Their canvas progress will appear here.
+          {m.dashboard_no_templates_hint()}
         </p>
       </div>
     {/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import { type ColourProgress as Colours, type Node, type Progress, resolveProgressWindows, type Template } from '@caelestis/shared'
   import { ProgressMeter } from '@caelestis/ui'
   import { type Snippet, untrack } from 'svelte'
@@ -72,13 +73,13 @@
 {:else if scope === null}
   <div class="rounded-2xl border-[1.5px] border-dashed border-base-300 p-10 text-center text-base-content/60">
     {@render notFound()}
-    <a href={resolve('/')} class="btn btn-sm mt-4">Back to all templates</a>
+    <a href={resolve('/')} class="btn btn-sm mt-4">{m.scope_back()}</a>
   </div>
 {:else}
   {@const { progress } = scope}
   <div class="flex flex-col gap-4">
-    <nav class="flex flex-wrap gap-x-1 text-sm text-base-content/60" aria-label="breadcrumb">
-      <a href={resolve('/')} class="link link-hover">All templates</a>
+    <nav class="flex flex-wrap gap-x-1 text-sm text-base-content/60" aria-label={m.scope_breadcrumb()}>
+      <a href={resolve('/')} class="link link-hover">{m.scope_all_templates()}</a>
       {#each scope.ancestors as ancestor (ancestor.id)}
         <span aria-hidden="true">/</span>
         <a href={resolve('/folder/[id]', { id: ancestor.id })} class="link link-hover">{ancestor.name}</a>
@@ -93,11 +94,11 @@
       <ProgressMeter {progress} griefWatch={scope.griefWatch ?? false} />
       {#if progress.known < progress.total}
         <p class="-mt-2 text-xs text-base-content/50">
-          {Math.round((progress.known / progress.total) * 100)}% of pixels scanned.
+          {m.scope_scanned({ percent: Math.round((progress.known / progress.total) * 100) })}
         </p>
       {/if}
     {:else}
-      <p class="text-sm text-base-content/50">No published templates yet.</p>
+      <p class="text-sm text-base-content/50">{m.scope_no_templates()}</p>
     {/if}
 
     {#if templates.length > 0 && app.manifest !== null}
@@ -115,7 +116,7 @@
 
     {#if scope.colours !== undefined}
       <section class="pixel-card bg-base-100 p-4">
-        <h2 class="mb-3 font-semibold">Progress by colour</h2>
+        <h2 class="mb-3 font-semibold">{m.scope_progress_by_colour()}</h2>
         <ColourProgress colours={scope.colours} />
       </section>
     {/if}

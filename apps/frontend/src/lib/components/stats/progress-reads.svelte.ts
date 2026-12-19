@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { historyKey, progressHistoryCutoff, type ScopeHistory } from '@caelestis/shared'
 import { getScopeProgressHistory } from '#lib/api/client.js'
 import type { StatsScope } from './stats-scope.svelte.js'
@@ -49,7 +50,7 @@ export class ProgressReads {
         () => {
           if (cancelled) return
           this.history ??= EMPTY
-          this.error = 'Progress history could not load.'
+          this.error = m.stats_progress_failed()
         },
       )
       return () => {

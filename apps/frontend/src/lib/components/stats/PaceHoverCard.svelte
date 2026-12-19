@@ -1,7 +1,4 @@
 <script module lang="ts">
-  /** Names the source of an imported progress value; Eralyon is the external archive. */
-  export const ARCHIVE_SOURCE = 'Eralyon snapshot'
-
   /** One reader of the pace table: a painter, or everyone together. */
   export interface PaceRow {
     readonly id: string
@@ -11,6 +8,7 @@
 </script>
 
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   /**
    * The readout beside the chart's crosshair. It follows the pointer anywhere on screen, beside it
    * and flipped away from the viewport's edges; a keyboard walk, with no pointer, pins it to the
@@ -135,25 +133,25 @@
     <div class="font-medium tabular-nums">
       {formatTime(readout.t)}
     </div>
-    {#if readout.archive}<div class="text-base-content/60">{ARCHIVE_SOURCE}</div>{/if}
+    {#if readout.archive}<div class="text-base-content/60">{m.stats_archive_source()}</div>{/if}
     <div class="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 tabular-nums">
       <span class="inline-flex items-center gap-1.5">
         <span class="size-2 rounded-xs" style:background="var(--chart-correct)"></span>
-        <span class="text-base-content/70">correct</span>
-        <span>{readout.correct?.toLocaleString() ?? 'No coverage'}</span>
+        <span class="text-base-content/70">{m.stats_legend_correct()}</span>
+        <span>{readout.correct?.toLocaleString() ?? m.stats_no_coverage()}</span>
       </span>
       <span class="inline-flex items-center gap-1.5">
         <span class="size-2 rounded-xs bg-error"></span>
-        <span class="text-base-content/70">mismatched</span>
-        <span>{readout.mismatched?.toLocaleString() ?? 'No coverage'}</span>
+        <span class="text-base-content/70">{m.stats_legend_mismatched()}</span>
+        <span>{readout.mismatched?.toLocaleString() ?? m.stats_no_coverage()}</span>
       </span>
     </div>
     {#if includesImport}
-      <p class="mt-2 text-base-content/60">Includes imported net progress.</p>
+      <p class="mt-2 text-base-content/60">{m.stats_includes_import()}</p>
     {/if}
     {#if rows.length > 0}
       <div class="mt-2 flex items-center justify-between border-t border-base-300 pt-1.5 text-base-content/60">
-        <span>Pace</span><span>px/h</span>
+        <span>{m.stats_pace_heading()}</span><span>px/h</span>
       </div>
       <div class="divide-y divide-base-300/60 tabular-nums">
         {#each rows as row (row.id)}
