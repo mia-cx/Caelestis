@@ -69,7 +69,11 @@ export const CURVE_MODELS: readonly {
   {
     id: 'ycbcr',
     label: 'YCbCr',
-    channels: [channel('luma', m.studio_channel_luma), channel('cb', symbol('Cb')), channel('cr', symbol('Cr'))],
+    channels: [
+      channel('luma', m.studio_channel_luma),
+      channel('cb', symbol('Cb')),
+      channel('cr', symbol('Cr')),
+    ],
   },
 ]
 

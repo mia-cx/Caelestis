@@ -260,8 +260,7 @@ export type ClaimPurpose = 'claim' | 'capture' | 'snapshot' | 'update' | 'wall'
 
 /** The line under the bar when nothing more pressing is said. */
 export const claimModeHint = (purpose: ClaimPurpose, items: number, of: ClaimTool): string => {
-  if (purpose === 'capture' && items === 0)
-    return m.claim_hint_capture()
+  if (purpose === 'capture' && items === 0) return m.claim_hint_capture()
   if (purpose === 'snapshot' && items === 0) return m.claim_hint_snapshot()
   if (purpose === 'update' && items === 0) return m.claim_hint_update()
   if (purpose === 'wall' && items === 0) return m.claim_hint_wall()

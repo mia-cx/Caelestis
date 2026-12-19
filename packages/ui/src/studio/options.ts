@@ -125,11 +125,7 @@ export const COLOR_SPACES = [
     m.studio_space_oklch_euclidean_description,
   ),
   described('cielab', m.studio_space_cielab, m.studio_space_cielab_description),
-  described(
-    'cielab-ciede2000',
-    m.studio_space_ciede2000,
-    m.studio_space_ciede2000_description,
-  ),
+  described('cielab-ciede2000', m.studio_space_ciede2000, m.studio_space_ciede2000_description),
   described('cielch', m.studio_space_cielch, m.studio_space_cielch_description),
   described(
     'cielch-circular-hue',

@@ -106,11 +106,55 @@
   "backfill_from": "Backfill from",
   "backfill_pick_day": "Pick a day with a snapshot",
   "backfill_legend": "Days with an Eralyon snapshot",
-  "backfill_templates": [{ "declarations": ["input count", "local countPlural = count: plural", "local countText = count: number"], "selectors": ["countPlural"], "match": { "countPlural=one": "{countText} template", "countPlural=*": "{countText} templates" } }],
-  "backfill_snapshots": [{ "declarations": ["input count", "local countPlural = count: plural", "local countText = count: number"], "selectors": ["countPlural"], "match": { "countPlural=one": "{countText} available snapshot", "countPlural=*": "{countText} available snapshots" } }],
-  "backfill_tiles_per_snapshot": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": { "countPlural=one": "{count} tile per snapshot", "countPlural=*": "{count} tiles per snapshot" } }],
+  "backfill_templates": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local countText = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{countText} template",
+        "countPlural=*": "{countText} templates"
+      }
+    }
+  ],
+  "backfill_snapshots": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local countText = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{countText} available snapshot",
+        "countPlural=*": "{countText} available snapshots"
+      }
+    }
+  ],
+  "backfill_tiles_per_snapshot": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} tile per snapshot",
+        "countPlural=*": "{count} tiles per snapshot"
+      }
+    }
+  ],
   "backfill_through": "Through {date}",
-  "backfill_gaps": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": { "countPlural=one": "{count} gap longer than 36 hours in the archive.", "countPlural=*": "{count} gaps longer than 36 hours in the archive." } }],
+  "backfill_gaps": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} gap longer than 36 hours in the archive.",
+        "countPlural=*": "{count} gaps longer than 36 hours in the archive."
+      }
+    }
+  ],
   "backfill_coverage_note": "Tile coverage is checked during import. Existing observations are preserved.",
   "backfill_no_snapshots_template": "No snapshots are available before this template's history cutoff.",
   "backfill_no_snapshots_folder": "No snapshots are available before these templates' history cutoff.",
@@ -135,10 +179,51 @@
   "capture_plan_balanced_hint": "Less ground, harder to win back.",
   "capture_plan_safe": "Safe",
   "capture_plan_safe_hint": "Pillars, so one cut costs one section.",
-  "capture_painters": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": { "countPlural=one": "{count} painter", "countPlural=*": "{count} painters" } }],
-  "capture_needs_painters": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": { "countPlural=one": "Needs {count} more painter", "countPlural=*": "Needs {count} more painters" } }],
-  "capture_too_long": [{ "declarations": ["input count", "local countPlural = count: plural", "local countText = count: number"], "selectors": ["countPlural"], "match": { "countPlural=one": "Too long: {countText} pixel over", "countPlural=*": "Too long: {countText} pixels over" } }],
-  "capture_refused_pixels": [{ "declarations": ["input count", "local countPlural = count: plural", "local countText = count: number"], "selectors": ["countPlural"], "match": { "countPlural=one": "{countText} pixel won't touch your territory", "countPlural=*": "{countText} pixels won't touch your territory" } }],
+  "capture_painters": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": { "countPlural=one": "{count} painter", "countPlural=*": "{count} painters" }
+    }
+  ],
+  "capture_needs_painters": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Needs {count} more painter",
+        "countPlural=*": "Needs {count} more painters"
+      }
+    }
+  ],
+  "capture_too_long": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local countText = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Too long: {countText} pixel over",
+        "countPlural=*": "Too long: {countText} pixels over"
+      }
+    }
+  ],
+  "capture_refused_pixels": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local countText = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{countText} pixel won't touch your territory",
+        "countPlural=*": "{countText} pixels won't touch your territory"
+      }
+    }
+  ],
   "capture_role_host": "Host",
   "capture_role_left": "Left",
   "capture_role_waiting": "Waiting",
@@ -160,23 +245,79 @@
   "capture_countdown_started": "Countdown started",
   "capture_paint_in": "Paint in",
   "capture_first_painter_in": "First painter in",
-  "capture_paint_in_seconds": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": { "countPlural=one": "Paint in {count} second", "countPlural=*": "Paint in {count} seconds" } }],
-  "capture_first_painter_in_seconds": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": { "countPlural=one": "First painter in {count} second", "countPlural=*": "First painter in {count} seconds" } }],
+  "capture_paint_in_seconds": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Paint in {count} second",
+        "countPlural=*": "Paint in {count} seconds"
+      }
+    }
+  ],
+  "capture_first_painter_in_seconds": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "First painter in {count} second",
+        "countPlural=*": "First painter in {count} seconds"
+      }
+    }
+  ],
   "capture_finished": "Capture finished",
   "capture_checking_map": "Checking the map…",
   "capture_wall_not_closed": "Wall not closed",
-  "capture_wall_missing": [{ "declarations": ["input count", "local countPlural = count: plural", "local countText = count: number"], "selectors": ["countPlural"], "match": { "countPlural=one": "{countText} pixel of the wall aren't yours", "countPlural=*": "{countText} pixels of the wall aren't yours" } }],
+  "capture_wall_missing": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local countText = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{countText} pixel of the wall aren't yours",
+        "countPlural=*": "{countText} pixels of the wall aren't yours"
+      }
+    }
+  ],
   "capture_wall_closed": "Wall closed",
   "capture_wall_leaks": "Your border has a gap between its ends",
-  "capture_centre_unfilled": [{ "declarations": ["input count", "local countPlural = count: plural", "local countText = count: number"], "selectors": ["countPlural"], "match": { "countPlural=one": "Centre not filled yet: {countText} pixel", "countPlural=*": "Centre not filled yet: {countText} pixels" } }],
+  "capture_centre_unfilled": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local countText = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Centre not filled yet: {countText} pixel",
+        "countPlural=*": "Centre not filled yet: {countText} pixels"
+      }
+    }
+  ],
   "capture_captured": "Captured",
   "capture_outcome_detail": "{title}: {detail}",
   "capture_none_open": "None open",
   "capture_open_count": "{count} open",
-  "capture_summary_gains": [{ "declarations": ["input count", "local countText = count: number"], "selectors": [], "match": { "": "gains {countText}" } }],
+  "capture_summary_gains": [
+    {
+      "declarations": ["input count", "local countText = count: number"],
+      "selectors": [],
+      "match": { "": "gains {countText}" }
+    }
+  ],
   "capture_summary_drafted": "{drafted} of {legs} drafted",
   "capture_summary_ready": "{ready} of {awaited} ready",
-  "capture_guards": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": { "countPlural=one": "{count} guard", "countPlural=*": "{count} guards" } }],
+  "capture_guards": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": { "countPlural=one": "{count} guard", "countPlural=*": "{count} guards" }
+    }
+  ],
   "capture_summary_inset": "{inset} px inset",
   "capture_wait_for_ready": "Wait for Ready",
   "capture_actions": "Actions",
@@ -188,7 +329,22 @@
   "capture_anchor_cut": "Anchor cut",
   "capture_anchor_holding": "Anchor holding",
   "capture_repaint_line": "Repaint your line.",
-  "capture_turn_of": [{ "declarations": ["input turn", "input turns", "local turnOrdinal = turn: plural type=ordinal"], "selectors": ["turnOrdinal"], "match": { "turnOrdinal=one": "{turn}st of {turns}", "turnOrdinal=two": "{turn}nd of {turns}", "turnOrdinal=few": "{turn}rd of {turns}", "turnOrdinal=*": "{turn}th of {turns}" } }],
+  "capture_turn_of": [
+    {
+      "declarations": [
+        "input turn",
+        "input turns",
+        "local turnOrdinal = turn: plural type=ordinal"
+      ],
+      "selectors": ["turnOrdinal"],
+      "match": {
+        "turnOrdinal=one": "{turn}st of {turns}",
+        "turnOrdinal=two": "{turn}nd of {turns}",
+        "turnOrdinal=few": "{turn}rd of {turns}",
+        "turnOrdinal=*": "{turn}th of {turns}"
+      }
+    }
+  ],
   "capture_open_lobbies": "Open lobbies",
   "capture_open_lobbies_on": "Open lobbies on {server}",
   "capture_started": "Started",
@@ -241,7 +397,18 @@
   "capture_cancel_shape": "Cancel proposed shape",
   "capture_proposals": "Proposals",
   "capture_planning": "Planning…",
-  "capture_proposal_stats": [{ "declarations": ["input gained", "input pixels", "local gainedText = gained: number", "local pixelsText = pixels: number"], "selectors": [], "match": { "": "Gains {gainedText} · paints {pixelsText}" } }],
+  "capture_proposal_stats": [
+    {
+      "declarations": [
+        "input gained",
+        "input pixels",
+        "local gainedText = gained: number",
+        "local pixelsText = pixels: number"
+      ],
+      "selectors": [],
+      "match": { "": "Gains {gainedText} · paints {pixelsText}" }
+    }
+  ],
   "capture_detached": "Doesn't touch your territory",
   "capture_too_spread": "Too spread out: draw it in a smaller area",
   "capture_remove_wall": "Remove wall",
@@ -286,7 +453,13 @@
   "claim_hint_snapshot": "Draw around the art to snapshot. Enter exports it to PNG.",
   "claim_hint_update": "Draw around the parts to take from the canvas. Enter updates the template.",
   "claim_hint_wall": "Draw a wall out from your territory. Enter uses it.",
-  "claim_delete_shapes": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": { "countPlural=*": "Delete {count} shapes" } }],
+  "claim_delete_shapes": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": { "countPlural=*": "Delete {count} shapes" }
+    }
+  ],
   "claim_delete_shape": "Delete shape",
   "claim_tool_with_key": "{tool} ({key})",
   "claim_tool_more": "{tool} · hold or right-click for more",
@@ -305,7 +478,13 @@
   "claim_option_inner": "Inner %",
   "claim_option_width": "Width",
   "claim_subtract": "Subtract",
-  "claim_shapes": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": { "countPlural=one": "{count} shape", "countPlural=*": "{count} shapes" } }],
+  "claim_shapes": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": { "countPlural=one": "{count} shape", "countPlural=*": "{count} shapes" }
+    }
+  ],
   "claim_use_wall": "Use wall",
   "claim_update_template": "Update template",
   "claim_export_png": "Export to PNG",
@@ -317,7 +496,16 @@
   "common_done": "Done",
   "calendar_today": "Today",
   "extension_version": "Extension {version}",
-  "finish_calendar_finishing": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": { "countPlural=one": "{count} template finishes", "countPlural=*": "{count} templates finish" } }],
+  "finish_calendar_finishing": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} template finishes",
+        "countPlural=*": "{count} templates finish"
+      }
+    }
+  ],
   "finish_calendar_label": "Finish calendar",
   "finish_calendar_day_label": "{day}, {finishing}",
   "finish_calendar_go_to": "Go to {name}",
@@ -370,7 +558,13 @@
   "notifications_dismiss_error": "Dismiss error",
   "notifications_dismiss": "Dismiss notification",
   "notifications_more": "+{count} more",
-  "notifications_count": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": { "countPlural=*": "{count} notifications" } }],
+  "notifications_count": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": { "countPlural=*": "{count} notifications" }
+    }
+  ],
   "notifications_show_less": "Show less",
   "secret_token_copied": "Copied token",
   "secret_token_select": "Select token",
@@ -400,12 +594,52 @@
   "presence_nearby": "Painters nearby",
   "presence_fly_to": "Fly to {name}",
   "presence_ban": "Ban",
-  "presence_ban_name": [{ "declarations": ["input name", "input scope"], "selectors": ["scope"], "match": { "scope=event": "Ban {name} from event", "scope=server": "Ban {name} from server", "scope=*": "Ban {name} from {scope}" } }],
-  "presence_from_scope": [{ "declarations": ["input scope"], "selectors": ["scope"], "match": { "scope=event": "from event", "scope=server": "from server", "scope=*": "from {scope}" } }],
+  "presence_ban_name": [
+    {
+      "declarations": ["input name", "input scope"],
+      "selectors": ["scope"],
+      "match": {
+        "scope=event": "Ban {name} from event",
+        "scope=server": "Ban {name} from server",
+        "scope=*": "Ban {name} from {scope}"
+      }
+    }
+  ],
+  "presence_from_scope": [
+    {
+      "declarations": ["input scope"],
+      "selectors": ["scope"],
+      "match": {
+        "scope=event": "from event",
+        "scope=server": "from server",
+        "scope=*": "from {scope}"
+      }
+    }
+  ],
   "presence_banned": "Banned",
   "presence_unban": "Unban",
-  "presence_unban_name": [{ "declarations": ["input name", "input scope"], "selectors": ["scope"], "match": { "scope=event": "Unban {name} from event", "scope=server": "Unban {name} from server", "scope=*": "Unban {name} from {scope}" } }],
-  "presence_name_from_scope": [{ "declarations": ["input name", "input scope"], "selectors": ["scope"], "match": { "scope=event": "{name} from event", "scope=server": "{name} from server", "scope=*": "{name} from {scope}" } }],
+  "presence_unban_name": [
+    {
+      "declarations": ["input name", "input scope"],
+      "selectors": ["scope"],
+      "match": {
+        "scope=event": "Unban {name} from event",
+        "scope=server": "Unban {name} from server",
+        "scope=*": "Unban {name} from {scope}"
+      }
+    }
+  ],
+  "presence_name_from_scope": [
+    {
+      "declarations": ["input name", "input scope"],
+      "selectors": ["scope"],
+      "match": {
+        "scope=event": "{name} from event",
+        "scope=server": "{name} from server",
+        "scope=*": "{name} from {scope}"
+      }
+    }
+  ],
   "presence_claims_empty": "No claims yet. Claim a region to reserve part of the canvas.",
   "presence_clear_claim": "Clear claim",
   "presence_fly_to_your_claim": "Fly to your claim",
@@ -427,9 +661,39 @@
   "panel_menu": "Caelestis menu",
   "common_save": "Save",
   "common_saving": "Saving…",
-  "appearance_colour_label": [{ "declarations": ["input name", "input kind"], "selectors": ["kind"], "match": { "kind=free": "{name}, free", "kind=premium": "{name}, premium", "kind=*": "{name}, {kind}" } }],
-  "appearance_colour_title": [{ "declarations": ["input name", "input kind"], "selectors": ["kind"], "match": { "kind=free": "{name} · free", "kind=premium": "{name} · premium", "kind=*": "{name} · {kind}" } }],
-  "colour_name_kind": [{ "declarations": ["input name", "input kind"], "selectors": ["kind"], "match": { "kind=free": "{name} (free)", "kind=premium": "{name} (premium)", "kind=*": "{name} ({kind})" } }],
+  "appearance_colour_label": [
+    {
+      "declarations": ["input name", "input kind"],
+      "selectors": ["kind"],
+      "match": {
+        "kind=free": "{name}, free",
+        "kind=premium": "{name}, premium",
+        "kind=*": "{name}, {kind}"
+      }
+    }
+  ],
+  "appearance_colour_title": [
+    {
+      "declarations": ["input name", "input kind"],
+      "selectors": ["kind"],
+      "match": {
+        "kind=free": "{name} · free",
+        "kind=premium": "{name} · premium",
+        "kind=*": "{name} · {kind}"
+      }
+    }
+  ],
+  "colour_name_kind": [
+    {
+      "declarations": ["input name", "input kind"],
+      "selectors": ["kind"],
+      "match": {
+        "kind=free": "{name} (free)",
+        "kind=premium": "{name} (premium)",
+        "kind=*": "{name} ({kind})"
+      }
+    }
+  ],
   "colour_progress_summary": "{colour}: {completed} of {total} complete",
   "colour_sort_index": "palette index",
   "colour_sort_name": "name",
@@ -467,7 +731,13 @@
   "progress_dates_note": "Progress counts only between these dates, in UTC, through the whole end date.",
   "progress_dates_note_folder": "Templates in this folder use them unless they set their own.",
   "progress_dates_note_template": "Leave a date empty to use the folder’s.",
-  "rail_new_alarms": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": { "countPlural=*": "{count} new alarms" } }],
+  "rail_new_alarms": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": { "countPlural=*": "{count} new alarms" }
+    }
+  ],
   "server_details_name_required": "A server needs a name.",
   "server_details_discord_invalid": "Use a Discord invite link such as https://discord.gg/yourcode.",
   "server_details_logo_text_invalid": "Logo text must be 1 to {max} characters.",
@@ -485,7 +755,17 @@
   "server_details_preview_upload": "Upload preview",
   "server_details_preview_replace": "Replace preview",
   "server_details_preview_remove": "Remove preview",
-  "server_details_image_too_large": [{ "declarations": ["input kind", "input limit"], "selectors": ["kind"], "match": { "kind=logo": "The logo image must be at most {limit}.", "kind=preview": "The preview image must be at most {limit}.", "kind=*": "The {kind} image must be at most {limit}." } }],
+  "server_details_image_too_large": [
+    {
+      "declarations": ["input kind", "input limit"],
+      "selectors": ["kind"],
+      "match": {
+        "kind=logo": "The logo image must be at most {limit}.",
+        "kind=preview": "The preview image must be at most {limit}.",
+        "kind=*": "The {kind} image must be at most {limit}."
+      }
+    }
+  ],
   "server_details_image_type": "Upload a PNG, JPEG, WebP or GIF image.",
   "server_details_title": "Edit server details",
   "server_details_close": "Close server details",
@@ -552,7 +832,16 @@
   "common_loading": "Loading…",
   "shortcuts_and": " and ",
   "shortcuts_taken_from": "{key} was taken from {actions}.",
-  "shortcuts_now_no_key": [{ "declarations": ["input count", "input actions", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": { "countPlural=one": "{actions} now has no key.", "countPlural=*": "{actions} now have no key." } }],
+  "shortcuts_now_no_key": [
+    {
+      "declarations": ["input count", "input actions", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{actions} now has no key.",
+        "countPlural=*": "{actions} now have no key."
+      }
+    }
+  ],
   "shortcuts_still_has": "{action} still has {key}.",
   "shortcuts_press_new_key": "Press the new key. Esc keeps the current one.",
   "shortcuts_press_key_for": "Press a new key for {action}",
@@ -586,7 +875,13 @@
   "settings_server_token_admin": "Your token can change this server.",
   "settings_server_token_read": "Your token can read this server.",
   "settings_date_unknown": "unknown",
-  "settings_servers_count": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": { "countPlural=one": "{count} server", "countPlural=*": "{count} servers" } }],
+  "settings_servers_count": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": { "countPlural=one": "{count} server", "countPlural=*": "{count} servers" }
+    }
+  ],
   "settings_on": "On",
   "settings_off": "Off",
   "settings_customised": "Customised",
@@ -605,7 +900,18 @@
   "settings_tokens_empty_page": "No tokens on this page.",
   "settings_tokens_empty": "No tokens yet. Anyone with the address can read this server.",
   "settings_token_bootstrap": "admin · set in the server's environment",
-  "settings_token_meta": [{ "declarations": ["input scope", "input date"], "selectors": ["scope"], "match": { "scope=read": "read · {date}", "scope=report": "report · {date}", "scope=admin": "admin · {date}", "scope=*": "{scope} · {date}" } }],
+  "settings_token_meta": [
+    {
+      "declarations": ["input scope", "input date"],
+      "selectors": ["scope"],
+      "match": {
+        "scope=read": "read · {date}",
+        "scope=report": "report · {date}",
+        "scope=admin": "admin · {date}",
+        "scope=*": "{scope} · {date}"
+      }
+    }
+  ],
   "settings_token_delete": "Delete {label}",
   "settings_load_more": "Load more",
   "settings_token_label_placeholder": "Who is it for?",
@@ -622,9 +928,39 @@
   "settings_marker_budget_hint": "Approximate GPU target per marker kind across the viewport",
   "settings_build_extension": "Extension",
   "settings_build_userscript": "Userscript",
-  "settings_other_build_note": [{ "declarations": ["input build"], "selectors": ["build"], "match": { "build=userscript": "The userscript is installed too. Move your servers and settings between the two.", "build=extension": "The extension is installed too. Move your servers and settings between the two.", "build=*": "The {build} is installed too. Move your servers and settings between the two." } }],
-  "settings_import_from_build": [{ "declarations": ["input build"], "selectors": ["build"], "match": { "build=userscript": "Import from userscript", "build=extension": "Import from extension", "build=*": "Import from {build}" } }],
-  "settings_send_to_build": [{ "declarations": ["input build"], "selectors": ["build"], "match": { "build=userscript": "Send to userscript", "build=extension": "Send to extension", "build=*": "Send to {build}" } }],
+  "settings_other_build_note": [
+    {
+      "declarations": ["input build"],
+      "selectors": ["build"],
+      "match": {
+        "build=userscript": "The userscript is installed too. Move your servers and settings between the two.",
+        "build=extension": "The extension is installed too. Move your servers and settings between the two.",
+        "build=*": "The {build} is installed too. Move your servers and settings between the two."
+      }
+    }
+  ],
+  "settings_import_from_build": [
+    {
+      "declarations": ["input build"],
+      "selectors": ["build"],
+      "match": {
+        "build=userscript": "Import from userscript",
+        "build=extension": "Import from extension",
+        "build=*": "Import from {build}"
+      }
+    }
+  ],
+  "settings_send_to_build": [
+    {
+      "declarations": ["input build"],
+      "selectors": ["build"],
+      "match": {
+        "build=userscript": "Send to userscript",
+        "build=extension": "Send to extension",
+        "build=*": "Send to {build}"
+      }
+    }
+  ],
   "settings_profile": "Performance profile",
   "settings_copy_report": "Copy report",
   "settings_colour_order": "Middle-click colour order",
@@ -875,8 +1211,28 @@
   "studio_stage_output": "Output",
   "studio_processing": "Processing…",
   "studio_processing_progress": "Processing… {percent}%",
-  "studio_ready": [{ "declarations": ["input width", "input height", "input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": { "countPlural=one": "{width} × {height} · {count} colour", "countPlural=*": "{width} × {height} · {count} colours" } }],
-  "studio_status_detail": [{ "declarations": ["input count", "input engine", "local countText = count: number"], "selectors": [], "match": { "": "{countText} pixels to paint · processed on the {engine}" } }],
+  "studio_ready": [
+    {
+      "declarations": [
+        "input width",
+        "input height",
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{width} × {height} · {count} colour",
+        "countPlural=*": "{width} × {height} · {count} colours"
+      }
+    }
+  ],
+  "studio_status_detail": [
+    {
+      "declarations": ["input count", "input engine", "local countText = count: number"],
+      "selectors": [],
+      "match": { "": "{countText} pixels to paint · processed on the {engine}" }
+    }
+  ],
   "studio_label": "Template studio",
   "studio_replace_template": "Replace template",
   "studio_new_template": "New template",
@@ -1019,7 +1375,13 @@
   "favourites_claims_for": "Claims for {name}",
   "favourites_assign": "Assign someone",
   "favourites_no_claims": "No claims",
-  "favourites_claims": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": { "countPlural=one": "{count} claim", "countPlural=*": "{count} claims" } }],
+  "favourites_claims": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": { "countPlural=one": "{count} claim", "countPlural=*": "{count} claims" }
+    }
+  ],
   "favourites_remove_claim": "Remove {name}'s claim",
   "favourites_nobody": "Nobody has claimed this yet.",
   "favourites_unfavourite": "Unfavourite",
