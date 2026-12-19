@@ -715,7 +715,7 @@ export const appliedEvents = sqliteTable(
     eventId: text('event_id').primaryKey(),
     wplaceUserId: integer('wplace_user_id').notNull(),
     seenAtMs: integer('seen_at_ms').$type<Millis>().notNull(),
-    // Historical classifications stay readable. New claims keep the credential hash and credited template ids.
+    // The reporter and original bucket deltas let administrators trace and reverse a report.
     accountingJson: text('accounting_json'),
   },
   (table) => [

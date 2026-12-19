@@ -42,7 +42,8 @@ const recordPaintPromise = async (
 ): Promise<'duplicate' | 'partial' | 'recorded'> => {
   const seenAt = millis(Date.now())
   const submitted = event.tiles.reduce((total, tile) => total + tile.pixels.x.length, 0)
-  if (event.painted === null || event.painted !== submitted) {
+  const now = seconds(Math.floor(seenAt / 1_000))
+  if (event.painted !== submitted || event.ts > now + COUNTER_GRACE_SECONDS) {
     const applied = await ports.sql.applyPaintEvent(
       event.eventId,
       event.wplaceUserId,
@@ -110,7 +111,7 @@ const recordPaintPromise = async (
   }
 
   const painterBuckets: PainterTelemetryBucket[] = []
-  const painterResolution = painterBucketResolution(event.ts, seconds(Math.floor(seenAt / 1_000)))
+  const painterResolution = painterBucketResolution(event.ts, now)
   for (const [templateId, total] of totals) {
     painterBuckets.push({
       templateId,
@@ -120,9 +121,7 @@ const recordPaintPromise = async (
       ...total,
     })
   }
-  // A future-dated paint would outlive the misses' retention, which counts from the paint.
-  const future = event.ts > Math.floor(seenAt / 1_000) + COUNTER_GRACE_SECONDS
-  const misses = (future ? [] : [...missed]).flatMap(
+  const misses = [...missed].flatMap(
     ([templateId, { versionId, pixels }]): PaintMiss[] =>
       Array.from({ length: Math.ceil(pixels.length / MISSED_PIXELS_PER_ROW) }, (_, part) => ({
         templateId,

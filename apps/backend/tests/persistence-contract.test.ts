@@ -103,7 +103,7 @@ describe('SqlStore contract', () => {
   })
 
   it('makes observation and paint delivery idempotent at the persistence boundary', async () => {
-    const sql = await store()
+    const { sql, connection } = openMemoryDatabase()
     const observation = {
       season: 1,
       tile: { x: 0, y: 0 },
@@ -120,9 +120,31 @@ describe('SqlStore contract', () => {
       observedAt: millis(5_000),
     })
 
-    const accounting = { reporterTokenHash: hash, painterBuckets: [] }
+    const accounting = {
+      reporterTokenHash: hash,
+      painterBuckets: [
+        {
+          templateId: ids.template,
+          wplaceUserId: 42,
+          resolution: 60,
+          bucketStart: seconds(0),
+          placed: 3,
+          correct: 2,
+          repairs: 1,
+        },
+      ],
+    }
     expect(await sql.applyPaintEvent('event-1', 42, 'Mia', millis(5_000), accounting)).toBe(true)
-    expect(await sql.applyPaintEvent('event-1', 42, 'Mia', millis(5_001), accounting)).toBe(false)
+    expect(
+      await sql.applyPaintEvent('event-1', 42, 'Mia', millis(5_001), {
+        reporterTokenHash: 'b'.repeat(64),
+        painterBuckets: [],
+      }),
+    ).toBe(false)
+    const claim = await connection
+      .prepare("SELECT accounting_json FROM applied_events WHERE event_id = 'event-1'")
+      .first<{ accounting_json: string }>()
+    expect(JSON.parse(claim?.accounting_json ?? 'null')).toEqual(accounting)
   })
 
   it('orders claims, refuses a different owner, and removes expired ownership', async () => {

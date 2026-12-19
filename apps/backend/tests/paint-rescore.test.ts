@@ -118,6 +118,16 @@ const everywhere = (placed: number, correct: number) => ({
 })
 
 describe('paint credit across template versions', () => {
+  it('ignores a report beyond the clock grace period, including its later credits', async () => {
+    const server = await createTestBackend()
+    const templateId = await create(server, 1, 2)
+    const now = Math.floor(Date.now() / 1_000)
+    vi.spyOn(Date, 'now').mockReturnValue(now * 1_000)
+    await paint(server, '01890f3e-7b2c-7abc-8def-0123456789a4', 1, 3, now + 31)
+    await update(server, templateId, 1, 3)
+    expect(await credit(server, templateId)).toEqual(everywhere(0, 0))
+  })
+
   it('counts a late report alongside an earlier minute that has yet to fold', async () => {
     const server = await createTestBackend()
     const templateId = await create(server, 1, 2)

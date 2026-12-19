@@ -104,18 +104,14 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
     accounting: PaintEventAccounting,
     misses: readonly PaintMiss[] = [],
   ): Promise<boolean> {
-    const { reporterTokenHash, painterBuckets } = accounting
-    const encodedAccounting = JSON.stringify({
-      reporterTokenHash,
-      templateIds: painterBuckets.map((bucket) => bucket.templateId),
-    })
+    const { painterBuckets } = accounting
     const claim = this.client
       .prepare(
         `INSERT INTO applied_events (event_id, wplace_user_id, seen_at_ms, accounting_json)
          VALUES (?, ?, ?, ?)
          ON CONFLICT DO NOTHING`,
       )
-      .bind(eventId, wplaceUserId, seenAt, encodedAccounting)
+      .bind(eventId, wplaceUserId, seenAt, JSON.stringify(accounting))
     const statements: SqlStatement[] = [claim]
     if (painterBuckets.length > 0) {
       statements.push(
