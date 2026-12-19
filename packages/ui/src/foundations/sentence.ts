@@ -6,11 +6,15 @@
  * order: `Sentence.svelte` does this for Svelte, `sentenceParts` for plain DOM.
  */
 
-/** Private-use characters: no catalog text contains them, so they cannot be mistaken for words. */
-const SLOT = /\uE000([^\uE001]*)\uE001/
+/**
+ * Marks each slot. Names such as a server's are free text and can hold any character, so the
+ * marker carries a token chosen at load: no name can spell one. Never part of the output.
+ */
+const TOKEN = Math.random().toString(36).slice(2)
+const SLOT = new RegExp(`\\uE000${TOKEN}:([^\\uE001]*)\\uE001`)
 
 /** The stand-in for the element named `name`. */
-export const slot = (name: string): string => `\uE000${name}\uE001`
+export const slot = (name: string): string => `\uE000${TOKEN}:${name}\uE001`
 
 /** A run of the sentence's own words, or the element a slot names. */
 export type SentencePart = string | { readonly slot: string }
