@@ -1,9 +1,11 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import {
+  baseLocale,
   extractLocaleFromRequest,
   type Locale,
   overwriteServerAsyncLocalStorage,
 } from '@caelestis/i18n/runtime'
+import { translatedLocales } from '@caelestis/i18n/translated'
 
 /**
  * The dashboard speaks the browser's language. A server render reads it from the request's
@@ -14,8 +16,13 @@ import {
 const requests = new AsyncLocalStorage<{ locale?: Locale }>()
 overwriteServerAsyncLocalStorage(requests)
 
-/** Run `render` with every message in `request`'s language, which it also receives. */
+/**
+ * Run `render` with every message in `request`'s language, which it also receives. A language
+ * whose catalog is still empty renders English, so it gets English: declaring it would mislabel the
+ * English text for screen readers.
+ */
 export const inRequestLocale = <T>(request: Request, render: (locale: Locale) => T): T => {
-  const locale = extractLocaleFromRequest(request)
+  const preferred = extractLocaleFromRequest(request)
+  const locale = translatedLocales.includes(preferred) ? preferred : baseLocale
   return requests.run({ locale }, () => render(locale))
 }

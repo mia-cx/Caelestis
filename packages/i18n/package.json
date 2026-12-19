@@ -11,11 +11,16 @@
     "./runtime": {
       "types": "./dist/runtime.d.ts",
       "default": "./dist/runtime.js"
+    },
+    "./translated": {
+      "types": "./dist/translated.d.ts",
+      "default": "./dist/translated.js"
     }
   },
   "scripts": {
-    "build": "paraglide-js compile --project ./project.inlang --outdir ./dist --strategy preferredLanguage baseLocale --emit-ts-declarations --no-emit-readme --silent",
-    "clean": "rm -rf dist .turbo"
+    "build": "paraglide-js compile --project ./project.inlang --outdir ./dist --output-structure locale-modules --strategy preferredLanguage baseLocale --emit-ts-declarations --no-emit-readme --silent && node translated.mjs",
+    "clean": "rm -rf dist .turbo",
+    "test": "node --test"
   },
   "devDependencies": {
     "@inlang/paraglide-js": "2.29.3",
