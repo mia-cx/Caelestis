@@ -598,7 +598,9 @@ export const paintRescores = sqliteTable(
   {
     claimId: text('claim_id').notNull(),
     eventId: text('event_id').notNull(),
-    templateId: text('template_id').notNull(),
+    templateId: text('template_id')
+      .notNull()
+      .references(() => templates.id, { onDelete: 'cascade' }),
     wplaceUserId: integer('wplace_user_id').notNull(),
     reportedWithToken: text('reported_with_token').notNull(),
     occurredAtS: integer('occurred_at_s').$type<Seconds>().notNull(),

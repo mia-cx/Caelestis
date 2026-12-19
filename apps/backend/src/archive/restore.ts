@@ -1,4 +1,4 @@
-import { sha256Hex } from '@caelestis/shared'
+import { COUNTER_GRACE_SECONDS, sha256Hex } from '@caelestis/shared'
 import { validateObjectKey } from '@caelestis/storage'
 import type { SqlStatement } from '../adapters/sql-connection.js'
 import { COUNTER_ARCHIVE_TABLES, type CounterArchiveTable } from '../coordination/counter-tables.js'
@@ -52,6 +52,15 @@ import { MAX_RESTORE_LINES } from './wire.js'
 const DISCARD_PAGE = 128
 /** Backfill ids one discard call verifies in its final pass; the rest resume on the next call. */
 const DISCARD_VERIFY_PAGE = 500
+
+// Old archives can supply more rows after 0043 ran. Count and checksum the records,
+// but apply the migration's clock grace before they can move the cutover.
+const paintTimestamps = new Map([
+  ['telemetry_buckets', 'bucket_start_s'],
+  ['painter_telemetry_buckets', 'bucket_start_s'],
+  ['contributions', 'day_s'],
+  ['paint_misses', 'occurred_at_s'],
+])
 
 interface RestoreState {
   readonly archiveId: string
@@ -395,6 +404,13 @@ const appendRestoreHeld = async (
           throw new ArchiveError(`Archive record ${at} names undeclared table ${record.table}.`)
         const names = Object.keys(record.values)
         const values = rowValues(table, state, record.values, at)
+        const timestamp = paintTimestamps.get(table.name)
+        if (
+          state.tables.paint_cutover === undefined &&
+          timestamp &&
+          Number(record.values[timestamp]) > Math.floor(Date.now() / 1000) + COUNTER_GRACE_SECONDS
+        )
+          break
         const updates = names.filter((name) => !table.key.includes(name))
         const insert = `INSERT INTO ${quoted(table.name)} (${names.map(quoted).join(', ')}) VALUES `
         if (

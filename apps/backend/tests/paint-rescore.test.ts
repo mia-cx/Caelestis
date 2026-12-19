@@ -4,6 +4,7 @@ import {
   millis,
   seconds,
   TRANSPARENT_INDEX,
+  WORLD_TEMPLATE_SURFACE,
 } from '@caelestis/shared'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { relationalSqlStore } from '../src/adapters/relational-sql-store.js'
@@ -146,6 +147,56 @@ const upgraded = async () => {
 }
 
 describe('paint credit across template versions', () => {
+  it.each(['template', 'folder'])(
+    'removes historical and new paint when deleting a %s',
+    async (kind) => {
+      const { server, templateId, start, connection } = await upgraded()
+      await paint(server, '01890f3e-7b2c-7abc-8def-0123456789a3', 1, 3, start + 120)
+      await update(server, templateId, 1, 3)
+      const scope = { templateIds: [templateId], includeUnpublished: true }
+      expect(await server.sql.readContributions(scope)).toMatchObject([{ placed: 2, correct: 2 }])
+      if (kind === 'folder') {
+        const id = '01890f3e-7b2c-7abc-8def-0123456789a4'
+        await server.sql.insertNode({
+          id,
+          name: 'Folder',
+          slug: 'folder',
+          season: 3,
+          surface: WORLD_TEMPLATE_SURFACE,
+          parentId: null,
+          description: null,
+          createdAt: millis(Date.now()),
+        })
+        await server.sql.updateTemplate(templateId, { nodeId: id }, millis(Date.now()))
+        await server.sql.deleteNodeCascade(id, { nodes: 1, templates: 1 })
+      } else {
+        const template = await server.sql.readTemplate(templateId)
+        if (!template?.currentVersionId) throw new Error('Missing template')
+        expect(
+          await server.sql.deleteTemplate(templateId, {
+            versionId: template.currentVersionId,
+            updatedAt: template.updatedAt,
+          }),
+        ).toBe(true)
+      }
+      expect(await server.sql.readContributions(scope)).toEqual([])
+      expect(
+        await server.sql.readBuckets({
+          ...scope,
+          fromSeconds: seconds(0),
+          toSeconds: seconds(start + 600),
+          resolution: 300,
+        }),
+      ).toEqual([])
+      for (const table of ['paint_misses', 'paint_rescores'])
+        expect(
+          await connection
+            .prepare(`SELECT 1 FROM ${table} WHERE template_id = ?`)
+            .bind(templateId)
+            .first(),
+        ).toBeNull()
+    },
+  )
   it('fits a scattered paint within D1 Free on upgrade day and when reported late', async () => {
     const { server, templateId, start, clock, connection } = await upgraded()
     const tiles = Array.from({ length: 42 }, (_, x) => ({

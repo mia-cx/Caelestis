@@ -15,15 +15,24 @@ CREATE TABLE `paint_rescores` (
 	`resolution` integer NOT NULL,
 	`added` integer NOT NULL,
 	`corrected` integer NOT NULL,
-	PRIMARY KEY(`claim_id`, `event_id`)
+	PRIMARY KEY(`claim_id`, `event_id`),
+	FOREIGN KEY (`template_id`) REFERENCES `templates`(`id`) ON UPDATE no action ON DELETE cascade
 );
 --> statement-breakpoint
 CREATE INDEX `paint_rescores_event_idx` ON `paint_rescores` (`event_id`);--> statement-breakpoint
 CREATE INDEX `painter_buckets_fold_idx` ON `painter_telemetry_buckets` (`resolution`,`bucket_start_s`);
 --> statement-breakpoint
--- Start on a UTC midnight so no contribution day or ladder window crosses the boundary.
--- Old clients could submit future timestamps. Include those, and recalculate after the
--- last append of an old archive (the migration may have run mid-restore).
+-- Older clients accepted dates through 2099. Remove projections beyond the 30-second
+-- counter grace, keeping the original applied_events for audit and deduplication.
+DELETE FROM contributions WHERE day_s > unixepoch() + 30;
+--> statement-breakpoint
+DELETE FROM telemetry_buckets WHERE bucket_start_s > unixepoch() + 30;
+--> statement-breakpoint
+DELETE FROM painter_telemetry_buckets WHERE bucket_start_s > unixepoch() + 30;
+--> statement-breakpoint
+DELETE FROM paint_misses WHERE occurred_at_s > unixepoch() + 30;
+--> statement-breakpoint
+-- Re-evaluate the UTC boundary after the last append of an old archive.
 CREATE VIEW historical_paint_end AS
 SELECT CASE WHEN MAX(at_s) IS NULL THEN 0
   ELSE (MAX(CASE WHEN at_s > unixepoch() THEN at_s ELSE unixepoch() END) / 86400 + 1) * 86400

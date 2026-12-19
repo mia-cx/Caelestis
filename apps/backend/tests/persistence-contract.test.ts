@@ -64,6 +64,51 @@ describe('SqlStore contract', () => {
     expect(await runPaintMissContract(await store())).toEqual(paintMissContractExpected)
   })
 
+  it('discards impossible future paint without postponing the switch for other templates', async () => {
+    const { connection, sql, upgrade, close } = beforePaintCutover()
+    await sql.createTemplate(version(ids.version))
+    const future = 4_102_358_400 // 2099-12-31 UTC
+    await connection.batch([
+      connection.prepare("INSERT INTO telemetry_buckets VALUES ('other',60,0,1,1,0)"),
+      connection
+        .prepare('INSERT INTO telemetry_buckets VALUES (?,60,?,1,1,0)')
+        .bind(ids.template, future),
+      connection
+        .prepare(
+          'INSERT INTO painter_telemetry_buckets (template_id,wplace_user_id,resolution,bucket_start_s,placed,correct,repairs) VALUES (?,7,60,?,1,1,0)',
+        )
+        .bind(ids.template, future),
+      connection
+        .prepare(
+          'INSERT INTO contributions (template_id,wplace_user_id,day_s,reported_with_token,reported_by_user_id,placed,correct,repairs) VALUES (?,7,?,?,7,1,1,0)',
+        )
+        .bind(ids.template, future, hash),
+      connection
+        .prepare(`INSERT INTO paint_misses (template_id,event_id,part,version_id,wplace_user_id,reported_with_token,occurred_at_s,painter_resolution,pixels)
+        VALUES (?,'future',0,?,7,?,?,60,'[[0,0,0,0,3,1]]')`)
+        .bind(ids.template, ids.version, hash, future),
+    ])
+    upgrade()
+    expect(
+      await connection
+        .prepare('SELECT since_s = (unixepoch() / 86400 + 1) * 86400 AS ok FROM paint_cutover')
+        .first(),
+    ).toEqual({ ok: 1 })
+    const query = {
+      templateIds: [ids.template],
+      includeUnpublished: true,
+      fromSeconds: seconds(0),
+      toSeconds: seconds(future + 60),
+      resolution: 60,
+    }
+    expect(await sql.readBuckets(query)).toEqual([])
+    expect(await sql.readPainterTotals({ ...query, windows: new Map() }, 10)).toEqual([])
+    expect(await sql.readLeaderboard(query, 10)).toEqual([])
+    expect(await sql.listStaleMissTemplates()).toEqual([])
+    expect(await sql.readPaintMisses(ids.template, 'next', 10)).toEqual([])
+    await close()
+  })
+
   it('keeps every historical grid and combines both sides of the cutover once across folds', async () => {
     const { connection, sql, upgrade, close } = beforePaintCutover()
     const templateId = ids.template

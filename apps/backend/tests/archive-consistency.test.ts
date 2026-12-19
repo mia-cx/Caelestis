@@ -661,7 +661,7 @@ describe('archive request fencing', () => {
         table: 'painter_telemetry_buckets',
         values: {
           ...bucket,
-          bucket_start_s: 60,
+          bucket_start_s: index === 498 ? 4_102_358_400 : 60,
           wplace_user_id: index,
         },
       }),
@@ -682,6 +682,17 @@ describe('archive request fencing', () => {
     // Leave one statement for authentication with a stored admin token.
     expect(queries.mock.calls.length).toBeLessThanOrEqual(49)
     const sql = relationalSqlStore(connection)
+    expect(
+      await sql.readPainterTotals(
+        {
+          templateIds: ['mural'],
+          fromSeconds: seconds(4_102_358_400),
+          toSeconds: seconds(4_102_358_460),
+          windows: new Map(),
+        },
+        1,
+      ),
+    ).toEqual([])
     expect(
       await sql.readBuckets({
         templateIds: ['mural'],

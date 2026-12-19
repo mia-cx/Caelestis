@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "13a79833-b6c1-4e20-9645-a68cc9dae31b",
+  "id": "ed0117da-89be-43c9-b280-2b739646e03a",
   "prevId": "957de639-1827-4ff7-8938-bc6e62189ba9",
   "tables": {
     "access_tokens": {
@@ -972,7 +972,21 @@
           "isUnique": false
         }
       },
-      "foreignKeys": {},
+      "foreignKeys": {
+        "paint_rescores_template_id_templates_id_fk": {
+          "name": "paint_rescores_template_id_templates_id_fk",
+          "tableFrom": "paint_rescores",
+          "tableTo": "templates",
+          "columnsFrom": [
+            "template_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
       "compositePrimaryKeys": {
         "paint_rescores_claim_id_event_id_pk": {
           "columns": [
