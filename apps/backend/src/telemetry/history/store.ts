@@ -121,6 +121,9 @@ export type MissedPixel = readonly [
   placed: 0 | 1,
 ]
 
+/** Statements `creditPaintMisses` spends on each credit that wants a pixel. */
+export const CREDIT_STATEMENTS = 3
+
 /** Where a template's stored misses are in their read order: a page resumes after it. */
 export interface PaintMissKey {
   readonly eventId: string
@@ -250,12 +253,14 @@ export interface HistoryStore {
 
   /**
    * Add each credit to its paint's contribution row and painter bucket, keep only the pixels left
-   * over, and stamp the row with the version that scored it. A miss changed since it was read, as
-   * by a concurrent rescore, is passed over whole, so no pixel is ever credited twice; the count of
-   * those comes back, for the caller to read them again. Template buckets are not touched: the
-   * counter flush owns them by replacement.
+   * over, and stamp the row with the version that scored it, in one batch. A credit holds only
+   * while its version is the template's current one and its row is as it was read, so a concurrent
+   * or superseded rescore changes nothing and no pixel is ever credited twice; the count of rows
+   * passed over comes back, for the caller to read them again. Costs `CREDIT_STATEMENTS` for each
+   * credit that wants a pixel, and one statement for all that want none. Template buckets are not
+   * touched: the counter flush owns them by replacement.
    */
-  creditPaintMisses(credits: readonly MissCredit[], now: Seconds): Promise<number>
+  creditPaintMisses(credits: readonly MissCredit[]): Promise<number>
 
   /** Templates holding misses last scored against a version that is no longer current. */
   listStaleMissTemplates(): Promise<readonly string[]>

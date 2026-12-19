@@ -40,8 +40,8 @@ import {
   assertValidPainterBuckets,
   compareBuckets,
   comparePainterBuckets,
+  LADDER_RESOLUTIONS,
   type PainterTelemetryBucket,
-  painterBucketResolution,
   TELEMETRY_DECAY_EDGES,
   type TelemetryBucket,
 } from './ladder.js'
@@ -86,8 +86,27 @@ interface BucketFold {
   readonly additive: boolean
 }
 
-/** Misses credited per batch: three statements each, every miss's three atomic together. */
-const CREDITS_PER_BATCH = 50
+/** The ladder's finest tier, where a credit with no row to join starts one. */
+const FINEST_TIER = LADDER_RESOLUTIONS[0] ?? 60
+
+/** JSON bound to one miss insert: about a dozen full rows, well under D1's 2 MB value limit. */
+const MISS_INSERT_BYTES = 1_500_000
+
+/** Each miss as JSON, grouped so no group's total passes `bytes`; a larger miss goes alone. */
+const groupBySize = (misses: readonly PaintMiss[], bytes: number): string[][] => {
+  const groups: string[][] = []
+  let size = Number.POSITIVE_INFINITY
+  for (const miss of misses) {
+    const json = JSON.stringify({ ...miss, pixels: JSON.stringify(miss.pixels) })
+    if (size + json.length > bytes) {
+      groups.push([])
+      size = 0
+    }
+    groups.at(-1)?.push(json)
+    size += json.length
+  }
+  return groups
+}
 
 const TEMPLATE_BUCKETS: BucketFold = { table: 'telemetry_buckets', keys: [], additive: false }
 const PAINTER_BUCKETS: BucketFold = {
@@ -214,9 +233,10 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
           .bind(JSON.stringify(painterBuckets)),
       )
     }
-    // One statement per part keeps every bound value far below D1's 2 MB limit. Each follows a
-    // statement that changed rows exactly when the claim did, so all of them follow the claim.
-    for (const miss of misses)
+    // Several parts per statement keep a large paint inside D1's per-invocation query budget, and
+    // a bounded payload keeps each bound value below its 2 MB limit. Each statement follows one
+    // that changed rows exactly when the claim did, so all of them follow the claim.
+    for (const group of groupBySize(misses, MISS_INSERT_BYTES))
       statements.push(
         this.client
           .prepare(
@@ -224,20 +244,20 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
                template_id, event_id, part, version_id, wplace_user_id, reported_with_token,
                occurred_at_s, painter_resolution, pixels
              )
-             SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
+             SELECT
+               ${this.syntax.jsonField('templateId', 'text')},
+               ${this.syntax.jsonField('eventId', 'text')},
+               ${this.syntax.jsonField('part')},
+               ${this.syntax.jsonField('versionId', 'text')},
+               ${this.syntax.jsonField('wplaceUserId')},
+               ${this.syntax.jsonField('reportedWithToken', 'text')},
+               ${this.syntax.jsonField('occurredAt')},
+               ${this.syntax.jsonField('painterResolution')},
+               ${this.syntax.jsonField('pixels', 'text')}
+             FROM ${this.syntax.jsonEach}
              WHERE ${this.syntax.previousChanged}`,
           )
-          .bind(
-            miss.templateId,
-            miss.eventId,
-            miss.part,
-            miss.versionId,
-            miss.wplaceUserId,
-            miss.reportedWithToken,
-            miss.occurredAt,
-            miss.painterResolution,
-            JSON.stringify(miss.pixels),
-          ),
+          .bind(`[${group.join(',')}]`),
       )
     statements.push(
       this.client
@@ -299,21 +319,49 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
     }))
   }
 
-  async creditPaintMisses(credits: readonly MissCredit[], now: Seconds): Promise<number> {
+  async creditPaintMisses(credits: readonly MissCredit[]): Promise<number> {
     const least = this.syntax.least
     const changed = this.syntax.previousChanged
-    let lost = 0
-    for (let offset = 0; offset < credits.length; offset += CREDITS_PER_BATCH) {
-      const claims: number[] = []
-      const statements: SqlStatement[] = []
-      for (const credit of credits.slice(offset, offset + CREDITS_PER_BATCH)) {
-        claims.push(statements.length)
-        statements.push(...this.#creditStatements(credit, now, least, changed))
-      }
-      const results = await this.client.batch(statements)
-      lost += claims.filter((index) => Number(results[index]?.meta.changes) === 0).length
+    const stamped = credits.filter(({ corrected, added }) => corrected + added === 0)
+    const claims: number[] = []
+    const statements: SqlStatement[] = []
+    for (const credit of credits) {
+      if (credit.corrected + credit.added === 0) continue
+      claims.push(statements.length)
+      statements.push(...this.#creditStatements(credit, least, changed))
     }
-    return lost
+    // Rows a version wants nothing from only take its stamp, all in one statement. A row already
+    // stamped, or a version no longer current, leaves its row out of the count.
+    const [first] = stamped
+    if (first !== undefined) {
+      const { templateId } = first.miss
+      const { versionId } = first
+      statements.push(
+        this.client
+          .prepare(
+            `UPDATE paint_misses SET version_id = ?
+             WHERE template_id = ? AND version_id <> ?
+               AND event_id || ':' || CAST(part AS TEXT) IN (${stamped.map(() => '?').join(', ')})
+               AND EXISTS (
+                 SELECT 1 FROM templates
+                 WHERE templates.id = paint_misses.template_id
+                   AND templates.current_version_id = ?
+               )`,
+          )
+          .bind(
+            versionId,
+            templateId,
+            versionId,
+            ...stamped.map(({ miss }) => `${miss.eventId}:${miss.part}`),
+            versionId,
+          ),
+      )
+    }
+    if (statements.length === 0) return 0
+    const results = await this.client.batch(statements)
+    const lostClaims = claims.filter((index) => Number(results[index]?.meta.changes) === 0).length
+    const stamps = first === undefined ? stamped.length : Number(results.at(-1)?.meta.changes)
+    return lostClaims + stamped.length - stamps
   }
 
   /**
@@ -324,7 +372,6 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
    */
   #creditStatements(
     { miss, versionId, corrected, added, remaining }: MissCredit,
-    now: Seconds,
     least: string,
     changed: string,
   ): SqlStatement[] {
@@ -371,8 +418,9 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
       )
     // The credit joins the row that holds the paint's share: folds only ever move it to a coarser
     // tier, so that is the finest row covering the paint at or above the tier it landed at. A paint
-    // that placed nothing here has no such row, and its filled hole lands where a late report of
-    // it would. Either way no new row overlaps the paint's own, which history reads would hide.
+    // that placed nothing here has no such row; its filled hole joins any row of this painter that
+    // covers it, or else starts a row on the finest tier. Tiers nest, so that row overlaps only rows
+    // covering the same moment, of which there are none: no row is ever hidden behind a new one.
     const covering = `template_id = ? AND wplace_user_id = ?
       AND bucket_start_s <= ? AND bucket_start_s + resolution > ?`
     const painterBucket = this.client
@@ -385,6 +433,7 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
            SELECT COALESCE(
              (SELECT MIN(resolution) FROM painter_telemetry_buckets
               WHERE ${covering} AND resolution >= ?),
+             (SELECT MIN(resolution) FROM painter_telemetry_buckets WHERE ${covering}),
              ?
            ) AS tier
          ) AS chosen
@@ -408,7 +457,11 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
         occurredAt,
         occurredAt,
         painterResolution,
-        painterBucketResolution(occurredAt, now),
+        templateId,
+        wplaceUserId,
+        occurredAt,
+        occurredAt,
+        FINEST_TIER,
         added,
         added,
         corrected + added,

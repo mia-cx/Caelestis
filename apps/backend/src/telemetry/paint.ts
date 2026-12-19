@@ -29,6 +29,9 @@ import type { TileStore } from './tiles/store.js'
 
 const SECONDS_PER_DAY = 86_400
 
+/** Statements a paint may spend rescoring a template whose version changed while it was scored. */
+const PAINT_RESCORE_STATEMENTS = 12
+
 /** Pixels per stored miss row: about 130 kB of JSON, far below D1's 2 MB value limit. */
 const MISSED_PIXELS_PER_ROW = 4_096
 
@@ -173,10 +176,13 @@ const recordPaintPromise = async (
   if (application.applied && misses.length > 0) {
     // A version published while this paint was scored may have rescored before these misses
     // existed. Rescoring here covers that; the gc job retries a rescore that fails.
+    // The paint has spent much of its invocation's query budget already, so the rescore gets a
+    // small share of what is left; what it cannot reach stays owed to the gc job.
+    const budget = { left: PAINT_RESCORE_STATEMENTS }
     const heads = await ports.sql.readTemplateHeads([...missed.keys()])
     for (const { id, currentVersionId } of heads)
       if (currentVersionId !== null && currentVersionId !== missed.get(id)?.versionId)
-        await bestEffort(() => rescorePaintMisses(ports, id))
+        await bestEffort(() => rescorePaintMisses(ports, id, budget))
   }
   return application.applied ? 'recorded' : 'duplicate'
 }

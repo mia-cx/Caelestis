@@ -3,7 +3,11 @@ import { ACCOUNT_DEVICE_RETENTION_MS } from '../moderation/store.js'
 import { bestEffort } from '../status-read-model/port.js'
 import { ALARM_SCAN_INTERVAL_SECONDS } from '../telemetry/alarms/policy.js'
 import { type FetcherStores, fetchCanvasTiles } from '../telemetry/fetcher.js'
-import { PAINT_MISS_RETENTION_SECONDS, rescorePaintMisses } from '../telemetry/rescore.js'
+import {
+  PAINT_MISS_RETENTION_SECONDS,
+  RESCORE_STATEMENTS,
+  rescorePaintMisses,
+} from '../telemetry/rescore.js'
 import { runTileBlobGc } from '../telemetry/tile-blobs.js'
 import type { ServerConfig } from './config.js'
 
@@ -42,9 +46,13 @@ const creditStalePaintMisses = async (stores: FetcherStores): Promise<void> => {
   await stores.sql.prunePaintMisses(
     seconds(Math.floor(Date.now() / 1_000) - PAINT_MISS_RETENTION_SECONDS),
   )
-  // One template's failure, logged, leaves the rest to finish; the next run tries it again.
-  for (const templateId of await stores.sql.listStaleMissTemplates())
-    await bestEffort(() => rescorePaintMisses(stores, templateId))
+  // One budget for the whole run, within D1's per-invocation query limit; what it cannot reach
+  // waits for the next run. One template's failure, logged, leaves the rest to finish.
+  const budget = { left: RESCORE_STATEMENTS }
+  for (const templateId of await stores.sql.listStaleMissTemplates()) {
+    if (budget.left <= 0) return
+    await bestEffort(() => rescorePaintMisses(stores, templateId, budget))
+  }
 }
 
 /** The jobs both hosts run the same way. Social refresh renders per host. */
