@@ -11,9 +11,13 @@ import { toImageBox } from './markers.mjs'
 
 /** The screen every surface renders on: 1280×800 CSS pixels, shot at twice that. */
 export const SCREEN = { width: 1280, height: 800, deviceScaleFactor: 2, mobile: false }
+/** The tallest page `snapPage` shoots whole, in CSS pixels. */
+const MAX_PAGE = 3000
 const EXECUTABLE =
   process.env.CHROMIUM_PATH ??
-  (process.platform === 'darwin' ? '/Applications/Chromium.app/Contents/MacOS/Chromium' : 'chromium')
+  (process.platform === 'darwin'
+    ? '/Applications/Chromium.app/Contents/MacOS/Chromium'
+    : 'chromium')
 
 /** A PNG's pixel size, from its IHDR chunk. */
 const pngSize = (png) => ({ width: png.readUInt32BE(16), height: png.readUInt32BE(20) })
@@ -94,7 +98,10 @@ export const createOutput = async (dir, commit) => {
       console.log(`  ${name}: ${screenshots.at(-1).messages.length} messages`)
     },
     finish: () =>
-      writeFile(join(dir, 'manifest.json'), `${JSON.stringify({ commit, screenshots }, null, 2)}\n`),
+      writeFile(
+        join(dir, 'manifest.json'),
+        `${JSON.stringify({ commit, screenshots }, null, 2)}\n`,
+      ),
   }
 }
 
@@ -122,7 +129,9 @@ export const openTab = async (endpoint, output, screen = SCREEN) => {
         if (response.error) reject(new Error(`${method}: ${response.error.message}`))
         else resolve(response.result)
       })
-      socket.send(JSON.stringify({ id, method, params, ...(session ? { sessionId: session } : {}) }))
+      socket.send(
+        JSON.stringify({ id, method, params, ...(session ? { sessionId: session } : {}) }),
+      )
     })
   const evaluate = async (expression) => {
     const result = await call('Runtime.evaluate', {
@@ -131,7 +140,9 @@ export const openTab = async (endpoint, output, screen = SCREEN) => {
       returnByValue: true,
     })
     if (result.exceptionDetails)
-      throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text)
+      throw new Error(
+        result.exceptionDetails.exception?.description ?? result.exceptionDetails.text,
+      )
     return result.result.value
   }
   /** Runs `work` for the binding call `id`, then answers the page; a closed page gets no answer. */
@@ -205,6 +216,35 @@ export const openTab = async (endpoint, output, screen = SCREEN) => {
     on: (method, handler) => listeners.set(method, handler),
     /** Uncaught page errors since the last navigation, for diagnosing a surface that won't render. */
     errors,
+    /**
+     * Snaps the whole page as `name`: the viewport grows to the page's height (up to `MAX_PAGE`
+     * CSS pixels) for the shot, then returns to `screen`.
+     */
+    async snapPage(name) {
+      const height = await evaluate('document.documentElement.scrollHeight')
+      await call('Emulation.setDeviceMetricsOverride', {
+        ...screen,
+        height: Math.min(Math.max(height, screen.height), MAX_PAGE),
+      })
+      try {
+        await evaluate(`caelestisContext.snap(${JSON.stringify(name)})`)
+      } finally {
+        await call('Emulation.setDeviceMetricsOverride', screen)
+      }
+    },
+    /**
+     * Waits for the page's marked messages to load, which a dev server can hold up while it
+     * optimizes dependencies and reloads, then for the page to go quiet.
+     */
+    async ready() {
+      const deadline = Date.now() + 60000
+      while (!(await evaluate('Boolean(globalThis.caelestisContext)').catch(() => false))) {
+        if (Date.now() > deadline)
+          throw new Error(`The page never loaded its marked messages. ${errors.join('\n')}`)
+        await new Promise((resolve) => setTimeout(resolve, 250))
+      }
+      await evaluate('new Promise((resolve) => setTimeout(resolve, 1000))')
+    },
     /** Loads `url` and waits for its load event. */
     async navigate(url) {
       errors.length = 0

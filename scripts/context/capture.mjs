@@ -9,11 +9,19 @@
 import { execFileSync } from 'node:child_process'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { captureFrontend } from '../../apps/frontend/context/capture.mjs'
+import { captureMuseum } from '../../apps/museum/context/capture.mjs'
 import { captureUserscript } from '../../apps/userscript/context/capture.mjs'
+import { captureWeb } from '../../apps/web/context/capture.mjs'
 import { createOutput, launchBrowser } from './browser.mjs'
 import { captureMessagesSource } from './messages.mjs'
 
-const APPS = { userscript: captureUserscript }
+const APPS = {
+  userscript: captureUserscript,
+  frontend: captureFrontend,
+  museum: captureMuseum,
+  web: captureWeb,
+}
 
 const [dir = '.scratch/context', ...only] = process.argv.slice(2)
 const out = resolve(dir)

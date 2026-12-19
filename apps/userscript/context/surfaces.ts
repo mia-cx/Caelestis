@@ -37,7 +37,10 @@ const find = async (key: string): Promise<HTMLElement> => {
 /** Clicks the control showing message `key`. */
 const click = async (key: string) => {
   const found = await find(key)
-  ;(found.closest('button, a, [role="button"], [role="menuitem"], [role="tab"]') ?? found).click()
+  const control = found.closest<HTMLElement>(
+    'button, a, [role="button"], [role="menuitem"], [role="tab"]',
+  )
+  ;(control ?? found).click()
   await caelestisContext.settle()
 }
 
@@ -131,7 +134,8 @@ const cycleSelects = async (prefix: string, within: () => Element[]) => {
 /** The items of the open context menu and its open submenu. */
 const menuItems = () =>
   deepAll('[data-caelestis-context-menu] button[role^="menuitem"]').filter(
-    (item) => item.getAttribute('aria-disabled') !== 'true' && !(item as HTMLButtonElement).disabled,
+    (item) =>
+      item.getAttribute('aria-disabled') !== 'true' && !(item as HTMLButtonElement).disabled,
   )
 
 /**
@@ -283,9 +287,10 @@ const runContextSurfaces = async () => {
     if (!opened) throw new Error('The studio did not open')
     await wait(1000)
     await snap('studio')
-    const studio = () => deepAll('caelestis-template-studio, caelestis-studio-panels').flatMap(
-      (host) => (host.shadowRoot ? [host.shadowRoot as unknown as Element] : []),
-    )
+    const studio = () =>
+      deepAll('caelestis-template-studio, caelestis-studio-panels').flatMap((host) =>
+        host.shadowRoot ? [host.shadowRoot as unknown as Element] : [],
+      )
     await click('studio_more_options')
     await snap('studio/more-options')
     await snapSelects('studio', studio)

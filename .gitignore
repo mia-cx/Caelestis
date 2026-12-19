@@ -31,6 +31,9 @@ apps/*/wrangler.self-hosted.toml
 # Per-server Compose changes, merged automatically by `docker compose` without `-f`.
 /compose.override.yaml
 
+# Translation context screenshots (`pnpm context:capture`)
+/.scratch/context/
+
 # Locally rendered share previews
 /.scratch/social-images/
 

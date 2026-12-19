@@ -19,8 +19,7 @@ const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve
 
 /** Whether `inner` is `outer` or inside it, across shadow roots. */
 const composedContains = (outer, inner) => {
-  for (let node = inner; node; node = node.parentNode ?? node.host)
-    if (node === outer) return true
+  for (let node = inner; node; node = node.parentNode ?? node.host) if (node === outer) return true
   return false
 }
 
