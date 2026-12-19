@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import {
     CHARGE_COOLDOWN_MS,
     chargesToWait,
@@ -59,11 +60,11 @@
   /** The limit a field breaks, shown in place of the estimate. */
   const limit = $derived(
     (pixels ?? 0) > MAP_PIXELS
-      ? `Pixels left to paint goes up to ${whole(MAP_PIXELS)}, the whole map.`
+      ? m.finish_limit_map({ max: whole(MAP_PIXELS) })
       : fewestPainters > 1 && team < fewestPainters
-        ? `This template takes at least ${whole(fewestPainters)} painters.`
+        ? m.finish_limit_painters({ count: whole(fewestPainters) })
         : droplets && (level ?? 0) > MAX_LEVEL
-          ? `Painters’ level goes up to ${whole(MAX_LEVEL)}, past a century of painting.`
+          ? m.finish_limit_level({ max: whole(MAX_LEVEL) })
           : null,
   )
   const enoughPainters = (): void => {
@@ -109,34 +110,34 @@
       let opaque = 0
       for (let alpha = 3; alpha < data.length; alpha += 4) if ((data[alpha] ?? 0) >= WPLACE_OPAQUE_ALPHA) opaque++
       pixels = opaque
-      counted = `${whole(opaque)} pixels in ${file.name}`
+      counted = m.finish_counted({ count: whole(opaque), file: file.name })
     } catch {
-      counted = `This browser can’t read ${file.name} as an image.`
+      counted = m.finish_unreadable({ file: file.name })
     }
   }
 </script>
 
 <ToolPage
-  title="Template finish time"
-  lede="How long a group of painters takes to finish a template, from how many paint and how often."
-  description="Work out how long a Wplace template takes to finish: enter its pixels, your painters and how often they paint, with or without flags, and spending droplets or not."
+  title={m.finish_title()}
+  lede={m.finish_lede()}
+  description={m.finish_description()}
   path="/tools/finish-time/"
 >
   <form class="flex flex-col gap-6" onsubmit={(event) => event.preventDefault()}>
     <div class="grid gap-6 sm:grid-cols-2">
       <label class="flex flex-col gap-2">
-        Pixels left to paint
+        {m.finish_pixels_left()}
         <input class="caelestis-field min-h-11 px-3 text-text tabular-nums" type="number" inputmode="numeric" min="0" max={MAP_PIXELS} step="1" bind:value={pixels} />
       </label>
       <label class="flex flex-col gap-2">
-        Painters
+        {m.finish_painters()}
         <input class="caelestis-field min-h-11 px-3 text-text tabular-nums" type="number" inputmode="numeric" min={fewestPainters > 1 ? fewestPainters : 0} step="1" bind:value={painters} onchange={enoughPainters} />
       </label>
     </div>
 
     <div class="flex flex-col gap-2">
       <label class="self-start has-focus-visible:outline-2 has-focus-visible:outline-accent">
-        <span class="pixel-button inline-flex cursor-pointer items-center">Count from a template image</span>
+        <span class="pixel-button inline-flex cursor-pointer items-center">{m.finish_count_from_image()}</span>
         <input
           class="sr-only"
           type="file"
@@ -152,13 +153,13 @@
 
     <label class="flex flex-col gap-2">
       <span class="flex flex-wrap justify-between gap-x-4">
-        How often they paint
+        {m.finish_how_often()}
         <span class="text-muted">
           {pace !== FULL_PACE
-            ? `${pace}% of their charges`
+            ? m.finish_pace_percent({ percent: pace })
             : flags
-              ? `Every charge, ${FLAG_BATCH} at a time`
-              : 'Every charge, as soon as it’s back'}
+              ? m.finish_pace_flags({ batch: FLAG_BATCH })
+              : m.finish_pace_full()}
         </span>
       </span>
       <input
@@ -175,10 +176,9 @@
     <label class="flex items-start gap-3">
       <span class="mt-1 flex"><Checkbox checked={flags} onChange={(checked) => (flags = checked)} /></span>
       <span class="flex flex-col gap-1">
-        Everyone owns the flags for the template’s regions
+        {m.finish_flags()}
         <span class="text-muted">
-          A flag gives back {FLAG_RECOVERY * 100}% of the charges you spend at once in its region,
-          rounded down, so painters paint {FLAG_BATCH} at a time.
+          {m.finish_flags_hint({ percent: FLAG_RECOVERY * 100, batch: FLAG_BATCH })}
         </span>
       </span>
     </label>
@@ -186,10 +186,14 @@
     <label class="flex items-start gap-3">
       <span class="mt-1 flex"><Checkbox checked={droplets} onChange={(checked) => (droplets = checked)} /></span>
       <span class="flex flex-col gap-1">
-        Everyone spends their droplets on paint charges
+        {m.finish_droplets()}
         <span class="text-muted">
-          Each pixel earns {DROPLETS_PER_PIXEL} droplet and each level {DROPLETS_PER_LEVEL}, and
-          {PAINT_CHARGES_PACK.droplets} droplets buy {PAINT_CHARGES_PACK.charges} charges.
+          {m.finish_droplets_hint({
+            perPixel: DROPLETS_PER_PIXEL,
+            perLevel: DROPLETS_PER_LEVEL,
+            droplets: PAINT_CHARGES_PACK.droplets,
+            charges: PAINT_CHARGES_PACK.charges,
+          })}
         </span>
       </span>
     </label>
@@ -197,7 +201,7 @@
     {#if droplets}
       <div class="grid gap-6 sm:grid-cols-2">
         <label class="flex flex-col gap-2">
-          Painters’ level
+          {m.finish_level()}
           <input class="caelestis-field min-h-11 px-3 text-text tabular-nums" type="number" inputmode="numeric" min="1" max={MAX_LEVEL} step="1" bind:value={level} />
         </label>
       </div>
@@ -208,20 +212,21 @@
     {#if limit}
       <span>{limit}</span>
     {:else}
-      <span class="text-muted">{left === 0 ? 'Done' : 'Finished in'}</span>
-      <span class="text-xl">{left === 0 ? 'Nothing left to paint' : duration(ms)}</span>
+      <span class="text-muted">{left === 0 ? m.finish_done() : m.finish_finished_in()}</span>
+      <span class="text-xl">{left === 0 ? m.finish_nothing_left() : duration(ms)}</span>
       {#if left > 0 && perHour === 0}
-        <span class="text-muted">Nobody is painting.</span>
+        <span class="text-muted">{m.finish_nobody()}</span>
       {:else if left > 0}
-        {#if finish}<span>Around {finish}</span>{/if}
-        <span class="text-muted">The group paints {whole(perHour)} pixels an hour.</span>
+        {#if finish}<span>{m.finish_around({ time: finish })}</span>{/if}
+        <span class="text-muted">{m.finish_per_hour({ count: whole(perHour) })}</span>
       {/if}
     {/if}
   </output>
 
   <p class="text-muted">
-    Each painter gets a charge back every {CHARGE_COOLDOWN_MS / 1000} seconds,
-    {whole(HOUR_MS / CHARGE_COOLDOWN_MS)} an hour. The time leaves out
-    charges and droplets painters have already saved up.
+    {m.finish_note({
+      seconds: CHARGE_COOLDOWN_MS / 1000,
+      perHour: whole(HOUR_MS / CHARGE_COOLDOWN_MS),
+    })}
   </p>
 </ToolPage>

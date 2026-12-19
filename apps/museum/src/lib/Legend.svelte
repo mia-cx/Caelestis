@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import type { Legend } from './player.ts'
 
   type Props = {
@@ -18,7 +19,7 @@
   <!-- Blended in linear light, as the player blends the ramp over the map. -->
   <div class="ramp" style:background={`linear-gradient(in srgb-linear to right, ${ramp.join(', ')})`}></div>
   <div class="ends"><span>{legend.low}</span><span>{legend.high}</span></div>
-  {#if since}<p>Counted since {since}</p>{/if}
+  {#if since}<p>{m.legend_since({ since })}</p>{/if}
 </figure>
 
 <style>

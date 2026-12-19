@@ -365,6 +365,9 @@ importers:
 
   apps/museum:
     devDependencies:
+      '@caelestis/i18n':
+        specifier: workspace:*
+        version: link:../../packages/i18n
       '@caelestis/social':
         specifier: workspace:*
         version: link:../../packages/social
@@ -389,6 +392,9 @@ importers:
       '@typescript/native':
         specifier: npm:typescript@^7.0.2
         version: typescript@7.0.2
+      happy-dom:
+        specifier: ^21.0.4
+        version: 21.0.4
       maplibre-gl:
         specifier: 6.22.0
         version: 6.22.0
@@ -453,6 +459,9 @@ importers:
 
   apps/web:
     devDependencies:
+      '@caelestis/i18n':
+        specifier: workspace:*
+        version: link:../../packages/i18n
       '@caelestis/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -498,6 +507,9 @@ importers:
       ditherette:
         specifier: 1.0.3
         version: 1.0.3
+      happy-dom:
+        specifier: ^21.0.4
+        version: 21.0.4
       marked:
         specifier: ^18.4.0
         version: 18.4.1

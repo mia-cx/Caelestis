@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import { onDestroy, untrack } from 'svelte'
   import {
     type Look,
@@ -58,24 +59,24 @@
     ],
   }
   /** What a selection shows, named for sharing it or for the file it downloads as. */
-  const KINDS: Record<Mode, { value: Kind; name: string }[]> = {
+  const KINDS: Record<Mode, { value: Kind; name: string }[]> = $derived({
     share: [
-      { value: 'still', name: 'Moment' },
-      { value: 'animation', name: 'Replay' },
+      { value: 'still', name: m.export_moment() },
+      { value: 'animation', name: m.export_replay() },
     ],
     download: [
-      { value: 'still', name: 'Image' },
-      { value: 'animation', name: 'Animation' },
+      { value: 'still', name: m.export_image() },
+      { value: 'animation', name: m.archive_animation() },
     ],
-  }
-  const MODES: { value: Mode; name: string }[] = [
-    { value: 'share', name: 'Share' },
-    { value: 'download', name: 'Download' },
-  ]
-  const TIMINGS: { value: 'seconds' | 'speed'; name: string }[] = [
-    { value: 'seconds', name: 'Length' },
-    { value: 'speed', name: 'Speed' },
-  ]
+  })
+  const MODES: { value: Mode; name: string }[] = $derived([
+    { value: 'share', name: m.export_share() },
+    { value: 'download', name: m.archive_download() },
+  ])
+  const TIMINGS: { value: 'seconds' | 'speed'; name: string }[] = $derived([
+    { value: 'seconds', name: m.archive_length() },
+    { value: 'speed', name: m.export_speed() },
+  ])
   /** The smallest length in seconds and speed in times real time an animation takes. */
   const MIN_AMOUNT = { seconds: 0.1, speed: 1 }
   const MIME: Record<Format, string> = { png: 'image/png', webp: 'image/webp', apng: 'image/apng', gif: 'image/gif' }
@@ -189,7 +190,7 @@
     try {
       await navigator.clipboard.writeText(text)
     } catch (reason) {
-      error = `Couldn't copy the ${what}: ${reason instanceof Error ? reason.message : reason}`
+      error = m.export_copy_failed({ what, reason: reason instanceof Error ? reason.message : String(reason) })
       return
     }
     if (what === 'link') warmPreview(linkQuery)
@@ -264,9 +265,9 @@
     />
     <button
       class="secondary now caelestis-bevel"
-      aria-label="Now for {label}"
-      title="Set to the time at the playhead"
-      onclick={() => setToPlayhead(id, set)}>Now</button
+      aria-label={m.export_now_for({ label })}
+      title={m.export_now_title()}
+      onclick={() => setToPlayhead(id, set)}>{m.export_now()}</button
     >
   </span>
 {/snippet}
@@ -274,7 +275,7 @@
 <section
   class="panel caelestis-panel-surface"
   class:sheet={!placement}
-  aria-label="Share or download"
+  aria-label={m.archive_share_or_download()}
   bind:clientHeight={height}
   style:left={placement && `${placement.left}px`}
   style:top={placement && `${placement.top}px`}
@@ -285,7 +286,7 @@
       <Segments
         options={MODES}
         value={mode}
-        label="Share or download"
+        label={m.archive_share_or_download()}
         disabled={!!progress}
         onChange={(picked) => {
           mode = picked
@@ -293,7 +294,7 @@
         }}
       />
     </div>
-    <button class="close caelestis-bevel" aria-label="Close" title="Close (Esc)" onclick={onClose}>
+    <button class="close caelestis-bevel" aria-label={m.common_close()} title={m.export_close_title()} onclick={onClose}>
       <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
         <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
       </svg>
@@ -304,23 +305,23 @@
     <Segments
       options={KINDS[mode]}
       value={kind}
-      label={mode === 'share' ? 'What to share' : 'Kind'}
+      label={mode === 'share' ? m.export_what_to_share() : m.export_kind()}
       onChange={(picked) => (kind = picked)}
     />
     {#if mode === 'download'}
-      <Segments options={FORMATS[kind]} value={format} label="Format" onChange={(picked) => (formats[kind] = picked)} />
+      <Segments options={FORMATS[kind]} value={format} label={m.export_format()} onChange={(picked) => (formats[kind] = picked)} />
     {/if}
   </fieldset>
 
   <fieldset class="group settings" disabled={!!progress}>
     {#if kind === 'still'}
-      {@render timeField('export-at', 'Time (UTC)', at, (t) => (at = t))}
+      {@render timeField('export-at', m.export_time_utc(), at, (t) => (at = t))}
     {:else}
-      {@render timeField('export-from', 'From (UTC)', from, (t) => (from = t))}
-      {@render timeField('export-to', 'To (UTC)', to, (t) => (to = t))}
-      <span class="label" id="export-timing">Timing</span>
+      {@render timeField('export-from', m.export_from_utc(), from, (t) => (from = t))}
+      {@render timeField('export-to', m.export_to_utc(), to, (t) => (to = t))}
+      <span class="label" id="export-timing">{m.export_timing()}</span>
       <Segments options={TIMINGS} value={timing} labelledby="export-timing" onChange={(picked) => (timing = picked)} />
-      <label for="export-amount">{timing === 'seconds' ? 'Length' : 'Speed'}</label>
+      <label for="export-amount">{timing === 'seconds' ? m.archive_length() : m.export_speed()}</label>
       <span class="amount">
         <input
           id="export-amount"
@@ -330,12 +331,12 @@
           step="any"
           value={timing === 'seconds' ? seconds : speed}
           onchange={(event) => commitAmount(event.currentTarget)}
-        />{timing === 'seconds' ? 'seconds' : '× real time'}
+        />{timing === 'seconds' ? m.export_seconds() : m.export_real_time()}
       </span>
       {#if mode === 'download'}
-        <label for="export-fps">Frame rate</label>
+        <label for="export-fps">{m.export_frame_rate()}</label>
         <select id="export-fps" class="caelestis-field" bind:value={fps}>
-          {#each plan.fps as rate (rate)}<option value={rate}>{rate} fps</option>{/each}
+          {#each plan.fps as rate (rate)}<option value={rate}>{m.export_fps({ rate })}</option>{/each}
         </select>
       {/if}
     {/if}
@@ -343,13 +344,13 @@
 
   {#if mode === 'download'}
     <fieldset class="group settings" disabled={!!progress}>
-      <label for="export-level">Resolution</label>
+      <label for="export-level">{m.export_resolution()}</label>
       <select id="export-level" class="caelestis-field" value={chosenLevel} onchange={(event) => (level = Number(event.currentTarget.value))}>
         {#each offered.levels as option (option.level)}
           <option value={option.level}>1:{2 ** option.level} · {number(option.width)} × {number(option.height)}</option>
         {/each}
       </select>
-      <label for="export-scale">Scale</label>
+      <label for="export-scale">{m.export_scale()}</label>
       <select id="export-scale" class="caelestis-field" value={chosenScale} onchange={(event) => (scale = Number(event.currentTarget.value))}>
         {#each atLevel.scales as option (option)}<option value={option}>{option}×</option>{/each}
       </select>
@@ -359,7 +360,7 @@
   <fieldset class="group" disabled={!!progress}>
     {#if mode === 'download'}
       <label class="switch">
-        <span>Timestamp</span>
+        <span>{m.export_timestamp()}</span>
         <Switch bind:checked={timestamp} />
       </label>
     {/if}
@@ -369,9 +370,9 @@
       {@const fits = mode === 'share' || !!streetCredit}
       <label
         class="switch"
-        title={fits ? undefined : tooLarge ? 'Too large to draw the street map under' : 'Too small to fit the street map credit'}
+        title={fits ? undefined : tooLarge ? m.export_street_too_large() : m.export_street_too_small()}
       >
-        <span>Street map</span>
+        <span>{m.export_street_map()}</span>
         <Switch
           checked={fits && streetMap}
           disabled={!fits}
@@ -386,10 +387,10 @@
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="copies" aria-live="polite">
         <button class="primary caelestis-bevel" onclick={() => copy('link')}>
-          {copied === 'link' ? 'Link copied' : 'Copy link'}
+          {copied === 'link' ? m.export_link_copied() : m.export_copy_link()}
         </button>
         <button class="secondary caelestis-bevel" onclick={() => copy('iframe')}>
-          {copied === 'iframe' ? 'Iframe copied' : 'Copy iframe'}
+          {copied === 'iframe' ? m.export_iframe_copied() : m.export_copy_iframe()}
         </button>
       </div>
     </footer>
@@ -399,18 +400,20 @@
         <progress value={progress.frame} max={progress.of}></progress>
         <div class="actions">
           <span class="label" aria-live="polite">
-            {progress.frame === 0 ? 'Loading…' : `Frame ${number(progress.frame)} of ${number(progress.of)}`}
+            {progress.frame === 0
+              ? m.common_loading()
+              : m.export_frame_of({ frame: number(progress.frame), of: number(progress.of) })}
           </span>
-          <button class="secondary caelestis-bevel" onclick={cancel}>Cancel</button>
+          <button class="secondary caelestis-bevel" onclick={cancel}>{m.common_cancel()}</button>
         </div>
       {:else}
         <p class="label">
           {number(plan.width)} × {number(plan.height)} px
-          {#if kind === 'animation'}· {number(plan.frames)} frames{/if}
+          {#if kind === 'animation'}· {m.export_frames({ count: number(plan.frames) })}{/if}
           · {formatBytes(plan.bytes)}
         </p>
         {#if error || plan.error}<p class="error" role="alert">{error ?? plan.error}</p>{/if}
-        <button class="primary caelestis-bevel" disabled={!!plan.error} onclick={run}>Download {formatName}</button>
+        <button class="primary caelestis-bevel" disabled={!!plan.error} onclick={run}>{m.export_download({ format: formatName })}</button>
       {/if}
     </footer>
   {/if}
