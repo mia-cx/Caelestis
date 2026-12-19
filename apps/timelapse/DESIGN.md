@@ -40,9 +40,10 @@ hovers stay instant. With reduced motion the theme switches at once.
 
 Day's accent is a deeper teal than night's, so focus rings and the timeline's activity keep
 their contrast on light surfaces. The museum’s own activity keeps that green accent.
-Each historical snapshot gets a thin line in its source's colour on the neutral track.
-Hovering names the source. When several sources share one column, the line splits
-vertically to show each colour. Both styles use the same colours. Unwatched spans
+Each historical snapshot gets a thin line in its source's colour on the neutral track,
+even when no pixels changed. When several sources share one column, the line splits
+vertically. Hovering a segment shows its source and the closest capture time from that
+source in the column. Both styles use the same colours. Unwatched spans
 take amber hatching or a plain shade when too narrow to hatch.
 
 | Collection | Night activity | Day activity |

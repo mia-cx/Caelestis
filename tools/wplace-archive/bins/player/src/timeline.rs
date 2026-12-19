@@ -326,12 +326,12 @@ impl Timeline {
         }
         let x = window.x(t, left, width);
         draw_ruler(&painter, palette, ruler, window);
-        draw_track(&painter, palette, track, chain, window, x);
+        let hovered = draw_track(&painter, palette, track, chain, window, x);
         if commands::pixel() {
             painter.rect_stroke(frame, CornerRadius::ZERO, Stroke::new(PIXEL_EDGE, palette.ink), egui::StrokeKind::Inside);
         }
-        // Where a press would scrub to, while the pointer rests over the timeline.
-        if self.drag.is_none()
+        // The snapshot line itself guides the pointer when hovering a mark.
+        if self.drag.is_none() && hovered.is_none()
             && let Some(pointer) = response.hover_pos()
         {
             let hover = pointer.x.clamp(left, track.right());
@@ -358,9 +358,9 @@ impl Timeline {
 
         response.on_hover_ui_at_pointer(|ui| {
             if let Some(pointer) = ui.ctx().pointer_hover_pos() {
-                let at = window.time(pointer.x, left, width);
-                ui.label(format_time(at as u64));
-                if let Some(source) = chain::credit(chain, at as u64) {
+                let at = hovered.unwrap_or_else(|| window.time(pointer.x, left, width) as u64);
+                ui.label(format_time(at));
+                if let Some(source) = chain::credit(chain, at) {
                     ui.colored_label(palette.snapshot(source), format!("Snapshots from {}", source.name));
                 }
             }
@@ -427,15 +427,24 @@ fn draw_ruler(painter: &egui::Painter, palette: &Palette, ruler: Rect, window: W
     }
 }
 
-/// Snapshot lines and live activity share a neutral track. Dim future activity and hatch gaps.
-fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&Manifest], window: Window, played: f32) {
+/// One source's part of a line, with the capture time for its tooltip.
+struct Mark {
+    column: usize,
+    colour: Color32,
+    at: u64,
+}
+
+/// Draw snapshot lines and live activity. Return the time of the mark under the pointer.
+fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&Manifest], window: Window, played: f32) -> Option<u64> {
     let corner = theme::corner(TRACK_CORNER);
     painter.rect_filled(rect, corner, palette.raised);
     let (left, width) = (rect.left(), rect.width());
     let x = |t: f64| window.x(t, left, width).clamp(left, rect.right());
     let columns = width.max(1.0) as usize;
     let mut heights = vec![0u64; columns];
-    let mut marks = Vec::new();
+    let pointer = painter.ctx().pointer_hover_pos();
+    let pointer_time = pointer.map(|p| window.time(p.x, left, width) as u64);
+    let mut marks = Vec::<Mark>::new();
     for (i, manifest) in chain.iter().enumerate() {
         let [from, to] = chain::span(chain, i).map(|ms| ms as f64);
         for (at, count) in chain::activity(manifest) {
@@ -443,7 +452,7 @@ fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&
             if start > window.to || start > to || (start == to && i + 1 < chain.len()) {
                 break;
             }
-            if count == 0 || start < from {
+            if start < from {
                 continue;
             }
             if let Some(sources) = &manifest.source {
@@ -452,10 +461,15 @@ fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&
                 }
                 let column = ((x(start) - left) as usize).min(columns - 1);
                 heights[column] += count;
-                let mark = (column, palette.snapshot(sources.at(at)));
-                // A column can contain several captures from the same collector.
-                if !marks.iter().rev().take_while(|&&(c, _)| c == column).any(|&m| m == mark) {
-                    marks.push(mark);
+                let colour = palette.snapshot(sources.at(at));
+                // Repeated captures from one source share a segment. Name the closest one.
+                let mut here = marks.iter_mut().rev().take_while(|m| m.column == column);
+                if let Some(mark) = here.find(|m| m.colour == colour) {
+                    if pointer_time.is_some_and(|t| t.abs_diff(at) < t.abs_diff(mark.at)) {
+                        mark.at = at;
+                    }
+                } else {
+                    marks.push(Mark { column, colour, at });
                 }
                 continue;
             }
@@ -478,8 +492,8 @@ fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&
                 first..last
             };
             // The first live bucket can share a column with the final snapshot.
-            if let Some(&(column, colour)) = marks.last() && range.contains(&column) && colour != palette.accent {
-                marks.push((column, palette.accent));
+            if let Some(mark) = marks.last() && range.contains(&mark.column) && mark.colour != palette.accent {
+                marks.push(Mark { column: mark.column, colour: palette.accent, at });
             }
         }
         for [gap_from, gap_to] in &manifest.unwatched {
@@ -503,15 +517,20 @@ fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&
     // Keep at least two points per colour so small insertions are still visible.
     let mut lines = egui::Mesh::default();
     let baseline = if commands::pixel() { rect.bottom() - PIXEL_EDGE } else { foot };
-    for group in marks.chunk_by(|a, b| a.0 == b.0) {
-        let column = group[0].0;
+    let mut hovered = None;
+    for group in marks.chunk_by(|a, b| a.column == b.column) {
+        let column = group[0].column;
         let x = left + column as f32;
         let share = std::mem::take(&mut smooth[column]);
         let step = ((1.0 + share / tallest * room) / group.len() as f32).max(2.0);
-        for (i, &(_, colour)) in group.iter().enumerate() {
+        for (i, mark) in group.iter().enumerate() {
             let bottom = baseline - i as f32 * step;
-            let colour = if x + 0.5 <= played { colour } else { colour.gamma_multiply(AHEAD) };
-            lines.add_colored_rect(Rect::from_x_y_ranges(x..=x + 1.0, bottom - step..=bottom), colour);
+            let colour = if x + 0.5 <= played { mark.colour } else { mark.colour.gamma_multiply(AHEAD) };
+            let segment = Rect::from_x_y_ranges(x..=x + 1.0, bottom - step..=bottom);
+            lines.add_colored_rect(segment, colour);
+            if pointer.is_some_and(|p| segment.contains(p)) {
+                hovered = Some(mark.at);
+            }
         }
     }
     // The live recording is continuous, fading towards the foot of the track.
@@ -530,6 +549,7 @@ fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&
     }
     painter.add(area);
     painter.add(lines);
+    hovered
 }
 
 /// Diagonal lines across `rect`, clipped to it, or a plain shade when it's too narrow for them.
@@ -589,9 +609,8 @@ mod tests {
         let mut history = mixed_history();
         history.end_ms = 3 * DAY_MS as u64;
         history.activity.bucket_ms = HOUR_MS as u64;
-        // Fifteen minutes apart, the first bar spans 100.25 to 102.33 on this track.
+        // Fifteen minutes apart, the two marks fall at 100.25 and 102.33 on this track.
         history.source.as_mut().unwrap().snapshots = vec![
-            Snapshot { at_ms: 0, source: 0, count: 0 },
             Snapshot { at_ms: 43_308_000, source: 1, count: 1000 },
             Snapshot { at_ms: 44_208_000, source: 0, count: 200 },
         ];
@@ -640,16 +659,57 @@ mod tests {
         assert_eq!(chain::snap(&chain, seek.unwrap()), DAY_MS);
     }
 
-    #[test]
-    fn alternating_sources_remain_visible_in_one_column() {
+    fn alternating_history() -> Manifest {
         use wpa_codec::manifest::Snapshot;
         let mut history = mixed_history();
+        history.end_ms = 300 * 60_000;
         history.source.as_mut().unwrap().snapshots = vec![
             Snapshot { at_ms: 0, source: 0, count: 1 },
             Snapshot { at_ms: 10_000, source: 1, count: 2 },
             Snapshot { at_ms: 20_000, source: 0, count: 3 },
         ];
-        assert_activity(&history, 2.0, &[0, 10_000]);
+        history
+    }
+
+    #[test]
+    fn alternating_sources_remain_visible_in_one_column() {
+        assert_activity(&alternating_history(), 300.0, &[0, 10_000]);
+    }
+
+    #[test]
+    fn a_snapshot_without_pixel_changes_still_marks_its_source() {
+        let mut history = mixed_history();
+        history.source.as_mut().unwrap().snapshots[1].count = 0;
+        history.activity.counts[2] = 0;
+        assert_activity(&history, 300.0, &[history.end_ms]);
+    }
+
+    #[test]
+    fn hovering_a_stacked_line_names_the_capture_under_the_pointer() {
+        let history = alternating_history();
+        let mut timeline = Timeline::default();
+        let ctx = egui::Context::default();
+        let mut frame = |time, events| {
+            let input = egui::RawInput { time: Some(time), events, ..Default::default() };
+            let mut output = ctx.run_ui(input, |ui| {
+                ui.set_width(300.0);
+                timeline.show(ui, &theme::NIGHT, &[&history], history.end_ms as f64, false);
+            });
+            output.textures_delta.clear();
+            output.shapes
+        };
+        // The column centre maps to 30s (Eralyon), but the upper segment is Snowpity at 10s.
+        frame(0.0, vec![]);
+        for (time, y, source, at) in [(1.0, 26.0, "Snowpity", 10_000), (4.0, 38.0, "Eralyon", 20_000)] {
+            frame(time, vec![egui::Event::PointerMoved(Pos2::new(0.5, y))]);
+            frame(time + 1.0, vec![]);
+            let labels: Vec<_> = frame(time + 2.0, vec![]).into_iter().filter_map(|s| match s.shape {
+                egui::Shape::Text(text) => Some(text.galley.text().to_owned()),
+                _ => None,
+            }).collect();
+            assert!(labels.iter().any(|label| label.contains(source)), "{labels:?}");
+            assert!(labels.contains(&format_time(at)), "{labels:?}");
+        }
     }
 
     #[test]
