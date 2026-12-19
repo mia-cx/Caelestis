@@ -1,36 +1,58 @@
 <script lang="ts" module>
+  import * as m from '@caelestis/i18n/messages'
   import type { Heat, HeatWindow, Layers } from './player.ts'
   import type { Theme } from './theme.ts'
 
   /** The map's display modes: the timelapse as painted, or one of its heatmaps over it, with
-   * a preview of each in either theme. The timelapse's is all paint, so it serves both. */
+   * a preview of each in either theme. The timelapse's is all paint, so it serves both. Names
+   * and hints are getters, so they read the page's current language. */
   export const MODES: { heat: Heat | null; name: string; hint: string; images: Record<Theme, string> }[] = [
     {
       heat: null,
-      name: 'Timelapse',
-      hint: 'The canvas as painted',
+      get name() {
+        return m.mode_timelapse()
+      },
+      get hint() {
+        return m.mode_timelapse_hint()
+      },
       images: { day: '/modes/timelapse.webp', night: '/modes/timelapse.webp' },
     },
     {
       heat: 'activity',
-      name: 'Activity',
-      hint: 'Where the canvas changes most',
+      get name() {
+        return m.mode_activity()
+      },
+      get hint() {
+        return m.mode_activity_hint()
+      },
       images: { day: '/modes/activity-day.webp', night: '/modes/activity.webp' },
     },
     {
       heat: 'contested',
-      name: 'Contested',
-      hint: 'Pixels painted over again and again',
+      get name() {
+        return m.mode_contested()
+      },
+      get hint() {
+        return m.mode_contested_hint()
+      },
       images: { day: '/modes/contested-day.webp', night: '/modes/contested.webp' },
     },
   ]
 
-  const WINDOW_HINT = 'Time the heatmap counts, up to the moment shown'
+  const heatWindow = (value: HeatWindow, name: () => string) => ({
+    value,
+    get name() {
+      return name()
+    },
+    get title() {
+      return m.mode_window_hint()
+    },
+  })
   const WINDOWS: { value: HeatWindow; name: string; title: string }[] = [
-    { value: 'day', name: '24 h', title: WINDOW_HINT },
-    { value: 'week', name: '7 d', title: WINDOW_HINT },
-    { value: 'month', name: '30 d', title: WINDOW_HINT },
-    { value: 'all', name: 'All', title: WINDOW_HINT },
+    heatWindow('day', () => m.mode_window_hours({ hours: 24 })),
+    heatWindow('week', () => m.mode_window_days({ days: 7 })),
+    heatWindow('month', () => m.mode_window_days({ days: 30 })),
+    heatWindow('all', m.mode_window_all),
   ]
 </script>
 
@@ -105,8 +127,8 @@
     bind:this={trigger}
     aria-expanded={open}
     aria-controls="map-modes"
-    aria-label={`Map mode: ${current.name}`}
-    title="Map mode (H)"
+    aria-label={m.mode_label({ mode: current.name })}
+    title={m.mode_title()}
     onclick={() => (pinned = !pinned)}
     onkeydown={openWithKeys}
   >
@@ -121,7 +143,7 @@
       onfocusin={() => (focused = true)}
       onfocusout={(event) => (focused = root.contains(event.relatedTarget as Node | null) && event.relatedTarget !== trigger)}
     >
-      <div class="modes" role="radiogroup" aria-label="Map mode">
+      <div class="modes" role="radiogroup" aria-label={m.mode_group()}>
         {#each MODES as mode, i (mode.name)}
           {@const checked = mode.heat === layers.heat}
           <button
@@ -141,14 +163,14 @@
 
       {#if layers.heat}
         <div class="settings">
-          <span class="label" id="heat-window">Window</span>
+          <span class="label" id="heat-window">{m.mode_window()}</span>
           <Segments
             options={WINDOWS}
             value={layers.window}
             labelledby="heat-window"
             onChange={(window) => onChange({ ...layers, window })}
           />
-          <label class="label" for="heat-opacity">Opacity</label>
+          <label class="label" for="heat-opacity">{m.mode_opacity()}</label>
           <div class="opacity">
             <input
               id="heat-opacity"

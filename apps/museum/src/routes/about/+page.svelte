@@ -1,9 +1,12 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import { PixelStyles } from '@caelestis/ui/styles'
   import Divider from '../../lib/Divider.svelte'
   import MapCredits from '../../lib/MapCredits.svelte'
   import { HISTORY_CREDIT as history } from '../../lib/startup.ts'
   import '../../lib/tokens.css'
+  import { onMount } from 'svelte'
+  import { followBrowserLanguage } from '../../lib/locale.svelte.ts'
   import hall from './dusk-hall.webp'
   import terrace from './dusk-terrace.webp'
   import garden from './dusk-garden.webp'
@@ -11,6 +14,8 @@
   import museum from './museum.webp'
   import august from './kyoto-august.webp'
   import april from './kyoto-april.webp'
+
+  onMount(followBrowserLanguage)
 
   // Open the same two dates on the map, centred on the changing artwork.
   const comparison =
@@ -45,13 +50,13 @@
         <img src={museum} width="198" height="54" alt="" />
       </h1>
       <a class="open caelestis-bevel" href="/">
-        Visit the museum
+        {m.archive_visit()}
         <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <path d="M3 11h14V9h-2V7h-2V5h3v2h2v2h2v2h2v3h-2v2h-2v2h-2v2h-3v-2h2v-2h2v-2H3z" />
         </svg>
       </a>
     </div>
-    <a class="down" href="#kyoto" aria-label="See Kyoto change over time">
+    <a class="down" href="#kyoto" aria-label={m.museum_about_see_kyoto()}>
       <svg width="32" height="28" viewBox="0 0 16 14" fill="currentColor" aria-hidden="true">
         <path d="M1 0h3v2h2v2h4V2h2V0h3v3h-2v2h-2v2H5V5H3V3H1z" />
         <path d="M1 7h3v2h2v2h4V9h2V7h3v3h-2v2h-2v2H5v-2H3v-2H1z" />
@@ -62,17 +67,17 @@
   <div class="gallery" id="kyoto">
     <figure>
       <div class="compare" style:--split={split + '%'}>
-        <img class="before" src={august} alt="An orange fox and a framed bouquet on the Wplace canvas in Kyoto"
+        <img class="before" src={august} alt={m.museum_about_before_alt()}
           width="760" height="400" loading="lazy" fetchpriority="low" />
-        <img class="after" src={april} alt="A pagoda now stands where the fox was, beside a river and a purple street grid"
+        <img class="after" src={april} alt={m.museum_about_after_alt()}
           width="760" height="400" loading="lazy" fetchpriority="low" />
-        <Divider whole {split} label="Compare Kyoto in August 2025 and April 2026" onChange={(value) => (split = value)} />
+        <Divider whole {split} label={m.museum_about_compare_label()} onChange={(value) => (split = value)} />
       </div>
       <figcaption>
-        <time datetime="2025-08">August 2025</time>
-        <time datetime="2026-04">April 2026</time>
+        <time datetime="2025-08">{m.museum_about_august()}</time>
+        <time datetime="2026-04">{m.museum_about_april()}</time>
         <a class="map-link" href={comparison}>
-          Compare Kyoto on the map
+          {m.museum_about_compare_map()}
           <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <path d="M3 10h14m-6-6 6 6-6 6" />
           </svg>
@@ -83,23 +88,19 @@
   </div>
 
   <section>
-    <h2>How do I find my old Wplace art?</h2>
-    <p><a href="/">Open the map</a> in Wplace Museum, a free archive of the Wplace canvas.
-      Paste a Wplace link into the search box, or search for your town.
-      Drag the timeline back to when you painted. For older dates, open Layers and turn on the daily snapshots from Eralyon.</p>
-    <h2>Can I make a timelapse if I didn’t record it?</h2>
-    <p>Yes. Choose Share or download, draw a box around your art and open Download.
-      Pick Animation, set the start and end dates and save a GIF. You don’t need an account or a browser extension.</p>
+    <h2>{m.museum_about_find_title()}</h2>
+    <p><a href="/">{m.museum_about_open_map()}</a> {m.museum_about_find_body()}</p>
+    <h2>{m.museum_about_timelapse_title()}</h2>
+    <p>{m.museum_about_timelapse_body()}</p>
   </section>
 
   <footer>
     <p class="credits">
-      We record the <a href="https://wplace.live/">Wplace</a> canvas. Our collection also includes
-      historical snapshots from <a href={history.url}>Eralyon</a> (<a href={history.maintainerUrl}>{history.maintainer}</a>),
+      {m.museum_credits_record()} <a href="https://wplace.live/">Wplace</a> {m.museum_credits_snapshots()} <a href={history.url}>Eralyon</a> (<a href={history.maintainerUrl}>{history.maintainer}</a>),
       <a href="https://github.com/samuelscheit/wplace-archive">Samuel Scheit</a>,
-      <a href="https://archive.snowpity.lol/">Snowpity</a> and
+      <a href="https://archive.snowpity.lol/">Snowpity</a> {m.museum_credits_and()}
       <a href="https://github.com/murolem/wplace-archives">murolem</a>
-      (via <a href="https://github.com/bczhc/wplace-diffs">bczhc’s compact archive</a>).
+      ({m.museum_credits_via()} <a href="https://github.com/bczhc/wplace-diffs">{m.museum_credits_compact()}</a>).
     </p>
   </footer>
 </main>

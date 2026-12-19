@@ -5,6 +5,7 @@
 </script>
 
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import type { MapSize } from './export.ts'
   import type { Place } from './geo.ts'
 
@@ -41,7 +42,7 @@
 <svelte:window bind:devicePixelRatio={ratio} />
 
 {#if failed}
-  <p role="status">Couldn’t load regions. Turn Regions off and on to retry.</p>
+  <p role="status">{m.regions_failed()}</p>
 {:else}
   <canvas
     bind:this={canvas}
