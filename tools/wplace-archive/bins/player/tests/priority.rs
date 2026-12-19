@@ -181,6 +181,51 @@ fn paused_detail_finishes_before_neighbouring_times_start() {
     assert!(server.asked().contains(&segment_path(page, 2)));
 }
 
+/// After switching recordings the app drains the old loader without drawing it.
+/// Its deferred downloads must let the paused player go idle.
+#[test]
+fn leaving_a_recording_with_pending_detail_allows_repaints_to_stop() {
+    let view = Frame::new(&Camera { center: [5_500.0; 2], zoom: 1.0 }, [600.0; 2]);
+    let page = pages_of(&view)[0];
+    let dir = tempfile::tempdir().unwrap();
+    directory(dir.path(), &[page]);
+    let server = Server::new(dir.path().to_owned(), |path| path.ends_with(".seg"));
+    let mut loader = Loader::new(&server.url, || {});
+    let mut pages = Pages::default();
+    loader.manifest();
+    wait_until("first two segments loaded", || {
+        frame(&mut pages, &mut loader, &view, 1_500, Lead::Still);
+        pages.settled() && !loader.busy()
+    });
+    server.holding(true);
+    wait_until("third segment in flight", || {
+        frame(&mut pages, &mut loader, &view, 3_500, Lead::Still);
+        server.held().contains(&segment_path(page, 2))
+    });
+    pages.release_slots();
+    for fetched in loader.drain() {
+        assert_eq!(pages.receive(fetched), None);
+    }
+    server.holding(false);
+    wait_until("outstanding detail arrives", || {
+        let mut landed = false;
+        for fetched in loader.drain() {
+            landed |= matches!(fetched, Fetched::Segment(_, 2, Ok(Some(_))));
+            assert_eq!(pages.receive(fetched), None);
+        }
+        landed
+    });
+    assert!(!loader.busy(), "inactive recording keeps requesting repaints");
+    assert!(!server.asked().contains(&segment_path(page, 3)));
+
+    wait_until("returning resumes prefetch", || {
+        frame(&mut pages, &mut loader, &view, 3_500, Lead::Still);
+        pages.settled() && !loader.busy()
+    });
+    assert!(server.asked().contains(&segment_path(page, 3)));
+    assert_eq!(server.asked().iter().filter(|p| **p == segment_path(page, 2)).count(), 1);
+}
+
 /// Criterion: with more wanted than the loader has room for, the level drawing most of the
 /// view goes before its blend partner and what is on screen before what plays next, at most
 /// 32 at a time; panning away drops every fetch still queued for the old view.

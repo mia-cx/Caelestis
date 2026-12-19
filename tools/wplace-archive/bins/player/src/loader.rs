@@ -296,11 +296,11 @@ impl Loader {
     }
 
     /// Name what is wanted now, each list most urgent first: what the view draws, then what
-    /// can wait, then work to keep queued without starting a download. The next
-    /// [`drain`](Self::drain) starts queued fetches and decodes in this order. A fetch
-    /// that can wait starts only once everything drawn has started and into
-    /// slots of its own, and drops those not named, handing each back as
-    /// [`Fetched::Dropped`]. The manifest is always wanted, first.
+    /// can wait, then work to defer for one frame. The next [`drain`](Self::drain)
+    /// starts queued fetches and decodes in this order. Fetches that can wait use their
+    /// own slots once everything drawn has started. Deferred downloads stay queued
+    /// only while each frame renews them. Unnamed jobs return as [`Fetched::Dropped`].
+    /// The manifest is always wanted, first.
     pub fn focus(
         &mut self,
         drawn: impl IntoIterator<Item = Job>,
@@ -494,6 +494,12 @@ impl Loader {
             }
         }
         self.queue = waiting;
+        // After a source switch we still drain the old recording, but it no
+        // longer gets a focus. Let the next drain drop unrenewed deferrals
+        // so they cannot keep the paused player repainting indefinitely.
+        if let Some(focus) = &mut self.focus && focus.len() > self.start_through + 1 {
+            focus.retain(|_, rank| *rank <= self.start_through);
+        }
         // A failure reaches what asked for it this time; asked again, it is fetched again.
         for destination in self.destinations.values_mut() {
             destination.chunks.retain(|_, chunk| !matches!(chunk, ChunkState::Failed(_)));
