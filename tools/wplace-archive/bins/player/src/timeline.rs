@@ -471,16 +471,15 @@ fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&
             }
             let colour = tint.map_or(palette.accent, |t| t.activity);
             let [x0, x1] = [start, end].map(|t| window.x(t, left, width) - left);
-            if x1 - x0 < 2.0 {
-                // Narrower than two columns: summed into the column its middle falls in.
+            // Reserve a gap before the next bar only if a full column remains.
+            let first = x0.max(0.0).ceil() as usize;
+            let last = (x1 - 1.0).min(columns as f32).floor() as usize;
+            if first >= last {
                 let column = ((x0 + x1) / 2.0).clamp(0.0, columns as f32 - 1.0) as usize;
                 heights[column] += count;
                 colours[column] = colour;
             } else {
-                // Wider: one bar across its columns, a column's gap from the next bucket.
-                let first = x0.max(0.0).ceil() as usize;
-                let last = (x1 - 1.0).min(columns as f32).floor() as usize;
-                for column in first..last.min(columns) {
+                for column in first..last {
                     heights[column] = heights[column].max(count);
                     colours[column] = colour;
                 }
@@ -548,9 +547,8 @@ mod tests {
 
     const BOUNDS: [f64; 2] = [0.0, 30.0 * DAY_MS];
 
-    #[test]
-    fn the_last_snapshot_has_its_own_colour_and_can_be_reached() {
-        let history: Manifest = serde_json::from_value(serde_json::json!({
+    fn mixed_history() -> Manifest {
+        serde_json::from_value(serde_json::json!({
             "format": 4, "palette": [], "tiles": {"x":[0,0], "y":[0,0]},
             "start_ms": 0, "end_ms": 135_000, "unwatched": [], "journal_offset": 0,
             "activity": {"bucket_ms": 60_000, "counts": [1,0,2]},
@@ -562,7 +560,42 @@ mod tests {
                 }],
                 "snapshots":[{"at_ms":0,"source":0,"count":1},{"at_ms":135_000,"source":1,"count":2}]
             }
-        })).unwrap();
+        })).unwrap()
+    }
+
+    fn assert_activity(history: &Manifest, width: f32, times: &[u64]) {
+        let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, 24.0));
+        let window = Window::whole([0.0, history.end_ms as f64]);
+        let mut output = egui::Context::default().run_ui(Default::default(), |ui| {
+            draw_track(ui.painter(), &theme::NIGHT, rect, &[history], window, rect.right());
+        });
+        output.textures_delta.clear();
+        for &at in times {
+            let colour = theme::NIGHT.snapshot(chain::credit(&[history], at).unwrap()).activity;
+            assert!(output.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Mesh(mesh)
+                if mesh.vertices.iter().any(|v| v.color == colour && v.pos.y < rect.bottom() - 1.0))),
+                "missing activity at {at}");
+        }
+    }
+
+    #[test]
+    fn nearby_snapshots_both_show_activity_at_fractional_zoom() {
+        use wpa_codec::manifest::Snapshot;
+        let mut history = mixed_history();
+        history.end_ms = 3 * DAY_MS as u64;
+        history.activity.bucket_ms = HOUR_MS as u64;
+        // Fifteen minutes apart, the first bar spans 100.25 to 102.33 on this track.
+        history.source.as_mut().unwrap().snapshots = vec![
+            Snapshot { at_ms: 0, source: 0, count: 0 },
+            Snapshot { at_ms: 43_308_000, source: 1, count: 1000 },
+            Snapshot { at_ms: 44_208_000, source: 0, count: 200 },
+        ];
+        assert_activity(&history, 600.0, &[43_308_000, 44_208_000]);
+    }
+
+    #[test]
+    fn the_last_snapshot_has_its_own_colour_and_can_be_reached() {
+        let history = mixed_history();
         let chain = [&history];
         let end = history.end_ms as f64;
         let palette = [[0, 0, 0, 0], [255, 0, 0, 255]];
@@ -578,14 +611,7 @@ mod tests {
             assert_eq!(chain::credit(&chain, t).unwrap().name, name);
         }
         assert_eq!(chain::snap(&chain, end), end);
-        let colour = theme::NIGHT.snapshot(chain::credit(&chain, history.end_ms).unwrap()).activity;
-        let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(3.0, 24.0));
-        let mut output = egui::Context::default().run_ui(Default::default(), |ui| {
-            draw_track(ui.painter(), &theme::NIGHT, rect, &chain, Window::whole([0.0, end]), rect.right());
-        });
-        output.textures_delta.clear();
-        assert!(output.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Mesh(mesh)
-            if mesh.vertices.iter().any(|v| v.color == colour))));
+        assert_activity(&history, 3.0, &[history.end_ms]);
         assert_eq!(chain::step(&chain, 0.0, true), Some(end));
     }
 
