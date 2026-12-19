@@ -153,6 +153,8 @@ fn main() -> Result<()> {
     observations.sort_by_key(|r| (r.page().morton(), r.time(), !r.baseline()));
     let output = Path::new(output);
     fs::create_dir(output)?;
+    let root = output.canonicalize()?;
+    let local = root.to_str().context("output path must be UTF-8")?;
     let mut audit = fs::File::create_new(output.join("audit.jsonl"))?;
     let mut rows = Vec::new();
     let mut accepted = Vec::new();
@@ -163,7 +165,7 @@ fn main() -> Result<()> {
                 &serde_json::json!({"observation":r,"decision":decision}),
             )?;
             writeln!(audit)?;
-            if decision != Decision::Review {
+            if !matches!(decision, Decision::Review | Decision::Seed) {
                 accepted.push(r);
                 if mode == "reference" || decision != Decision::Repeat {
                     rows.push(r);
@@ -178,10 +180,7 @@ fn main() -> Result<()> {
         .max()
         .context("no accepted observations")?;
     encode(&work, &states, &mut rows, end_ms)?;
-    let bucket = Bucket::with_env_keys(
-        &format!("{FILE_SCHEME}{}", output.canonicalize()?.display()),
-        "packed",
-    )?;
+    let bucket = Bucket::with_env_keys(&format!("{FILE_SCHEME}{local}"), "packed")?;
     let sent = Uploader::new(work, bucket.clone())?.upload()?;
     println!("{} packs, {} bytes before manifest", sent.packs, sent.bytes);
     tokio::runtime::Runtime::new()?.block_on(verify(&bucket, &accepted))?;
