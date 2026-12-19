@@ -647,6 +647,48 @@ export const contributions = sqliteTable(
 )
 
 /**
+ * Pixels a paint report put inside a template's bounds that the version it was scored against did
+ * not credit: a wrong colour on the artwork, or any colour on a transparent hole in it. Painters
+ * often paint a new design first and update the template to it afterwards, so every new version
+ * rescores these and credits the pixels it wants to the original painter, day and painter bucket.
+ * Credited pixels leave the row, and an emptied row waits for gc; the rest wait for a later version,
+ * for `PAINT_MISS_RETENTION_SECONDS`. Earlier versions' counts are never rewritten, only added to.
+ */
+export const paintMisses = sqliteTable(
+  'paint_misses',
+  {
+    templateId: text('template_id')
+      .notNull()
+      .references(() => templates.id, { onDelete: 'cascade' }),
+    eventId: text('event_id').notNull(),
+    /** One paint's pixels split across rows, so no row outgrows D1's 2 MB value limit. */
+    part: integer('part').notNull(),
+    /** The version these pixels were last scored against; a newer current version owes a rescore. */
+    versionId: text('version_id').notNull(),
+    /** The painter, who is also the reporter: `contributions.reported_by_user_id` for this row. */
+    wplaceUserId: integer('wplace_user_id').notNull(),
+    reportedWithToken: text('reported_with_token').notNull(),
+    occurredAtS: integer('occurred_at_s').$type<Seconds>().notNull(),
+    /** The painter-bucket tier the paint's share landed at, where a credit looks for it first. */
+    painterResolution: integer('painter_resolution').notNull(),
+    /**
+     * JSON `[tileX, tileY, x, y, paletteIndex, placed][]`: each pixel's tile, its place in it, its
+     * colour, and 1 when the paint already counted it as placed (a wrong colour) or 0 (a hole).
+     */
+    pixels: text('pixels').notNull(),
+    /**
+     * The rescore batch that last claimed this row. Its credit statements add exactly the rows it
+     * claimed, so a concurrent rescore of the same version never credits a row twice.
+     */
+    claimId: text('claim_id'),
+  },
+  (table) => [
+    primaryKey({ columns: [table.templateId, table.eventId, table.part] }),
+    index('paint_misses_occurred_at_idx').on(table.occurredAtS),
+  ],
+)
+
+/**
  * Paint event ids already applied, so a retried `PaintEvent.eventId` never double-counts. The
  * pending counters are purely additive (`placed = placed + excluded.placed`), so without this claim
  * replaying one captured event N times would multiply them by N.

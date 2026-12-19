@@ -111,6 +111,7 @@ export const ARCHIVE_TABLES: readonly ArchiveTable[] = [
   describe(schema.painterTelemetryBuckets),
   describe(schema.painterBucketCollection, { seeded: true }),
   describe(schema.contributions),
+  describe(schema.paintMisses),
   describe(schema.appliedEvents),
   describe(schema.painters),
   describe(schema.tileHistory),

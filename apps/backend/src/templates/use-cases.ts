@@ -22,6 +22,7 @@ import {
   ValidationError,
 } from '../runtime/errors.js'
 import { bestEffort } from '../status-read-model/port.js'
+import { rescorePaintMisses } from '../telemetry/rescore.js'
 import { readTileBlob } from '../telemetry/tile-blobs.js'
 import {
   createStoredTemplate,
@@ -209,6 +210,10 @@ export const replaceTemplateVersion = (input: {
         png: input.png,
         ...(input.authoring === undefined ? {} : { authoring: input.authoring }),
       }),
+    )
+    // The new artwork is committed either way; the gc job retries a rescore that fails.
+    yield* Effect.promise(() =>
+      bestEffort(() => rescorePaintMisses({ blobs, sql }, stored.templateId)),
     )
     yield* afterTemplateChange(existing, 'pixels')
     return stored

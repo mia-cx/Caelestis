@@ -1,12 +1,14 @@
-import { millis } from '@caelestis/shared'
+import { millis, seconds } from '@caelestis/shared'
 import { ACCOUNT_DEVICE_RETENTION_MS } from '../moderation/store.js'
 import { ALARM_SCAN_INTERVAL_SECONDS } from '../telemetry/alarms/policy.js'
 import { type FetcherStores, fetchCanvasTiles } from '../telemetry/fetcher.js'
+import { PAINT_MISS_RETENTION_SECONDS, rescoreOwedPaintMisses } from '../telemetry/rescore.js'
 import { runTileBlobGc } from '../telemetry/tile-blobs.js'
 import type { ServerConfig } from './config.js'
 
 const SCAN_INTERVAL_MS = ALARM_SCAN_INTERVAL_SECONDS * 1_000
-const DAY = 24 * 60 * 60 * 1_000
+const HOUR = 60 * 60 * 1_000
+const DAY = 24 * HOUR
 
 /**
  * Every periodic job. The Worker runs a job when Cloudflare fires its cron, which wrangler.toml
@@ -15,8 +17,16 @@ const DAY = 24 * 60 * 60 * 1_000
 export const JOBS = {
   /** Refetch template tiles and their surroundings, so timelapses keep moving. */
   mirror: { cron: '0 */6 * * *', every: SCAN_INTERVAL_MS },
-  /** Expire region claims, drop month-old moderation sightings, and reclaim unreferenced tile blobs. */
+  /**
+   * Expire region claims, drop month-old moderation sightings and paint misses, and reclaim
+   * unreferenced tile blobs.
+   */
   gc: { cron: '0 */6 * * *', every: SCAN_INTERVAL_MS },
+  /**
+   * Finish the paint rescores template updates still owe. Its own cron, so it has an invocation's
+   * query budget to itself.
+   */
+  rescore: { cron: '30 */1 * * *', every: HOUR },
   /** Render each published template's share GIF. */
   social: { cron: '37 7 * * *', every: DAY },
 } as const satisfies Record<string, { readonly cron: string; readonly every: number }>
@@ -44,11 +54,15 @@ export const portableJobs = (
       await scheduleAlarms()
     }
   },
+  rescore: (): Promise<void> => rescoreOwedPaintMisses(stores),
   gc: async (): Promise<void> => {
     await Promise.all([
       stores.sql.regions.expireRegions(Date.now()),
       stores.sql.pruneAccountDevices(millis(Date.now() - ACCOUNT_DEVICE_RETENTION_MS)),
       runTileBlobGc(stores, { mode: config.tileGc }),
+      stores.sql.prunePaintMisses(
+        seconds(Math.floor(Date.now() / 1_000) - PAINT_MISS_RETENTION_SECONDS),
+      ),
     ])
   },
 })

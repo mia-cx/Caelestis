@@ -8,6 +8,7 @@ export const sqlDialect = (dialect: SqlDialectName) => {
   return {
     nullEqual: postgres ? 'IS NOT DISTINCT FROM' : 'IS',
     greatest: postgres ? 'greatest' : 'max',
+    least: postgres ? 'least' : 'min',
     jsonEach: postgres ? 'jsonb_array_elements(?::jsonb)' : 'json_each(?)',
     previousChanged: PREVIOUS_CHANGED[dialect],
     jsonField: (field: string, type: 'text' | 'bigint' | 'json' = 'bigint') => {

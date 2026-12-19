@@ -8,9 +8,11 @@ import { schedulerContract } from '../support/scheduler-contract.js'
 import {
   leaderboardContractExpected,
   nodeTemplateContractExpected,
+  paintMissContractExpected,
   regionRenewalContractExpected,
   runLeaderboardContract,
   runNodeTemplateContract,
+  runPaintMissContract,
   runRegionRenewalContract,
   runServerBanContract,
   serverBanContractExpected,
@@ -68,6 +70,13 @@ describe('external relational adapter contract', () => {
     await connection.migrate(migrations)
     expect(await runLeaderboardContract(relationalSqlStore(connection))).toEqual(
       leaderboardContractExpected,
+    )
+  })
+  it('credits paint misses once in the selected real database', async () => {
+    if (connection === undefined) throw new Error('Integration fixture did not open a database')
+    await connection.migrate(migrations)
+    expect(await runPaintMissContract(relationalSqlStore(connection))).toEqual(
+      paintMissContractExpected,
     )
   })
   it('renews many claim owners in one statement in the selected real database', async () => {

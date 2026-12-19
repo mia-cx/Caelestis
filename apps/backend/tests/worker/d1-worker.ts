@@ -4,6 +4,7 @@ import { relationalSqlStore } from '../../src/adapters/relational-sql-store.js'
 import {
   runLeaderboardContract,
   runNodeTemplateContract,
+  runPaintMissContract,
   runRegionRenewalContract,
   runServerBanContract,
 } from '../support/sql-contract.js'
@@ -45,6 +46,7 @@ export default {
       leaderboard: await runLeaderboardContract(sql),
       regionRenewal: await runRegionRenewalContract(sql),
       serverBans: await runServerBanContract(sql),
+      paintMisses: await runPaintMissContract(sql),
     })
   },
 }
