@@ -4,9 +4,11 @@ import { openMemoryDatabase, seedTileObservation } from '../src/node/memory-stor
 import {
   leaderboardContractExpected,
   nodeTemplateContractExpected,
+  paintMissContractExpected,
   regionRenewalContractExpected,
   runLeaderboardContract,
   runNodeTemplateContract,
+  runPaintMissContract,
   runRegionRenewalContract,
   runServerBanContract,
   serverBanContractExpected,
@@ -54,6 +56,10 @@ describe('SqlStore contract', () => {
 
   it('ranks the leaderboard from reporter-reduced painter days', async () => {
     expect(await runLeaderboardContract(await store())).toEqual(leaderboardContractExpected)
+  })
+
+  it('credits paint misses once, even against a stale copy', async () => {
+    expect(await runPaintMissContract(await store())).toEqual(paintMissContractExpected)
   })
 
   it('renews many owners in one call, matching credential and painter together', async () => {

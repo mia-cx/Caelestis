@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   leaderboardContractExpected,
   nodeTemplateContractExpected,
+  paintMissContractExpected,
   regionRenewalContractExpected,
   serverBanContractExpected,
 } from '../support/sql-contract.js'
@@ -65,6 +66,7 @@ describe('D1 relational adapter contract', () => {
       leaderboard: leaderboardContractExpected,
       regionRenewal: regionRenewalContractExpected,
       serverBans: serverBanContractExpected,
+      paintMisses: paintMissContractExpected,
     })
   })
 })

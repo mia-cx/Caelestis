@@ -22,6 +22,7 @@ import {
   ValidationError,
 } from '../runtime/errors.js'
 import { bestEffort } from '../status-read-model/port.js'
+import { rescorePaintMisses } from '../telemetry/rescore.js'
 import { readTileBlob } from '../telemetry/tile-blobs.js'
 import {
   createStoredTemplate,
@@ -208,6 +209,13 @@ export const replaceTemplateVersion = (input: {
         originY,
         png: input.png,
         ...(input.authoring === undefined ? {} : { authoring: input.authoring }),
+      }),
+    )
+    // The new artwork is committed either way; a failed rescore leaves its misses for the next.
+    yield* Effect.promise(() =>
+      bestEffort(async () => {
+        const version = await sql.readTemplateVersion(stored.versionId)
+        if (version !== null) await rescorePaintMisses({ blobs, sql }, version)
       }),
     )
     yield* afterTemplateChange(existing, 'pixels')

@@ -21,7 +21,7 @@ import { bestEffort } from '../status-read-model/port.js'
 import type { TileBlobStore } from './blobs/store.js'
 import { readDecodedCanvas, readTargetChunk } from './classification.js'
 import { type PainterTelemetryBucket, painterBucketResolution } from './history/ladder.js'
-import type { ContributionDelta, HistoryStore } from './history/store.js'
+import type { ContributionDelta, HistoryStore, MissedPixel, PaintMiss } from './history/store.js'
 import type { TileStore } from './tiles/store.js'
 
 const SECONDS_PER_DAY = 86_400
@@ -53,6 +53,7 @@ const recordPaintPromise = async (
   }
 
   const totals = new Map<string, { placed: number; correct: number; repairs: number }>()
+  const missed = new Map<string, MissedPixel[]>()
   for (const paintedTile of event.tiles) {
     const tile = { x: paintedTile.x, y: paintedTile.y }
     const targets = (
@@ -72,6 +73,7 @@ const recordPaintPromise = async (
       if (chunk === null) continue
       const { rect, indices } = chunk
       const total = totals.get(target.templateId) ?? { placed: 0, correct: 0, repairs: 0 }
+      const misses = missed.get(target.templateId) ?? []
       for (let index = 0; index < paintedTile.pixels.x.length; index += 1) {
         const x = paintedTile.pixels.x[index] ?? -1
         const y = paintedTile.pixels.y[index] ?? -1
@@ -86,12 +88,18 @@ const recordPaintPromise = async (
         if (wanted === TRANSPARENT_INDEX) continue
         const painted = paletteIndexFromWplace(paintedTile.pixels.colors[index] ?? 0)
         total.placed++
-        if (painted !== wanted) continue
+        if (painted !== wanted) {
+          misses.push([tile.x, tile.y, x, y, painted])
+          continue
+        }
         total.correct++
         const before = previous?.[y * TILE_SIZE + x] ?? TRANSPARENT_INDEX
         if (before !== TRANSPARENT_INDEX && before !== wanted) total.repairs++
       }
+      // A paint that placed nothing on this template's artwork is no activity on it.
+      if (total.placed === 0) continue
       totals.set(target.templateId, total)
+      missed.set(target.templateId, misses)
     }
     ingestTimings.record('paint', 'classify', performance.now() - classifyStartedAt)
   }
@@ -120,12 +128,29 @@ const recordPaintPromise = async (
       ...total,
     })
   }
+  const misses = [...missed].flatMap(([templateId, pixels]): PaintMiss[] =>
+    pixels.length === 0
+      ? []
+      : [
+          {
+            eventId: event.eventId,
+            templateId,
+            wplaceUserId: event.wplaceUserId,
+            occurredAt: event.ts,
+            painterResolution,
+            pixels,
+          },
+        ],
+  )
   const application = await ingestTimings.timed('paint', 'apply', () =>
-    ports.sql.applyPaintEvent(event.eventId, event.wplaceUserId, event.displayName, seenAt, {
-      counters,
-      contributions,
-      painterBuckets,
-    }),
+    ports.sql.applyPaintEvent(
+      event.eventId,
+      event.wplaceUserId,
+      event.displayName,
+      seenAt,
+      { counters, contributions, painterBuckets },
+      misses,
+    ),
   )
   if (application.accounting === null) return 'duplicate'
   const accounting = application.accounting

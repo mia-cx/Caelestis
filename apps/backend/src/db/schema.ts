@@ -647,6 +647,34 @@ export const contributions = sqliteTable(
 )
 
 /**
+ * Pixels a paint report placed on a template's artwork in a colour that version did not want.
+ * Painters often paint a new design first and update the template to it afterwards, so every new
+ * version rescores these and credits the pixels it wants to the original painter, day and painter
+ * bucket. Credited pixels leave the row; the rest wait for a later version. Earlier versions'
+ * counts are never rewritten, only added to.
+ */
+export const paintMisses = sqliteTable(
+  'paint_misses',
+  {
+    eventId: text('event_id').notNull(),
+    templateId: text('template_id')
+      .notNull()
+      .references(() => templates.id, { onDelete: 'cascade' }),
+    /** The painter, who is also the reporter: `contributions.reported_by_user_id` for this row. */
+    wplaceUserId: integer('wplace_user_id').notNull(),
+    occurredAtS: integer('occurred_at_s').$type<Seconds>().notNull(),
+    /** The painter-bucket tier the paint's share landed at, where a credit looks for it first. */
+    painterResolution: integer('painter_resolution').notNull(),
+    /** JSON `[tileX, tileY, x, y, paletteIndex][]`: each pixel's tile, its place in it, its colour. */
+    pixels: text('pixels').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.eventId, table.templateId] }),
+    index('paint_misses_template_idx').on(table.templateId),
+  ],
+)
+
+/**
  * Paint event ids already applied, so a retried `PaintEvent.eventId` never double-counts. The
  * pending counters are purely additive (`placed = placed + excluded.placed`), so without this claim
  * replaying one captured event N times would multiply them by N.

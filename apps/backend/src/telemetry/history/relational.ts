@@ -1,5 +1,6 @@
 import {
   type ContributionDay,
+  DAY_SECONDS,
   type LeaderboardEntry,
   type Millis,
   type Seconds,
@@ -15,6 +16,7 @@ import {
   painterBucketCollection,
   painters,
   painterTelemetryBuckets,
+  paintMisses,
   telemetryBuckets,
   templates,
 } from '../../db/schema.js'
@@ -35,11 +37,14 @@ import {
   compareContributionDays,
   type HistoryStore,
   MAX_PAINTER_HISTORY_IDS,
+  type MissCredit,
+  type MissedPixel,
   type PaintEventAccounting,
   type PaintEventApplication,
   type PainterBucketQuery,
   type PainterTotalRow,
   type PainterTotalsQuery,
+  type PaintMiss,
   painterLabel,
 } from './store.js'
 
@@ -64,6 +69,9 @@ interface BucketFold {
    */
   readonly additive: boolean
 }
+
+/** Misses credited per batch: three statements each, every miss's three atomic together. */
+const CREDITS_PER_BATCH = 50
 
 const TEMPLATE_BUCKETS: BucketFold = { table: 'telemetry_buckets', keys: [], additive: false }
 const PAINTER_BUCKETS: BucketFold = {
@@ -122,6 +130,7 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
     displayName: string,
     seenAt: Millis,
     accounting: PaintEventAccounting,
+    misses: readonly PaintMiss[] = [],
   ): Promise<PaintEventApplication> {
     const encodedAccounting = JSON.stringify(accounting)
     const claim = this.client
@@ -189,6 +198,32 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
           .bind(JSON.stringify(painterBuckets)),
       )
     }
+    if (misses.length > 0) {
+      // A miss implies a placement, so the painter bucket insert above changed rows and this
+      // statement still follows the claim.
+      statements.push(
+        this.client
+          .prepare(
+            `INSERT INTO paint_misses (
+               event_id, template_id, wplace_user_id, occurred_at_s, painter_resolution, pixels
+             )
+             SELECT
+               ${this.syntax.jsonField('eventId', 'text')},
+               ${this.syntax.jsonField('templateId', 'text')},
+               ${this.syntax.jsonField('wplaceUserId')},
+               ${this.syntax.jsonField('occurredAt')},
+               ${this.syntax.jsonField('painterResolution')},
+               ${this.syntax.jsonField('pixels', 'text')}
+             FROM ${this.syntax.jsonEach}
+             WHERE ${this.syntax.previousChanged}`,
+          )
+          .bind(
+            JSON.stringify(
+              misses.map((miss) => ({ ...miss, pixels: JSON.stringify(miss.pixels) })),
+            ),
+          ),
+      )
+    }
     statements.push(
       this.client
         .prepare(upsertPainter(this.syntax.previousChanged))
@@ -213,6 +248,89 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
 
   async rememberPainter(wplaceUserId: number, displayName: string, seenAt: Millis): Promise<void> {
     await this.client.prepare(upsertPainter('1 = 1')).bind(wplaceUserId, displayName, seenAt).run()
+  }
+
+  async readPaintMisses(templateId: string): Promise<readonly PaintMiss[]> {
+    const rows = await this.database
+      .select()
+      .from(paintMisses)
+      .where(eq(paintMisses.templateId, templateId))
+      .orderBy(asc(paintMisses.eventId))
+    return rows.map((row) => ({
+      eventId: row.eventId,
+      templateId: row.templateId,
+      wplaceUserId: row.wplaceUserId,
+      occurredAt: seconds(row.occurredAtS),
+      painterResolution: row.painterResolution,
+      pixels: JSON.parse(row.pixels) as MissedPixel[],
+    }))
+  }
+
+  async creditPaintMisses(credits: readonly MissCredit[]): Promise<void> {
+    const least = this.syntax.least
+    const changed = this.syntax.previousChanged
+    for (let offset = 0; offset < credits.length; offset += CREDITS_PER_BATCH) {
+      const statements = credits
+        .slice(offset, offset + CREDITS_PER_BATCH)
+        .filter(({ credited }) => credited > 0)
+        .flatMap(({ miss, credited, remaining }): SqlStatement[] => {
+          const { eventId, templateId, wplaceUserId, occurredAt, painterResolution } = miss
+          const day = Math.floor(occurredAt / DAY_SECONDS) * DAY_SECONDS
+          // The exact pixels read are the guard: a concurrent rescore that got there first changed
+          // them, and every statement after this one then changes nothing.
+          const claim =
+            remaining.length === 0
+              ? this.client
+                  .prepare(
+                    `DELETE FROM paint_misses
+                     WHERE event_id = ? AND template_id = ? AND pixels = ?`,
+                  )
+                  .bind(eventId, templateId, JSON.stringify(miss.pixels))
+              : this.client
+                  .prepare(
+                    `UPDATE paint_misses SET pixels = ?
+                     WHERE event_id = ? AND template_id = ? AND pixels = ?`,
+                  )
+                  .bind(JSON.stringify(remaining), eventId, templateId, JSON.stringify(miss.pixels))
+          // Each miss was placed and not correct in its paint's row, so the sum stays within
+          // `placed`; the bound only keeps a damaged row from failing the whole batch.
+          const contribution = this.client
+            .prepare(
+              `UPDATE contributions SET correct = ${least}(placed, correct + ?)
+               WHERE wplace_user_id = ? AND template_id = ? AND day_s = ?
+                 AND reported_by_user_id = ? AND ${changed}`,
+            )
+            .bind(credited, wplaceUserId, templateId, day, wplaceUserId)
+          // Folds only ever move a painter's share to a coarser tier, so the finest row covering the
+          // paint at or above the tier it landed at is the row that holds it now.
+          const covering = `template_id = ? AND wplace_user_id = ?
+            AND bucket_start_s <= ? AND bucket_start_s + resolution > ?`
+          const painterBucket = this.client
+            .prepare(
+              `UPDATE painter_telemetry_buckets SET correct = ${least}(placed, correct + ?)
+               WHERE ${covering}
+                 AND resolution = (
+                   SELECT MIN(resolution) FROM painter_telemetry_buckets
+                   WHERE ${covering} AND resolution >= ?
+                 )
+                 AND ${changed}`,
+            )
+            .bind(
+              credited,
+              templateId,
+              wplaceUserId,
+              occurredAt,
+              occurredAt,
+              templateId,
+              wplaceUserId,
+              occurredAt,
+              occurredAt,
+              painterResolution,
+            )
+          return [claim, contribution, painterBucket]
+        })
+      if (statements.length > 0) await this.client.batch(statements)
+    }
   }
 
   async appendAndFold(buckets: readonly TelemetryBucket[], now: Seconds): Promise<void> {

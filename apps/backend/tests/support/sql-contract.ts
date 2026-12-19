@@ -390,3 +390,99 @@ export const runServerBanContract = async (sql: SqlStore) => {
     browsers: [...browsers].sort(),
   }))
 }
+
+const missIds = {
+  template: '01890f3e-7b2c-7abc-8def-0123456789e1',
+  version: '01890f3e-7b2c-7abc-8def-0123456789e2',
+}
+const missDay = seconds(20_100 * 86_400)
+const missAt = seconds(missDay + 125)
+
+export const paintMissContractExpected = {
+  stored: [
+    [0, 0, 1, 0, 5],
+    [0, 0, 2, 0, 6],
+    [0, 0, 3, 0, 7],
+  ],
+  remaining: [[0, 0, 3, 0, 7]],
+  contribution: { placed: 4, correct: 3 },
+  painterBucket: { placed: 4, correct: 3 },
+} as const
+
+/**
+ * Keep a paint's misses once, credit two of them, then try a stale copy of the same misses, as a
+ * concurrent rescore would hold, through any adapter. The stale credit must change nothing.
+ */
+export const runPaintMissContract = async (sql: SqlStore) => {
+  await sql.createTemplate(
+    version(missIds.template, missIds.version, null, { minX: 0, minY: 0, maxX: 4, maxY: 1 }),
+  )
+  const pixels = paintMissContractExpected.stored.map(
+    (pixel) => [...pixel] as [number, number, number, number, number],
+  )
+  const miss = {
+    eventId: 'paint-miss-1',
+    templateId: missIds.template,
+    wplaceUserId: 40,
+    occurredAt: missAt,
+    painterResolution: 60,
+    pixels,
+  }
+  const counts = { placed: 4, correct: 1, repairs: 0 }
+  const apply = () =>
+    sql.applyPaintEvent(
+      miss.eventId,
+      40,
+      'Forty',
+      millis(1_000),
+      {
+        counters: [],
+        contributions: [
+          {
+            templateId: missIds.template,
+            wplaceUserId: 40,
+            day: missDay,
+            reportedWithToken: 'c'.repeat(64),
+            reportedByUserId: 40,
+            ...counts,
+          },
+        ],
+        painterBuckets: [
+          {
+            templateId: missIds.template,
+            wplaceUserId: 40,
+            resolution: 60,
+            bucketStart: seconds(missDay + 120),
+            ...counts,
+          },
+        ],
+      },
+      [miss],
+    )
+  await apply()
+  // A retried paint keeps nothing twice.
+  await apply()
+  const [stored] = await sql.readPaintMisses(missIds.template)
+  if (stored === undefined) throw new Error('the paint kept no misses')
+  await sql.creditPaintMisses([{ miss: stored, credited: 2, remaining: pixels.slice(2) }])
+  await sql.creditPaintMisses([{ miss: stored, credited: 3, remaining: [] }])
+  const [contribution] = await sql.readContributions({
+    templateIds: [missIds.template],
+    fromSeconds: missDay,
+    toSeconds: seconds(missDay + 86_400),
+    includeUnpublished: true,
+  })
+  const [painterBucket] = await sql.readPainterBuckets({
+    templateIds: [missIds.template],
+    wplaceUserIds: [40],
+    resolutions: [60],
+    fromSeconds: missDay,
+    toSeconds: seconds(missDay + 86_400),
+  })
+  return {
+    stored: stored.pixels,
+    remaining: (await sql.readPaintMisses(missIds.template)).flatMap((left) => left.pixels),
+    contribution: { placed: contribution?.placed, correct: contribution?.correct },
+    painterBucket: { placed: painterBucket?.placed, correct: painterBucket?.correct },
+  }
+}

@@ -73,4 +73,5 @@ A release ships in a fixed order, skipping what it left unchanged: the userscrip
 Caelestis is not on Greasy Fork, because its readable userscript is about 3.9 MB, over Greasy Fork's 2 MB limit, and Greasy Fork bans minified code and loaders that fetch the bulk of a script. The userscript installs from GitHub releases.
 Ditherette remains a separate project consumed through its published npm/WASM interface.
 Canvas observations determine progress. Paint reports provide contribution evidence.
+A template update never rewrites earlier contribution counts. It only adds to them: each new version credits the pixels painters placed ahead of it to the original painter, day and time.
 Wplace session cookies, CAPTCHA tokens, and raw request bodies stay outside Caelestis contracts.
