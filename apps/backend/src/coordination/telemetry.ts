@@ -1,3 +1,5 @@
+import type { SqlConnection } from '../adapters/sql-connection.js'
+import { serialQueue } from '../runtime/serial-queue.js'
 import {
   COUNTER_OPERATION,
   discardCounterRows,
@@ -7,8 +9,10 @@ import {
 } from './counter-archive.js'
 import { type CounterArchiveTable, initializeCounterTables } from './counter-tables.js'
 import type { CoordinatorDatabase } from './database.js'
+import { recoverCounters } from './recover-counters.js'
 
 export const TELEMETRY_SHARD_METHODS = [
+  'recover',
   'readDroppedLateCount',
   'exportCounterRows',
   'importCounterRows',
@@ -21,14 +25,23 @@ export const TELEMETRY_SHARD_METHODS = [
 ] as const
 
 /**
- * Older server archives include the counter shard. Keep those rows and operational metrics
- * portable. Pending paints were already committed to painter history before reaching the shard.
+ * Retain the old archive format and finish any outstanding pre-cutover template minutes.
  */
 export class TelemetryCoordinator {
-  constructor(private readonly database: CoordinatorDatabase) {}
+  private readonly serial = serialQueue()
+
+  constructor(
+    private readonly database: CoordinatorDatabase,
+    private readonly connection: SqlConnection,
+  ) {}
 
   initialize(): Promise<void> {
     return initializeCounterTables(this.database)
+  }
+
+  /** Drain before serving new writes. A concurrent archive freeze waits for the drain. */
+  recover(): Promise<void> {
+    return this.serial(() => recoverCounters(this.database, this.connection))
   }
 
   async readDroppedLateCount(): Promise<number> {
@@ -56,7 +69,10 @@ export class TelemetryCoordinator {
   }
 
   closeCounterOperation(operationId: string): Promise<void> {
-    return moveCounterOperation(this.database, operationId, COUNTER_OPERATION.closed)
+    return this.serial(async () => {
+      await moveCounterOperation(this.database, operationId, COUNTER_OPERATION.closed)
+      await recoverCounters(this.database, this.connection, operationId)
+    })
   }
 
   importCounterRows(
@@ -72,9 +88,11 @@ export class TelemetryCoordinator {
   }
 
   async freeze(operationId: string): Promise<void> {
-    await this.database.run(
-      'INSERT INTO counter_freeze (operation_id) VALUES (?1) ON CONFLICT DO NOTHING',
-      operationId,
+    await this.serial(() =>
+      this.database.run(
+        'INSERT INTO counter_freeze (operation_id) VALUES (?1) ON CONFLICT DO NOTHING',
+        operationId,
+      ),
     )
   }
 

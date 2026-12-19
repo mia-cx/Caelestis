@@ -7,6 +7,7 @@ import {
   cloudflareConfig,
   durablePresenceRooms,
 } from './adapters/cloudflare/bindings.js'
+import { recoverPaintCounters } from './adapters/cloudflare/do-counter-store.js'
 import { durableLiveSync } from './adapters/cloudflare/do-status-read-model.js'
 import { IN_PROCESS_READ } from './auth/middleware.js'
 import { measureRequest } from './metrics/request-metrics.js'
@@ -100,6 +101,7 @@ export default {
     }
 
     try {
+      await recoverPaintCounters(env)
       return await measureRequest(
         env.REQUEST_METRICS,
         mountedRequest,
@@ -115,6 +117,7 @@ export default {
   },
 
   async scheduled(controller, env, ctx): Promise<void> {
+    await recoverPaintCounters(env)
     const jobs: Record<JobName, () => Promise<void>> = {
       ...backendFor(env).jobs,
       social: () => enqueueSocialRefresh(env),

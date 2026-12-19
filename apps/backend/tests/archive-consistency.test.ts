@@ -318,7 +318,10 @@ describe('archive operation lifecycle', () => {
 
   const coordinatorHost = async () => {
     const opened = await relational()
-    const coordinator = new TelemetryCoordinator(coordinatorDatabase(opened.connection))
+    const coordinator = new TelemetryCoordinator(
+      coordinatorDatabase(opened.connection),
+      opened.connection,
+    )
     await coordinator.initialize()
     const visits = { count: 0 }
     let thawFailures = 0
@@ -451,7 +454,10 @@ describe('archive operation lifecycle', () => {
 describe('archive request fencing', () => {
   const relationalStore = async () => {
     const opened = await relational()
-    const coordinator = new TelemetryCoordinator(coordinatorDatabase(opened.connection))
+    const coordinator = new TelemetryCoordinator(
+      coordinatorDatabase(opened.connection),
+      opened.connection,
+    )
     await coordinator.initialize()
     return { opened, coordinator }
   }
@@ -600,7 +606,7 @@ describe('archive request fencing', () => {
   it('keeps the original pace through an upgrade mid-restore and discard within the D1 Free budget', async () => {
     const { connection, upgrade, close } = beforePaintCutover()
     closes.push(close)
-    const coordinator = new TelemetryCoordinator(coordinatorDatabase(connection))
+    const coordinator = new TelemetryCoordinator(coordinatorDatabase(connection), connection)
     await coordinator.initialize()
     // Use D1's batch-only connection interface and count statements inside each batch.
     const host = hostFor(

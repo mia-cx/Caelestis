@@ -160,8 +160,9 @@ export const openNodeRuntime = async (
     const stores = portableStores(connection, objects)
     const { sql, blobs } = stores
     const server = serverInfo(config, serverId)
-    const counters = new TelemetryCoordinator(database)
+    const counters = new TelemetryCoordinator(database, connection)
     await counters.initialize()
+    await counters.recover()
     const readToken = await provisionReadToken(connection, sql, serverState, config.readToken)
     const scheduleAlarms = () => scheduleAlarmWakeup(sql, alarmState)
     const shards = lazily(
@@ -254,8 +255,7 @@ export const openNodeRuntime = async (
       const actor = parseWoken(name)
       switch (actor?.kind) {
         case 'telemetry':
-          // Consume any last wakeup scheduled by the retired counter buffer.
-          return
+          return counters.recover()
         case 'alarms':
           return runAlarmWatcherCycle(backend.stores, alarmState, millis(Date.now()))
         case 'presence':

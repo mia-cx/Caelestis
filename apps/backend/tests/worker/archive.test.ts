@@ -3,8 +3,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { discardImport, exportToFile, finishExport, importFromFile } from '../../src/archive/cli.js'
+import { ARCHIVE_CHAIN_SEED, chainLine } from '../../src/archive/format.js'
 import { hashToken } from '../../src/auth/tokens.js'
 import {
+  ARCHIVE_ADMIN,
   archiveClient,
   archiveData,
   backfillState,
@@ -38,6 +40,77 @@ const portable = async () => {
 }
 
 describe('Cloudflare server archives', { timeout: 120_000 }, () => {
+  it('recovers the old Durable Object before the first Worker pace read', async () => {
+    const id = '01890f3e-7b2c-7abc-8def-012345678904'
+    const target = await openCloudflareWorker(worker, undefined, undefined, async (db, shard) => {
+      await db
+        .prepare(
+          'INSERT INTO painter_telemetry_buckets (template_id,wplace_user_id,resolution,bucket_start_s,placed,correct,repairs) VALUES (?,7,60,0,9,4,0)',
+        )
+        .bind(id)
+        .run()
+      await shard.exec(
+        'CREATE TABLE IF NOT EXISTS pending_counters (template_id TEXT, bucket_start_s INTEGER, placed INTEGER, correct INTEGER, repairs INTEGER, PRIMARY KEY(template_id,bucket_start_s))',
+      )
+      await shard.exec('INSERT INTO pending_counters VALUES (?,0,3,2,1)', id)
+    })
+    cleanups.push(target.dispose)
+    const response = await target.fetch(
+      `${target.api}/telemetry/history?templateIds=${id}&from=0&to=60&resolution=60`,
+      { headers: { authorization: `Bearer ${ARCHIVE_ADMIN}` } },
+    )
+    expect(await response.json()).toMatchObject({
+      buckets: [{ placed: 3, correct: 2, repairs: 1 }],
+    })
+  })
+
+  it('drains an old archive’s buffered pace before activation on both hosts', async () => {
+    const id = '01890f3e-7b2c-7abc-8def-012345678904'
+    const values = { template_id: id, bucket_start_s: 0, placed: 3, correct: 2, repairs: 1 }
+    const header = JSON.stringify({
+      kind: 'header',
+      format: 'caelestis-server-archive',
+      version: 1,
+      id: 'old',
+      createdAt: 1,
+      source: { serverId: 'source' },
+      tables: {
+        painter_telemetry_buckets: [...Object.keys(values), 'resolution', 'wplace_user_id'],
+      },
+      counters: { pending_counters: Object.keys(values) },
+      objects: [],
+    })
+    const painter = JSON.stringify({
+      kind: 'row',
+      table: 'painter_telemetry_buckets',
+      values: { ...values, placed: 5, resolution: 60, wplace_user_id: 7 },
+    })
+    const pending = JSON.stringify({ kind: 'counter', table: 'pending_counters', values })
+    let chain = ARCHIVE_CHAIN_SEED
+    for (const line of [header, painter, pending]) chain = await chainLine(chain, line)
+    const end = JSON.stringify({
+      kind: 'end',
+      chain,
+      counts: { 'row:painter_telemetry_buckets': 1, 'counter:pending_counters': 1 },
+    })
+    const headers = { authorization: `Bearer ${ARCHIVE_ADMIN}` }
+    for (const { fetch, api } of [await openCloudflare(), await portable()]) {
+      const post = (path: string, body: string) =>
+        fetch(`${api}/admin/archive/import${path}`, { method: 'POST', headers, body })
+      expect((await post('', header)).status).toBe(201)
+      expect((await post('/records?position=1', [painter, pending, end].join('\n'))).status).toBe(
+        200,
+      )
+      expect((await post('/activate', '')).status).toBe(200)
+      const history = await fetch(
+        `${api}/telemetry/history?templateIds=${id}&from=0&to=60&resolution=60`,
+        { headers },
+      )
+      expect(await history.json()).toMatchObject({
+        buckets: [{ placed: 3, correct: 2, repairs: 1 }],
+      })
+    }
+  })
   it('releases a pre-upgrade restore that kept a full list of destination tokens', async () => {
     const cloudflare = await openCloudflare()
     const insertToken = async (secret: string, scope: 'read' | 'admin') =>
