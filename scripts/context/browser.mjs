@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { toImageBox } from './markers.mjs'
 
 /** The screen every surface renders on: 1280×800 CSS pixels, shot at twice that. */
@@ -71,19 +71,22 @@ export const launchBrowser = async () => {
 }
 
 /**
- * Removes what an earlier capture wrote to `dir`, and nothing else. A capture writes `manifest.json`
- * before its first screenshot, so a directory without one holds someone else's files: it's refused,
- * and a mistyped path never loses work. One with one, even from a capture stopped halfway, is the
- * capture's own.
+ * Removes what an earlier capture wrote to `dir`, and nothing else: the files its `manifest.json`
+ * lists, which a capture updates before writing each screenshot, so even one stopped halfway lists
+ * everything it wrote. A non-empty directory without a manifest holds someone else's files and is
+ * refused, so a mistyped path never loses work.
  */
 const clearOutput = async (dir) => {
   const files = await readdir(dir)
   if (files.length === 0) return
   if (!files.includes('manifest.json'))
     throw new Error(`${dir} holds files a capture didn't write. Pick an empty or new directory.`)
-  const written = files.filter(
-    (file) => file.endsWith('.png') || file === 'manifest.json' || file === 'uncovered.txt',
-  )
+  const { screenshots } = JSON.parse(await readFile(join(dir, 'manifest.json'), 'utf8'))
+  const written = [
+    ...screenshots.map((shot) => basename(shot.file)),
+    'manifest.json',
+    'uncovered.txt',
+  ]
   await Promise.all(written.map((file) => rm(join(dir, file), { force: true })))
 }
 
@@ -94,9 +97,11 @@ const clearOutput = async (dir) => {
 export const createOutput = async (dir, commit) => {
   await mkdir(dir, { recursive: true })
   await clearOutput(dir)
-  // Claims the directory now; `finish` replaces it with the full manifest.
-  await writeFile(join(dir, 'manifest.json'), `${JSON.stringify({ commit, screenshots: [] })}\n`)
   const screenshots = []
+  const writeManifest = () =>
+    writeFile(join(dir, 'manifest.json'), `${JSON.stringify({ commit, screenshots }, null, 2)}\n`)
+  // Claims the directory before the first screenshot.
+  await writeManifest()
   return {
     screenshots,
     async add({ name, clip, messages }, png) {
@@ -105,7 +110,6 @@ export const createOutput = async (dir, commit) => {
       const { width, height } = pngSize(png)
       const scale = width / clip.width
       const file = `${name.replaceAll('/', '-')}.png`
-      await writeFile(join(dir, file), png)
       screenshots.push({
         name,
         file,
@@ -116,13 +120,12 @@ export const createOutput = async (dir, commit) => {
           return placed ? [{ key, ...placed }] : []
         }),
       })
+      // Listed before it's written, so a stopped capture's manifest names every file it left.
+      await writeManifest()
+      await writeFile(join(dir, file), png)
       console.log(`  ${name}: ${screenshots.at(-1).messages.length} messages`)
     },
-    finish: () =>
-      writeFile(
-        join(dir, 'manifest.json'),
-        `${JSON.stringify({ commit, screenshots }, null, 2)}\n`,
-      ),
+    finish: writeManifest,
   }
 }
 
