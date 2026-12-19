@@ -12,8 +12,8 @@ export const ARCHIVE_PATH = '/archive/'
 /** Keep the live demo on the same release channel as the site. */
 export const ARCHIVE_URL =
   SITE_URL === 'https://staging.caelest.is'
-    ? 'https://staging.archive.caelest.is/'
-    : 'https://archive.caelest.is/'
+    ? 'https://staging.wplace.museum/'
+    : 'https://wplace.museum/'
 
 export const STORES = {
   chrome: 'https://chromewebstore.google.com/detail/caelestis/jmbohgmekgjlfdkoffmlmmcmbibhcdfb',

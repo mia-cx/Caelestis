@@ -7,7 +7,7 @@
   // Eralyon history, one frame a day, so it plays about thirteen days a second.
   const kyotoReplay = 'lat=35.0116&lng=135.7681&zoom=12&t=2025-08-28T23:00Z&end=2026-05-19T23:00Z&duration=20s'
 
-  const title = 'Wplace archive and timelapse maker · Caelestis'
+  const title = 'Make a timelapse with Wplace Museum · Caelestis'
   const description =
     'Make a Wplace timelapse even if you never hit record. Search for a place or paste a Wplace link, rewind the map and save a GIF.'
 
@@ -15,7 +15,7 @@
     {
       '@context': 'https://schema.org',
       '@type': 'WebApplication',
-      name: 'Caelestis Wplace Archive',
+      name: 'Wplace Museum',
       description,
       url: ARCHIVE_URL,
       mainEntityOfPage: `${SITE_URL}${ARCHIVE_PATH}`,
@@ -31,7 +31,7 @@
         {
           '@type': 'ListItem',
           position: 2,
-          name: 'Wplace archive',
+          name: 'Wplace Museum',
           item: `${SITE_URL}${ARCHIVE_PATH}`,
         },
       ],
@@ -60,12 +60,12 @@
         <h1 class="text-hero lg:text-hero-lg">Rewind your corner of Wplace</h1>
         <p class="lede">
           You can make a Wplace timelapse even if you never hit record.
-          Paste a Wplace link into the Caelestis archive or search for your town.
+          Paste a Wplace link into Wplace Museum or search for your town.
         </p>
       </div>
       <div class="hero-actions">
         <a class="pixel-button pixel-button-primary" href={ARCHIVE_URL} target="_blank" rel="noopener">
-          Open the archive
+          Visit the museum
         </a>
       </div>
     </div>
@@ -80,7 +80,7 @@
         ></iframe>
       </div>
       <p class="player-note">
-        <a href={`${ARCHIVE_URL}?${kyotoReplay}`} target="_blank" rel="noopener">Open Kyoto in the archive</a>
+        <a href={`${ARCHIVE_URL}?${kyotoReplay}`} target="_blank" rel="noopener">Open Kyoto in Wplace Museum</a>
       </p>
     </div>
   </section>
@@ -114,8 +114,9 @@
     </p>
     <div class="close-actions">
       <a class="pixel-button pixel-button-primary" href={ARCHIVE_URL} target="_blank" rel="noopener">
-        Open the archive
+        Visit the museum
       </a>
+      <a class="secondary-link" href={`${ARCHIVE_URL}about`}>About Wplace Museum</a>
       <a class="secondary-link" href="/">Get the Caelestis extension</a>
       <a class="secondary-link" href={DOCS_PATH}>Read the docs</a>
     </div>

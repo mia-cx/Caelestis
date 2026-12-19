@@ -49,7 +49,7 @@ Gemini 4 Neon wrote the homepage copy from a brief listing only true claims, wit
 
 ## Archive page (`/archive/`)
 
-The archive page uses the archive’s `/embed` player on the same channel as `CAELESTIS_SITE_URL`. Staging opens `staging.archive.caelest.is` and production opens `archive.caelest.is`.
+The archive page uses the archive’s `/embed` player on the same channel as `CAELESTIS_SITE_URL`. Staging opens `staging.wplace.museum` and production opens `wplace.museum`.
 
 - **Composition.** The live player loops Kyoto from 28 August 2025 to 19 May 2026, the end of the Eralyon history, in twenty seconds. That history has one frame a day, so the loop covers many days fast. Viewers can play, pause, scrub and switch themes. The map stays fixed so the page scrolls normally. The link underneath opens the same span in the full archive for search, map navigation and export.
 - **Colour and geometry.** Pairs the site's dark violet map paper (`--paper`) with the archive player's darkroom canvas (`#141518`). The primary archive CTA is the library's primary blue; the player's focus ring uses the site accent. The iframe reserves fixed responsive height (`clamp(32rem, 74dvh, 40rem)` on narrow screens, `clamp(34rem, 72dvh, 48rem)` from `40rem`) so nothing shifts while the player boots.

@@ -22,7 +22,7 @@
     <a href="/" class="text-lg no-underline sm:text-xl">Caelestis</a>
     <nav aria-label="Site" class="[&_a]:no-underline [&_a:hover]:underline">
       <ul class="flex flex-wrap gap-x-6 gap-y-2">
-        <li><a href={ARCHIVE_PATH}>Archive</a></li>
+        <li><a href={ARCHIVE_PATH}>Museum</a></li>
         <li><a href={DOCS_PATH}>Docs</a></li>
         <li><a href="/tools/">Tools</a></li>
         <li><a href={DASHBOARD_PATH}>Demo</a></li>
@@ -44,7 +44,7 @@
       <p class="max-w-[36rem]">Caelestis is a community project. Wplace does not make or endorse it.</p>
       <nav aria-label="Project">
         <ul class="flex flex-wrap gap-x-6 gap-y-2">
-          <li><a href={ARCHIVE_PATH}>Archive</a></li>
+          <li><a href={ARCHIVE_PATH}>Museum</a></li>
           <li><a href={DOCS_PATH}>Docs</a></li>
           <li><a href="/about/">About</a></li>
           <li><a href="/tools/">Wplace tools</a></li>

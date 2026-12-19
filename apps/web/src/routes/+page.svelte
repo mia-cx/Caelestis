@@ -127,7 +127,7 @@
   <p class="max-w-[36rem] text-muted">
     Wondering about your Wplace account? <a href="/safe/">Read whether Caelestis is safe to use.</a>
     Using another overlay? <a href="/compare/">See how Wplace overlays compare.</a>
-    Want to rewind Wplace or make a timelapse? <a href={ARCHIVE_PATH}>Open the Wplace archive.</a>
+    Want to rewind Wplace or make a timelapse? <a href={ARCHIVE_PATH}>Explore Wplace Museum.</a>
   </p>
   <SlideNav previous={{ href: '#moon', label: 'Back to the start' }} />
 </section>
