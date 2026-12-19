@@ -10,7 +10,6 @@ import type { CoordinatorDatabase } from './database.js'
 
 export const TELEMETRY_SHARD_METHODS = [
   'readDroppedLateCount',
-  'readFlushFailureCount',
   'exportCounterRows',
   'importCounterRows',
   'discardCounterRows',
@@ -36,14 +35,6 @@ export class TelemetryCoordinator {
     return (
       await this.database.one<{ count: number }>(
         'SELECT dropped_late_deltas AS count FROM counter_stats WHERE singleton = 1',
-      )
-    ).count
-  }
-
-  async readFlushFailureCount(): Promise<number> {
-    return (
-      await this.database.one<{ count: number }>(
-        'SELECT consecutive_failures AS count FROM flush_retry_state WHERE singleton = 1',
       )
     ).count
   }
