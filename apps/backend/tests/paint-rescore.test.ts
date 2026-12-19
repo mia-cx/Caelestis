@@ -195,29 +195,24 @@ describe('paint credit across template versions', () => {
     expect(await credit(server, templateId)).toEqual(everywhere(2, 2))
   })
 
-  it('spreads a rescore too large for one query budget over the update and the next gc run', async () => {
+  it('spreads a rescore too large for one query budget over the update and the rescore job', async () => {
     const server = await createTestBackend()
     const templateId = await create(server, 1, 2)
-    // Each paint's credit costs three statements: twelve of them overrun one rescore's budget.
-    const paints = 12
+    // An update's rescore reaches three pages of forty paints within its query budget.
+    const paints = 130
     for (let index = 0; index < paints; index++)
-      await paint(
-        server,
-        `01890f3e-7b2c-7abc-8def-0123456790${String(index).padStart(2, '0')}`,
-        3,
-        2,
-      )
+      await paint(server, `01890f3e-7b2c-7abc-8def-${String(index).padStart(12, '0')}`, 3, 2)
 
     await update(server, templateId, 3, 2)
     const afterUpdate = (await credit(server, templateId)).contributions.correct
     expect(afterUpdate).toBeGreaterThan(paints)
     expect(afterUpdate).toBeLessThan(2 * paints)
 
-    await portableJobs(server, { season: 3, tileGc: 'dry-run' }, async () => {}).gc()
+    await portableJobs(server, { season: 3, tileGc: 'dry-run' }, async () => {}).rescore()
     expect(await credit(server, templateId)).toEqual(everywhere(2 * paints, 2 * paints))
   })
 
-  it('finishes a failed rescore on the next gc run', async () => {
+  it('finishes a failed rescore on the next rescore job', async () => {
     let failing = false
     class FailingRescore extends RelationalHistoryStore {
       override async readPaintMisses(
@@ -238,8 +233,7 @@ describe('paint credit across template versions', () => {
     failing = false
     expect((await credit(server, templateId)).contributions.correct).toBe(1)
 
-    const jobs = portableJobs(server, { season: 3, tileGc: 'dry-run' }, async () => {})
-    await jobs.gc()
+    await portableJobs(server, { season: 3, tileGc: 'dry-run' }, async () => {}).rescore()
     expect(await credit(server, templateId)).toEqual(everywhere(2, 2))
   })
 })

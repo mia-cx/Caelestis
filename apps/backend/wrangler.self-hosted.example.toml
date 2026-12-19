@@ -76,7 +76,7 @@ TILE_BLOB_GC_MODE = "dry-run"
 enabled = true
 
 [triggers]
-crons = ["0 */6 * * *", "37 7 * * *"]
+crons = ["0 */6 * * *", "30 */1 * * *", "37 7 * * *"]
 
 # Create the queue first: `wrangler queues create caelestis-example-social-refresh`.
 [[queues.producers]]

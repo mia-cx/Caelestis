@@ -102,7 +102,7 @@ enabled = true
 # context even when no userscript user has passed over the area. At 07:37 UTC it queues each
 # published template's share GIF for rendering.
 [triggers]
-crons = ["0 */6 * * *", "37 7 * * *"]
+crons = ["0 */6 * * *", "30 */1 * * *", "37 7 * * *"]
 
 [[queues.producers]]
 binding = "SOCIAL_REFRESH"

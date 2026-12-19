@@ -412,8 +412,9 @@ export const paintMissContractExpected = {
     ],
     [[0, 0, 4, 0, 8, 0]],
   ],
-  // A newer version is current, so the rows owe it a rescore.
+  // A newer version is current, so the rows owe it a rescore, and pruning keeps every one of them.
   stale: true,
+  keptOwed: 4,
   // A version no longer current claims nothing; the current one claims every row; a stale copy of
   // the first loses.
   lost: [4, 0, 1],
@@ -513,7 +514,8 @@ export const runPaintMissContract = async (sql: SqlStore) => {
       { counters: [], contributions: [] },
       [miss(eventId, 0, at, [[...pixel] as Pixel])],
     )
-  const stored = await sql.readPaintMisses(missIds.template, null, 10)
+  const owed = () => sql.readPaintMisses(missIds.template, missIds.nextVersion, 10)
+  const stored = await owed()
   const [wrongRow, holeRow, holeOnly, nothing] = stored
   if (
     wrongRow === undefined ||
@@ -524,6 +526,8 @@ export const runPaintMissContract = async (sql: SqlStore) => {
     throw new Error('the paints kept too few misses')
   await sql.addTemplateVersion(version(missIds.template, missIds.nextVersion, null, bbox))
   const stale = (await sql.listStaleMissTemplates()).includes(missIds.template)
+  await sql.prunePaintMisses(seconds(missAt + 1_000))
+  const keptOwed = (await owed()).length
   const credits = (versionId: string) => [
     { versionId, miss: wrongRow, corrected: 2, added: 0, remaining: wrongRow.pixels.slice(2) },
     { versionId, miss: holeRow, corrected: 0, added: 1, remaining: [] },
@@ -550,13 +554,15 @@ export const runPaintMissContract = async (sql: SqlStore) => {
     fromSeconds: missDay,
     toSeconds: seconds(missDay + 86_400),
   })
-  const remaining = (await sql.readPaintMisses(missIds.template, null, 10)).map(
+  // Rows the current version finished drop out of its read; a later version still reads the rest.
+  const remaining = (await sql.readPaintMisses(missIds.template, missIds.version, 10)).map(
     ({ eventId, part, versionId, pixels }) => ({ eventId, part, versionId, pixels }),
   )
   await sql.prunePaintMisses(seconds(missAt + 1_000))
   return {
     stored: [wrongRow.pixels, holeRow.pixels],
     stale,
+    keptOwed,
     lost,
     remaining,
     contribution: { placed: contribution?.placed, correct: contribution?.correct },
@@ -566,6 +572,6 @@ export const runPaintMissContract = async (sql: SqlStore) => {
       placed,
       correct,
     })),
-    pruned: (await sql.readPaintMisses(missIds.template, null, 10)).length,
+    pruned: (await sql.readPaintMisses(missIds.template, missIds.version, 10)).length,
   }
 }

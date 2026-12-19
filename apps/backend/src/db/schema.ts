@@ -651,8 +651,8 @@ export const contributions = sqliteTable(
  * not credit: a wrong colour on the artwork, or any colour on a transparent hole in it. Painters
  * often paint a new design first and update the template to it afterwards, so every new version
  * rescores these and credits the pixels it wants to the original painter, day and painter bucket.
- * Credited pixels leave the row; the rest wait for a later version, for `PAINT_MISS_RETENTION`.
- * Earlier versions' counts are never rewritten, only added to.
+ * Credited pixels leave the row, and an emptied row waits for gc; the rest wait for a later version,
+ * for `PAINT_MISS_RETENTION_SECONDS`. Earlier versions' counts are never rewritten, only added to.
  */
 export const paintMisses = sqliteTable(
   'paint_misses',
@@ -676,6 +676,11 @@ export const paintMisses = sqliteTable(
      * colour, and 1 when the paint already counted it as placed (a wrong colour) or 0 (a hole).
      */
     pixels: text('pixels').notNull(),
+    /**
+     * The rescore batch that last claimed this row. Its credit statements add exactly the rows it
+     * claimed, so a concurrent rescore of the same version never credits a row twice.
+     */
+    claimId: text('claim_id'),
   },
   (table) => [
     primaryKey({ columns: [table.templateId, table.eventId, table.part] }),

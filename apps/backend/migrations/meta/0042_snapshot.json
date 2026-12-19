@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "75e17c68-068c-49ea-84fa-f1377a494514",
+  "id": "957de639-1827-4ff7-8938-bc6e62189ba9",
   "prevId": "73690cad-9e79-4c56-bf3f-ab887c4d5e70",
   "tables": {
     "access_tokens": {
@@ -816,6 +816,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
+          "autoincrement": false
+        },
+        "claim_id": {
+          "name": "claim_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         }
       },

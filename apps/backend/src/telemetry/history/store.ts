@@ -121,17 +121,17 @@ export type MissedPixel = readonly [
   placed: 0 | 1,
 ]
 
-/** Statements `creditPaintMisses` spends on each credit that wants a pixel. */
-export const CREDIT_STATEMENTS = 3
+/** Statements one `creditPaintMisses` call spends, however many credits it carries. */
+export const CREDIT_STATEMENTS = 5
 
-/** Where a template's stored misses are in their read order: a page resumes after it. */
-export interface PaintMissKey {
-  readonly eventId: string
-  readonly part: number
-}
+/** Most credits one `creditPaintMisses` call carries. */
+export const CREDITS_PER_CALL = 40
 
 /** Part of one paint's misses on one template, kept so a later version can credit what it wants. */
-export interface PaintMiss extends PaintMissKey {
+export interface PaintMiss {
+  readonly eventId: string
+  /** Which of the paint's rows on this template, from 0. */
+  readonly part: number
   readonly templateId: string
   /** The version these pixels were last scored against. */
   readonly versionId: string
@@ -244,28 +244,35 @@ export interface HistoryStore {
     misses?: readonly PaintMiss[],
   ): Promise<PaintEventApplication>
 
-  /** Up to `limit` of a template's stored misses after `after`, in key order. */
+  /**
+   * Up to `limit` of a template's misses still owed a rescore by `versionId`: not yet scored
+   * against it and not emptied, in key order. Rows a rescore finishes drop out of the read, so the
+   * next read continues where it left off.
+   */
   readPaintMisses(
     templateId: string,
-    after: PaintMissKey | null,
+    versionId: string,
     limit: number,
   ): Promise<readonly PaintMiss[]>
 
   /**
-   * Add each credit to its paint's contribution row and painter bucket, keep only the pixels left
-   * over, and stamp the row with the version that scored it, in one batch. A credit holds only
-   * while its version is the template's current one and its row is as it was read, so a concurrent
-   * or superseded rescore changes nothing and no pixel is ever credited twice; the count of rows
-   * passed over comes back, for the caller to read them again. Costs `CREDIT_STATEMENTS` for each
-   * credit that wants a pixel, and one statement for all that want none. Template buckets are not
-   * touched: the counter flush owns them by replacement.
+   * Apply up to `CREDITS_PER_CALL` credits for one template in `CREDIT_STATEMENTS` statements:
+   * each row keeps only the pixels left over and takes the version that scored it, and its wanted
+   * pixels are added to its paint's contribution row and painter bucket. A credit holds only while
+   * its version is the template's current one and its row is as it was read, so a concurrent or
+   * superseded rescore changes nothing and no pixel is ever credited twice; the count of credits
+   * passed over comes back, for the caller to read again. Template buckets are not touched: the
+   * counter flush owns them by replacement.
    */
   creditPaintMisses(credits: readonly MissCredit[]): Promise<number>
 
   /** Templates holding misses last scored against a version that is no longer current. */
   listStaleMissTemplates(): Promise<readonly string[]>
 
-  /** Forget misses painted before `before`: an update that late no longer credits them. */
+  /**
+   * Forget emptied misses, and misses painted before `before` that are already scored against
+   * their template's current version. A miss still owed a rescore stays until it is scored.
+   */
   prunePaintMisses(before: Seconds): Promise<void>
 
   rememberPainter(wplaceUserId: number, displayName: string, seenAt: Millis): Promise<void>

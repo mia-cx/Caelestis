@@ -8,6 +8,7 @@ CREATE TABLE "paint_misses" (
   "occurred_at_s" bigint NOT NULL,
   "painter_resolution" bigint NOT NULL,
   "pixels" text NOT NULL,
+  "claim_id" text,
   PRIMARY KEY("template_id", "event_id", "part")
 );
 ALTER TABLE "paint_misses" ADD FOREIGN KEY ("template_id") REFERENCES "templates"("id") ON UPDATE no action ON DELETE cascade;
