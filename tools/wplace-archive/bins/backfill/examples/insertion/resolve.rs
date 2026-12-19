@@ -113,7 +113,7 @@ pub fn resolve(rows: &[Observation]) -> Result<Vec<Decision>> {
     for (i, row) in rows.iter().enumerate() {
         // Later weeks start from the weekly collection's own last pixels.
         // They supply no evidence that the map reverted after an insertion.
-        if i > 0 && row.source == Source::Carry {
+        if previous.is_some() && row.source == Source::Carry {
             decisions.push(Decision::Seed);
             continue;
         }
@@ -122,7 +122,9 @@ pub fn resolve(rows: &[Observation]) -> Result<Vec<Decision>> {
             || rows
                 .iter()
                 .enumerate()
-                .filter(|(index, other)| *index == 0 || other.source != Source::Carry)
+                .filter(|(index, other)| {
+                    other.source != Source::Carry || decisions.get(*index) == Some(&Decision::Keep)
+                })
                 .map(|(_, other)| other)
                 .any(|other| (!row.baseline() || other.baseline()) && row.conflicts(other));
         if suspect {
@@ -181,6 +183,18 @@ mod tests {
             resolve(&rows).unwrap(),
             [Keep, Insert, Keep, Earlier, Repeat, Repeat]
         );
+    }
+
+    #[test]
+    fn a_held_capture_does_not_displace_the_opening_seed() {
+        use Source::*;
+        let mut rows = [
+            row(Scheit, 10, 10, "b"),
+            row(Carry, 11, 11, "a"),
+            row(Eralyon, 12, 12, "a"),
+        ];
+        rows[2].modified_ms = Some(9);
+        assert_eq!(resolve(&rows).unwrap(), [Review, Keep, Repeat]);
     }
 
     #[test]
