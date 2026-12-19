@@ -9,7 +9,13 @@ import {
 import { and, asc, eq, inArray, ne } from 'drizzle-orm'
 import { RelationalStore } from '../../adapters/relational-store.js'
 import type { SqlStatement } from '../../adapters/sql-connection.js'
-import { chunkRows, IDS_PER_STATEMENT, MAX_IDS_PER_READ, tooManyIds } from '../../db/d1-limits.js'
+import {
+  chunkRows,
+  D1_MAX_BOUND_PARAMETERS,
+  IDS_PER_STATEMENT,
+  MAX_IDS_PER_READ,
+  tooManyIds,
+} from '../../db/d1-limits.js'
 import { painterBucketCollection, painters, paintMisses, templates } from '../../db/schema.js'
 import { foldCutoff, targetWindowStart } from '../decay.js'
 import {
@@ -218,7 +224,7 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
     // Several parts per statement keep a large paint inside D1's per-invocation query budget, and
     // a bounded payload keeps each bound value below its 2 MB limit. Each statement follows one
     // that changed rows exactly when the claim did, so all of them follow the claim.
-    for (const group of groupBySize(misses, MISS_INSERT_BYTES))
+    for (const groups of chunkRows(groupBySize(misses, MISS_INSERT_BYTES), D1_MAX_BOUND_PARAMETERS))
       statements.push(
         this.client
           .prepare(
@@ -236,10 +242,10 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
                ${this.syntax.jsonField('occurredAt')},
                ${this.syntax.jsonField('painterResolution')},
                ${this.syntax.jsonField('pixels', 'text')}
-             FROM ${this.syntax.jsonEach}
+             FROM (${groups.map(() => `SELECT value FROM ${jsonEach}`).join(' UNION ALL ')}) AS parts
              WHERE ${this.syntax.previousChanged}`,
           )
-          .bind(`[${group.join(',')}]`),
+          .bind(...groups.map((group) => `[${group.join(',')}]`)),
       )
     statements.push(
       this.client

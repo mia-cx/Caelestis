@@ -192,13 +192,18 @@ export const decodeCanvasBytes = async (hash: string, bytes: Uint8Array): Promis
 export const readDecodedCanvas = async (
   ports: { readonly blobs: BlobStore; readonly sql: Pick<TileBlobStore, 'readTileBlob'> },
   hash: string,
+  /** Null for a known legacy object, omitted when the physical key still needs a lookup. */
+  blobKey?: string | null,
 ): Promise<Uint8Array | null> => {
   try {
     const image = await memoize(
       decodedImages,
       `canvas:${hash}`,
       async () => {
-        const bytes = await readTileBlob(ports, hash)
+        const bytes =
+          blobKey === undefined
+            ? await readTileBlob(ports, hash)
+            : await ports.blobs.get('tiles', blobKey ?? hash)
         return bytes === null ? null : decodeCanvas(bytes)
       },
       imageBytes,

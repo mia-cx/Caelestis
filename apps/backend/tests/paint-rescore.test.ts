@@ -146,6 +146,47 @@ const upgraded = async () => {
 }
 
 describe('paint credit across template versions', () => {
+  it('fits a scattered paint within D1 Free on upgrade day and when reported late', async () => {
+    const { server, templateId, start, clock, connection } = await upgraded()
+    const tiles = Array.from({ length: 42 }, (_, x) => ({
+      x,
+      y: 0,
+      pixels: { x: [0], y: [0], colors: [2] },
+    }))
+    const ts = start - 600
+    const queries = vi.spyOn(connection, 'execute')
+    for (const [index, now] of [ts, start + 7 * 3600].entries()) {
+      clock.mockReturnValue(now * 1000)
+      queries.mockClear()
+      const response = await server.app.fetch(
+        authorized('/telemetry/paints', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            eventId: `01890f3e-7b2c-7abc-8def-0123456789a${index}`,
+            wplaceUserId: 7,
+            displayName: 'Painter',
+            season: 3,
+            ts,
+            tiles,
+            painted: tiles.length,
+          }),
+        }),
+      )
+      expect(await response.json()).toMatchObject({ accepted: true, partial: false })
+      // The in-process SQLite adapter omits D1's extra archive guard.
+      expect(queries.mock.calls.length).toBeLessThanOrEqual(49)
+      expect(queries.mock.calls.every(([, , args]) => args.length <= 100)).toBe(true)
+    }
+    expect(
+      await server.sql.readBuckets({
+        templateIds: [templateId],
+        resolution: 60,
+        fromSeconds: seconds(ts),
+        toSeconds: seconds(start),
+      }),
+    ).toMatchObject([{ placed: 2, correct: 2 }])
+  })
   it('keeps a late paint in a three-minute progress window before and after folding', async () => {
     const { server, templateId, start } = await upgraded()
     const progressWindow = { start: seconds(start + 60), end: seconds(start + 240) }

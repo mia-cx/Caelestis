@@ -17,6 +17,7 @@ import {
 } from '../../db/colour-status.js'
 import {
   chunkRows,
+  D1_MAX_VALUE_BYTES,
   TILE_HISTORY_KEYS_PER_DELETE,
   TILE_HISTORY_ROWS_PER_INSERT,
   TILE_MEASUREMENT_ROWS_PER_INSERT,
@@ -43,6 +44,7 @@ import {
   assertValidTileHistoryQuery,
   type LatestTileObservation,
   type MeasuredTileFrame,
+  type PaintTarget,
   type TelemetryTarget,
   type TemplateProgressFrames,
   type TemplateProgressQuery,
@@ -88,6 +90,35 @@ const bucketWinners = (filter: string) => `
   )`
 
 export class RelationalTileStore extends RelationalStore implements TileStore {
+  async listPaintTargets(season: number, tiles: readonly TileCoord[], includeUnpublished: boolean) {
+    const { jsonField, jsonEach } = this.syntax
+    const targets: PaintTarget[] = []
+    // At most 20 bytes per world tile, including the comma and array delimiters.
+    const perQuery = Math.floor((D1_MAX_VALUE_BYTES - 2) / 20)
+    for (const page of chunkRows(tiles, perQuery)) {
+      const { results } = await this.client
+        .prepare(`
+        WITH painted AS (SELECT ${jsonField('x')} AS x, ${jsonField('y')} AS y FROM ${jsonEach})
+        SELECT t.id AS "templateId", v.id AS "versionId", p.x AS "tileX", p.y AS "tileY", chunk.hash,
+          v.min_x AS "minX", v.min_y AS "minY", v.max_x AS "maxX", v.max_y AS "maxY",
+          canvas.sha256 AS "canvasHash",
+          (SELECT MIN(blob_key) FROM tile_blob_objects WHERE sha256 = canvas.sha256 AND state = 'active') AS "blobKey"
+        FROM painted AS p
+        JOIN version_tiles AS chunk ON chunk.tile_x = p.x AND chunk.tile_y = p.y
+        JOIN template_versions AS v ON v.id = chunk.version_id
+        JOIN templates AS t ON t.id = v.template_id AND t.current_version_id = v.id
+        LEFT JOIN canvas_tiles AS canvas ON canvas.season = t.season AND canvas.tile_x = p.x AND canvas.tile_y = p.y
+        WHERE t.season = ? AND t.surface_kind = 'world' AND t.alliance_id IS NULL
+          AND t.finished_at_ms IS NULL ${includeUnpublished ? '' : 'AND t.published_at IS NOT NULL'}
+      `)
+        .bind(JSON.stringify(page.map(({ x, y }) => ({ x, y }))), season)
+        .all<Omit<PaintTarget, 'bbox'> & PaintTarget['bbox']>()
+      for (const { minX, minY, maxX, maxY, ...target } of results)
+        targets.push({ ...target, bbox: { minX, minY, maxX, maxY } })
+    }
+    return targets
+  }
+
   commitTileObservation(
     commit: TileObservationCommitRequest,
   ): Promise<TileObservationCommit | null> {

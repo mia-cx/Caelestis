@@ -448,6 +448,7 @@ const missAt = seconds(missDay + 125)
 type Pixel = [number, number, number, number, number, 0 | 1]
 
 export const paintMissContractExpected = {
+  targets: [missIds.template],
   // The first paint: three wrong colours in one part, and a hole in the next.
   stored: [
     [
@@ -498,6 +499,14 @@ export const paintMissContractExpected = {
 export const runPaintMissContract = async (sql: SqlStore) => {
   const bbox = { minX: 0, minY: 0, maxX: 5, maxY: 1 }
   await sql.createTemplate(version(missIds.template, missIds.version, null, bbox))
+  const targets = await sql.listPaintTargets(
+    1,
+    [
+      { x: 0, y: 0 },
+      { x: 1, y: 0 },
+    ],
+    true,
+  )
   const miss = (eventId: string, part: number, occurredAt: Seconds, pixels: Pixel[]) => ({
     templateId: missIds.template,
     eventId,
@@ -601,6 +610,9 @@ export const runPaintMissContract = async (sql: SqlStore) => {
     lost: lost.map((result) => result.lost),
     remaining,
     contribution: { placed: contribution?.placed, correct: contribution?.correct },
+    targets: targets
+      .filter((target) => target.templateId === missIds.template)
+      .map((target) => target.templateId),
     painterBuckets: painterBuckets.map(({ resolution, bucketStart, placed, correct }) => ({
       resolution,
       bucketStart,

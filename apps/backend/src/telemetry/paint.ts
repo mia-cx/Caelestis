@@ -6,8 +6,10 @@ import {
   seconds,
   TILE_SIZE,
   TRANSPARENT_INDEX,
+  tileKey,
 } from '@caelestis/shared'
 import { Effect } from 'effect'
+import { IDS_PER_STATEMENT } from '../db/d1-limits.js'
 import { ingestTimings } from '../metrics/ingest-timing.js'
 import type { BlobStore } from '../ports/index.js'
 import {
@@ -23,7 +25,7 @@ import { readDecodedCanvas, readTargetChunk } from './classification.js'
 import { type PainterTelemetryBucket, painterBucketResolution } from './history/ladder.js'
 import type { HistoryStore, MissedPixel, PaintMiss } from './history/store.js'
 import { rescorePaintMisses } from './rescore.js'
-import type { TileStore } from './tiles/store.js'
+import type { PaintTarget, TileStore } from './tiles/store.js'
 
 /** Statements a paint may spend rescoring a template whose version changed while it was scored. */
 const PAINT_RESCORE_STATEMENTS = 12
@@ -57,18 +59,27 @@ const recordPaintPromise = async (
   const totals = new Map<string, { placed: number; correct: number; repairs: number }>()
   /** Each template's uncredited pixels, and the version that left them uncredited. */
   const missed = new Map<string, { versionId: string; pixels: MissedPixel[] }>()
+  const artwork = await ingestTimings.timed('paint', 'targets', () =>
+    ports.sql.listPaintTargets(event.season, event.tiles, includeUnpublished),
+  )
+  const byTile = new Map<string, PaintTarget[]>()
+  for (const target of artwork) {
+    const key = tileKey({ x: target.tileX, y: target.tileY })
+    const targets = byTile.get(key) ?? []
+    targets.push(target)
+    byTile.set(key, targets)
+  }
   for (const paintedTile of event.tiles) {
-    const tile = { x: paintedTile.x, y: paintedTile.y }
-    const targets = (
-      await ingestTimings.timed('paint', 'targets', () =>
-        ports.sql.listTelemetryTargets(event.season, tile, includeUnpublished),
-      )
-    ).filter((target) => !target.finished)
-    if (targets.length === 0) continue
-    const previous = await ingestTimings.timed('paint', 'latestTile', async () => {
-      const latest = await ports.sql.readLatestTile(event.season, tile)
-      return latest === null ? null : await readDecodedCanvas(ports, latest.hash)
-    })
+    const targets = byTile.get(tileKey(paintedTile))
+    const first = targets?.[0]
+    if (!targets || !first) continue
+    const { canvasHash, blobKey } = first
+    const previous =
+      canvasHash === null
+        ? null
+        : await ingestTimings.timed('paint', 'latestTile', () =>
+            readDecodedCanvas(ports, canvasHash, blobKey),
+          )
 
     const classifyStartedAt = performance.now()
     for (const target of targets) {
@@ -91,12 +102,13 @@ const recordPaintPromise = async (
         const painted = paletteIndexFromWplace(paintedTile.pixels.colors[index] ?? 0)
         if (wanted === TRANSPARENT_INDEX) {
           // A hole in this version, which a later one may fill: kept, but no placement yet.
-          if (painted !== TRANSPARENT_INDEX) misses.pixels.push([tile.x, tile.y, x, y, painted, 0])
+          if (painted !== TRANSPARENT_INDEX)
+            misses.pixels.push([paintedTile.x, paintedTile.y, x, y, painted, 0])
           continue
         }
         total.placed++
         if (painted !== wanted) {
-          misses.pixels.push([tile.x, tile.y, x, y, painted, 1])
+          misses.pixels.push([paintedTile.x, paintedTile.y, x, y, painted, 1])
           continue
         }
         total.correct++
@@ -154,7 +166,7 @@ const recordPaintPromise = async (
     // The paint has spent much of its invocation's query budget already, so the rescore gets a
     // small share of what is left; what it cannot reach stays owed to the hourly job.
     const budget = { left: PAINT_RESCORE_STATEMENTS }
-    const heads = await ports.sql.readTemplateHeads([...missed.keys()])
+    const heads = await ports.sql.readTemplateHeads([...missed.keys()].slice(0, IDS_PER_STATEMENT))
     for (const { id, currentVersionId } of heads)
       if (currentVersionId !== null && currentVersionId !== missed.get(id)?.versionId)
         await bestEffort(() => rescorePaintMisses(ports, id, budget))
