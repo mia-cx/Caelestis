@@ -208,6 +208,24 @@ fn a_missing_overview_waits_for_detail_or_a_confirmed_empty_view() {
     }
 }
 
+#[test]
+fn confirmed_empty_detail_ends_the_handoff_even_while_the_overview_retries() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut loader = Loader::new(dir.path().to_str().unwrap(), || {});
+    let view = view_of(PageId::new(0, 5, 5));
+    let mut pages = pages_for(SCREEN);
+    pages.receive(Fetched::Index(TOP_PAGE, Err(anyhow::anyhow!("offline"))));
+    for page in view.grids[0].pages() {
+        pages.receive(Fetched::Index(page, Ok(None)));
+    }
+
+    assert!(pages.prepare_handoff(&view, TILES, 2_000, &mut loader));
+    let mut screen = Screen::default();
+    screen.draw(&mut pages, &mut loader, &view, 2_000);
+    assert!(screen.table.iter().all(|&entry| entry == 0));
+    assert!(pages.next_frame().is_some(), "normal drawing still retries the overview");
+}
+
 /// Criterion: the top page is brought to the playhead only in a frame where a page stands in
 /// from it, so seeking a loaded view writes nothing of it.
 #[test]

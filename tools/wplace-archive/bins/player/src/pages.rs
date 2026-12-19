@@ -161,6 +161,18 @@ struct Entry {
 }
 
 impl Entry {
+    /// Only permanent misses establish that a page has nothing to draw at `t`.
+    fn empty_at(&self, t: u64) -> bool {
+        match &self.index {
+            Index::Absent => true,
+            Index::Ready(index) => {
+                let n = index.segment_at(t).unwrap_or(0);
+                matches!(self.segments.get(&n), Some(Segment::Failed(None)))
+            }
+            Index::Unrequested | Index::Loading | Index::Failed(_) => false,
+        }
+    }
+
     /// Bytes its decoders hold.
     fn memory(&self) -> usize {
         let ready = self.segments.values().filter_map(|segment| match segment {
@@ -416,6 +428,12 @@ impl Pages {
     /// Once the top page is decoded, `table` uploads it first and can cover the whole
     /// view. If it is unavailable, wait for a drawable fallback or a known empty view.
     pub fn prepare_handoff(&mut self, frame: &Frame, tiles: TileBounds, t: u64, loader: &mut Loader) -> bool {
+        // A confirmed empty view supersedes the old artwork even if the overview
+        // is still retrying. Pages outside the recording's bounds are empty too.
+        let mut visible = frame.grids.iter().flat_map(|grid| in_grid(grid, tiles)).flatten();
+        if visible.all(|page| self.entries.get(&page).is_some_and(|entry| entry.empty_at(t))) {
+            return true;
+        }
         match self.prefetch(TOP_PAGE, t, loader) {
             Prefetch::Decoded => return true,
             Prefetch::Unavailable => {
@@ -424,7 +442,7 @@ impl Pages {
                 let beyond = Beyond { stand_in: frame.stand_in(), finer: Vec::new() };
                 let table = self.table(frame, None, &beyond, tiles, t, Lead::Still, loader, &mut |_, _, _, _| {});
                 self.release_slots();
-                return table.iter().any(|&entry| entry != 0) || (!loader.busy() && self.next_frame().is_none());
+                return table.iter().any(|&entry| entry != 0);
             }
             Prefetch::Loading => {}
         }
