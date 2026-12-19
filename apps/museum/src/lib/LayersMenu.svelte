@@ -13,6 +13,7 @@
 
 <script lang="ts">
   import * as m from '@caelestis/i18n/messages'
+  import MuseumLinks from './MuseumLinks.svelte'
   import type { Credit } from './player.ts'
   import Segments from './Segments.svelte'
   import Switch from './Switch.svelte'
@@ -166,6 +167,7 @@
         <span class="name" id="layers-style">{m.layers_style()}</span>
         <Segments options={STYLES} value={uiStyle} labelledby="layers-style" onChange={onStyle} />
       </div>
+      <MuseumLinks inPlayer />
     </div>
   {/if}
 </div>

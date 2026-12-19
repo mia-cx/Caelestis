@@ -151,6 +151,8 @@ from the edges.
   is a setting of how the map looks in every mode, like the overlays, and it changes the
   street map's style with everything else; it gets no button of its own, since it is set
   rarely. Under it, Style picks Pixel or Classic ([Style](#style)), for the same reasons.
+  About, GitHub and Sponsor sit together below Style so visitors can reach the project
+  without adding controls over the artwork. Each opens a new tab to preserve the view.
 - **Top right, beneath Layers: the clean view.** A 40 px button (a viewfinder's corners)
   hides every control for an unobstructed view: search, Layers, the map mode, the legend
   and the control bar, whose room the map takes. Only the button stays, faded to 60% until
@@ -388,7 +390,10 @@ rectangle starting at (1795932, 810860). The map credits sit below the frame.
 The comparison link opens the streets in the visitor's preferred player theme.
 The divider works across the whole picture. In the player,
 only its handle and line take the drag, so a drag anywhere else pans both sides.
-The page ships both pictures and their credits in the initial HTML. The footer describes
+The page ships both pictures and their credits in the initial HTML. The fox and pagoda
+introduce what the museum preserves and what can happen between captures. GitHub and
+the pink Sponsor button follow the annual domain fee and a dated estimate of storage
+at R2 Standard rates. The footer describes
 the museum's own recording and links to each archive in the collection. The player
 credits the source of the historical snapshots on screen. The page loads the player
 only when someone visits the museum or opens the Kyoto comparison on the map.
