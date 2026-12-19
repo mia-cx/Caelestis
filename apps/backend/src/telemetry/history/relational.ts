@@ -318,9 +318,9 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
 
   /**
    * One credit's statements, claim first. The claim matches only the exact pixels and version that
-   * were read, so a concurrent rescore that got there first leaves it unchanged, and every
-   * statement after it is guarded on the one before, each of which changes a row whenever the
-   * claim did.
+   * were read, and only while the scoring version is still the template's current one, so a
+   * concurrent or superseded rescore leaves it unchanged. Every statement after it is guarded on
+   * the one before, each of which changes a row whenever the claim did.
    */
   #creditStatements(
     { miss, versionId, corrected, added, remaining }: MissCredit,
@@ -329,8 +329,12 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
     changed: string,
   ): SqlStatement[] {
     const { templateId, eventId, part, wplaceUserId, occurredAt, painterResolution } = miss
-    const read = [templateId, eventId, part, JSON.stringify(miss.pixels), miss.versionId]
-    const where = `template_id = ? AND event_id = ? AND part = ? AND pixels = ? AND version_id = ?`
+    const read = [templateId, eventId, part, JSON.stringify(miss.pixels), miss.versionId, versionId]
+    const where = `template_id = ? AND event_id = ? AND part = ? AND pixels = ? AND version_id = ?
+      AND EXISTS (
+        SELECT 1 FROM templates
+        WHERE templates.id = paint_misses.template_id AND templates.current_version_id = ?
+      )`
     const claim =
       remaining.length === 0
         ? this.client.prepare(`DELETE FROM paint_misses WHERE ${where}`).bind(...read)
@@ -365,53 +369,51 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
         added,
         corrected + added,
       )
-    const statements = [claim, contribution]
-    if (added > 0) {
-      // New placements land where a late report of this paint would: the tier its window reached.
-      const resolution = painterBucketResolution(occurredAt, now)
-      statements.push(
-        this.client
-          .prepare(
-            `INSERT INTO painter_telemetry_buckets (
-               template_id, wplace_user_id, resolution, bucket_start_s, placed, correct, repairs
-             )
-             SELECT ?, ?, ?, ?, ?, ?, 0
-             WHERE ${changed}
-             ON CONFLICT(template_id, wplace_user_id, resolution, bucket_start_s) DO UPDATE SET
-               placed = painter_telemetry_buckets.placed + excluded.placed,
-               correct = painter_telemetry_buckets.correct + excluded.correct`,
-          )
-          .bind(
-            templateId,
-            wplaceUserId,
-            resolution,
-            Math.floor(occurredAt / resolution) * resolution,
-            added,
-            added,
-          ),
+    // The credit joins the row that holds the paint's share: folds only ever move it to a coarser
+    // tier, so that is the finest row covering the paint at or above the tier it landed at. A paint
+    // that placed nothing here has no such row, and its filled hole lands where a late report of
+    // it would. Either way no new row overlaps the paint's own, which history reads would hide.
+    const covering = `template_id = ? AND wplace_user_id = ?
+      AND bucket_start_s <= ? AND bucket_start_s + resolution > ?`
+    const painterBucket = this.client
+      .prepare(
+        `INSERT INTO painter_telemetry_buckets (
+           template_id, wplace_user_id, resolution, bucket_start_s, placed, correct, repairs
+         )
+         SELECT ?, ?, chosen.tier, ? - (? % chosen.tier), ?, ?, 0
+         FROM (
+           SELECT COALESCE(
+             (SELECT MIN(resolution) FROM painter_telemetry_buckets
+              WHERE ${covering} AND resolution >= ?),
+             ?
+           ) AS tier
+         ) AS chosen
+         WHERE ${changed}
+         ON CONFLICT(template_id, wplace_user_id, resolution, bucket_start_s) DO UPDATE SET
+           placed = painter_telemetry_buckets.placed + ?,
+           correct = ${least}(
+             painter_telemetry_buckets.placed + ?,
+             painter_telemetry_buckets.correct + ?
+           )`,
       )
-    }
-    if (corrected > 0) {
-      // Folds only ever move a painter's share to a coarser tier, so the finest row covering the
-      // paint at or above the tier it landed at is the row that holds it now.
-      const covering = `template_id = ? AND wplace_user_id = ?
-        AND bucket_start_s <= ? AND bucket_start_s + resolution > ?`
-      const at = [templateId, wplaceUserId, occurredAt, occurredAt]
-      statements.push(
-        this.client
-          .prepare(
-            `UPDATE painter_telemetry_buckets SET correct = ${least}(placed, correct + ?)
-             WHERE ${covering}
-               AND resolution = (
-                 SELECT MIN(resolution) FROM painter_telemetry_buckets
-                 WHERE ${covering} AND resolution >= ?
-               )
-               AND ${changed}`,
-          )
-          .bind(corrected, ...at, ...at, painterResolution),
+      .bind(
+        templateId,
+        wplaceUserId,
+        occurredAt,
+        occurredAt,
+        added,
+        added,
+        templateId,
+        wplaceUserId,
+        occurredAt,
+        occurredAt,
+        painterResolution,
+        painterBucketResolution(occurredAt, now),
+        added,
+        added,
+        corrected + added,
       )
-    }
-    return statements
+    return [claim, contribution, painterBucket]
   }
 
   async listStaleMissTemplates(): Promise<readonly string[]> {

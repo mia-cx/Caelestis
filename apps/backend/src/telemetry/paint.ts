@@ -1,4 +1,5 @@
 import {
+  COUNTER_GRACE_SECONDS,
   millis,
   type PaintEvent,
   paletteIndexFromWplace,
@@ -137,18 +138,22 @@ const recordPaintPromise = async (
       ...total,
     })
   }
-  const misses = [...missed].flatMap(([templateId, { versionId, pixels }]): PaintMiss[] =>
-    Array.from({ length: Math.ceil(pixels.length / MISSED_PIXELS_PER_ROW) }, (_, part) => ({
-      templateId,
-      eventId: event.eventId,
-      part,
-      versionId,
-      wplaceUserId: event.wplaceUserId,
-      reportedWithToken: reporterTokenHash,
-      occurredAt: event.ts,
-      painterResolution,
-      pixels: pixels.slice(part * MISSED_PIXELS_PER_ROW, (part + 1) * MISSED_PIXELS_PER_ROW),
-    })),
+  // A paint dated ahead of its receipt would outlive the misses' retention, which counts from the
+  // paint; the counters refuse such a paint too, so it keeps nothing to rescore.
+  const future = event.ts > Math.floor(seenAt / 1_000) + COUNTER_GRACE_SECONDS
+  const misses = (future ? [] : [...missed]).flatMap(
+    ([templateId, { versionId, pixels }]): PaintMiss[] =>
+      Array.from({ length: Math.ceil(pixels.length / MISSED_PIXELS_PER_ROW) }, (_, part) => ({
+        templateId,
+        eventId: event.eventId,
+        part,
+        versionId,
+        wplaceUserId: event.wplaceUserId,
+        reportedWithToken: reporterTokenHash,
+        occurredAt: event.ts,
+        painterResolution,
+        pixels: pixels.slice(part * MISSED_PIXELS_PER_ROW, (part + 1) * MISSED_PIXELS_PER_ROW),
+      })),
   )
   const application = await ingestTimings.timed('paint', 'apply', () =>
     ports.sql.applyPaintEvent(
@@ -165,7 +170,7 @@ const recordPaintPromise = async (
   await ingestTimings.timed('paint', 'counters', () =>
     ports.counters.record(accounting.counters, event.eventId),
   )
-  if (application.applied && missed.size > 0) {
+  if (application.applied && misses.length > 0) {
     // A version published while this paint was scored may have rescored before these misses
     // existed. Rescoring here covers that; the gc job retries a rescore that fails.
     const heads = await ports.sql.readTemplateHeads([...missed.keys()])

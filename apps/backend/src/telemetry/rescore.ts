@@ -16,11 +16,13 @@ export const PAINT_MISS_RETENTION_SECONDS: Seconds = seconds(30 * 24 * 60 * 60)
 const nowSeconds = (): Seconds => seconds(Math.floor(Date.now() / 1_000))
 
 /**
- * Credit the pixels painters placed before a template was updated to want them. Every stored miss
- * not yet scored against the template's current version is compared with its artwork: wanted
- * pixels count as correct, or as placed and correct on what was a hole, for the paint that placed
- * them, on that paint's day and painter bucket. The rest stay for later versions. Earlier
- * versions' counts are only added to, so their history and switch dates stand.
+ * Credit the pixels painters placed before a template was updated to want them. Only the current
+ * artwork credits: a version replaced before or during its rescore credits nothing more, and the
+ * newer version's rescore takes over. Every stored miss not yet scored against the template's
+ * current version is compared with its artwork: wanted pixels count as correct, or as placed and
+ * correct on what was a hole, for the paint that placed them, on that paint's day and painter
+ * bucket. The rest stay for later versions. Earlier versions' counts are only added to, so their
+ * history and switch dates stand.
  *
  * Safe to run any number of times, concurrently too: a row is credited by whichever run claims it
  * first, and rows another run changed are read again. A run that fails part way leaves its rows on
@@ -74,6 +76,9 @@ export const rescorePaintMisses = async (
         })
       const lost = await ports.sql.creditPaintMisses(credits, nowSeconds())
       if (lost === 0) break
+      // A newer version owns what is left: its own rescore credits what it wants.
+      const head = await ports.sql.readTemplate(templateId)
+      if (head?.currentVersionId !== version.versionId) return
       // Another run changed some of these rows first: read the page again and score what is left.
       if (attempt === MAX_PAGE_ATTEMPTS)
         throw new Error(`rescoring ${templateId} kept losing to concurrent rescores`)

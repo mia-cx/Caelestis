@@ -1,5 +1,6 @@
 import { millis, seconds } from '@caelestis/shared'
 import { ACCOUNT_DEVICE_RETENTION_MS } from '../moderation/store.js'
+import { bestEffort } from '../status-read-model/port.js'
 import { ALARM_SCAN_INTERVAL_SECONDS } from '../telemetry/alarms/policy.js'
 import { type FetcherStores, fetchCanvasTiles } from '../telemetry/fetcher.js'
 import { PAINT_MISS_RETENTION_SECONDS, rescorePaintMisses } from '../telemetry/rescore.js'
@@ -41,8 +42,9 @@ const creditStalePaintMisses = async (stores: FetcherStores): Promise<void> => {
   await stores.sql.prunePaintMisses(
     seconds(Math.floor(Date.now() / 1_000) - PAINT_MISS_RETENTION_SECONDS),
   )
+  // One template's failure, logged, leaves the rest to finish; the next run tries it again.
   for (const templateId of await stores.sql.listStaleMissTemplates())
-    await rescorePaintMisses(stores, templateId)
+    await bestEffort(() => rescorePaintMisses(stores, templateId))
 }
 
 /** The jobs both hosts run the same way. Social refresh renders per host. */
