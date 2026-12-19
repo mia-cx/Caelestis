@@ -187,13 +187,23 @@ export const openTab = async (endpoint, output, screen = SCREEN) => {
         await call('Input.dispatchMouseEvent', { type, x, y, button, clickCount: 1 })
     })
   }
-  const bindings = { contextShot: shoot, contextInput: input }
+  const bindings = new Map([
+    ['contextShot', shoot],
+    ['contextInput', input],
+  ])
   socket.addEventListener('message', ({ data }) => {
     const message = JSON.parse(data)
-    if (message.id !== undefined) calls.get(message.id)?.(message)
-    else if (message.method === 'Runtime.bindingCalled')
-      void bindings[message.params.name]?.(message.params.payload)
-    else listeners.get(message.method)?.(message.params)
+    if (message.id !== undefined) {
+      const respond = calls.get(message.id)
+      if (typeof respond === 'function') respond(message)
+    } else if (message.method === 'Runtime.bindingCalled') {
+      const { name, payload } = message.params
+      const handle = bindings.get(name)
+      if (typeof handle === 'function') void handle(payload)
+    } else {
+      const listener = listeners.get(message.method)
+      if (typeof listener === 'function') listener(message.params)
+    }
   })
   const { targetId } = await call('Target.createTarget', { url: 'about:blank' })
   ;({ sessionId } = await call('Target.attachToTarget', { targetId, flatten: true }))
@@ -204,7 +214,7 @@ export const openTab = async (endpoint, output, screen = SCREEN) => {
   await call('Emulation.setEmulatedMedia', {
     features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
   })
-  for (const name of Object.keys(bindings)) await call('Runtime.addBinding', { name })
+  for (const name of bindings.keys()) await call('Runtime.addBinding', { name })
   const errors = []
   // Surface scripts report a surface they could not reach as `[context] ...` and move on.
   listeners.set('Runtime.consoleAPICalled', ({ args }) => {
