@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import type { CurvesEffect, FitLook, PaletteFitEffect, PaletteFitSpace } from '../ditherette.js'
   import Button from '../../foundations/Button.svelte'
   import { selectFace } from '../../foundations/select-face.js'
@@ -29,9 +30,9 @@
   } = $props()
 
   const LOOKS: readonly { id: FitLook; label: string }[] = [
-    { id: 'natural', label: 'Natural' },
-    { id: 'fitted', label: 'Fitted' },
-    { id: 'vivid', label: 'Vivid' },
+    { id: 'natural', label: m.studio_fit_natural() },
+    { id: 'fitted', label: m.studio_fit_fitted() },
+    { id: 'vivid', label: m.studio_mask_vivid() },
   ]
 
   const edited = $derived(step.curves !== null)
@@ -39,16 +40,16 @@
 </script>
 
 <div class="field-row">
-  <span class="field-label">Look</span>
+  <span class="field-label">{m.studio_fit_look()}</span>
   {#if edited}
     <p class="hint">{LOOKS.find((look) => look.id === step.look)?.label}</p>
   {:else}
-    <Segmented label="Palette fit look" value={step.look} options={LOOKS} onChange={(look) => onChange({ ...step, look })} />
+    <Segmented label={m.studio_fit_look_label()} value={step.look} options={LOOKS} onChange={(look) => onChange({ ...step, look })} />
   {/if}
 </div>
 <NumberFieldsEditor {step} fields={NUMBER_FIELDS['palette-fit']} {onChange} />
 <div class="field-row">
-  <label class="field-label" for="{id}-space">Space</label>
+  <label class="field-label" for="{id}-space">{m.studio_fit_space()}</label>
   <select
     id="{id}-space"
     class="caelestis-select"
@@ -64,14 +65,14 @@
 </div>
 
 <div class="field-row">
-  <span class="field-label">Curves</span>
+  <span class="field-label">{m.studio_effect_curves()}</span>
   {#if edited}
-    <Button label="Reset curves" size="small" onclick={() => onChange({ ...step, curves: null })} />
+    <Button label={m.studio_fit_reset_curves()} size="small" onclick={() => onChange({ ...step, curves: null })} />
   {:else}
-    <Button label={analysing ? 'Analysing…' : 'Edit curves'} size="small" disabled={analysing} onclick={onAnalyse} />
+    <Button label={analysing ? m.studio_fit_analysing() : m.studio_fit_edit_curves()} size="small" disabled={analysing} onclick={onAnalyse} />
   {/if}
 </div>
 {#if edited}
-  <p class="hint">Edited. Reset to change the look or space; the fit then follows the image again.</p>
+  <p class="hint">{m.studio_fit_edited_hint()}</p>
   <CurvesEditor {id} step={curvesStep} onChange={(next) => onChange({ ...step, curves: [...next.curves] })} />
 {/if}

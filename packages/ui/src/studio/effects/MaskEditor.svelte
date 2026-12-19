@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import { type ColourChannel, MAX_MASK_CURVES, type MaskCurve } from '../ditherette.js'
   import RangeField from '../RangeField.svelte'
   import { channelInfo, channelLabel, sameChannel } from './catalog.js'
@@ -26,7 +27,11 @@
 
   const PERCENT = 100
   const FULL_STRENGTH = 1
-  const VIEWS = [...MASK_PRESETS.map(({ label }) => ({ id: label, label })), { id: 'Curves', label: 'Curves' }]
+  /** Each preset family by the channel it reads, so the choice survives a change of language. */
+  const VIEWS = [
+    ...MASK_PRESETS.map(({ channel, label }) => ({ id: channel.channel, label })),
+    { id: 'curves', label: m.studio_effect_curves() },
+  ]
   const LIGHTNESS: ColourChannel = { model: 'oklch', channel: 'lightness' }
   /** A new curve reads the first of these its mask does not read yet. */
   const NEW_INPUTS: readonly ColourChannel[] = [
@@ -37,9 +42,9 @@
   ]
 
   /** Which part of the mask the section shows: one preset family, or every curve. */
-  let view = $state('Tones')
+  let view = $state<string>(LIGHTNESS.channel)
   let selected = $state(0)
-  const preset = $derived(MASK_PRESETS.find(({ label }) => label === view))
+  const preset = $derived(MASK_PRESETS.find(({ channel }) => channel.channel === view))
 
   /** A preset's curve is named after it; others by what they read. */
   const curveName = (item: MaskCurve): string => {
@@ -63,8 +68,8 @@
 </script>
 
 <section class="mask" aria-labelledby="{id}-mask">
-  <p id="{id}-mask" class="section">Mask</p>
-  <Segmented label="Mask view" value={view} options={VIEWS} onChange={(next) => (view = next)} />
+  <p id="{id}-mask" class="section">{m.studio_mask()}</p>
+  <Segmented label={m.studio_mask_view()} value={view} options={VIEWS} onChange={(next) => (view = next)} />
 
   {#if preset !== undefined}
     {@const values = presetValues(mask, preset)}
@@ -82,12 +87,12 @@
   {:else}
     <CurveListEditor
       id="{id}-mask"
-      label="Mask curves"
-      addLabel="Add mask curve"
+      label={m.studio_mask_curves()}
+      addLabel={m.studio_add_mask_curve()}
       curves={mask}
       max={MAX_MASK_CURVES}
       bind:selected
-      valueLabel="Strength"
+      valueLabel={m.studio_field_strength()}
       neutral={FULL_STRENGTH}
       {onChange}
       {added}
@@ -102,7 +107,7 @@
           neutral="full"
           periodic={one.x.channel === 'hue'}
           spectrum={one.x.channel === 'hue' ? hueAxis(one.x.model) : undefined}
-          axes={{ x: channelLabel(one.x), y: 'Strength' }}
+          axes={{ x: channelLabel(one.x), y: m.studio_field_strength() }}
           onChange={(points) => replace({ x: one.x, points })}
         />
       {/snippet}

@@ -34,6 +34,11 @@
       "types": "./dist/styles.d.ts",
       "default": "./dist/styles.js"
     },
+    "./sentence": {
+      "svelte": "./dist/sentence.js",
+      "types": "./dist/sentence.d.ts",
+      "default": "./dist/sentence.js"
+    },
     "./theme": {
       "types": "./dist/theme.d.ts",
       "default": "./dist/theme.js"
@@ -57,6 +62,7 @@
     "clean": "rm -rf dist .turbo"
   },
   "dependencies": {
+    "@caelestis/i18n": "workspace:*",
     "@caelestis/shared": "workspace:*",
     "@iconify-icons/material-symbols": "2.0.13",
     "@iconify-icons/pixelarticons": "2.0.0",

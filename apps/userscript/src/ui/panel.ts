@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import {
   sameTemplateSurface,
   type TemplateSurface,
@@ -211,8 +212,13 @@ const treeShown = (): boolean => currentView() === 'tree' || poppedOut
 
 /** Appearance and Settings, at the foot of the panel's rail. */
 const RAIL_VIEWS = [
-  { view: 'appearance', id: 'caelestis-panel-appearance', icon: 'tune', label: 'Appearance' },
-  { view: 'settings', id: 'caelestis-panel-settings', icon: 'settings', label: 'Settings' },
+  {
+    view: 'appearance',
+    id: 'caelestis-panel-appearance',
+    icon: 'tune',
+    label: m.panel_appearance(),
+  },
+  { view: 'settings', id: 'caelestis-panel-settings', icon: 'settings', label: m.panel_settings() },
 ] as const
 
 const railViewModel = ({ view, icon, label }: (typeof RAIL_VIEWS)[number]) => ({
@@ -239,10 +245,10 @@ const editLayoutButton = (): RailControl =>
   (document.getElementById(EDIT_LAYOUT_ID) as RailControl | null) ??
   mountRailButton({
     id: EDIT_LAYOUT_ID,
-    model: { icon: 'layout', label: 'Edit layout' },
+    model: { icon: 'layout', label: m.layout_edit() },
     activate: () => {
       if (isPaintOpen()) {
-        showToast('Close the paint drawer to edit the layout.', 'warning')
+        showToast(m.panel_close_paint_drawer(), 'warning')
         return
       }
       openEditLayout()
@@ -710,7 +716,7 @@ const followTemplateStudio = (open: boolean): void => {
 export const installPanel = (): void => {
   void ensureLocalTags()
     .then(refreshView)
-    .catch(() => showToast('Could not load local tags. Reload the page to try again.', 'error'))
+    .catch(() => showToast(m.panel_tags_load_failed(), 'error'))
   panelSessions.select('world')
   panelHost = document.body
   installTreeView({

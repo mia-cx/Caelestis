@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import type { AlarmKind } from '@caelestis/shared'
 import { refreshEditedSurface } from '../application/tree-server.js'
 import { renameLocalFolder } from '../local-folders.js'
@@ -50,19 +51,19 @@ export const claimFacts = (ctx: TreeContext, key: string) => {
 export const createActions = (ctx: TreeContext, target: TreeTarget): RowAction[] => [
   {
     icon: 'newTemplate',
-    label: 'New template',
+    label: m.studio_new_template(),
     menu: {
       organise: [
         {
           icon: 'uploadFile',
-          label: 'Import template',
+          label: m.menu_import_template(),
           returnToCanvas: true,
           run: () => ctx.callbacks.onImportTemplate(target),
         },
         ctx.surface.kind === 'world'
           ? {
               icon: 'capture',
-              label: 'Capture from canvas',
+              label: m.menu_capture_from_canvas(),
               returnToCanvas: true,
               run: () => ctx.callbacks.onCaptureTemplate(target),
             }
@@ -70,13 +71,17 @@ export const createActions = (ctx: TreeContext, target: TreeTarget): RowAction[]
       ],
     },
   },
-  { icon: 'createFolder', label: 'New folder', run: () => ctx.callbacks.onCreateFolder(target) },
+  {
+    icon: 'createFolder',
+    label: m.menu_new_folder(),
+    run: () => ctx.callbacks.onCreateFolder(target),
+  },
 ]
 
 /** A template row's one button besides its menu. */
 export const flyToAction = (run: () => void): RowAction => ({
   icon: 'flyTo',
-  label: 'Fly to',
+  label: m.menu_fly_to(),
   returnToCanvas: true,
   run,
 })
@@ -84,7 +89,7 @@ export const flyToAction = (run: () => void): RowAction => ({
 export const openTagManager = (target: TreeTarget, rerender: () => void): void => {
   void import('./tags.js')
     .then((editor) => editor.openTagManager(target, rerender))
-    .catch((error) => reportTreeError(`Could not open tags: ${String(error)}`))
+    .catch((error) => reportTreeError(m.tree_tags_open_failed({ reason: String(error) })))
 }
 
 /** Rename whatever the row is: a Local template or folder, a server, folder or template. */
@@ -96,14 +101,14 @@ export const renameTarget = async (
   const key = parseTreeKey(target.key)
   if (key?.kind === 'local-template') {
     if (!(await renameLocalTemplate(key.id, name))) {
-      reportTreeError('Could not save that name. The old one is still there.')
+      reportTreeError(m.tree_rename_failed())
     }
     rerender()
     return
   }
   if (target.server === null && key?.kind === 'local-folder') {
     if (!renameLocalFolder(key.id, name)) {
-      reportTreeError('Could not save that folder name. Use between 1 and 256 characters.')
+      reportTreeError(m.tree_folder_rename_failed())
     }
     rerender()
     return
@@ -121,7 +126,7 @@ export const renameTarget = async (
     return
   }
   if (target.server === null || target.nodeId === null) {
-    showToast('There is nothing to rename here.', 'warning')
+    showToast(m.tree_nothing_to_rename(), 'warning')
     rerender()
     return
   }
@@ -185,11 +190,11 @@ export const renderLevel = (
       onToggleChecked: (on) => {
         void Promise.resolve(item.setVisible(on)).then(
           (changed) => {
-            if (!changed) reportTreeError(`Could not change visibility for “${item.name}”.`)
+            if (!changed) reportTreeError(m.tree_visibility_failed({ name: item.name }))
             rerender()
           },
           (error: unknown) => {
-            reportTreeError(`Could not change visibility for “${item.name}”. ${String(error)}`)
+            reportTreeError(m.tree_visibility_error({ name: item.name, reason: String(error) }))
             rerender()
           },
         )
@@ -228,7 +233,7 @@ export const renderLevel = (
   // Only inside something. "Nothing here" is worth saying about a folder you have just opened; at
   // the top of a source it is the source's own empty state, which says more than this can.
   if (parentId !== null && matching.length === 0) {
-    output.notice('Empty.', depth, [...ancestorBranches, false])
+    output.notice(m.tree_empty(), depth, [...ancestorBranches, false])
   }
 }
 
@@ -267,7 +272,7 @@ export const categoryRoot = (
     surface: ctx.surface,
     nodeId: null,
     key,
-    name: isLocal ? 'Local' : (server.info?.name ?? server.url),
+    name: isLocal ? m.tree_local_root() : (server.info?.name ?? server.url),
   }
   // Only where the code can actually act. Offering create to someone who will only ever get a
   // 403 is worse than not offering it — Local always can, since nothing gates it.
@@ -318,7 +323,7 @@ export const categoryRoot = (
     checked: isScopeVisible(key),
     onToggleChecked: (on) => {
       if (!setScopeVisible(key, on)) {
-        reportTreeError(`Could not change visibility for “${target.name}”.`)
+        reportTreeError(m.tree_visibility_failed({ name: target.name }))
       }
       ctx.rerender()
     },

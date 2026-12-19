@@ -191,6 +191,9 @@ pub struct Chunk {
 pub struct ChunkPage {
     pub x: u16,
     pub y: u16,
+    /// Optional keyframe-only segment at the last published event, outside the timeline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest: Option<Location>,
     pub segments: Vec<PackedSegment>,
 }
 
@@ -352,6 +355,7 @@ mod tests {
                 .map(|i| ChunkPage {
                     x: i % 64,
                     y: i / 64,
+                    latest: None,
                     segments: (0..3).map(segment).collect(),
                 })
                 .collect(),

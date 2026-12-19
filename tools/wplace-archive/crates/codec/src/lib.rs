@@ -232,20 +232,24 @@ impl SegmentWriter {
 
     /// The segment's bytes on disk.
     pub fn encode(&self) -> anyhow::Result<Vec<u8>> {
-        let events = self.compress_events()?;
-        let mut bytes = Vec::with_capacity(HEADER + self.keyframe.len() + events.len());
-        bytes.extend(MAGIC);
-        bytes.extend([VERSION, self.sample as u8]);
-        bytes.extend(u32::try_from(self.keyframe.len())?.to_le_bytes());
-        bytes.extend(&self.keyframe);
-        bytes.extend(events);
-        Ok(bytes)
+        encode_segment(self.sample, &self.keyframe, self.compress_events()?)
     }
 
     /// The zstd frame of the start time, event count and events.
     fn compress_events(&self) -> anyhow::Result<Vec<u8>> {
         compress_frame(Some(self.start_ms), self.count, &self.events)
     }
+}
+
+#[cfg(feature = "write")]
+fn encode_segment(sample: usize, keyframe: &[u8], events: Vec<u8>) -> anyhow::Result<Vec<u8>> {
+    let mut bytes = Vec::with_capacity(HEADER + keyframe.len() + events.len());
+    bytes.extend(MAGIC);
+    bytes.extend([VERSION, sample as u8]);
+    bytes.extend(u32::try_from(keyframe.len())?.to_le_bytes());
+    bytes.extend(keyframe);
+    bytes.extend(events);
+    Ok(bytes)
 }
 
 /// A zstd frame of events: the start time for a segment's first frame (`None` for a later
@@ -882,6 +886,16 @@ impl<'a> Split<'a> {
         let mut out = self.bytes[..self.head].to_vec();
         out.extend(self.first_frame(count)?);
         Ok(out)
+    }
+
+    /// A standalone RGBA keyframe after exactly the first `count` events. A shard can
+    /// have newer captures on disk than the rest of the published world.
+    pub fn mip_snapshot(&self, count: usize) -> anyhow::Result<Vec<u8>> {
+        let bytes = self.whole(count)?;
+        let segment = Segment::parse(&bytes, &[])?;
+        ensure!(segment.sample == 4, "only RGBA pages have mip snapshots");
+        let image = keyframe::preview(&segment.state)?;
+        encode_segment(4, &image, compress_frame(Some(segment.end_ms), 0, &[])?)
     }
 
     /// The frame of its first `count` events, as follows its head.

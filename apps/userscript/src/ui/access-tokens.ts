@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import type { AccessTokenScope, SettingsAccessTokensModel } from '@caelestis/ui/elements'
 import {
   fetchTokens,
@@ -74,7 +75,7 @@ export const reloadAccessTokens = (
     else if (inventory.cached === undefined) view.status = 'error'
     else {
       view.status = 'ready'
-      showToast('Could not refresh the token list — showing the last result.', 'error')
+      showToast(m.tokens_refresh_failed(), 'error')
     }
     notify(view)
   })
@@ -117,7 +118,7 @@ export const loadMoreAccessTokens = (server: ServerConnection, onChange: () => v
   void fetchTokens(server, cursor).then((page) => {
     if (!isCurrentInventory(inventory)) return
     view.loadingMore = false
-    if (page === null) showToast('Could not load more tokens — try again.', 'error')
+    if (page === null) showToast(m.tokens_load_more_failed(), 'error')
     notify(view)
   })
 }
@@ -165,10 +166,10 @@ export const revokeServerAccessToken = (
   if (view.revoking.has(tokenHash)) return
   void (async () => {
     const sure = await requestConfirmation({
-      title: 'Delete this token?',
-      body: `${label} will stop working immediately.`,
-      note: 'Anyone using it will lose access to this server. This cannot be undone.',
-      confirmLabel: 'Delete',
+      title: m.tokens_delete_title(),
+      body: m.tokens_delete_body({ label }),
+      note: m.tokens_delete_note(),
+      confirmLabel: m.menu_delete(),
     })
     if (!sure || !isCurrentInventory(inventory)) return
     view.onChange = onChange

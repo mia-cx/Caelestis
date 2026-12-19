@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import {
   sameTemplateSurface,
   type TemplateSurface,
@@ -492,7 +493,7 @@ const buildMenu = (
   menu.id = MENU_ID
   menu.dataset.caelestisTemplate = id
   menu.setAttribute('role', 'dialog')
-  menu.setAttribute('aria-label', `${template.name} display options`)
+  menu.setAttribute('aria-label', m.overlay_display_options({ name: template.name }))
   // Rail actions sit outside the menu, so a request for one gives the menu no focus. `'close'` asks
   // for the close button, which is always there and never disabled. A remembered menu control is
   // keyed by position: if a control before it left in the meantime (a slider only some appearances
@@ -640,13 +641,13 @@ const placementModels = (finishing: boolean) =>
   ({
     apply: {
       icon: 'check',
-      label: 'Apply template position',
+      label: m.overlay_apply_position(),
       pressed: true,
       disabled: finishing,
     },
     cancel: {
       icon: 'close',
-      label: 'Cancel template move',
+      label: m.overlay_cancel_move(),
       pressed: false,
       disabled: finishing,
     },
@@ -760,7 +761,7 @@ const railAction = (key: string | null): HTMLElement | undefined =>
 
 const gearModel = (template: PlacedTemplate): RailControlModel => ({
   icon: 'kebab',
-  label: `${template.name} display options`,
+  label: m.overlay_display_options({ name: template.name }),
   pressed: openFor === template.id,
   expanded: openFor === template.id,
   controls: MENU_ID,
@@ -1007,7 +1008,7 @@ const renderFrame = (
     else if (button.parentElement !== host) host.appendChild(button)
     // Refreshed rather than set once: a rename has to reach the tooltip and the accessible name.
     const model = gearModel(template)
-    button.title = `${template.name} — display options${shortcutHint('toggle-template-menu')}`
+    button.title = `${m.overlay_display_options_title({ name: template.name })}${shortcutHint('toggle-template-menu')}`
     button.setAttribute('aria-label', model.label)
     button.model = model
     positionFloatingControl(button, gearAt)

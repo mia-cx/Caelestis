@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import Button from '../../foundations/Button.svelte'
   import Icon from '../../foundations/Icon.svelte'
   import MenuStyles from '../../foundations/MenuStyles.svelte'
@@ -44,20 +45,20 @@
 <MenuStyles />
 
 <fieldset disabled={model.pending}>
-  <select class="caelestis-select" {@attach selectFace} aria-label="Add effect" value="" onchange={add}>
-    <option value="" disabled>Add effect…</option>
+  <select class="caelestis-select" {@attach selectFace} aria-label={m.studio_add_effect()} value="" onchange={add}>
+    <option value="" disabled>{m.studio_add_effect_choose()}</option>
     {#each ADDABLE_KINDS as kind (kind)}
       <option value={kind}>{EFFECTS[kind].label}</option>
     {/each}
   </select>
 
   {#if layers.length > 0}
-    <ol class="layers" aria-label="Effect layers">
+    <ol class="layers" aria-label={m.studio_effect_layers()}>
       {#each layers as layer, index (layer.id)}
         <li class:selected={layer.id === selectedId} class:off={!layer.step.enabled}>
           <Button
-            label={layer.step.enabled ? `Turn off ${layer.name}` : `Turn on ${layer.name}`}
-            title={layer.step.enabled ? 'Turn off' : 'Turn on'}
+            label={layer.step.enabled ? m.studio_turn_off_name({ name: layer.name }) : m.studio_turn_on_name({ name: layer.name })}
+            title={layer.step.enabled ? m.studio_turn_off() : m.studio_turn_on()}
             kind="ghost"
             size="compact"
             iconOnly
@@ -72,13 +73,13 @@
             aria-pressed={layer.id === selectedId}
             onclick={() => (selectedId = selectedId === layer.id ? null : layer.id)}
           >{layer.name}</button>
-          <Button label="Move {layer.name} up" title="Move up" kind="ghost" size="compact" iconOnly disabled={index === 0} onclick={() => set(moveLayer(layers, layer.id, index - 1))}>
+          <Button label={m.capture_move_up({ name: layer.name })} title={m.studio_move_up()} kind="ghost" size="compact" iconOnly disabled={index === 0} onclick={() => set(moveLayer(layers, layer.id, index - 1))}>
             <Icon name="expandLess" />
           </Button>
-          <Button label="Move {layer.name} down" title="Move down" kind="ghost" size="compact" iconOnly disabled={index === layers.length - 1} onclick={() => set(moveLayer(layers, layer.id, index + 1))}>
+          <Button label={m.capture_move_down({ name: layer.name })} title={m.studio_move_down()} kind="ghost" size="compact" iconOnly disabled={index === layers.length - 1} onclick={() => set(moveLayer(layers, layer.id, index + 1))}>
             <Icon name="expandMore" />
           </Button>
-          <Button label="Remove {layer.name}" title="Remove" kind="ghost" size="compact" iconOnly onclick={() => set(removeLayer(layers, layer.id))}>
+          <Button label={m.studio_remove_name({ name: layer.name })} title={m.friends_remove()} kind="ghost" size="compact" iconOnly onclick={() => set(removeLayer(layers, layer.id))}>
             <Icon name="trash" />
           </Button>
         </li>
@@ -88,18 +89,18 @@
 
   {#if selected !== null}
     {@const layer = selected}
-    <section class="editor" aria-label="{layer.name} controls">
+    <section class="editor" aria-label={m.studio_effect_controls({ name: layer.name })}>
       <div class="editor-head">
         <input
           id="{id}-name"
           class="caelestis-field"
-          aria-label="Effect name"
+          aria-label={m.studio_effect_name()}
           maxlength={MAX_EFFECT_NAME_LENGTH}
           value={layer.name}
           {@attach commitOnEnter}
           onchange={(event) => set(renameLayer(layers, layer.id, event.currentTarget.value))}
         />
-        <Button label="Reset {layer.name}" title="Reset" kind="ghost" size="compact" iconOnly onclick={() => set(resetLayer(layers, layer.id))}>
+        <Button label={m.reset_setting({ setting: layer.name })} title={m.common_reset()} kind="ghost" size="compact" iconOnly onclick={() => set(resetLayer(layers, layer.id))}>
           <Icon name="reset" />
         </Button>
       </div>

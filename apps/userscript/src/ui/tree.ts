@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import {
   type ColourProgress,
   defaultTemplateSort,
@@ -106,15 +107,12 @@ const buildTree = (ctx: TreeContext): void => {
   matched = renderEventRows(ctx) || matched
   matched = renderNativeRows(ctx) || matched
 
-  if (ctx.filtering && !matched) output.notice('No templates match your search and filters.', 0)
+  if (ctx.filtering && !matched) output.notice(m.tree_no_filter_matches(), 0)
   if (ctx.budget.truncated) {
-    output.notice(
-      `Showing the first ${MAX_RENDERED_ROWS.toLocaleString()} rows. Refine the search to see others.`,
-      1,
-    )
+    output.notice(m.tree_rows_truncated({ count: MAX_RENDERED_ROWS }), 1)
   }
   if (ctx.surface.kind === 'world') {
-    const label = facts.servers.length === 0 ? 'Add a server' : 'Add another server'
+    const label = facts.servers.length === 0 ? m.tree_add_server() : m.tree_add_another_server()
     output.action('add-server', 0, label, label, ctx.callbacks.onAddServer)
   }
 }
@@ -258,8 +256,9 @@ export const templateTreeAdapter = (
     () => buildTree(treeContext(output, callbacks, rerender, options)),
   )
 
+  const localOwner: string = m.tree_local_root()
   const tagOptions = new Map(
-    localTagCatalog().map((tag) => [tag.id, { id: tag.id, name: tag.name, owner: 'Local' }]),
+    localTagCatalog().map((tag) => [tag.id, { id: tag.id, name: tag.name, owner: localOwner }]),
   )
   for (const server of getState().servers) {
     const source = manifestRows(server, surface)
@@ -334,11 +333,7 @@ export const templateTreeAdapter = (
       reparenting && isSameServerPlacement(dragged.key, destination.parentKey, surface),
     )
     if (result === 'too-many') {
-      target.onError(
-        reparenting
-          ? 'The row was moved, but this level has too many rows to save a custom order safely.'
-          : 'This level has too many rows to save a custom order safely.',
-      )
+      target.onError(reparenting ? m.tree_order_moved_too_many() : m.tree_order_too_many())
     } else if (reparenting && isSameServerPlacement(dragged.key, destination.parentKey, surface)) {
       optimisticOrder = getState().customOrder
     }
@@ -373,16 +368,14 @@ export const templateTreeAdapter = (
             true,
           )
           if (placed === 'too-many') {
-            target.onError(
-              'The row was moved, but this level has too many rows to save a custom order safely.',
-            )
+            target.onError(m.tree_order_moved_too_many())
           }
         }
         rerender()
       },
       (error: unknown) => {
         rollBackOrder()
-        target.onError(`Could not move that row. ${String(error)}`)
+        target.onError(m.tree_row_move_failed({ reason: String(error) }))
         rerender()
       },
     )

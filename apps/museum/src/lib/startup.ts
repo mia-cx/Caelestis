@@ -10,6 +10,13 @@ import type { Credit, Player } from './player.ts'
 /** Public name used in search results, link previews and embeds. */
 export const MUSEUM = 'Wplace Museum'
 
+/** Map credits shared by the player and static pictures without loading MapLibre. */
+export const BASEMAP_CREDIT = [
+  { name: 'OpenFreeMap', url: 'https://openfreemap.org' },
+  { name: '©\u00a0OpenMapTiles', url: 'https://www.openmaptiles.org/' },
+  { name: 'Data from OpenStreetMap', url: 'https://www.openstreetmap.org/copyright' },
+]
+
 /** The R2 bucket the archive publishes to, behind Cloudflare's cache. */
 export const ARCHIVE = 'https://cdn.wplace.museum'
 /** Where the page reads the archive: in dev, through the dev server's proxy to it
@@ -30,17 +37,16 @@ export const HISTORY_CREDIT: Credit = {
   note: '',
 }
 
-/** Whether a page opening at the moment `opening` (Unix milliseconds) shows the older
- * history: when it falls before the live archive's start, `liveStart`, as far as both are
- * known. */
+/** Whether the requested moment needs other archives even if the viewer hid them.
+ * Both times are Unix milliseconds. */
 export function showsHistory(opening: number | undefined, liveStart: number | undefined): boolean {
   return opening !== undefined && liveStart !== undefined && opening < liveStart
 }
 
-/** The player's `start` sources and `later` ones: the older history in the timeline while
- * `archives` shows it, otherwise fetched only once shown. */
-export function sources(archives: boolean): [string[], string[]] {
-  return archives ? [[HISTORY, CDN], []] : [[CDN], [HISTORY]]
+/** Only the sources needed for the opening view block startup. After playback starts,
+ * the player fetches deferred history if Other archives is on. */
+export function sources(needsHistory: boolean): [string[], string[]] {
+  return needsHistory ? [[HISTORY, CDN], []] : [[CDN], [HISTORY]]
 }
 
 /** The finest level fetched ahead. From here up each level is one index chunk, about 130 KB

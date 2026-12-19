@@ -137,9 +137,9 @@ from the edges.
   directory loads on first use. Region opacity starts at 55% and affects only this
   overlay. Shared previews, embeds and downloaded files omit the region layer.
   Greyscale map switches the street map to greys, remembered in this browser and used by
-  exports too. Under that, "Historic daily snapshots from Eralyon" (off by default,
-  remembered in this browser) plays the older daily snapshots before this archive's own,
-  up to where its capture begins; off, the timeline starts with the archive. Its credit sits
+  exports too. Under that, "Other archives" shows older snapshots by default.
+  Switching it off starts the timeline at the museum's first recording. The browser
+  remembers the choice. A link to an earlier date shows it for that visit. The credit sits
   under it whether or not they play: "Wplace Daily Archives by Hugi-R", each linking to its
   page. Under that, Art
   opacity fades the pixel art itself (a slider with its percentage, 100% by default), so the
@@ -151,6 +151,8 @@ from the edges.
   is a setting of how the map looks in every mode, like the overlays, and it changes the
   street map's style with everything else; it gets no button of its own, since it is set
   rarely. Under it, Style picks Pixel or Classic ([Style](#style)), for the same reasons.
+  About, GitHub and Sponsor sit together below Style so visitors can reach the project
+  without adding controls over the artwork. Each opens a new tab to preserve the view.
 - **Top right, beneath Layers: the clean view.** A 40 px button (a viewfinder's corners)
   hides every control for an unobstructed view: search, Layers, the map mode, the legend
   and the control bar, whose room the map takes. Only the button stays, faded to 60% until
@@ -353,10 +355,45 @@ Both name wplace.museum as their preferred host. The map's first keyboard link o
 the introduction and also works without JavaScript. The same link is in the map menu.
 Shared views keep their own preview URL, image and time range.
 
-The introduction to Wplace Museum at `/about` opens on the same spot in Kyoto in
-August 2025 and April 2026. The divider works across the whole picture. In the player,
+The introduction opens on the museum gardens at dusk. **Visit the museum** leads
+straight to the map. As you scroll towards Kyoto, the foreground garden moves
+with the page. The path scrolls a little slower, sliding under the steps.
+The museum, title and button move together farther back, followed by the
+skyline, clouds and sky. Each layer keeps its shape throughout the scroll.
+A CSS scroll timeline moves the perspective origin down the header
+so the more distant layers move more slowly. Each layer fades to its night
+colours over the first 55% of the scroll. Reduced motion and browsers without
+scroll timelines keep the scene still at dusk.
+
+The [layered scene](../../brand/museum/Entrance.aseprite) uses Wplace's 63 paints
+at their game indices, with transparency at 63. Export these groups from both
+frames as lossless WebPs. Keep the 960 × 500 canvas intact so the layers align.
+
+| File suffix | Aseprite layers |
+| --- | --- |
+| sky | Sky and Stars |
+| clouds | Clouds |
+| city | City |
+| terrace | Terrace |
+| hall | Wings through Visitors, including the gardens beside the steps |
+| garden | Foreground |
+
+Export the two FalseType words and the gallery ornaments separately so the
+title can stack on phones with the dot after Wplace. For the share image,
+show both words at dusk, crop to 600 × 315 at (180, 168) and double with
+nearest neighbour scaling.
+
+The gallery compares the same spot in Kyoto in August 2025 and April 2026.
+Both pictures use OpenFreeMap's daytime Liberty map so black lettering stays
+legible in either theme. The art and streets share the same 760 × 400 canvas
+rectangle starting at (1795932, 810860). The map credits sit below the frame.
+The comparison link opens the streets in the visitor's preferred player theme.
+The divider works across the whole picture. In the player,
 only its handle and line take the drag, so a drag anywhere else pans both sides.
-The page ships both pictures and their credits in the initial HTML. The caption describes
+The page ships both pictures and their credits in the initial HTML. The fox and pagoda
+introduce what the museum preserves and what can happen between captures. GitHub and
+the pink Sponsor button follow the annual domain fee and a dated estimate of storage
+at R2 Standard rates. The footer describes
 the museum's own recording and links to each archive in the collection. The player
 credits the source of the historical snapshots on screen. The page loads the player
 only when someone visits the museum or opens the Kyoto comparison on the map.

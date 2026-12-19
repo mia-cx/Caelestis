@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { CURVE_MODELS } from '../colour.js'
 import type { ColourChannel, CurvePoints, Effect, OneInputCurve } from '../ditherette.js'
 
@@ -13,14 +14,18 @@ interface ChannelOption {
   readonly label: string
 }
 
-/** Every channel a curve can read or change, grouped by model. */
+/** Every channel a curve can read or change, grouped by model. Names read the catalog when shown. */
 export const CURVE_CHANNELS: readonly ChannelOption[] = CURVE_MODELS.flatMap((model) =>
-  model.channels.map(({ name, label }) => ({
+  model.channels.map((info) => ({
     // Each model lists only its own channels, so every pair is a valid ColourChannel.
-    channel: { model: model.id, channel: name } as ColourChannel,
+    channel: { model: model.id, channel: info.name } as ColourChannel,
     model: model.label,
-    name: label,
-    label: `${model.label} · ${label}`,
+    get name() {
+      return info.label
+    },
+    get label() {
+      return `${model.label} · ${info.label}`
+    },
   })),
 )
 
@@ -70,10 +75,12 @@ type CatalogEntry<K extends EffectKind> = {
   readonly create: () => EffectOf<K>
 }
 
-/** Every built-in effect the website offers, in menu order. */
+/** Every built-in effect the website offers, in menu order. Labels read the catalog when shown. */
 export const EFFECTS: { readonly [K in EffectKind]: CatalogEntry<K> } = {
   levels: {
-    label: 'Levels',
+    get label() {
+      return m.studio_effect_levels()
+    },
     create: () => ({
       effect: 'levels',
       enabled: true,
@@ -84,7 +91,9 @@ export const EFFECTS: { readonly [K in EffectKind]: CatalogEntry<K> } = {
     }),
   },
   curves: {
-    label: 'Curves',
+    get label() {
+      return m.studio_effect_curves()
+    },
     create: () => ({
       effect: 'curves',
       enabled: true,
@@ -92,19 +101,27 @@ export const EFFECTS: { readonly [K in EffectKind]: CatalogEntry<K> } = {
     }),
   },
   'brightness-contrast': {
-    label: 'Brightness and contrast',
+    get label() {
+      return m.studio_effect_brightness_contrast()
+    },
     create: () => ({ effect: 'brightness-contrast', enabled: true, brightness: 0, contrast: 0 }),
   },
   exposure: {
-    label: 'Exposure',
+    get label() {
+      return m.studio_effect_exposure()
+    },
     create: () => ({ effect: 'exposure', enabled: true, stops: 0 }),
   },
   'white-balance': {
-    label: 'White balance',
+    get label() {
+      return m.studio_effect_white_balance()
+    },
     create: () => ({ effect: 'white-balance', enabled: true, temperature: 0, tint: 0 }),
   },
   'hue-saturation': {
-    label: 'Hue and saturation',
+    get label() {
+      return m.studio_effect_hue_saturation()
+    },
     create: () => ({
       effect: 'hue-saturation',
       enabled: true,
@@ -114,7 +131,9 @@ export const EFFECTS: { readonly [K in EffectKind]: CatalogEntry<K> } = {
     }),
   },
   'palette-fit': {
-    label: 'Palette fit',
+    get label() {
+      return m.studio_effect_palette_fit()
+    },
     create: () => ({
       effect: 'palette-fit',
       enabled: true,
@@ -125,7 +144,9 @@ export const EFFECTS: { readonly [K in EffectKind]: CatalogEntry<K> } = {
     }),
   },
   recolour: {
-    label: 'Palette fit (legacy)',
+    get label() {
+      return m.studio_effect_recolour()
+    },
     create: () => ({ effect: 'recolour', enabled: true, strength: 1, recipe: null }),
   },
 }

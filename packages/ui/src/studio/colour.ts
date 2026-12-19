@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import type { ColourChannel } from './ditherette.js'
 
 /**
@@ -11,17 +12,28 @@ export type CurveModel = ColourChannel['model']
 
 type ChannelInfo = { readonly name: ChannelName; readonly label: string }
 type ModelChannels = readonly [ChannelInfo, ChannelInfo, ChannelInfo]
-const channel = (name: ChannelName, label: string): ChannelInfo => ({ name, label })
+/** A channel whose label reads the catalog when shown; the opponent axes keep their symbols. */
+const channel = <Name extends ScopeChannel['name']>(name: Name, label: () => string) => ({
+  name,
+  get label() {
+    return label()
+  },
+})
+const symbol = (label: string) => () => label
 const RGB: ModelChannels = [
-  channel('red', 'Red'),
-  channel('green', 'Green'),
-  channel('blue', 'Blue'),
+  channel('red', m.studio_channel_red),
+  channel('green', m.studio_channel_green),
+  channel('blue', m.studio_channel_blue),
 ]
-const LAB: ModelChannels = [channel('lightness', 'Lightness'), channel('a', 'a'), channel('b', 'b')]
+const LAB: ModelChannels = [
+  channel('lightness', m.studio_channel_lightness),
+  channel('a', symbol('a')),
+  channel('b', symbol('b')),
+]
 const LCH: ModelChannels = [
-  channel('lightness', 'Lightness'),
-  channel('chroma', 'Chroma'),
-  channel('hue', 'Hue'),
+  channel('lightness', m.studio_channel_lightness),
+  channel('chroma', m.studio_channel_chroma),
+  channel('hue', m.studio_channel_hue),
 ]
 
 /** Every colour model a curve can read or change, with its channels in canonical order. */
@@ -36,18 +48,18 @@ export const CURVE_MODELS: readonly {
     id: 'hsl',
     label: 'HSL',
     channels: [
-      channel('hue', 'Hue'),
-      channel('saturation', 'Saturation'),
-      channel('lightness', 'Lightness'),
+      channel('hue', m.studio_channel_hue),
+      channel('saturation', m.studio_channel_saturation),
+      channel('lightness', m.studio_channel_lightness),
     ],
   },
   {
     id: 'hsv',
     label: 'HSV',
     channels: [
-      channel('hue', 'Hue'),
-      channel('saturation', 'Saturation'),
-      channel('value', 'Value'),
+      channel('hue', m.studio_channel_hue),
+      channel('saturation', m.studio_channel_saturation),
+      channel('value', m.studio_channel_value),
     ],
   },
   { id: 'oklab', label: 'OKLab', channels: LAB },
@@ -57,7 +69,11 @@ export const CURVE_MODELS: readonly {
   {
     id: 'ycbcr',
     label: 'YCbCr',
-    channels: [channel('luma', 'Luma'), channel('cb', 'Cb'), channel('cr', 'Cr')],
+    channels: [
+      channel('luma', m.studio_channel_luma),
+      channel('cb', symbol('Cb')),
+      channel('cr', symbol('Cr')),
+    ],
   },
 ]
 
@@ -80,9 +96,9 @@ export const SCOPE_MODELS: readonly {
     id: 'cmy',
     label: 'CMY',
     channels: [
-      { name: 'cyan', label: 'Cyan' },
-      { name: 'magenta', label: 'Magenta' },
-      { name: 'yellow', label: 'Yellow' },
+      channel('cyan', m.studio_channel_cyan),
+      channel('magenta', m.studio_channel_magenta),
+      channel('yellow', m.studio_channel_yellow),
     ],
   },
   ...others,

@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { currentSurface } from '../alliance-surface.js'
 import { templateBusy } from '../application/template-busy.js'
 import { updateArtwork } from '../application/update-template-artwork.js'
@@ -20,24 +21,18 @@ export const requestTemplateArtworkUpdate = (id: string, rerender: () => void): 
   confirming.add(id)
   void (async () => {
     const confirmed = await requestConfirmation({
-      title: `Use canvas artwork for “${template.name}”?`,
-      body:
-        'Merge committed canvas artwork with the current template. Current mismatches will be treated as correct in the new canonical version. ' +
-        (template.origin !== 'local'
-          ? 'This changes the target for everyone using this server template. '
-          : '') +
-        'You cannot currently revert to a previous version.',
+      title: m.artwork_update_title({ name: template.name }),
+      body: m.artwork_update_body({ shared: String(template.origin !== 'local') }),
       note: '',
-      confirmLabel: 'Use canvas artwork',
+      confirmLabel: m.artwork_update_confirm(),
       restoreFocusTo: trigger,
     })
     if (!confirmed) return
-    if (!isCurrentTemplate(template))
-      throw new Error('That template changed while confirmation was open. Try again.')
+    if (!isCurrentTemplate(template)) throw new Error(m.artwork_update_changed())
     const update = updateArtwork(id, captureCurrentArtwork)
     rerender()
     await update
-    showToast('Saved a new template version from the committed artwork.')
+    showToast(m.artwork_update_saved())
   })()
     .catch((error: unknown) => showToast(errorText(error), 'error'))
     .finally(() => {
@@ -52,13 +47,13 @@ export const requestTemplateArtworkUpdate = (id: string, rerender: () => void): 
  */
 export const requestTemplateAreaUpdate = (id: string, rerender: () => void): void => {
   if (currentSurface().kind !== 'world') {
-    showToast('Area updates work on the world canvas. Leave the alliance canvas first.', 'warning')
+    showToast(m.artwork_area_world_only(), 'warning')
     return
   }
   const started = startCaptureMode({
     purpose: 'update',
     capture: async (selection, _action, signal) => {
-      let pixels = ''
+      let changedPixels = 0
       const update = updateArtwork(id, async (template) => {
         const current = await templatePixels(template)
         const indices = await captureTemplateArea(
@@ -71,20 +66,14 @@ export const requestTemplateAreaUpdate = (id: string, rerender: () => void): voi
           (count, index, at) => count + Number(index !== current[at]),
           0,
         )
-        if (changed === 0)
-          throw new Error('No canvas art in this selection differs from the template.')
-        pixels = `${changed.toLocaleString()} ${changed === 1 ? 'pixel' : 'pixels'}`
+        if (changed === 0) throw new Error(m.artwork_area_unchanged())
+        changedPixels = changed
         const trigger = deepActiveElement()
         const confirmed = await requestConfirmation({
-          title: `Update ${pixels} of “${template.name}”?`,
-          body:
-            'Committed canvas artwork replaces the template inside your selection. ' +
-            (template.origin !== 'local'
-              ? 'This changes the target for everyone using this server template. '
-              : '') +
-            'You cannot currently revert to a previous version.',
+          title: m.artwork_area_title({ count: changed, name: template.name }),
+          body: m.artwork_area_body({ shared: String(template.origin !== 'local') }),
           note: '',
-          confirmLabel: 'Update template',
+          confirmLabel: m.artwork_area_confirm(),
           restoreFocusTo: trigger,
         })
         signal.throwIfAborted()
@@ -92,13 +81,13 @@ export const requestTemplateAreaUpdate = (id: string, rerender: () => void): voi
       })
       rerender()
       try {
-        if (!(await update)) return 'Template unchanged.'
+        if (!(await update)) return m.artwork_area_template_unchanged()
       } finally {
         rerender()
       }
-      showToast(`Updated ${pixels} from the canvas.`)
+      showToast(m.artwork_area_updated({ count: changedPixels }))
       return null
     },
   })
-  if (!started) showToast('Leave claim mode, then update the template.', 'warning')
+  if (!started) showToast(m.artwork_area_leave_claim_mode(), 'warning')
 }

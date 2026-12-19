@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { isRecord } from '@caelestis/shared'
 import { storedSwitches } from './stored-switches.js'
 
@@ -13,34 +14,34 @@ import { storedSwitches } from './stored-switches.js'
  */
 const WPLACE_PATCHES = {
   'hover-canvas': {
-    label: 'Stop idle redraws',
-    hint: 'Wplace redraws the whole map every frame for its hover crosshair, even when nothing moves. The crosshair still follows the pointer.',
+    label: m.patch_hover_canvas(),
+    hint: m.patch_hover_canvas_hint(),
   },
   'highlight-order': {
-    label: 'Settle event outlines',
-    hint: "Stops Wplace re-sorting the event outline's layers on every map update, which also kept the map redrawing.",
+    label: m.patch_highlight_order(),
+    hint: m.patch_highlight_order_hint(),
   },
   'tile-refresh': {
-    label: 'Download changed tiles only',
-    hint: 'Every few seconds, checks each visible tile and downloads only the ones that changed. Every tile is still downloaded again about once a minute.',
+    label: m.patch_tile_refresh(),
+    hint: m.patch_tile_refresh_hint(),
   },
   'draft-refresh': {
-    label: 'Reload drafted tiles only',
-    hint: 'Placing or erasing a draft pixel reloads only the tiles whose drafts changed, not every visible tile.',
+    label: m.patch_draft_refresh(),
+    hint: m.patch_draft_refresh_hint(),
   },
   'pick-tile': {
-    label: 'Pick from loaded tiles',
-    hint: "Wplace's colour picker reads the tile already on screen instead of downloading it again.",
+    label: m.patch_pick_tile(),
+    hint: m.patch_pick_tile_hint(),
   },
   'capture-dedupe': {
-    label: 'Skip identical tile reads',
-    hint: "Caelestis skips re-reading a tile's pixels when Wplace downloads an identical copy.",
+    label: m.patch_capture_dedupe(),
+    hint: m.patch_capture_dedupe_hint(),
   },
   'marker-animations': {
-    label: 'Pause hidden marker animations',
-    hint: "Stops the event marker's animations while it is hidden, zoomed in.",
+    label: m.patch_marker_animations(),
+    hint: m.patch_marker_animations_hint(),
   },
-} as const satisfies Record<string, { readonly label: string; readonly hint: string }>
+} satisfies Record<string, { readonly label: string; readonly hint: string }>
 
 export type WplacePatch = keyof typeof WPLACE_PATCHES
 

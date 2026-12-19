@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { nodeSlug, sameTemplateSurface, type TemplateSurface } from '@caelestis/shared'
 import { refreshEditedSurface, serverNodesFailure } from '../application/tree-server.js'
 import { createLocalFolder } from '../local-folders.js'
@@ -20,7 +21,7 @@ const freeFolderName = (
   taken: ReadonlySet<string>,
   key: (name: string) => string = (name) => name.toLowerCase(),
 ): string => {
-  const base = 'New folder'
+  const base = m.tree_default_folder_name()
   if (!taken.has(key(base))) return base
   for (let n = 2; n < 500; n++) {
     const candidate = `${base} ${n}`
@@ -70,10 +71,7 @@ export const createFolder = async (target: TreeTarget, rerender: () => void): Pr
     const taken = takenLocalFolderNames(getState().localFolders, parentId, surface)
     const folder = createLocalFolder(parentId, freeFolderName(taken), surface)
     if (folder === null) {
-      showToast(
-        `Could not save that folder. Local supports up to ${MAX_LOCAL_FOLDERS.toLocaleString()}.`,
-        'error',
-      )
+      showToast(m.tree_folder_limit({ max: MAX_LOCAL_FOLDERS }), 'error')
       return
     }
     startRenaming(localFolderKey(folder.id))
@@ -81,7 +79,7 @@ export const createFolder = async (target: TreeTarget, rerender: () => void): Pr
     return
   }
   if (server === null) {
-    showToast('Nothing to create a folder in here.', 'warning')
+    showToast(m.tree_folder_nowhere(), 'warning')
     return
   }
   // No dialog: pick a free name, create it, and drop straight into renaming it. Asking for a name

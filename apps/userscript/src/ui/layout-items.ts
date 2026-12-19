@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import {
   emptyDocks,
   ITEM_SIZES,
@@ -168,7 +169,7 @@ export const LAYOUT_ITEMS: readonly LayoutItem[] = [
   },
   {
     id: 'c-countdown',
-    label: 'Charge countdown',
+    label: m.feature_charge_countdown(),
     owner: 'caelestis',
     kind: 'widget',
     sizes: ITEM_SIZES,
@@ -180,7 +181,7 @@ export const LAYOUT_ITEMS: readonly LayoutItem[] = [
   },
   {
     id: 'c-level',
-    label: 'Level calculator',
+    label: m.feature_level_calculator(),
     owner: 'caelestis',
     kind: 'widget',
     // At small size its text and goal field are too small to read and type in.
@@ -191,18 +192,18 @@ export const LAYOUT_ITEMS: readonly LayoutItem[] = [
     fitsRail: false,
     feature: 'level-calculator',
   },
-  toggle('c-archive', 'Open the archive', 'archive'),
-  toggle('c-colour', 'Selected colour', 'colour', 'selected-colour'),
-  toggle('c-markers', 'Mismatch markers', 'markers', 'mismatch-markers'),
-  toggle('c-target', 'Target markers', 'target', 'target-markers'),
-  toggle('c-overflow', 'Overflow markers', 'overflow', 'overflow-markers'),
-  toggle('c-painters', 'Other painters', 'painters', 'other-painters'),
-  toggle('c-claims', 'Claims', 'claims', 'claims'),
-  toggle('c-tile-borders', 'Tile borders', 'tileBorders', 'tile-borders'),
-  toggle('c-painted-art', 'Art outside templates', 'paintedArt', 'hide-painted-art'),
-  toggle('c-measure', 'Measure', 'measure', 'measure'),
-  toggle('c-friends', 'Friends', 'friends', 'friends'),
-  toggle('c-finish-calendar', 'Finish calendar', 'finishCalendar', 'finish-calendar'),
+  toggle('c-archive', m.layout_open_archive(), 'archive'),
+  toggle('c-colour', m.feature_selected_colour(), 'colour', 'selected-colour'),
+  toggle('c-markers', m.appearance_mismatch_markers(), 'markers', 'mismatch-markers'),
+  toggle('c-target', m.appearance_target_markers(), 'target', 'target-markers'),
+  toggle('c-overflow', m.appearance_overflow_markers(), 'overflow', 'overflow-markers'),
+  toggle('c-painters', m.settings_page_painters(), 'painters', 'other-painters'),
+  toggle('c-claims', m.claim_bar_claims(), 'claims', 'claims'),
+  toggle('c-tile-borders', m.settings_tile_borders(), 'tileBorders', 'tile-borders'),
+  toggle('c-painted-art', m.layout_art_outside(), 'paintedArt', 'hide-painted-art'),
+  toggle('c-measure', m.feature_measure(), 'measure', 'measure'),
+  toggle('c-friends', m.friends_title(), 'friends', 'friends'),
+  toggle('c-finish-calendar', m.finish_calendar_label(), 'finishCalendar', 'finish-calendar'),
 ]
 
 export const layoutItem = new Map(LAYOUT_ITEMS.map((item) => [item.id, item]))

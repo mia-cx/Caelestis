@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import {
   type RegionShapePixels,
   sameTemplateSurface,
@@ -42,9 +43,7 @@ const overlayWindow = (
         index === undefined ||
         (index !== TRANSPARENT_INDEX && WPLACE_PALETTE[index] === undefined)
       ) {
-        throw new Error(
-          `Committed artwork is unavailable at ${art.x + column}, ${art.y + row}. Load that area and try again.`,
-        )
+        throw new Error(m.artwork_unavailable_at({ x: art.x + column, y: art.y + row }))
       }
       if (index !== TRANSPARENT_INDEX) indices[(y + row) * width + x + column] = index
     }
@@ -78,7 +77,7 @@ export const captureCurrentArtwork = async (placed: PlacedTemplate): Promise<Uin
     const active = activeAllianceSurface()
     const bounds = active?.bounds ?? null
     if (active === null || bounds === null || !sameTemplateSurface(surface, active.surface)) {
-      throw new Error('Open this template’s alliance canvas before updating it.')
+      throw new Error(m.artwork_open_alliance_canvas())
     }
     const geometry = {
       originX: bounds.minX,
@@ -87,8 +86,7 @@ export const captureCurrentArtwork = async (placed: PlacedTemplate): Promise<Uin
       height: bounds.maxY - bounds.minY,
     }
     await refreshArtboardPixels(active, geometry)
-    if (activeAllianceSurface() !== active)
-      throw new Error('The alliance canvas changed. Try again.')
+    if (activeAllianceSurface() !== active) throw new Error(m.artwork_alliance_changed())
     return compositeCommittedArtwork(template, readArtboardPixels(active, geometry))
   }
   return captureWorldArtwork(template)
@@ -122,10 +120,7 @@ const captureWorldArtwork = async (
       signal?.throwIfAborted()
       const pixels = await loadCommittedTilePixels(tile)
       signal?.throwIfAborted()
-      if (pixels === null)
-        throw new Error(
-          `Could not load committed Wplace tile ${tile.x}/${tile.y}. Load that area and try again.`,
-        )
+      if (pixels === null) throw new Error(m.artwork_tile_failed({ x: tile.x, y: tile.y }))
       const art = nativePixelWindow(
         {
           committed: [
@@ -170,7 +165,7 @@ export const captureTemplateArea = async (
         area[y * template.width + x] = 1
     }
   }
-  if (!area.includes(1)) throw new Error('Select part of the template to update.')
+  if (!area.includes(1)) throw new Error(m.artwork_select_part())
   const indices = await captureWorldArtwork(template, area, signal)
   template.indices.forEach((index, at) => {
     if (area[at] !== 1) indices[at] = index
@@ -188,7 +183,7 @@ export const captureSelectedArtwork = async (
   signal?: AbortSignal,
 ): Promise<Uint8Array> => {
   if (rect.x < 0 || rect.y < 0 || rect.x + rect.w > WORLD_PIXELS || rect.y + rect.h > WORLD_PIXELS)
-    throw new Error('Keep the capture selection inside the world canvas.')
+    throw new Error(m.artwork_selection_outside())
   const indices = await captureWorldArtwork(
     {
       originX: rect.x,

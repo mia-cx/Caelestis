@@ -1,5 +1,7 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import { onMount, untrack } from 'svelte'
+  import { Sentence, slot } from '@caelestis/ui/sentence'
   import { PixelStyles, pixelSwap, SliderStyles, swap } from '@caelestis/ui/styles'
   import { goto } from '$app/navigation'
   import {
@@ -34,6 +36,7 @@
   import Selection from '../lib/Selection.svelte'
   import { CDN, HISTORY_CREDIT, showsHistory, sources, warmUp } from '../lib/startup.ts'
   import '../lib/tokens.css'
+  import { followBrowserLanguage } from '../lib/locale.svelte.ts'
   import {
     storedStyle,
     storedTheme,
@@ -91,8 +94,8 @@
   let greyscale = $state(false)
   let regions = $state(false)
   let regionOpacity = $state(0.55)
-  /** The older timelapse, built from someone else's daily snapshots, is in the timeline. */
-  let archives = $state(false)
+  /** Show other archives before the museum's own recording unless the viewer opts out. */
+  let archives = $state(true)
   let menu = $state<{ x: number; y: number; spot: Spot }>()
   let themeChoice = $state<ThemeChoice>('auto')
   let systemDark = $state(true)
@@ -117,11 +120,12 @@
   /** Where the viewer searched for while the player was still loading. */
   let destination: Place | undefined
 
+  onMount(followBrowserLanguage)
   onMount(() => {
     themeChoice = storedTheme()
     greyscale = storedGreyscale()
     try {
-      archives = localStorage.getItem(ARCHIVES_STORE) === 'on'
+      archives = localStorage.getItem(ARCHIVES_STORE) !== 'off'
     } catch {}
     try {
       clean = sessionStorage.getItem(CLEAN_STORE) === 'on'
@@ -138,8 +142,12 @@
     // A link opens at `t`, which starts its span if it has one, at the span's speed.
     const { t } = link
     const speed = link.span?.speed ?? link.speed
-    // A link into the older history shows it, for this visit.
-    if (showsHistory(t, warm.start) || showsHistory(link.compare, warm.start)) archives = true
+    // Wait for history only when the opening seek could otherwise land on the wrong date.
+    // If the live manifest needs a retry, we don't know yet which recording covers a date.
+    const needsHistory = warm.start === undefined
+      ? archives && t !== undefined
+      : showsHistory(t, warm.start) || showsHistory(link.compare, warm.start)
+    if (needsHistory) archives = true
     // Set before it starts, so its first frame is already in the page's look.
     loaded.setTheme(theme, 0)
     loaded.setStyle(uiStyle)
@@ -157,7 +165,7 @@
     loaded.setArchives(archives)
     loaded.onView(onView)
     player = loaded
-    await loaded.start(canvas, ...sources(archives), (message) => (error = message))
+    await loaded.start(canvas, ...sources(needsHistory), (message) => (error = message))
     enableBrowserShortcuts(canvas)
   }
 
@@ -219,8 +227,7 @@
     archives = shown
     player?.setArchives(shown)
     try {
-      if (shown) localStorage.setItem(ARCHIVES_STORE, 'on')
-      else localStorage.removeItem(ARCHIVES_STORE)
+      localStorage.setItem(ARCHIVES_STORE, shown ? 'on' : 'off')
     } catch {}
   }
 
@@ -437,11 +444,11 @@
     const coordinates = `${spot.lat.toFixed(5)}, ${spot.lng.toFixed(5)}`
     const link = `${location.origin}${location.pathname}?${placeQuery({ ...shown, lat: spot.lat, lng: spot.lng })}`
     return [
-      { label: 'Open in Wplace', href: wplaceLink({ ...spot, zoom: Math.max(shown.zoom, WPLACE_MIN_ZOOM) }) },
-      { label: 'Copy link to this place', run: () => navigator.clipboard.writeText(link), done: 'Link copied' },
-      { label: 'Copy coordinates', run: () => navigator.clipboard.writeText(coordinates), done: 'Coordinates copied' },
-      { label: 'Share or download this area…', run: () => selectTile(spot) },
-      { label: 'About Wplace Museum', href: '/about' },
+      { label: m.museum_open_in_wplace(), href: wplaceLink({ ...spot, zoom: Math.max(shown.zoom, WPLACE_MIN_ZOOM) }) },
+      { label: m.museum_copy_place_link(), run: () => navigator.clipboard.writeText(link), done: m.export_link_copied() },
+      { label: m.museum_copy_coordinates(), run: () => navigator.clipboard.writeText(coordinates), done: m.museum_coordinates_copied() },
+      { label: m.museum_share_area(), run: () => selectTile(spot) },
+      { label: m.archive_about_museum(), href: '/about' },
     ]
   }
 
@@ -508,7 +515,7 @@
 </script>
 
 <svelte:head>
-  {#each MODES as mode (mode.name)}<link rel="preload" as="image" href={mode.images[theme]} />{/each}
+  {#each MODES as mode (mode.heat)}<link rel="preload" as="image" href={mode.images[theme]} />{/each}
 </svelte:head>
 
 <svelte:window
@@ -543,19 +550,19 @@
 {#if view && layers}
   {#if comparison && !view.popup && left !== undefined && right !== undefined}
     <div class="comparison">
-      <Divider {split} label="Compare moments" onChange={moveDivider} onwheel={zoomAtDivider} />
+      <Divider {split} label={m.museum_compare_moments()} onChange={moveDivider} onwheel={zoomAtDivider} />
       {#if !clean}
-        <div class="moments" role="group" aria-label="Choose which side follows the timeline">
+        <div class="moments" role="group" aria-label={m.museum_choose_side()}>
           {#each [left, right] as time, i}
-            {@const side = i === 0 ? 'Left' : 'Right'}
+            {@const side = i === 0 ? 'left' : 'right'}
             <button
               class="caelestis-bevel"
               aria-pressed={comparison.pinnedLeft === (i === 1)}
-              title={`Use the timeline for the ${side.toLowerCase()} side`}
+              title={m.museum_follow_side_title({ side })}
               onclick={() => followSide(i === 0)}
             >
-              <span>{side}</span>
-              <time datetime={new Date(time).toISOString()}>{stamp(time)} UTC</time>
+              <span>{m.museum_side({ side })}</span>
+              <time datetime={new Date(time).toISOString()}>{m.museum_utc({ time: stamp(time) })}</time>
             </button>
           {/each}
         </div>
@@ -583,8 +590,26 @@
         {regionOpacity}
         onRegionOpacity={(opacity) => (regionOpacity = opacity)}
         overlays={[
-          ...(basemap ? [{ name: 'Street map', key: 'B', on: basemapOn, onToggle: toggleBasemap }] : []),
-          { name: 'Tile grid', key: 'G', on: layers.grid, onToggle: () => setLayers({ ...layers, grid: !layers.grid }) },
+          ...(basemap
+            ? [
+                {
+                  name: m.export_street_map(),
+                  key: 'B',
+                  on: basemapOn,
+                  onToggle: toggleBasemap,
+                  show: m.layers_show_street_map({ key: 'B' }),
+                  hide: m.layers_hide_street_map({ key: 'B' }),
+                },
+              ]
+            : []),
+          {
+            name: m.museum_tile_grid(),
+            key: 'G',
+            on: layers.grid,
+            onToggle: () => setLayers({ ...layers, grid: !layers.grid }),
+            show: m.layers_show_tile_grid({ key: 'G' }),
+            hide: m.layers_hide_tile_grid({ key: 'G' }),
+          },
         ]}
         {greyscale}
         onGreyscale={basemap && pickGreyscale}
@@ -602,8 +627,8 @@
     <!-- Third in the tools' column, beneath the clean view's toggle. -->
     <button
       class="export caelestis-bevel"
-      aria-label="Share or download"
-      title="Share or download an area (Esc to stop)"
+      aria-label={m.archive_share_or_download()}
+      title={m.museum_share_title()}
       aria-pressed={!!selection}
       onclick={toggleSelecting}
     >
@@ -614,8 +639,8 @@
     </button>
     <button
       class="compare-toggle caelestis-bevel"
-      aria-label="Compare two moments"
-      title="Compare two moments"
+      aria-label={m.museum_compare_two()}
+      title={m.museum_compare_two()}
       aria-pressed={!!comparison}
       onclick={toggleCompare}
     >
@@ -625,12 +650,12 @@
       </svg>
     </button>
     <!-- Last in the tools' column, where it never meets the search field. -->
-    <div class="loading"><Throbber active={view.loading} label="Loading the map" chip /></div>
+    <div class="loading"><Throbber active={view.loading} label={m.museum_loading_map()} chip /></div>
     <a
       class="switch-map caelestis-bevel"
       href={`https://wplace.live/?${query}`}
-      aria-label="Open in Wplace"
-      title="Open in Wplace"
+      aria-label={m.museum_open_in_wplace()}
+      title={m.museum_open_in_wplace()}
     >
       <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
         {@html (uiStyle === 'pixel' ? pixelSwap : swap).body}
@@ -643,9 +668,11 @@
   <button
     class="clean-toggle caelestis-bevel"
     bind:this={cleanToggle}
-    aria-label="Hide controls"
+    aria-label={m.museum_hide_controls()}
     aria-pressed={clean}
-    title={`${clean ? 'Show' : 'Hide'} the controls (${CLEAN_KEY.toUpperCase()})`}
+    title={clean
+      ? m.museum_show_controls_title({ key: CLEAN_KEY.toUpperCase() })
+      : m.museum_hide_controls_title({ key: CLEAN_KEY.toUpperCase() })}
     onclick={toggleClean}
   >
     <!-- A viewfinder's corners: just the map. -->
@@ -663,9 +690,11 @@
   <div class="corner" class:popup={view.popup}>
     {#if view.legend && ramp.length && !clean}<Legend legend={view.legend} {ramp} />{/if}
     {#if view.credit}
-      <p class="credit" title={view.credit.note}>
-        Includes historical snapshots from <a href={view.credit.url} target="_blank" rel="noreferrer">{view.credit.name}</a>
-        by <a href={view.credit.maintainerUrl} target="_blank" rel="noreferrer">{view.credit.maintainer}</a>
+      {@const credit = view.credit}
+      {#snippet archive()}<a href={credit.url} target="_blank" rel="noreferrer">{credit.name}</a>{/snippet}
+      {#snippet maintainer()}<a href={credit.maintainerUrl} target="_blank" rel="noreferrer">{credit.maintainer}</a>{/snippet}
+      <p class="credit" title={credit.note}>
+        <Sentence text={m.museum_credit({ archive: slot('archive'), maintainer: slot('maintainer') })} elements={{ archive, maintainer }} />
       </p>
     {/if}
     <p class="credit"><MapCredits street={!!basemap && basemapOn} /></p>
@@ -673,7 +702,7 @@
 {/if}
 
 <!-- Until the player shows its first frame, in the middle of the map. -->
-<div class="starting"><Throbber active={!view && !error} label="Loading the player" scale={4} /></div>
+<div class="starting"><Throbber active={!view && !error} label={m.museum_loading_player()} scale={4} /></div>
 
 {#if menu && view}
   <MapMenu x={menu.x} y={menu.y} items={menuItems(menu.spot, view)} onClose={closeMenu} />

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   /**
    * The pace legend for a crowded server: rows toggle painters' lines, and "All users", the
    * template's own pace lines, stays pinned at the top whatever the search says.
@@ -37,15 +38,18 @@
         ? null
         : selected.size === 1 && first !== undefined
           ? painterLabel(first)
-          : `${selected.size} of ${options.length}${full ? ' (max)' : ''}`
-    if (allUsersShown) return painters === null ? 'all users' : `all users + ${painters}`
-    return painters ?? 'none'
+          : full
+            ? m.picker_selected_max({ selected: selected.size, total: options.length })
+            : m.picker_selected({ selected: selected.size, total: options.length })
+    if (allUsersShown)
+      return painters === null ? m.picker_all_users() : m.picker_all_users_and({ painters })
+    return painters ?? m.picker_none()
   })
 </script>
 
 <SearchableMenu
-  label="choose whose pace to draw"
-  searchLabel="Search painters"
+  label={m.picker_label()}
+  searchLabel={m.picker_search()}
   rows={options}
   search={rankPainters}
   key={(painter) => String(painter.wplaceUserId)}
@@ -53,25 +57,27 @@
   onSelect={(painter) => onToggle(painter.wplaceUserId)}
   onHighlight={(painter) => onHover(painter?.wplaceUserId ?? null)}
   checked={(painter) => selected.has(painter.wplaceUserId)}
-  states={['drawn', 'not drawn']}
+  states={[m.picker_drawn(), m.picker_not_drawn()]}
   pinned={{
-    label: 'All users',
+    label: m.stats_all_users(),
     swatch: 'var(--pace-short)',
     checked: allUsersShown,
     onSelect: onToggleAllUsers,
   }}
-  empty="No painters have reported yet."
-  noMatch="No painter matches."
+  empty={m.picker_empty()}
+  noMatch={m.picker_no_match()}
 >
   {#snippet trigger()}<span>{summary}</span>{/snippet}
   {#snippet header()}
     {#if options.length > 0}
-      <div class="mb-2 flex gap-2" role="group" aria-label="All painter lines">
+      <div class="mb-2 flex gap-2" role="group" aria-label={m.picker_all_lines()}>
         <button type="button" class="btn btn-xs btn-soft flex-1" onclick={() => onSetAll(true)}>
-          {options.length > MAX_SELECTED_PAINTERS ? `Show first ${MAX_SELECTED_PAINTERS}` : 'Show all'}
+          {options.length > MAX_SELECTED_PAINTERS
+            ? m.picker_show_first({ count: MAX_SELECTED_PAINTERS })
+            : m.picker_show_all()}
         </button>
         <button type="button" class="btn btn-xs btn-soft flex-1" onclick={() => onSetAll(false)}>
-          Hide all
+          {m.picker_hide_all()}
         </button>
       </div>
     {/if}

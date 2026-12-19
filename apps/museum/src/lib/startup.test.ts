@@ -7,14 +7,14 @@ import { showsHistory } from './startup.ts'
 const LIVE = Date.UTC(2026, 11, 10, 23, 29)
 const link = (text: string) => parsePermalink(new URLSearchParams(text))
 
-describe('the Eralyon history', () => {
+describe('links that require other archives', () => {
   // The app opens at a link's `t`, which starts its span if it has one (routes/+page.svelte).
   it.each([
     ['a moment before the live archive', 't=2026-12-01T12:00Z', true],
     ['a span starting before it', 't=2026-12-08T12:00Z&span=3d', true],
     ['a moment after it starts', 't=2026-12-11T12:00Z', false],
     ['no moment: the newest', 'lat=1&lng=2', false],
-  ])('shows in the app for %s', (_, text, shown) => {
+  ])('checks whether %s overrides a saved opt-out', (_, text, shown) => {
     expect(showsHistory(link(text).t, LIVE)).toBe(shown)
   })
 

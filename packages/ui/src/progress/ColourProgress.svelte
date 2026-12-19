@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   // Aliased: this component's own name is ColourProgress.
   import { type ColourProgress as ColourRow, formatCount, formatExactCount, formatPixels, WPLACE_PALETTE } from '@caelestis/shared'
   import { type ColourProgressSort, compareColours } from './colour-sorts.js'
@@ -22,9 +23,10 @@
 <div class="colours"><ul>
   {#each rows as { colour, palette, completed, total } (colour.index)}
     {@const done = total === 0 ? 0 : completed / total}
-    <li title={`${palette.name}: ${formatExactCount(completed)} of ${formatPixels(total)} complete`} aria-label={`${palette.name}: ${formatExactCount(completed)} of ${formatPixels(total)} complete`}>
+    {@const summary = m.colour_progress_summary({ colour: palette.name, completed: formatExactCount(completed), total: formatPixels(total) })}
+    <li title={summary} aria-label={summary}>
       <span class="index">{colour.index}</span>
-      <span class="swatch" style:background={palette.hex} title={`${palette.name} (${palette.kind})`}></span>
+      <span class="swatch" style:background={palette.hex} title={m.colour_name_kind({ name: palette.name, kind: palette.kind })}></span>
       <span class="name" title={palette.name}>{palette.name}</span>
       <span class="track"><span style:width={`${done * 100}%`} style:background={palette.hex}></span></span>
       <span class="count">{formatCount(completed)}/{formatCount(total)}</span>

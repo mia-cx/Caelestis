@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import ContextMenu from '../foundations/ContextMenu.svelte'
   import MenuStyles from '../foundations/MenuStyles.svelte'
   import { formatCount, formatPixels, type Progress } from '@caelestis/shared'
@@ -338,7 +339,7 @@
     </button>
   {/each}
   {#if entry.contextMenu}
-    <button class="icon-action" type="button" title={`Actions for ${entry.name}`} aria-label={`Actions for ${entry.name}`} aria-haspopup="menu" aria-expanded={menuOpen(entry)} onclick={(event) => openMenu(entry, event)}>
+    <button class="icon-action" type="button" title={m.capture_actions_for({ name: entry.name })} aria-label={m.capture_actions_for({ name: entry.name })} aria-haspopup="menu" aria-expanded={menuOpen(entry)} onclick={(event) => openMenu(entry, event)}>
       <Icon name="kebab" />
     </button>
   {/if}
@@ -352,7 +353,7 @@
 
 <div class="browser" bind:clientWidth={browserWidth}>
 <div class="scroller" bind:this={scroller} inert={progressEntry !== undefined && narrowDetails}>
-  <div bind:this={treeElement} class="tree" class:preview-grid={grid} role="tree" aria-label="Templates" tabindex="-1" ondrop={drop} ondragend={endDrag}>
+  <div bind:this={treeElement} class="tree" class:preview-grid={grid} role="tree" aria-label={m.tree_templates()} tabindex="-1" ondrop={drop} ondragend={endDrag}>
     {#each motion.visibleEntries as entry (entry.key)}
       {#if entry.type === 'row'}
         {@const requestedDisclosure = disclosures.get(entry.key)}
@@ -406,7 +407,7 @@
         >
           {#if card && entry.preview !== undefined}
             {@const navigate = entry.navigate}
-            <button class="artwork" type="button" aria-label={`Go to ${entry.name}`} disabled={navigate === undefined} onclick={(event) => { if (navigate !== undefined) action(entry, navigate, event) }}>
+            <button class="artwork" type="button" aria-label={m.finish_calendar_go_to({ name: entry.name })} disabled={navigate === undefined} onclick={(event) => { if (navigate !== undefined) action(entry, navigate, event) }}>
               <TemplatePreview preview={entry.preview} name={entry.name} {scroller} />
             </button>
             <div class="card-caption">
@@ -458,7 +459,7 @@
                 {#if model.renamingKey !== entry.key}
                 <span class="actions">
                   {@render rowButtons(entry, actions)}
-                  <button class="icon-action" type="button" data-action={grid ? 'view-progress' : 'expand-progress'} title={grid ? `View progress for ${entry.name}` : 'Expand progress'} aria-label={grid ? `View progress for ${entry.name}` : 'Expand progress'} aria-expanded={grid ? progressKey === entry.key : undefined} onclick={(event) => { event.stopPropagation(); if (grid) { void showProgress(entry); return }; if (entry.container && !entry.expanded) toggleExpanded(entry.key); disclosures.set(entry.key, 'expanded'); void focusRowAction(entry.key, 'collapse-progress') }}>
+                  <button class="icon-action" type="button" data-action={grid ? 'view-progress' : 'expand-progress'} title={grid ? m.tree_view_progress({ name: entry.name }) : m.tree_expand_progress()} aria-label={grid ? m.tree_view_progress({ name: entry.name }) : m.tree_expand_progress()} aria-expanded={grid ? progressKey === entry.key : undefined} onclick={(event) => { event.stopPropagation(); if (grid) { void showProgress(entry); return }; if (entry.container && !entry.expanded) toggleExpanded(entry.key); disclosures.set(entry.key, 'expanded'); void focusRowAction(entry.key, 'collapse-progress') }}>
                     <Icon name="expandMore" />
                   </button>
                 </span>
@@ -468,19 +469,19 @@
               <span class="actions">
                 {@render rowButtons(entry, actions)}
                 {#if entry.progress !== undefined && disclosure !== undefined}
-                  <button class="icon-action" type="button" data-action="collapse-progress" title="Collapse progress" aria-label="Collapse progress" onclick={(event) => { event.stopPropagation(); disclosures.delete(entry.key); void focusRowAction(entry.key, 'expand-progress') }}>
+                  <button class="icon-action" type="button" data-action="collapse-progress" title={m.tree_collapse_progress()} aria-label={m.tree_collapse_progress()} onclick={(event) => { event.stopPropagation(); disclosures.delete(entry.key); void focusRowAction(entry.key, 'expand-progress') }}>
                     <Icon name="expandLess" />
                   </button>
                 {/if}
               </span>
             {/if}
-            <label class="visibility" title={entry.visible ? `Hide ${entry.name}` : `Show ${entry.name}`}>
-              <input type="checkbox" checked={entry.visible} aria-label={`Show ${entry.name}`} onclick={(event) => event.stopPropagation()} onchange={(event) => emit({ type: 'toggle-visible', key: entry.key, visible: event.currentTarget.checked })} />
+            <label class="visibility" title={entry.visible ? m.tree_hide_name({ name: entry.name }) : m.tree_show_name({ name: entry.name })}>
+              <input type="checkbox" checked={entry.visible} aria-label={m.tree_show_name({ name: entry.name })} onclick={(event) => event.stopPropagation()} onchange={(event) => emit({ type: 'toggle-visible', key: entry.key, visible: event.currentTarget.checked })} />
               <span aria-hidden="true"><Icon name={entry.visible ? 'eye' : 'eyeOff'} /></span>
             </label>
           </div>
           {#if card && entry.progress !== undefined}
-            <button type="button" class="card-progress" data-action="view-progress" aria-label={`View progress for ${entry.name}`} title={`View progress for ${entry.name}`} aria-expanded={progressKey === entry.key} onclick={(event) => { event.stopPropagation(); void showProgress(entry) }}>
+            <button type="button" class="card-progress" data-action="view-progress" aria-label={m.tree_view_progress({ name: entry.name })} title={m.tree_view_progress({ name: entry.name })} aria-expanded={progressKey === entry.key} onclick={(event) => { event.stopPropagation(); void showProgress(entry) }}>
               <ProgressMeter progress={entry.progress} size="sm" /><Icon name="caret" size="0.875rem" />
             </button>
           {/if}
@@ -490,14 +491,14 @@
                 <div class="progress-summary">
                   <ProgressMeter progress={entry.progress} size="sm" />
                   <div class="progress-legend">
-                    <span class="completed" title={`${formatPixels(entry.progress.completed)} completed`} aria-label={`${formatPixels(entry.progress.completed)} completed`}>{formatCount(entry.progress.completed)}</span>
-                    <span class="mismatched" title={`${formatPixels(entry.progress.mismatched)} mismatched`} aria-label={`${formatPixels(entry.progress.mismatched)} mismatched`}>{formatCount(entry.progress.mismatched)}</span>
-                    <span class="unpainted" title={`${formatPixels(entry.progress.unpainted)} unpainted`} aria-label={`${formatPixels(entry.progress.unpainted)} unpainted`}>{formatCount(entry.progress.unpainted)}</span>
-                    {#if entry.progress.known < entry.progress.total}<span class="coverage">{scannedPercent(entry.progress)}% scanned</span>{/if}
+                    <span class="completed" title={m.tree_pixels_completed({ pixels: formatPixels(entry.progress.completed) })} aria-label={m.tree_pixels_completed({ pixels: formatPixels(entry.progress.completed) })}>{formatCount(entry.progress.completed)}</span>
+                    <span class="mismatched" title={m.tree_pixels_mismatched({ pixels: formatPixels(entry.progress.mismatched) })} aria-label={m.tree_pixels_mismatched({ pixels: formatPixels(entry.progress.mismatched) })}>{formatCount(entry.progress.mismatched)}</span>
+                    <span class="unpainted" title={m.tree_pixels_unpainted({ pixels: formatPixels(entry.progress.unpainted) })} aria-label={m.tree_pixels_unpainted({ pixels: formatPixels(entry.progress.unpainted) })}>{formatCount(entry.progress.unpainted)}</span>
+                    {#if entry.progress.known < entry.progress.total}<span class="coverage">{m.tree_scanned({ percent: scannedPercent(entry.progress) })}</span>{/if}
                   </div>
                 </div>
                 {#if entry.colourProgress !== undefined}
-                  <button class="icon-action progress-detail-action" type="button" data-action="colour-progress" title={disclosure === 'colours' ? 'Hide colour progress' : 'Show colour progress'} aria-label={disclosure === 'colours' ? 'Hide colour progress' : 'Show colour progress'} onclick={(event) => { event.stopPropagation(); disclosures.set(entry.key, disclosure === 'colours' ? 'expanded' : 'colours'); void focusRowAction(entry.key, 'colour-progress') }}>
+                  <button class="icon-action progress-detail-action" type="button" data-action="colour-progress" title={disclosure === 'colours' ? m.tree_hide_colour_progress() : m.tree_show_colour_progress()} aria-label={disclosure === 'colours' ? m.tree_hide_colour_progress() : m.tree_show_colour_progress()} onclick={(event) => { event.stopPropagation(); disclosures.set(entry.key, disclosure === 'colours' ? 'expanded' : 'colours'); void focusRowAction(entry.key, 'colour-progress') }}>
                     <Icon name="palette" />
                   </button>
                 {/if}

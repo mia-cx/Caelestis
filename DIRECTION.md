@@ -18,6 +18,7 @@ The release workflow publishes the installers, deploys the server apps, and post
 ## Next scope
 
 The v1.x milestone holds extension store publication, localisation, reported client bugs, tile monitoring, and peer sharding.
+Interface text lives in one Paraglide catalog, `packages/i18n/messages/{locale}.json`, in Wplace's twelve languages. Painters translate it on [Glossa](https://github.com/mia-cx/glossa), a community translation site on Cloudflare that opens pull requests with approved translations; no painter needs a GitHub account. The userscript follows the language Wplace shows, and the other apps follow the browser. A language switches on only once its catalog holds a message, so a page never declares a language it doesn't speak. Each sentence is one message, with placeholders for its links and control names, so translators can reorder them.
 Safari gets the same extension build through the Xcode wrapper in `apps/safari`, for macOS, iOS, and iPadOS; Safari 27 runs its page-world content script unchanged.
 The v2 milestone holds personal authentication, campaign coordination, and server federation.
 

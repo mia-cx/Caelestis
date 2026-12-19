@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import { commitOnGestureEnd } from './gesture.js'
   import ResetButton from './ResetButton.svelte'
   import SliderStyles from './SliderStyles.svelte'
@@ -118,7 +119,7 @@
       {disabled}
       aria-label={label}
       aria-disabled={disabled}
-      title={resettable ? 'Double-click or middle-click to reset' : undefined}
+      title={resettable ? m.slider_reset_hint() : undefined}
       style:--fill={`${max === min ? 0 : ((local - min) / (max - min)) * 100}%`}
       bind:value={local}
       oninput={input}

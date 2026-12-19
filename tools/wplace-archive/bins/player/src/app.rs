@@ -243,7 +243,7 @@ impl PlayerApp {
         }
     }
 
-    fn take_fetched(&mut self) {
+    fn take_fetched(&mut self, ctx: &egui::Context) {
         let mut landed = false;
         for part in &mut self.parts {
             for fetched in part.loader.drain() {
@@ -253,12 +253,16 @@ impl PlayerApp {
                         part.manifest = manifest;
                         landed = true;
                     }
+                    Fetched::Manifest(Err(error)) if self.playback.is_some() => {
+                        // Keep playing. Turning Other archives back on retries the failed source.
+                        eprintln!("wpa-player: {error:#}");
+                        self.later.push(part.source.clone());
+                        part.missing = true;
+                        landed = true;
+                    }
                     Fetched::Manifest(Err(error)) => {
                         let message = format!("{error:#}");
-                        // Before playback it can't start; after, the timeline plays on without it.
-                        if self.playback.is_none() {
-                            commands::fail(&message);
-                        }
+                        commands::fail(&message);
                         self.error = Some(message);
                     }
                     trend @ (Fetched::TrendIndex(_) | Fetched::Trend(..)) => {
@@ -284,6 +288,11 @@ impl PlayerApp {
         }
         self.parts.retain(|part| part.manifest.is_some());
         if self.parts.is_empty() {
+            // A missing live recording leaves no first frame to trigger deferred history.
+            if !self.later.is_empty() && commands::archives_requested() {
+                self.show_archives(true, ctx);
+                return;
+            }
             let message = format!("There's no timelapse at {}.", self.sources);
             commands::fail(&message);
             self.error = Some(message);
@@ -314,7 +323,8 @@ impl PlayerApp {
     /// Shows or sets aside the timelapses built from someone else's archive, fetching those
     /// not fetched yet.
     fn show_archives(&mut self, shown: bool, ctx: &egui::Context) {
-        if shown == self.archives {
+        // Off and on can arrive in one frame. Still retry a failed manifest.
+        if shown == self.archives && (!shown || self.later.is_empty()) {
             return;
         }
         self.archives = shown;
@@ -330,18 +340,24 @@ impl PlayerApp {
     /// Chains the timelapses anew. The playhead stays where it was, within the timeline
     /// that's left.
     fn rechain(&mut self) {
-        self.drawn_at = None;
-        if let Some(part) = self.parts.get_mut(self.drawing) {
-            part.pages.release_slots();
-            part.heatmap.release_slots();
-        }
+        let drawing = self.parts[self.drawing].source.clone();
         self.arrange();
         let chain = manifests(&self.parts);
         let [start, end] = chain::bounds(&chain).map(|ms| ms as f64);
         let playback = self.playback.as_mut().expect("checked above");
         playback.set_bounds(start, end);
         self.drawing = chain::playing(&chain, playback.t as u64);
+        // Adding earlier dates shifts the index of the live recording. Its tiles
+        // are still on screen and should stay sharp while the timeline expands.
+        if self.parts[self.drawing].source == drawing {
+            return;
+        }
         self.gpu.set_palette(&chain[self.drawing].palette);
+        self.drawn_at = None;
+        if let Some(part) = self.parts.iter_mut().chain(&mut self.set_aside).find(|part| part.source == drawing) {
+            part.pages.release_slots();
+            part.heatmap.release_slots();
+        }
     }
 
     /// Keyboard control of playback. While snapshots play, the arrows step from one to the
@@ -621,13 +637,15 @@ impl PlayerApp {
         // Keep the old image aligned with the camera until the incoming recording
         // can draw. A seek back to the current recording cancels the switch.
         let mut held = None;
+        let mut lead = playback.lead(self.parts[now].loader.latency());
         if now != self.drawing {
             let incoming = &mut self.parts[now];
             let manifest = incoming.manifest.as_ref().expect("a chained part has a manifest");
             if let Some(previous) = self.drawn_at
-                && !incoming.pages.prepare_handoff(&frame, manifest.tiles, t, &mut incoming.loader)
+                && !incoming.pages.prepare_handoff(&frame, manifest.tiles, t, lead, &mut incoming.loader)
             {
                 held = Some(previous);
+                lead = playback::Lead::Still;
                 if let Some(after) = incoming.pages.next_frame() {
                     ui.ctx().request_repaint_after(after);
                 }
@@ -652,7 +670,6 @@ impl PlayerApp {
         let credit = manifest.source.as_ref().map(|source| source.at(draw_t).clone()).or(pin_credit);
         let tiles = manifest.tiles;
         let gpu = &*self.gpu;
-        let lead = if held.is_some() { playback::Lead::Still } else { playback.lead(loader.latency()) };
         let mut write = |page, slot, rows, bytes: &[u8]| gpu.write(page, slot, rows, bytes);
         let table = pages.table(&frame, landing.as_ref(), &beyond, tiles, draw_t, lead, loader, &mut write);
         self.drawn_at = table.iter().any(|&entry| entry != 0).then_some(draw_t);
@@ -716,7 +733,7 @@ impl eframe::App for PlayerApp {
             ui.ctx().request_repaint();
         }
         let palette = self.shown;
-        self.take_fetched();
+        self.take_fetched(ui.ctx());
         if let Some(shown) = self.asked_archives.take() {
             self.show_archives(shown, ui.ctx());
         }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import { canvasAt, type MapSize, type Rect, screenRect, spanning } from './export.ts'
   import { CANVAS_PIXELS, cssPerPixel, type Place } from './geo.ts'
 
@@ -140,9 +141,9 @@
     role="group"
     aria-roledescription="selection"
     tabindex="0"
-    aria-label={`Selection, ${width} by ${height} pixels`}
+    aria-label={m.selection_label({ width, height })}
     aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Control+ArrowRight Control+ArrowDown"
-    title="Drag to move. Arrow keys move it; with Ctrl or ⌘ they resize it."
+    title={m.selection_title()}
     style:left={`${box.left}px`}
     style:top={`${box.top}px`}
     style:width={`${box.width}px`}

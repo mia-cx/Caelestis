@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { isRecord } from '@caelestis/shared'
 import { drawIcon } from '@caelestis/ui/elements'
 import { type Friend, friendById, friendFrom, onFriendsChange, saveFriend } from '../friends.js'
@@ -89,7 +90,7 @@ const actionButton = (who: Friend, saved: boolean): HTMLButtonElement => {
   const button = element('button', { type: 'button', class: 'btn btn-xs gap-1' })
   const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
   drawIcon(icon, saved ? 'rename' : 'addFriend')
-  button.append(icon, saved ? 'Edit friend' : 'Add friend')
+  button.append(icon, saved ? m.friends_edit() : m.friends_add())
   button.addEventListener('click', () => openFriendForm(button, who))
   return button
 }

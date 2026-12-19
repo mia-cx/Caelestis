@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import { STORES } from '#lib/site.js'
 
   let { class: className = '' }: { class?: string } = $props()
@@ -12,7 +13,7 @@
   <a href={STORES.chrome} class="no-underline">
     <img
       src="/badge-chrome-web-store.png"
-      alt="Available in the Chrome Web Store"
+      alt={m.badge_chrome()}
       width="198"
       height="60"
       class="h-12 w-auto lg:h-15"
@@ -21,7 +22,7 @@
   <a href={STORES.firefox} class="no-underline">
     <img
       src="/badge-firefox-add-ons.svg"
-      alt="Get the add-on for Firefox"
+      alt={m.badge_firefox()}
       width="172"
       height="60"
       class="h-12 w-auto lg:h-15"

@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { canonicalServerUrl, isRecord, SCOPES, type Scope } from '@caelestis/shared'
 import { mapLimit } from './concurrency.js'
 import { log, warn } from './debug.js'
@@ -343,7 +344,7 @@ export const noteAuthFailure = (server: ServerConnection, status: number): void 
   upsertServer({
     ...current,
     status: needsToken ? 'needs-token' : 'connected',
-    error: needsToken ? 'authorization expired' : 'admin access required',
+    error: needsToken ? m.server_status_token_expired() : m.server_status_admin_required(),
     isAdmin: false,
   })
 }
@@ -547,7 +548,11 @@ export const probeServer = async (
     }
     if (authed.status === 401 || authed.status === 403) {
       log(`${base} rejected the code`, { status: authed.status })
-      return failedProbe(base, token, 'needs-token', { info, error: 'rejected', ...version })
+      return failedProbe(base, token, 'needs-token', {
+        info,
+        error: m.server_status_rejected(),
+        ...version,
+      })
     }
     if (!authed.ok)
       return failedProbe(base, token, 'unreachable', { info, error: `HTTP ${authed.status}` })

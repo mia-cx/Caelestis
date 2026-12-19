@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import ContextMenu from '../foundations/ContextMenu.svelte'
   import type { ContextMenuItem, ContextMenuModel } from '../foundations/context-menu.js'
   import MenuStyles from '../foundations/MenuStyles.svelte'
@@ -12,7 +13,7 @@
     readonly intent?: PainterMenuIntent
   }
 
-  const BAN_LABELS = { event: 'Ban from event', server: 'Ban from server' } as const
+  const BAN_LABELS = { event: m.painter_ban_event(), server: m.painter_ban_server() } as const
 
   const menu = $derived<ContextMenuModel<Item> | undefined>(
     model && {
@@ -24,7 +25,7 @@
         label: `${name} #${userId}`,
         colour,
         children: [
-          { id: 'fly', label: 'Fly to', icon: 'flyTo', intent: { type: 'fly', key } },
+          { id: 'fly', label: m.painter_fly_to(), icon: 'flyTo', intent: { type: 'fly', key } },
           ...banScopes.map((scope): Item => ({
             id: `ban-${scope}`,
             label: BAN_LABELS[scope],

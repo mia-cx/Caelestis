@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import {
   canvasPixelToLatLng,
   decodeWplaceIndexedPng,
@@ -86,12 +87,12 @@ export const newTemplateId = (): string => `local-${uuidV7()}`
 
 const checkedName = (value: unknown, fallback: string): string => {
   const name = typeof value === 'string' ? value : fallback
-  if (name.length > MAX_TEMPLATE_NAME_LENGTH) throw new Error('template name is too long')
+  if (name.length > MAX_TEMPLATE_NAME_LENGTH) throw new Error(m.import_name_too_long())
   return name
 }
 
 const pngDimensions = async (blob: Blob): Promise<{ width: number; height: number }> => {
-  if (blob.size > MAX_IMAGE_BYTES) throw new Error('image is too large to import safely')
+  if (blob.size > MAX_IMAGE_BYTES) throw new Error(m.import_image_too_large())
   const bytes = new Uint8Array(await blob.slice(0, 24).arrayBuffer())
   const signature = [137, 80, 78, 71, 13, 10, 26, 10]
   if (
@@ -99,7 +100,7 @@ const pngDimensions = async (blob: Blob): Promise<{ width: number; height: numbe
     signature.some((value, index) => bytes[index] !== value) ||
     String.fromCharCode(...bytes.subarray(12, 16)) !== 'IHDR'
   ) {
-    throw new Error('only PNG images can be imported')
+    throw new Error(m.import_png_only())
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const width = view.getUint32(16)
@@ -111,7 +112,7 @@ const pngDimensions = async (blob: Blob): Promise<{ width: number; height: numbe
     height > WORLD_PIXELS ||
     width * height > MAX_IMPORT_PIXELS
   ) {
-    throw new Error('decoded image is too large to import safely')
+    throw new Error(m.import_decoded_too_large())
   }
   return { width, height }
 }
@@ -145,7 +146,7 @@ export const decodeToRgba = async (
       width !== expected.width ||
       height !== expected.height
     ) {
-      throw new Error('decoded image is too large to import safely')
+      throw new Error(m.import_decoded_too_large())
     }
     const canvas = new OffscreenCanvas(width, height)
     const context = canvas.getContext('2d', { willReadFrequently: true, colorSpace: 'srgb' })
@@ -440,10 +441,10 @@ const importCaelestis = async (
   const authoring = await blockAuthoring(block)
   let indices = await cachedArtwork(artworkUrl, block)
   if (indices === null) {
-    if (authoring === null) throw new Error('the artwork in this file is damaged')
+    if (authoring === null) throw new Error(m.import_artwork_damaged())
     ;({ indices } = await processRecipe(authoring.source, authoring.recipe, origin))
     if ((await sha256Hex(indices)) !== block.artwork)
-      throw new Error('the artwork in this file is damaged, and its source does not reproduce it')
+      throw new Error(m.import_artwork_damaged_source())
   }
   return [
     {
@@ -471,9 +472,9 @@ const importWplace = async (file: Record<string, unknown>): Promise<ImportedTemp
     warn('skipping .wplace template: missing embedded image or bounds')
     return []
   }
-  const name = checkedName(file.name, 'Imported template')
+  const name = checkedName(file.name, m.import_default_name())
   if (!/^data:image\/png;base64,/i.test(dataUrl)) {
-    throw new Error('.wplace image must be an embedded PNG data URL')
+    throw new Error(m.import_wplace_image_invalid())
   }
   if (file.caelestis !== undefined)
     return await importCaelestis(file, parseCaelestisBlock(file.caelestis), name, dataUrl)
@@ -597,7 +598,7 @@ const decodeMarbleTile = async (
     encodedDimensions.width % MARBLE_DRAW_MULT !== 0 ||
     encodedDimensions.height % MARBLE_DRAW_MULT !== 0
   ) {
-    throw new Error('Marble tile does not use the expected 3x stamped encoding')
+    throw new Error(m.import_marble_encoding())
   }
   const encoded = await decodeToRgba(blob, encodedDimensions)
   const width = encoded.width / MARBLE_DRAW_MULT
@@ -643,7 +644,7 @@ const importMarble = async (file: MarbleFile): Promise<ImportedTemplate[]> => {
   if (!isRecord(file.templates)) return out
   const entries = boundedEntries(file.templates, MAX_MARBLE_TEMPLATES)
   if (entries === null) {
-    throw new Error('Marble file contains too many templates')
+    throw new Error(m.import_marble_too_many())
   }
   let retainedPixels = 0
   let decodedWorkPixels = 0
@@ -724,19 +725,19 @@ const importMarble = async (file: MarbleFile): Promise<ImportedTemplate[]> => {
         const dimensions = await pngDimensions(blob)
         decodedWorkPixels += dimensions.width * dimensions.height
         if (decodedWorkPixels > MAX_MARBLE_DECODE_PIXELS) {
-          throw new Error('Marble file exceeds the cumulative image decode budget')
+          throw new Error(m.import_marble_budget())
         }
         if (
           dimensions.width % MARBLE_DRAW_MULT !== 0 ||
           dimensions.height % MARBLE_DRAW_MULT !== 0
         ) {
-          throw new Error('Marble tile does not use the expected 3x stamped encoding')
+          throw new Error(m.import_marble_encoding())
         }
         const width = dimensions.width / MARBLE_DRAW_MULT
         const height = dimensions.height / MARBLE_DRAW_MULT
         decodedPixels += width * height
         if (decodedPixels > MAX_IMPORT_PIXELS) {
-          throw new Error('decoded tiles are too large')
+          throw new Error(m.import_tiles_too_large())
         }
         prepared.push({
           x: (coords[0] ?? 0) * TILE_SIZE + (coords[2] ?? 0),
@@ -910,7 +911,7 @@ const importImage = async (
 
 /** Run one import at a time: each holds whole images in memory until it is admitted. */
 const exclusive = async <T>(run: () => Promise<T>): Promise<T> => {
-  if (importRunning) throw new Error('another template import is already in progress')
+  if (importRunning) throw new Error(m.import_already_running())
   importRunning = true
   try {
     return await run()
@@ -925,7 +926,7 @@ export const importFile = (
 ): Promise<ImportedTemplate[]> =>
   exclusive(async () => {
     const started = performance.now()
-    if (file.size > MAX_IMAGE_BYTES) throw new Error('file is too large to import safely')
+    if (file.size > MAX_IMAGE_BYTES) throw new Error(m.import_file_too_large())
     const isJson =
       file.name.toLowerCase().endsWith('.wplace') ||
       file.name.toLowerCase().endsWith('.json') ||
@@ -942,7 +943,7 @@ export const importFile = (
     } else {
       result = await importImage(
         file,
-        checkedName(file.name.replace(/\.[^.]+$/, ''), 'Image'),
+        checkedName(file.name.replace(/\.[^.]+$/, ''), m.studio_image()),
         centre,
       )
     }
@@ -1001,7 +1002,7 @@ export const MAX_ARCHIVE_PIXELS = MAX_IMPORT_PIXELS
 const readBackup = async (entries: readonly ZipEntry[]): Promise<BackupManifest | null> => {
   const entry = entries.find(({ path }) => path === BACKUP_MANIFEST)
   if (entry === undefined) return null
-  if (entry.size > MAX_MANIFEST_BYTES) throw new Error('the backup is too large to restore')
+  if (entry.size > MAX_MANIFEST_BYTES) throw new Error(m.import_backup_too_large())
   return parseBackupManifest(await (await entry.read()).text())
 }
 
@@ -1024,7 +1025,7 @@ export const importArchive = (
   centre: { x: number; y: number },
 ): Promise<ArchiveImport> =>
   exclusive(async () => {
-    if (file.size > MAX_ARCHIVE_BYTES) throw new Error('the archive is too large to import')
+    if (file.size > MAX_ARCHIVE_BYTES) throw new Error(m.import_archive_too_large())
     const entries = (await zipEntries(file, MAX_ARCHIVE_ENTRIES))
       .filter((entry) => !entry.path.endsWith('/'))
       .sort((left, right) => byPath(left.path, right.path))
@@ -1045,27 +1046,30 @@ export const importArchive = (
       const fileName = segments.at(-1) ?? ''
       const extension = /\.(wplace|png)$/i.exec(fileName)?.[1]?.toLowerCase()
       if (extension === undefined) {
-        skip('not a template')
+        skip(m.import_skip_not_template())
         continue
       }
       const base = entry.path.slice(0, -extension.length - 1)
       if (extension === 'png' && paths.has(`${base}.wplace`.toLowerCase())) continue
       const folder = segments.slice(0, -1)
       if (folder.some((segment) => segment === '' || segment === '..')) {
-        skip('its path leaves the archive')
+        skip(m.import_skip_path())
         continue
       }
       const kept = settings.get(entry.path)
       try {
-        if (entry.size > MAX_IMAGE_BYTES) throw new Error('the file is too large to import safely')
-        const name = checkedName(fileName.slice(0, -extension.length - 1), 'Template')
+        if (entry.size > MAX_IMAGE_BYTES) throw new Error(m.import_entry_too_large())
+        const name = checkedName(
+          fileName.slice(0, -extension.length - 1),
+          m.import_default_entry_name(),
+        )
         const blob = await entry.read()
         let imported: ImportedTemplate[]
         if (extension === 'png') {
           imported = await importImage(blob, name, centre)
         } else {
           const parsed: unknown = JSON.parse(await blob.text())
-          if (!isRecord(parsed)) throw new Error('the file is not a .wplace template')
+          if (!isRecord(parsed)) throw new Error(m.import_not_wplace())
           // A backup's file names are made safe for disk; the template's own name is in the file.
           imported = await importWplace({
             ...parsed,
@@ -1073,10 +1077,10 @@ export const importArchive = (
           })
         }
         const [template] = imported
-        if (template === undefined) skip('it has no place on the canvas')
-        else if (template.opaque === 0) skip('it has no painted pixels')
+        if (template === undefined) skip(m.import_skip_no_place())
+        else if (template.opaque === 0) skip(m.import_skip_no_pixels())
         else if (retainedPixels + template.width * template.height > MAX_IMPORT_PIXELS)
-          skip('the archive holds more pixels than one import can take')
+          skip(m.import_skip_too_many_pixels())
         else {
           retainedPixels += template.width * template.height
           templates.push({ template, folder, ...(kept === undefined ? {} : { settings: kept }) })

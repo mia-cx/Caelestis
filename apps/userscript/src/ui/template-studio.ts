@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import {
   type DitheretteTemplateRecipe,
   MAX_TEMPLATE_SOURCE_BYTES,
@@ -448,7 +449,7 @@ const process = async (): Promise<void> => {
     // reports, rather than leaving the author with a result that never appears.
     if (controller.signal.aborted || (job !== null && job !== controller)) return
     job = null
-    processing = { state: 'failed', message: `Could not process this image: ${reason(error)}.` }
+    processing = { state: 'failed', message: m.studio_process_failed({ reason: reason(error) }) }
   }
   render()
 }
@@ -602,7 +603,7 @@ const loadSource = async (
           (download?.name ?? sourceName.replace(/\.[^.]+$/, '')).slice(
             0,
             MAX_TEMPLATE_NAME_LENGTH,
-          ) || 'Image'
+          ) || m.studio_image()
     }
     processed = null
     loadingSource = false
@@ -611,7 +612,7 @@ const loadSource = async (
     await process()
   } catch (error) {
     if (ticket !== sourceTicket) return
-    message = `Could not open that image: ${reason(error)}.`
+    message = m.studio_open_failed({ reason: reason(error) })
   } finally {
     if (ticket === sourceTicket) loadingSource = false
     render()
@@ -628,15 +629,15 @@ const pasteImage = async (): Promise<void> => {
       break
     }
   } catch {
-    message = 'Paste the image with Ctrl+V or ⌘V instead.'
+    message = m.studio_paste_blocked()
     render()
     return
   }
   if (image !== null) {
-    await loadSource(image, 'Pasted image')
+    await loadSource(image, m.studio_pasted_image())
     return
   }
-  message = 'There is no image on the clipboard.'
+  message = m.studio_clipboard_empty()
   render()
 }
 
@@ -648,7 +649,7 @@ const loadUrl = async (address: string): Promise<void> => {
     url = new URL('invalid:')
   }
   if (url.protocol !== 'https:' && url.protocol !== 'http:') {
-    message = 'Enter a web address that starts with https://.'
+    message = m.studio_url_invalid()
     render()
     return
   }
@@ -656,15 +657,15 @@ const loadUrl = async (address: string): Promise<void> => {
   let blob: Blob
   try {
     const response = await fetch(url, { credentials: 'omit' })
-    if (!response.ok) throw new Error(`the site answered ${response.status}`)
+    if (!response.ok) throw new Error(m.studio_site_status({ status: response.status }))
     blob = await response.blob()
   } catch (error) {
     if (ticket !== sourceTicket) return
     loadingSource = false
     message =
       error instanceof TypeError
-        ? 'That site does not let other pages load its images. Download it, then choose the file.'
-        : `Could not load that image: ${reason(error)}.`
+        ? m.studio_site_blocked()
+        : m.studio_load_failed({ reason: reason(error) })
     render()
     return
   }
@@ -683,7 +684,10 @@ const onPaste = (event: ClipboardEvent): void => {
   )
   if (file === undefined) return
   event.preventDefault()
-  void loadSource(file, file.name === '' || file.name === 'image.png' ? 'Pasted image' : file.name)
+  void loadSource(
+    file,
+    file.name === '' || file.name === 'image.png' ? m.studio_pasted_image() : file.name,
+  )
 }
 
 /* Placement and size. */
@@ -944,7 +948,7 @@ const analyseLayerFit = async (id: string): Promise<void> => {
     reprocess()
   } catch (error) {
     if (!(error instanceof DOMException && error.name === 'AbortError'))
-      message = `Could not analyse the palette fit: ${reason(error)}.`
+      message = m.studio_fit_failed({ reason: reason(error) })
   } finally {
     analysingFit = null
     render()
@@ -1163,10 +1167,10 @@ const save = async (): Promise<void> => {
   if (result.opaque === 0 || name.trim() === '') return
   if (current.kind === 'replace') {
     const confirmed = await requestConfirmation({
-      title: `Replace “${current.name}”?`,
-      body: `This image becomes its new version for everyone on ${current.server}.`,
-      note: 'Earlier versions stay in its history.',
-      confirmLabel: 'Replace template',
+      title: m.studio_replace_confirm_title({ name: current.name }),
+      body: m.studio_replace_confirm_body({ server: current.server }),
+      note: m.studio_replace_confirm_note(),
+      confirmLabel: m.studio_replace_template(),
     })
     if (!confirmed || target !== current) return
   }
@@ -1195,12 +1199,9 @@ const save = async (): Promise<void> => {
       if (target === current) closeTemplateStudio()
       return
     }
-    message =
-      current.kind === 'replace'
-        ? 'The template was not replaced.'
-        : 'The template was not created.'
+    message = current.kind === 'replace' ? m.studio_not_replaced() : m.studio_not_created()
   } catch (error) {
-    message = `Could not save: ${reason(error)}.`
+    message = m.studio_save_failed({ reason: reason(error) })
   } finally {
     pending = false
     render()
@@ -1353,7 +1354,7 @@ export const openTemplateStudio = (
     .then(({ ditheretteAvailable }) => ditheretteAvailable())
     .then((available) => {
       if (target !== next || available) return
-      message = 'Ditherette cannot run in this browser, so images cannot be processed here.'
+      message = m.studio_ditherette_unavailable()
       render()
     })
   if (initial !== undefined) void loadSource(initial.image, initial.name, undefined, initial.saved)

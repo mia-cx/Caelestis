@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import { tick, untrack } from 'svelte'
   import Button from '../foundations/Button.svelte'
   import Icon from '../foundations/Icon.svelte'
@@ -79,7 +80,7 @@
   const weekdays = $derived(weeks[0]?.map(({ at }) => ({ short: weekdayShort.format(at), long: weekdayLong.format(at) })) ?? [])
   const chosen = $derived(byDay.get(selected) ?? [])
 
-  const finishing = (count: number): string => `${count} ${count === 1 ? 'template finishes' : 'templates finish'}`
+  const finishing = (count: number): string => m.finish_calendar_finishing({ count })
 
   const select = async (day: number, focus: boolean): Promise<void> => {
     selected = day
@@ -152,15 +153,15 @@
   class="calendar caelestis-menu caelestis-dropdown"
   popover="manual"
   role="dialog"
-  aria-label="Finish calendar"
+  aria-label={m.finish_calendar_label()}
   tabindex="-1"
   onkeydown={keydown}
 >
   <header>
     <h2 id="finish-calendar-month" aria-live="polite">{monthName.format(firstOfMonth)}</h2>
-    <Button label="Today" size="small" kind="ghost" disabled={selected === today} onclick={() => void select(today, true)} />
-    <Button label="Previous month" size="small" kind="ghost" iconOnly onclick={() => void select(addMonths(selected, -1), false)}><Icon name="chevronLeft" /></Button>
-    <Button label="Next month" size="small" kind="ghost" iconOnly onclick={() => void select(addMonths(selected, 1), false)}><Icon name="chevronRight" /></Button>
+    <Button label={m.calendar_today()} size="small" kind="ghost" disabled={selected === today} onclick={() => void select(today, true)} />
+    <Button label={m.calendar_previous_month()} size="small" kind="ghost" iconOnly onclick={() => void select(addMonths(selected, -1), false)}><Icon name="chevronLeft" /></Button>
+    <Button label={m.calendar_next_month()} size="small" kind="ghost" iconOnly onclick={() => void select(addMonths(selected, 1), false)}><Icon name="chevronRight" /></Button>
   </header>
   <table bind:this={grid} role="grid" aria-labelledby="finish-calendar-month">
     <thead>
@@ -179,7 +180,7 @@
                   class:today={day.at === today}
                   data-day={day.at}
                   tabindex={day.at === selected ? 0 : -1}
-                  aria-label={events.length === 0 ? dayName.format(day.at) : `${dayName.format(day.at)}, ${finishing(events.length)}`}
+                  aria-label={events.length === 0 ? dayName.format(day.at) : m.finish_calendar_day_label({ day: dayName.format(day.at), finishing: finishing(events.length) })}
                   aria-current={day.at === today ? 'date' : undefined}
                   onclick={() => void select(day.at, false)}
                   onkeydown={gridKeydown}
@@ -202,15 +203,15 @@
       <ul>
         {#each chosen as event (event.key)}
           <li>
-            <button type="button" class="event" title={`Go to ${event.name}`} onclick={() => onIntent({ type: 'go', key: event.key })}>
+            <button type="button" class="event" title={m.finish_calendar_go_to({ name: event.name })} onclick={() => onIntent({ type: 'go', key: event.key })}>
               <span class="name">{event.name}</span>
-              <span class="when">{event.finished ? `Finished ${time.format(event.at)}` : time.format(event.at)}</span>
+              <span class="when">{event.finished ? m.finish_calendar_finished_at({ time: time.format(event.at) }) : time.format(event.at)}</span>
             </button>
           </li>
         {/each}
       </ul>
     {:else}
-      <p class="empty">{model.loading ? 'Reading progress history…' : 'Nothing finishes this day.'}</p>
+      <p class="empty">{model.loading ? m.finish_calendar_loading() : m.finish_calendar_empty()}</p>
     {/if}
   </section>
 </div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import type { Snippet } from 'svelte'
   import Button from '../foundations/Button.svelte'
   import Icon from '../foundations/Icon.svelte'
@@ -64,14 +65,14 @@
           >{tab.title}</button>
           <!-- Delete on the tab closes it from the keyboard. -->
           {#if onClose !== undefined}
-            <button type="button" class="close" tabindex="-1" aria-label="Close {tab.title}" title="Close" onclick={() => onClose(tab.id)}>
+            <button type="button" class="close" tabindex="-1" aria-label={m.panel_close_view({ view: tab.title })} title={m.common_close()} onclick={() => onClose(tab.id)}>
               <Icon name="close" size="0.875rem" />
             </button>
           {/if}
         </div>
       {/each}
     </div>
-    <Button label={collapsed ? `Expand ${title}` : `Collapse ${title}`} title={collapsed ? 'Expand' : 'Collapse'} kind="ghost" size="compact" iconOnly onclick={() => onCollapse(!collapsed)}>
+    <Button label={collapsed ? m.studio_expand_panel({ title }) : m.studio_collapse_panel({ title })} title={collapsed ? m.studio_expand() : m.studio_collapse()} kind="ghost" size="compact" iconOnly onclick={() => onCollapse(!collapsed)}>
       <Icon name={collapsed ? 'expandMore' : 'expandLess'} />
     </Button>
   </header>

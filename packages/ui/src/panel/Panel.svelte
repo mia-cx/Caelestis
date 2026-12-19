@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import { onDestroy, type Snippet, tick } from 'svelte'
   import { cancelSurfaceClose, closeSurface, prefersReducedMotion, shift, surfaceCloseDurationMs, tokenized } from '../foundations/motion.js'
   import Logo from '../brand/Logo.svelte'
@@ -185,7 +186,7 @@
   }
 
   const viewTitle = (view: PanelView): string =>
-    view === 'tree' ? (model.title ?? 'Caelestis') : view === 'settings' ? 'Settings' : 'Appearance'
+    view === 'tree' ? (model.title ?? 'Caelestis') : view === 'settings' ? m.panel_settings() : m.panel_appearance()
 
   /**
    * The pages open inside Settings. The header leads back one page at a time, naming the page it
@@ -220,7 +221,7 @@
     class:end={model.side === 'left'}
     class="resize"
     role="separator"
-    aria-label="Resize panel"
+    aria-label={m.panel_resize()}
     aria-orientation="vertical"
     aria-valuenow={width}
     aria-valuemin={model.minWidth}
@@ -244,27 +245,27 @@
     {/if}
     <h2>{currentTitle(mainView)}</h2>
     <div class="group">
-      <Button label="Reload tiles" kind="ghost" size="small" iconOnly onclick={() => emit({ type: 'reload-tiles' })}>
+      <Button label={m.panel_reload_tiles()} kind="ghost" size="small" iconOnly onclick={() => emit({ type: 'reload-tiles' })}>
         <Icon name="reset" />
       </Button>
-      <Button bind:element={popoutButton} label={poppedOut ? 'Return to sidebar' : 'Pop out menu'} popup={poppedOut ? undefined : 'dialog'} kind="ghost" size="small" iconOnly onclick={() => { if (poppedOut) void dock(); else poppedOut = true }}>
+      <Button bind:element={popoutButton} label={poppedOut ? m.panel_return_to_sidebar() : m.panel_pop_out()} popup={poppedOut ? undefined : 'dialog'} kind="ghost" size="small" iconOnly onclick={() => { if (poppedOut) void dock(); else poppedOut = true }}>
         <Icon name={poppedOut ? 'dock' : 'popout'} />
       </Button>
     </div>
     <!-- With a rail of its own, the panel's Appearance and Settings buttons live at its foot. -->
     {#if !model.rail}
       <div class="group">
-        <Button label="Appearance" kind="ghost" size="small" iconOnly pressed={model.view === 'appearance'} onclick={() => navigate('appearance')}>
+        <Button label={m.panel_appearance()} kind="ghost" size="small" iconOnly pressed={model.view === 'appearance'} onclick={() => navigate('appearance')}>
           <Icon name="tune" />
         </Button>
         {#if model.showSettings !== false}
-          <Button label="Settings" kind="outline" size="small" iconOnly pressed={model.view === 'settings'} onclick={() => navigate('settings')}>
+          <Button label={m.panel_settings()} kind="outline" size="small" iconOnly pressed={model.view === 'settings'} onclick={() => navigate('settings')}>
             <Icon name="settings" />
           </Button>
         {/if}
       </div>
     {/if}
-    <Button label="Close" kind="ghost" size="small" iconOnly onclick={() => { if (poppedOut) void dock(); else emit({ type: 'close' }) }}>
+    <Button label={m.common_close()} kind="ghost" size="small" iconOnly onclick={() => { if (poppedOut) void dock(); else emit({ type: 'close' }) }}>
       <Icon name="close" />
     </Button>
   </header>
@@ -273,14 +274,14 @@
        Appearance sidebar beside it, then the main view. -->
   <div class="main" class:rail-end={model.side === 'right'}>
   {#if rail !== undefined}
-    <nav class="rail" aria-label="Caelestis controls">{@render rail()}</nav>
+    <nav class="rail" aria-label={m.panel_controls()}>{@render rail()}</nav>
   {/if}
   {#if sideView !== undefined}
     <aside class="sidebar" aria-label={viewTitle(sideView)}>
       <div class="sidebar-head">
         {#if pathOf(sideView).length > 0}{@render backLink(sideView)}{/if}
         <h3>{currentTitle(sideView)}</h3>
-        <Button label={`Close ${viewTitle(sideView)}`} kind="ghost" size="small" iconOnly onclick={() => emit({ type: 'navigate', view: 'tree' })}>
+        <Button label={m.panel_close_view({ view: viewTitle(sideView) })} kind="ghost" size="small" iconOnly onclick={() => emit({ type: 'navigate', view: 'tree' })}>
           <Icon name="close" />
         </Button>
       </div>
@@ -299,7 +300,7 @@
 {/snippet}
 
 {#snippet backLink(view: PanelView)}
-  <button class="back" type="button" aria-label={`Back to ${previousTitle(view)}`} onclick={() => goBack(view)}>
+  <button class="back" type="button" aria-label={m.panel_back_to({ view: previousTitle(view) })} onclick={() => goBack(view)}>
     <Icon name="arrowBack" size="1rem" /><span>{previousTitle(view)}</span>
   </button>
 {/snippet}
@@ -327,7 +328,7 @@
   {#if !modal}<div class="backdrop" class:closing={closingPopout} onclick={() => void dock()}></div>{/if}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
   <!-- A modal popout leaves the page's filter behind in the top layer, so it takes the root's copy of Wplace's colour-blind filter. -->
-  <dialog bind:this={dialog} class="caelestis-modal" data-caelestis-top-layer={modal ? '' : undefined} aria-label="Caelestis menu" onkeydown={dockOnEscape} oncancel={(event) => event.preventDefault()} onclick={(event) => { if (modal && event.target === dialog) void dock() }}>
+  <dialog bind:this={dialog} class="caelestis-modal" data-caelestis-top-layer={modal ? '' : undefined} aria-label={m.panel_menu()} onkeydown={dockOnEscape} oncancel={(event) => event.preventDefault()} onclick={(event) => { if (modal && event.target === dialog) void dock() }}>
     {@render contents()}
   </dialog>
 {:else}

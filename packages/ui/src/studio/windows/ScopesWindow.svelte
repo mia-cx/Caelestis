@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import MenuStyles from '../../foundations/MenuStyles.svelte'
   import { selectFace } from '../../foundations/select-face.js'
   import { SCOPE_MODELS, type ScopeModel, vectorPlane } from '../colour.js'
@@ -61,7 +62,7 @@
 <MenuStyles />
 
 <div class="field-row">
-  <label class="field-label" for="{id}-scope">Scope</label>
+  <label class="field-label" for="{id}-scope">{m.studio_scope()}</label>
   <select id="{id}-scope" class="caelestis-select" {@attach selectFace} value={scope.id} onchange={(event) => (scopeId = event.currentTarget.value as ScopeKind)}>
     {#each SCOPES as option (option.id)}
       <option value={option.id}>{option.label}</option>
@@ -69,7 +70,7 @@
   </select>
 </div>
 <div class="field-row">
-  <label class="field-label" for="{id}-model">Model</label>
+  <label class="field-label" for="{id}-model">{m.studio_model()}</label>
   <select
     id="{id}-model"
     class="caelestis-select"
@@ -84,7 +85,7 @@
   </select>
 </div>
 <div class="field-row">
-  <span class="field-label" id="{id}-stages">Show</span>
+  <span class="field-label" id="{id}-stages">{m.studio_show()}</span>
   <div class="choices" role="group" aria-labelledby="{id}-stages">
     {#each SCOPE_STAGES as stage (stage.id)}
       <button type="button" class="choice caelestis-bevel" aria-pressed={shown.includes(stage.id)} onclick={() => toggleStage(stage.id)}>{stage.label}</button>
@@ -94,7 +95,7 @@
 
 <div class="screen" class:pending={model.scopes.pending} aria-busy={model.scopes.pending || undefined} id="{id}-screen">
   {#if model.source === null || colourModel === undefined}
-    <p class="empty">Open an image to see its scopes.</p>
+    <p class="empty">{m.studio_scopes_empty()}</p>
   {:else if scope.id === 'histogram'}
     <Histogram channels={colourModel.channels} under={under && histogram(under, colourModel.id)} over={over && histogram(over, colourModel.id)} />
   {:else if scope.id === 'waveform' || scope.id === 'parade'}
@@ -120,11 +121,11 @@
 {#if model.source !== null}
   <div class="status">
     {#if scope.id === 'histogram'}
-      <span class:clipped={(clip?.black ?? 0) > 0}><span class="chip black"></span>Black {clip ? formatShare(clip.black) : '—'}</span>
-      <span class="middle">{model.scopes.pending ? 'Updating…' : `${SCOPE_STAGES.find(({ id: stage }) => stage === overStage)?.label ?? ''} clipping`}</span>
-      <span class:clipped={(clip?.white ?? 0) > 0}>White {clip ? formatShare(clip.white) : '—'}<span class="chip white"></span></span>
+      <span class:clipped={(clip?.black ?? 0) > 0}><span class="chip black"></span>{m.studio_clip_black({ share: clip ? formatShare(clip.black) : '—' })}</span>
+      <span class="middle">{model.scopes.pending ? m.overlay_updating() : m.studio_clipping({ stage: SCOPE_STAGES.find(({ id: stage }) => stage === overStage)?.label ?? '' })}</span>
+      <span class:clipped={(clip?.white ?? 0) > 0}>{m.studio_clip_white({ share: clip ? formatShare(clip.white) : '—' })}<span class="chip white"></span></span>
     {:else if model.scopes.pending}
-      <span class="middle">Updating…</span>
+      <span class="middle">{m.overlay_updating()}</span>
     {/if}
   </div>
 {/if}

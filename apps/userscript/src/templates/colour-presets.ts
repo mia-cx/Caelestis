@@ -1,4 +1,5 @@
 import {
+  COLOUR_PRESETS,
   type ColourPresetId,
   activeColourPreset as sharedActivePreset,
   hiddenForPreset as sharedHiddenForPreset,
@@ -11,7 +12,7 @@ import { ownedColours } from '../wplace-account.js'
  * for the signed-in painter's owned colours.
  */
 
-export type { ColourPresetId }
+export { COLOUR_PRESETS, type ColourPresetId }
 
 /** The drawable palette indices a preset names now, ascending. */
 export const presetColours = (preset: ColourPresetId): number[] =>

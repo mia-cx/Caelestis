@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import type { ArchiveSnapshot } from '@caelestis/shared'
   import { type CalendarDate, parseDate } from '@internationalized/date'
   import { Calendar } from 'bits-ui'
@@ -41,18 +42,18 @@
 
 <Modal open={model.open} labelledby="backfill-title" width="32rem" lightDismiss={false} onClose={() => emit({ type: 'close' })} onClosed={() => emit({ type: 'closed' })}>
   <header>
-    <h2 id="backfill-title">{model.templates === null ? 'Backfill template tiles and progress data' : 'Backfill folder tiles and progress data'}</h2>
-    <Button label="Close backfill" kind="ghost" size="small" iconOnly onclick={() => emit({ type: 'close' })}><Icon name="close" /></Button>
+    <h2 id="backfill-title">{model.templates === null ? m.backfill_title_template() : m.backfill_title_folder()}</h2>
+    <Button label={m.backfill_close()} kind="ghost" size="small" iconOnly onclick={() => emit({ type: 'close' })}><Icon name="close" /></Button>
   </header>
   <div class="body">
     <div class="template">
-      {#if model.previewUrl}<img src={model.previewUrl} alt="Selected template artwork" />{/if}
+      {#if model.previewUrl}<img src={model.previewUrl} alt={m.backfill_artwork_alt()} />{/if}
       <strong>{model.name}</strong>
     </div>
-    {#if model.loading}<p role="status">Loading available snapshots…</p>{/if}
+    {#if model.loading}<p role="status">{m.backfill_loading()}</p>{/if}
     {#if model.preview}
       {#if span !== null}
-      <p class="from"><strong>Backfill from</strong> {chosen === undefined ? 'Pick a day with a snapshot' : date(chosen.at)}</p>
+      <p class="from"><strong>{m.backfill_from()}</strong> {chosen === undefined ? m.backfill_pick_day() : date(chosen.at)}</p>
       <Calendar.Root type="single" class="caelestis-calendar" {locale} weekdayFormat="short" fixedWeeks
         disabled={model.busy || running || model.loading}
         {...chosen === undefined ? {} : { value: dayOf(chosen.at) }} preventDeselect
@@ -62,9 +63,9 @@
         onValueChange={(day) => { const snapshot = day === undefined ? undefined : snapshotDays.get(day.toString()); if (snapshot !== undefined) emit({ type: 'select', snapshotId: snapshot.id }) }}>
         {#snippet children({ months, weekdays })}
           <Calendar.Header class="calendar-header">
-            <Calendar.PrevButton class="calendar-nav" aria-label="Previous month"><Icon name="chevronLeft" /></Calendar.PrevButton>
+            <Calendar.PrevButton class="calendar-nav" aria-label={m.calendar_previous_month()}><Icon name="chevronLeft" /></Calendar.PrevButton>
             <Calendar.Heading class="calendar-heading" />
-            <Calendar.NextButton class="calendar-nav" aria-label="Next month"><Icon name="chevronRight" /></Calendar.NextButton>
+            <Calendar.NextButton class="calendar-nav" aria-label={m.calendar_next_month()}><Icon name="chevronRight" /></Calendar.NextButton>
           </Calendar.Header>
           {#each months as month (month.value.toString())}
             <Calendar.Grid class="calendar-grid">
@@ -88,34 +89,34 @@
           {/each}
         {/snippet}
       </Calendar.Root>
-      <p class="legend"><span class="dot" aria-hidden="true"></span>Days with an Eralyon snapshot</p>
+      <p class="legend"><span class="dot" aria-hidden="true"></span>{m.backfill_legend()}</p>
       {/if}
       <div class="coverage">
         {#if selected.length > 0}
-          <p>{#if model.templates !== null}{model.templates.toLocaleString()} {model.templates === 1 ? 'template' : 'templates'} · {/if}{selected.length.toLocaleString()} available {selected.length === 1 ? 'snapshot' : 'snapshots'} · {model.preview.tileCount} {model.preview.tileCount === 1 ? 'tile' : 'tiles'} per snapshot</p>
-          <p>Through {date(selected.at(-1)?.at ?? model.preview.end)}</p>
-          {#if gaps > 0}<p>{gaps} {gaps === 1 ? 'gap longer' : 'gaps longer'} than 36 hours in the archive.</p>{/if}
-          <p>Tile coverage is checked during import. Existing observations are preserved.</p>
-        {:else}<p>No snapshots are available before {model.templates === null ? "this template's" : "these templates'"} history cutoff.</p>{/if}
+          <p>{#if model.templates !== null}{m.backfill_templates({ count: model.templates })} · {/if}{m.backfill_snapshots({ count: selected.length })} · {m.backfill_tiles_per_snapshot({ count: model.preview.tileCount })}</p>
+          <p>{m.backfill_through({ date: date(selected.at(-1)?.at ?? model.preview.end) })}</p>
+          {#if gaps > 0}<p>{m.backfill_gaps({ count: gaps })}</p>{/if}
+          <p>{m.backfill_coverage_note()}</p>
+        {:else}<p>{model.templates === null ? m.backfill_no_snapshots_template() : m.backfill_no_snapshots_folder()}</p>{/if}
       </div>
-      <p class="note">Compares Eralyon snapshots with the current artwork and position. Pace shows net progress between snapshots, without painter data.</p>
+      <p class="note">{m.backfill_note()}</p>
     {/if}
     {#if model.job}
       <div class="job" role="status" aria-live="polite" aria-atomic="true">
-        <p>{running ? 'Backfilling…' : model.job.status === 'cancelled' ? 'Backfill cancelled' : model.job.status === 'failed' ? 'Backfill finished with errors' : 'Backfill complete'}</p>
-        <progress aria-label="Tiles processed" max={model.job.total} value={model.job.completed}></progress>
-        <p>{model.job.completed.toLocaleString()} / {model.job.total.toLocaleString()} tile observations processed</p>
-        <p>{model.job.imported.toLocaleString()} imported · {model.job.skipped.toLocaleString()} skipped · {model.job.failed.toLocaleString()} failed</p>
-        {#if running}<p>Continues if you close this form. Cancel stops remaining work.</p>{:else if model.job.status === 'cancelled'}<p>Already imported observations are kept.</p>{/if}
+        <p>{running ? m.backfill_running() : model.job.status === 'cancelled' ? m.backfill_cancelled() : model.job.status === 'failed' ? m.backfill_failed() : m.backfill_complete()}</p>
+        <progress aria-label={m.backfill_tiles_processed()} max={model.job.total} value={model.job.completed}></progress>
+        <p>{m.backfill_processed({ completed: model.job.completed.toLocaleString(), total: model.job.total.toLocaleString() })}</p>
+        <p>{m.backfill_results({ imported: model.job.imported.toLocaleString(), skipped: model.job.skipped.toLocaleString(), failed: model.job.failed.toLocaleString() })}</p>
+        {#if running}<p>{m.backfill_running_note()}</p>{:else if model.job.status === 'cancelled'}<p>{m.backfill_cancelled_note()}</p>{/if}
         {#if model.job.error}<p class="error">{model.job.error}</p>{/if}
       </div>
     {/if}
     {#if model.error}<p class="error" role="alert">{model.error}</p>{/if}
   </div>
   <footer>
-    {#if model.error}<Button label="Reload" kind="ghost" disabled={model.loading || model.busy} onclick={() => emit({ type: 'reload' })} />{/if}
-    <Button label={model.job && !running ? 'Close' : 'Cancel'} disabled={model.busy} onclick={cancel} />
-    {#if !running}<Button label={model.job?.status === 'failed' || model.job?.status === 'cancelled' ? 'Retry backfill' : 'Backfill'} kind="primary"
+    {#if model.error}<Button label={m.backfill_reload()} kind="ghost" disabled={model.loading || model.busy} onclick={() => emit({ type: 'reload' })} />{/if}
+    <Button label={model.job && !running ? m.common_close() : m.common_cancel()} disabled={model.busy} onclick={cancel} />
+    {#if !running}<Button label={model.job?.status === 'failed' || model.job?.status === 'cancelled' ? m.backfill_retry() : m.backfill_start()} kind="primary"
       disabled={model.busy || model.loading || selected.length === 0} onclick={() => emit({ type: 'start' })} />{/if}
   </footer>
 </Modal>

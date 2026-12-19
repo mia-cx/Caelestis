@@ -431,6 +431,9 @@ struct Pending<'a> {
     cut: Option<u64>,
     /// Playback never shows it ([`unreachable`]): it isn't published.
     unreachable: bool,
+    /// The last visible segment of a live regional or world page.
+    preview: bool,
+    previous_preview: Option<Location>,
 }
 
 /// The records `old` of a page's segments read back from the destination, matched to its
@@ -542,6 +545,7 @@ impl Indexes {
                 }
             };
             for (_, record) in &mut self.pending {
+                record.pages.iter_mut().filter_map(|page| page.latest.as_mut()).for_each(shift);
                 for segment in record.pages.iter_mut().flat_map(|page| &mut page.segments) {
                     shift(&mut segment.file.at);
                     segment.frames.iter_mut().for_each(shift);
@@ -764,6 +768,7 @@ impl Walk<'_> {
                 Some(old) => (0..published).map(|n| old.segments.get(n)).collect(),
                 None => vec![None; published],
             };
+            let previous_preview = old.filter(|p| p.segments.len() == published).and_then(|p| p.latest);
             for (n, (&time, old)) in times.iter().zip(olds).enumerate() {
                 segments.push(Pending {
                     page: next.pages.len(),
@@ -772,6 +777,9 @@ impl Walk<'_> {
                     old,
                     cut: (time[1] > self.cut_ms).then_some(self.cut_ms),
                     unreachable: unreachable(page.level, times, n),
+                    preview: n + 1 == published && page.level >= SHARD_LEVEL
+                        && !uploader.shards.is_empty() && !uploader.reuse_packs,
+                    previous_preview,
                 });
             }
             next.pages.push(PageRecord {
@@ -779,30 +787,31 @@ impl Walk<'_> {
                 y: page.y,
                 index: index.or(old.and_then(|o| o.index)),
                 listed,
+                latest: None,
                 segments: Vec::with_capacity(published),
             });
         }
         for window in segments.chunks(WINDOW) {
-            let read: Vec<anyhow::Result<Local>> = tokio::task::block_in_place(|| {
+            let read: Vec<_> = tokio::task::block_in_place(|| {
                 window
                     .par_iter()
                     .map(|s| match s.unreachable {
-                        true => Ok(Local::Unchanged(None)),
-                        false => read_segment(&s.path, s.old, id.level, s.cut, uploader.max_pack),
+                        true => Ok((Local::Unchanged(None), None)),
+                        false => read_segment(s, id.level, uploader.max_pack),
                     })
                     .collect()
             });
             let read = read.into_iter().collect::<anyhow::Result<Vec<_>>>()?;
             if let Some(i) = read
                 .iter()
-                .position(|local| matches!(local, Local::Missing))
+                .position(|(local, _)| matches!(local, Local::Missing))
             {
                 bail!(
                     "{} is gone, and was never uploaded",
                     window[i].path.display()
                 );
             }
-            for (segment, local) in window.iter().zip(read) {
+            for (segment, (local, snapshot)) in window.iter().zip(read) {
                 // Not named, so neither sent, copied nor counted live: a merge frees its bytes.
                 // Its record keeps the local file's stamp, for pruning.
                 if segment.unreachable {
@@ -821,7 +830,26 @@ impl Walk<'_> {
                     (Local::Unchanged(_), Some(old)) if segment.cut.is_some() => old.time,
                     _ => segment.time,
                 };
+                let unchanged = matches!(local, Local::Unchanged(_));
                 let (file, frames) = self.place_segment(local, segment.old, id.level).await?;
+                if segment.preview {
+                    let size = file.at.len + frames.iter().map(|at| at.len).sum::<u64>();
+                    let latest = if unchanged && let Some(at) = segment.previous_preview {
+                        Some(if self.sources.contains(at.pack) {
+                            self.sink.append(&self.sources.read(at).await?).await?
+                        } else {
+                            at
+                        })
+                    } else if let Some(bytes) = snapshot.filter(|b| (b.len() as u64) < size) {
+                        Some(self.sink.append(&bytes).await?)
+                    } else {
+                        None
+                    };
+                    if let Some(at) = latest {
+                        self.count(at);
+                        next.pages[segment.page].latest = Some(at);
+                    }
+                }
                 next.pages[segment.page]
                     .segments
                     .push(SegmentRecord { time, file, frames });
@@ -1012,23 +1040,22 @@ fn read(path: &Path, old: Option<&FileRecord>) -> anyhow::Result<Local> {
 /// A copy recorded before segments went up in parts is the file as it was then, if its
 /// checksum still matches: the first upload reads such a file once to record what it holds.
 fn read_segment(
-    path: &Path,
-    old: Option<&SegmentRecord>,
+    segment: &Pending<'_>,
     level: u8,
-    cut: Option<u64>,
     max_pack: u64,
-) -> anyhow::Result<Local> {
+) -> anyhow::Result<(Local, Option<Vec<u8>>)> {
+    let (path, old, cut) = (&segment.path, segment.old, segment.cut);
     let lossy = publishable(level);
     let old_stamp = old.and_then(|old| old.file.file.as_ref());
     let Some((len, modified_ns)) = stat(path)? else {
-        return Ok(match old {
+        return Ok((match old {
             Some(old) => Local::Unchanged(old.file.file.clone()),
             None => Local::Missing,
-        });
+        }, None));
     };
     let recorded = |s: &Stamp| s.stat() == (len, modified_ns) && s.cut == cut;
     if let Some(stamp) = old_stamp.filter(|s| recorded(s) && s.published.is_some()) {
-        return Ok(Local::Unchanged(Some(stamp.clone())));
+        return Ok((Local::Unchanged(Some(stamp.clone())), None));
     }
     let bytes = fs::read(path).with_context(|| format!("reading {}", path.display()))?;
     let split = Split::new(&bytes).with_context(|| format!("reading {}", path.display()))?;
@@ -1076,7 +1103,7 @@ fn read_segment(
     let payload = match sent {
         Some((from, _)) if from == kept => {
             stamp.published = Some(published);
-            return Ok(Local::Unchanged(Some(stamp)));
+            return Ok((Local::Unchanged(Some(stamp)), None));
         }
         Some((from, _)) if fragmented(level, frames + 1) => {
             let bytes = whole(&split, kept, lossy)?;
@@ -1094,7 +1121,12 @@ fn read_segment(
         published.head = Some(wpa_codec::head_len(bytes)? as u64);
     }
     stamp.published = Some(published);
-    Ok(Local::Changed(Some(stamp), payload, end))
+    let snapshot = if segment.preview && kept > 0 {
+        Some(split.mip_snapshot(kept)?).filter(|b| b.len() as u64 <= max_pack)
+    } else {
+        None
+    };
+    Ok((Local::Changed(Some(stamp), payload, end), snapshot))
 }
 
 /// The segment with its first `kept` events and the keyframe as it would go up whole.

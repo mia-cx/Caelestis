@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   /**
    * The strip under the chart: the whole fetched range in miniature, with the shown window on it.
    * Drag a grip to resize the window, drag the window to slide it, drag empty track to draw a fresh
@@ -189,8 +190,8 @@
       : 'cursor-crosshair'}"
   style:height="{HEIGHT}px"
   role="group"
-  aria-label="time window"
-  title="Drag to choose the time window. Double-click to show everything."
+  aria-label={m.stats_time_window()}
+  title={m.stats_time_window_hint()}
   onpointerdown={onPointerDown}
   ondblclick={timeWindow.reset}
 >
@@ -242,7 +243,7 @@
       role="slider"
       tabindex="0"
       data-handle={grip.edge}
-      aria-label={grip.edge === 'head' ? 'window start' : 'window end'}
+      aria-label={grip.edge === 'head' ? m.stats_window_start() : m.stats_window_end()}
       aria-orientation="horizontal"
       aria-valuemin={grip.min}
       aria-valuemax={grip.max}

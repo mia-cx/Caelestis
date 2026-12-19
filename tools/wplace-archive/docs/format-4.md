@@ -109,6 +109,15 @@ keyframe and last event times, then the location of each of its parts: three num
 part, so five numbers for a segment in one place. A page missing from its chunk, or a chunk
 missing from the manifest, has no history.
 
+On levels 6–11 a page can also have a `latest` location `[pack, offset, len]`. It points
+to a standalone segment with one RGBA keyframe and no events, at the last published
+event of the page. It sits outside `segments`, so readers that ignore it see the same
+timeline. The live sharded publisher builds this preview when the final segment changes,
+using only events through the common shard cutoff. It uses WebP quality 40 for colour
+and alpha and keeps the preview only if it fits a pack and beats the recording in size.
+Compaction counts and moves it like any other live range. A page without new events
+may have no preview. Historical imports skip them.
+
 Above level 0, a chunk leaves out each closed segment the next starts at the same time as.
 A reader at a time plays the last segment starting at or before it, so playback never shows
 one; leaving it out frees its bytes at the next merge. Level 0 names every segment.
@@ -296,28 +305,35 @@ uploader's records and the next upload deletes it, whether or not it has anythin
 A reader fetches `manifest.json`, then the chunks it needs, then segments, all by byte range.
 
 **The player** (`wpa-player`) asks for the pages in view each frame. It fetches each chunk
-once, then each page's segments; parts of segments asked for in the same frame that lie in
-the same pack within 64 KiB of each other come in one Range request, and a segment decodes
-once all its parts are in. A viewport of neighbouring pages costs the manifest, a request per
+once, then each page's segments. Neighbouring parts in the same pack within 64 KiB of
+each other can share a Range request. Both visible levels load separately from look-ahead
+so the player can draw them before future segments arrive. A segment decodes once all
+its parts are in. A viewport of neighbouring pages costs the manifest, a request per
 chunk in view, and a request per run of pages in pack order in each pack its segments' parts
 are in: three for a 3×2 viewport inside one chunk whose segments are each in one place, and
 one more for each upload whose frames they still hold apart. A pack missing on the
 server means the manifest was replaced and its packs since deleted: the player fetches that
 destination's manifest again, once.
 
-It keeps up to 32 requests in flight, so a few slow cold reads never hold up a whole view.
-Each frame it ranks what it wants: a stand-in level three above the finer level in view
-(below the top page, which is always loaded), whose page or two covering the view arrive
-first and stand in for the finer pages still loading; the finer level in view from the
-centre out; the coarser level it blends towards; the segments the playhead enters next
-within a lead of two seconds of viewing plus the measured fetch time at the current speed
-(paused, the segments either side of the playhead); then the three levels below the view,
-each the 2×2 pages nearest where a zoom in centred on the pointer or a pinch would land,
-decoded but not drawn until in view. The stand-in and the finer level are drawn
-now: the rest starts once all of it has, into at most half the slots. Queued fetches no
-longer wanted, for a page panned out of view, a level zoomed past, a pointer moved or a lead
-the speed no longer needs, are dropped unstarted, and other levels above the view stand in
-only with what is already loaded.
+The player keeps up to 32 requests in flight. A cold, paused view starts with the
+world overview, the visible part of an intermediate level (usually three levels above
+the finest in view) and one central detail page. As soon as intermediate art or detail
+appears, or after eight seconds, the remaining visible detail loads from the centre out.
+The level contributing most to the blend goes first.
+
+At or after a page's last event, the paused interactive map can show its `latest`
+preview while the recording loads. Preview ranges travel separately from recording
+ranges so a large neighbour cannot hold up the image. A missing, invalid or mistimed
+preview falls back to the recording. Earlier seeks, playback and exports use the
+recording directly.
+
+While paused, the player draws both visible levels and replaces previews at those
+levels with their recordings before fetching the segments either side of the playhead,
+pan margins and zoom targets. During playback it can fetch the next segments while
+visible detail is still in flight. It looks ahead two seconds plus the measured fetch
+time at the current speed.
+A zoom target covers the nearest 2×2 pages on each of three finer levels around the
+pointer or pinch. Queued requests that leave the view and its look-ahead are dropped.
 
 On the web, segments decode in module workers running the same wasm (WebP and zstd), and
 the page's thread only parses the events, 8 MiB of segments a frame at most, and writes

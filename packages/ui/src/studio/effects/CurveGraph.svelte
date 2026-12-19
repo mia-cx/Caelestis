@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import { type CurvePoints, MAX_CURVE_POINTS, MIN_CURVE_GAP } from '../ditherette.js'
   import { tick } from 'svelte'
   import Button from '../../foundations/Button.svelte'
@@ -36,7 +37,7 @@
     onChange,
     colour,
     behind = [],
-    axes = { x: 'Input', y: 'Output' },
+    axes = { x: m.studio_curve_input(), y: m.studio_curve_output() },
     neutral = 'diagonal',
     periodic = false,
     spectrum,
@@ -172,7 +173,7 @@
   bind:this={svg}
   viewBox="0 0 {SIZE} {SIZE}"
   role="group"
-  aria-label="Curve. Click to add a point, and drag points to reshape it."
+  aria-label={m.studio_curve_label()}
   onpointerdown={press}
   onpointermove={drag}
   onpointerup={() => (dragging = undefined)}
@@ -197,7 +198,7 @@
       height="10"
       tabindex="0"
       role="button"
-      aria-label="Point {index + 1}: {axes.x.toLowerCase()} {toByte(x)}, {axes.y.toLowerCase()} {toByte(y)}"
+      aria-label={m.studio_curve_point({ index: index + 1, x: axes.x.toLowerCase(), xValue: toByte(x), y: axes.y.toLowerCase(), yValue: toByte(y) })}
       aria-pressed={index === active}
       class="point"
       class:active={index === active}
@@ -240,7 +241,7 @@
       onchange={(event) => place(active, toByte(current[0]), Number(event.currentTarget.value))}
     />
   </label>
-  <Button label="Remove point" size="small" disabled={points.length <= 2 || isEnd(active)} onclick={() => remove(active)} />
+  <Button label={m.studio_curve_remove_point()} size="small" disabled={points.length <= 2 || isEnd(active)} onclick={() => remove(active)} />
 </div>
 
 <style>

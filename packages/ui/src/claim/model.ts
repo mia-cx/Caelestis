@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import {
   MAX_REGION_SHAPE_CORNERS,
   MAX_STROKE_WIDTH,
@@ -70,40 +71,40 @@ const CLAIM_TOOLS: readonly ClaimToolEntry[] = [
   tool({
     tool: 'select',
     group: 'selection',
-    label: 'Selection',
+    label: m.claim_tool_select(),
     key: 'V',
     icon: 'toolSelect',
-    hint: 'Shift-click adds to the selection. Drag empty canvas to select several.',
+    hint: m.claim_tool_select_hint(),
   }),
   tool({
     tool: 'direct',
     group: 'selection',
-    label: 'Direct selection',
+    label: m.claim_tool_direct(),
     key: 'A',
     icon: 'toolDirect',
   }),
   tool({
     tool: 'lasso',
     group: 'selection',
-    label: 'Lasso',
+    label: m.claim_tool_lasso(),
     key: 'Q',
     icon: 'toolLasso',
-    hint: 'Shift adds to the selection.',
+    hint: m.claim_tool_lasso_hint(),
   }),
   tool({
     tool: 'pen',
     group: 'pen',
-    label: 'Pen',
+    label: m.claim_tool_pen(),
     key: 'P',
     icon: 'toolPen',
     options: ['width'],
     subtracts: true,
-    hint: 'Click the first anchor to close. Enter finishes an open path.',
+    hint: m.claim_tool_pen_hint(),
   }),
   tool({
     tool: 'add-anchor',
     group: 'pen',
-    label: 'Add anchor',
+    label: m.claim_tool_add_anchor(),
     key: '+',
     keys: ['+', '='],
     icon: 'toolAddAnchor',
@@ -111,7 +112,7 @@ const CLAIM_TOOLS: readonly ClaimToolEntry[] = [
   tool({
     tool: 'delete-anchor',
     group: 'pen',
-    label: 'Delete anchor',
+    label: m.claim_tool_delete_anchor(),
     key: '−',
     keys: ['-', '_'],
     icon: 'toolDeleteAnchor',
@@ -119,25 +120,25 @@ const CLAIM_TOOLS: readonly ClaimToolEntry[] = [
   tool({
     tool: 'anchor',
     group: 'pen',
-    label: 'Anchor point',
+    label: m.claim_tool_anchor(),
     key: 'Shift+C',
     icon: 'toolAnchor',
-    hint: 'Drag out of a corner for handles. Click a smooth anchor for a corner.',
+    hint: m.claim_tool_anchor_hint(),
   }),
   tool({
     tool: 'pencil',
     group: 'pencil',
-    label: 'Pencil',
+    label: m.claim_tool_pencil(),
     key: 'N',
     icon: 'toolPencil',
     options: ['width'],
     subtracts: true,
-    hint: 'Strokes join the selected drawing.',
+    hint: m.claim_tool_pencil_hint(),
   }),
   tool({
     tool: 'brush',
     group: 'pencil',
-    label: 'Paintbrush',
+    label: m.claim_tool_brush(),
     key: 'B',
     icon: 'toolBrush',
     options: ['width'],
@@ -146,16 +147,16 @@ const CLAIM_TOOLS: readonly ClaimToolEntry[] = [
   tool({
     tool: 'eraser',
     group: 'pencil',
-    label: 'Eraser',
+    label: m.claim_tool_eraser(),
     key: 'E',
     icon: 'toolEraser',
     options: ['width'],
-    hint: 'Cuts vector shapes into separate pieces.',
+    hint: m.claim_tool_eraser_hint(),
   }),
   tool({
     tool: 'rectangle',
     group: 'shape',
-    label: 'Rectangle',
+    label: m.claim_tool_rectangle(),
     key: 'M',
     icon: 'toolRectangle',
     subtracts: true,
@@ -163,7 +164,7 @@ const CLAIM_TOOLS: readonly ClaimToolEntry[] = [
   tool({
     tool: 'ellipse',
     group: 'shape',
-    label: 'Ellipse',
+    label: m.claim_tool_ellipse(),
     key: 'L',
     icon: 'toolEllipse',
     subtracts: true,
@@ -171,7 +172,7 @@ const CLAIM_TOOLS: readonly ClaimToolEntry[] = [
   tool({
     tool: 'polygon',
     group: 'shape',
-    label: 'Polygon',
+    label: m.claim_tool_polygon(),
     key: '',
     icon: 'toolPolygon',
     options: ['sides'],
@@ -180,7 +181,7 @@ const CLAIM_TOOLS: readonly ClaimToolEntry[] = [
   tool({
     tool: 'star',
     group: 'shape',
-    label: 'Star',
+    label: m.claim_tool_star(),
     key: '',
     icon: 'toolStar',
     options: ['points', 'inner'],
@@ -189,10 +190,10 @@ const CLAIM_TOOLS: readonly ClaimToolEntry[] = [
   tool({
     tool: 'hand',
     group: 'navigate',
-    label: 'Hand',
+    label: m.claim_tool_hand(),
     key: 'H',
     icon: 'toolHand',
-    hint: 'Hold Space for the hand from any tool.',
+    hint: m.claim_tool_hand_hint(),
   }),
 ]
 
@@ -212,11 +213,11 @@ const group = (id: ClaimToolGroupId, label: string, first: ClaimTool): ClaimTool
 })
 
 export const CLAIM_TOOL_GROUPS: readonly ClaimToolGroup[] = [
-  group('selection', 'Selection tools', 'select'),
-  group('pen', 'Pen tools', 'pen'),
-  group('pencil', 'Drawing tools', 'pencil'),
-  group('shape', 'Shape tools', 'rectangle'),
-  group('navigate', 'Navigation tools', 'hand'),
+  group('selection', m.claim_group_selection(), 'select'),
+  group('pen', m.claim_group_pen(), 'pen'),
+  group('pencil', m.claim_group_drawing(), 'pencil'),
+  group('shape', m.claim_group_shape(), 'rectangle'),
+  group('navigate', m.claim_group_navigation(), 'hand'),
 ]
 
 export const claimToolEntry = (of: ClaimTool): ClaimToolEntry =>
@@ -259,14 +260,10 @@ export type ClaimPurpose = 'claim' | 'capture' | 'snapshot' | 'update' | 'wall'
 
 /** The line under the bar when nothing more pressing is said. */
 export const claimModeHint = (purpose: ClaimPurpose, items: number, of: ClaimTool): string => {
-  if (purpose === 'capture' && items === 0)
-    return 'Draw around the art to capture. Enter adds it as a template.'
-  if (purpose === 'snapshot' && items === 0)
-    return 'Draw around the art to snapshot. Enter exports it to PNG.'
-  if (purpose === 'update' && items === 0)
-    return 'Draw around the parts to take from the canvas. Enter updates the template.'
-  if (purpose === 'wall' && items === 0)
-    return 'Draw a wall out from your territory. Enter uses it.'
+  if (purpose === 'capture' && items === 0) return m.claim_hint_capture()
+  if (purpose === 'snapshot' && items === 0) return m.claim_hint_snapshot()
+  if (purpose === 'update' && items === 0) return m.claim_hint_update()
+  if (purpose === 'wall' && items === 0) return m.claim_hint_wall()
   return claimToolEntry(of).hint
 }
 

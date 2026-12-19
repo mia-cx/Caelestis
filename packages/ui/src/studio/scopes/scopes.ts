@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import {
   chromaticity,
   chromaticityColour,
@@ -16,21 +17,29 @@ import {
  * chromaticity diagram, each painted like light on a scope's screen.
  */
 
+/** A menu option whose label reads the catalog when shown. */
+const option = <const Id extends string>(id: Id, label: () => string) => ({
+  id,
+  get label() {
+    return label()
+  },
+})
+
 /** The scopes the Scopes window offers, in its menu order. */
 export const SCOPES = [
-  { id: 'histogram', label: 'Histogram' },
-  { id: 'waveform', label: 'Waveform' },
-  { id: 'parade', label: 'Parade' },
-  { id: 'vectorscope', label: 'Vectorscope' },
-  { id: 'chromaticity', label: 'CIE chromaticity' },
+  option('histogram', m.studio_scope_histogram),
+  option('waveform', m.studio_scope_waveform),
+  option('parade', m.studio_scope_parade),
+  option('vectorscope', m.studio_scope_vectorscope),
+  option('chromaticity', m.studio_scope_chromaticity),
 ] as const
 export type ScopeKind = (typeof SCOPES)[number]['id']
 
 /** The images the scopes inspect, in pipeline order. */
 export const SCOPE_STAGES = [
-  { id: 'source', label: 'Source' },
-  { id: 'effects', label: 'Effects' },
-  { id: 'output', label: 'Output' },
+  option('source', m.studio_stage_source),
+  option('effects', m.studio_window_effects),
+  option('output', m.studio_stage_output),
 ] as const
 export type ScopeStage = (typeof SCOPE_STAGES)[number]['id']
 

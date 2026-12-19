@@ -77,8 +77,8 @@ const build = async () => {
   if (dependenciesDirty) {
     dependenciesDirty = false
     try {
-      await run('pnpm', ['--filter', '@caelestis/shared', 'build'])
-      await run('pnpm', ['--filter', '@caelestis/ui', 'build'])
+      // `ui...` is the UI package and everything it depends on (the catalog and shared), in order.
+      await run('pnpm', ['--filter', '@caelestis/ui...', 'build'])
     } catch (error) {
       dependenciesDirty = true
       throw error
@@ -251,7 +251,7 @@ const load = async () => {
 let initialLoad = load
 if (watching) {
   console.log(
-    'watching userscript, UI, and shared sources — save to rebuild and reload. Ctrl-C to stop.',
+    'watching userscript, UI, shared, and catalog sources — save to rebuild and reload. Ctrl-C to stop.',
   )
   let debounce = null
   let reloading = false

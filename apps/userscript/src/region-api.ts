@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import {
   decodeRegionSnapshot,
   type PainterIdentity,
@@ -46,8 +47,8 @@ const regionRequest = async (
   scope?: ClaimScope,
   signal?: AbortSignal,
 ): Promise<RegionWriteResult> => {
-  if (server.season === null) return failed('Server season unknown.')
-  if (activeServerToken(server) === null) return failed('Sign in to this server to claim regions.')
+  if (server.season === null) return failed(m.region_season_unknown())
+  if (activeServerToken(server) === null) return failed(m.region_sign_in())
   try {
     const { response, body: answer } = await serverRequest(server, `/work/regions/${id}`, {
       method,
@@ -64,10 +65,10 @@ const regionRequest = async (
         answer !== null &&
         typeof (answer as { error?: unknown }).error === 'string'
         ? (answer as { error: string }).error
-        : `Server answered ${response.status}.`,
+        : m.region_status({ status: response.status }),
     )
   } catch (error) {
-    return failed(error instanceof Error ? error.message : 'Region request failed.')
+    return failed(error instanceof Error ? error.message : m.region_failed())
   }
 }
 

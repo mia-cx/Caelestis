@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import type {
   CaelestisElement,
   ConfirmDialogModel,
@@ -301,7 +302,7 @@ interface ConfirmationRequest {
 export const requestConfirmation = ({
   title,
   body,
-  note = 'This action cannot be undone.',
+  note = m.confirm_cannot_undo(),
   confirmLabel,
   restoreFocusTo = null,
 }: ConfirmationRequest): Promise<boolean> => {

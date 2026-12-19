@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { WPLACE_PALETTE } from '@caelestis/shared'
 import { templateBusy } from '../application/template-busy.js'
 import { warn } from '../debug.js'
@@ -53,7 +54,7 @@ export const templateFor = (id: string): PlacedTemplate | undefined =>
   frameTemplates?.get(id) ?? templateById(id)
 
 /** The template's name as it is *now*: a name captured at build time goes stale on a rename. */
-export const nameFor = (id: string): string => templateFor(id)?.name ?? 'this template'
+export const nameFor = (id: string): string => templateFor(id)?.name ?? m.overlay_this_template()
 
 const storedAppearance = (id: string): Appearance => {
   const template = templateFor(id)
@@ -177,7 +178,7 @@ export const commitVisible = (id: string, next: boolean, rerender: () => void): 
     {
       keys: ['visible'],
       run: async () => await setLocalVisible(id, next),
-      refused: (name) => `Could not change visibility for “${name}”.`,
+      refused: (name) => m.tree_visibility_failed({ name }),
       release: () => releaseVisible(id, seq),
       satisfied: () => templateFor(id)?.visible === next,
       // Not through `enqueue`: `writeInOrder` already serialises by id, and queueing behind our own
@@ -215,7 +216,7 @@ const commitAppearance = (
         const base = storedAppearance(id)
         return await setAppearance(id, { ...base, ...patch(base) })
       },
-      refused: (name) => `Could not change ${label} for “${name}”.`,
+      refused: (name) => m.overlay_change_failed({ setting: label, name }),
       release: () => overlayAppearanceState.release(id, properties, seq),
       // The patch touches only its own properties, so the whole appearance compares them.
       satisfied:
@@ -261,6 +262,14 @@ export const flushDrafts = (id: string, rerender: () => void): void => {
   }
 }
 
+/** How a refusal names one colour's filter. */
+const colourFilterLabel = (index: number): string => {
+  const colour = WPLACE_PALETTE[index]?.name
+  return colour === undefined
+    ? m.overlay_selected_colour_filter()
+    : m.overlay_colour_filter({ colour })
+}
+
 /**
  * One template's own appearance as a store: drafts while dragging, queued writes after.
  *
@@ -296,7 +305,7 @@ export const templateAppearanceStore = (
         id,
         {
           properties: [`hiddenColours:${index}`],
-          label: `the ${WPLACE_PALETTE[index]?.name ?? 'selected'} colour filter`,
+          label: colourFilterLabel(index),
           patch: (base) => {
             const next = new Set(base.hiddenColours)
             if (visible) next.delete(index)

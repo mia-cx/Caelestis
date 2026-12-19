@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import MenuStyles from '../foundations/MenuStyles.svelte'
   import Button from '../foundations/Button.svelte'
   import Icon from '../foundations/Icon.svelte'
@@ -46,22 +47,18 @@
     if (change === undefined || change.displaced.length === 0) return ''
     const { bindings, platform } = model.shortcuts
     const key = shortcutLabel(bindings[change.id], platform)
-    const sentences = [`${key} was taken from ${change.displaced.map(shortcutActionLabel).join(' and ')}.`]
+    const and = (ids: readonly ShortcutId[]): string => ids.map(shortcutActionLabel).join(m.shortcuts_and())
+    const sentences = [m.shortcuts_taken_from({ key, actions: and(change.displaced) })]
     // An action can hold several chords; losing one is not the same as losing its key.
     const emptied = change.displaced.filter((id) => bindings[id].length === 0)
-    if (emptied.length > 0) {
-      const verb = emptied.length === 1 ? 'has' : 'have'
-      sentences.push(`${emptied.map(shortcutActionLabel).join(' and ')} now ${verb} no key.`)
-    }
+    if (emptied.length > 0) sentences.push(m.shortcuts_now_no_key({ count: emptied.length, actions: and(emptied) }))
     for (const id of change.displaced) {
       if (bindings[id].length === 0) continue
-      sentences.push(`${shortcutActionLabel(id)} still has ${shortcutLabel(bindings[id], platform)}.`)
+      sentences.push(m.shortcuts_still_has({ action: shortcutActionLabel(id), key: shortcutLabel(bindings[id], platform) }))
     }
     return sentences.join(' ')
   }
-  const shortcutStatus = $derived(
-    recording !== null ? 'Press the new key. Esc keeps the current one.' : displacedNotice(),
-  )
+  const shortcutStatus = $derived(recording !== null ? m.shortcuts_press_new_key() : displacedNotice())
   const recordKey = (event: KeyboardEvent, id: ShortcutId): void => {
     if (recording !== id) return
     // While recording, every key belongs to this control: nothing scrolls, tabs away, or triggers.
@@ -79,9 +76,9 @@
     emit({ type: 'set-shortcut-binding', id, binding })
   }
   const keyControlName = (label: string, id: ShortcutId): string => {
-    if (recording === id) return `Press a new key for ${label}`
+    if (recording === id) return m.shortcuts_press_key_for({ action: label })
     const current = shortcutLabel(model.shortcuts.bindings[id], model.shortcuts.platform)
-    return `Change key for ${label}, now ${current === '' ? 'not set' : current}`
+    return m.shortcuts_change_key({ action: label, key: current === '' ? m.settings_key_not_set() : current })
   }
   let addServer = $state('')
   let tokenDrafts = $state<Record<string, string>>({})
@@ -99,18 +96,18 @@
     | 'servers' | 'features' | 'notifications' | 'painters' | 'privacy' | 'painting' | 'danger'
     | 'keyboard' | 'accessibility' | 'performance' | 'about' | 'diagnostics' | `server:${string}`
   const TITLES: Record<Exclude<PageId, `server:${string}`>, string> = {
-    servers: 'Servers',
-    features: 'Features',
-    notifications: 'Notifications',
-    painters: 'Other painters',
-    privacy: 'Privacy and sharing',
-    painting: 'Painting',
-    danger: 'Danger zone',
-    keyboard: 'Keyboard',
-    accessibility: 'Accessibility',
-    performance: 'Performance',
-    about: 'About',
-    diagnostics: 'Diagnostics',
+    servers: m.settings_page_servers(),
+    features: m.settings_page_features(),
+    notifications: m.settings_notifications(),
+    painters: m.settings_page_painters(),
+    privacy: m.settings_page_privacy(),
+    painting: m.settings_page_painting(),
+    danger: m.settings_page_danger(),
+    keyboard: m.settings_page_keyboard(),
+    accessibility: m.settings_accessibility(),
+    performance: m.settings_page_performance(),
+    about: m.settings_page_about(),
+    diagnostics: m.settings_diagnostics(),
   }
   /** 1 while going deeper, -1 while coming back, so the page slide runs the right way. */
   let direction = $state(1)
@@ -123,7 +120,7 @@
   const serverOf = (id: PageId | undefined): SettingsServerModel | undefined =>
     id?.startsWith('server:') ? model.servers.find((server) => `server:${server.url}` === id) : undefined
   const pageTitle = (id: PageId): string =>
-    id.startsWith('server:') ? (serverOf(id)?.name ?? 'Server') : TITLES[id as keyof typeof TITLES]
+    id.startsWith('server:') ? (serverOf(id)?.name ?? m.settings_page_server()) : TITLES[id as keyof typeof TITLES]
 
   const open = (id: PageId): void => {
     path = [...path, { id, title: pageTitle(id) }]
@@ -147,20 +144,20 @@
   const featuresSummary = $derived.by(() => {
     const features = model.features.flatMap((group) => group.features)
     const on = onCount(features.map((feature) => feature.on))
-    return on === features.length ? 'All on' : `${on} of ${features.length} on`
+    return on === features.length ? m.settings_all_on() : m.settings_some_of_on({ on, total: features.length })
   })
   const dangerSummary = $derived.by(() => {
     const on = SIMULATED_INPUT_IDS.filter((id) => simulatedInputOn(model.simulatedInput, id)).length
-    return on === 0 ? 'All off' : `${on} on`
+    return on === 0 ? m.settings_all_off() : m.settings_some_on({ on })
   })
   const tokenStatus = (server: SettingsServerModel): string =>
     server.message ?? (server.status === 'needs-token'
-      ? 'This server needs an access token from whoever runs it.'
+      ? m.settings_server_needs_token()
       : server.status === 'unreachable'
-        ? (server.error ?? 'Could not be reached.')
+        ? (server.error ?? m.settings_server_unreachable())
         : server.tokenUsable === false
-          ? 'Your saved token was not accepted. Connected without it.'
-          : server.isAdmin ? 'Your token can change this server.' : 'Your token can read this server.')
+          ? m.settings_server_token_rejected()
+          : server.isAdmin ? m.settings_server_token_admin() : m.settings_server_token_read())
   const submitServer = (): void => {
     const url = addServer.trim()
     if (url === '') return
@@ -182,7 +179,7 @@
   }
   const dateText = (at: number): string =>
     at === 0
-      ? 'unknown'
+      ? m.settings_date_unknown()
       : new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 
   let previousServerCount = $state<number | null>(null)
@@ -223,22 +220,22 @@
 
 {#snippet pageContents(page: PageId | undefined)}
 {#if page === undefined}
-  <nav class="nav-list" aria-label="Settings">
-    {@render navRow('servers', 'server', `${model.servers.length} ${model.servers.length === 1 ? 'server' : 'servers'}`)}
+  <nav class="nav-list" aria-label={m.panel_settings()}>
+    {@render navRow('servers', 'server', m.settings_servers_count({ count: model.servers.length }))}
     {@render navRow('features', 'tune', featuresSummary)}
-    {@render navRow('notifications', 'bell', `${onCount([model.notifyRegressions, model.notifyGriefing, model.notifyUpdates, model.notifyActivity])} on`)}
-    {@render navRow('painters', 'presence', model.showPresence ? 'On' : 'Off')}
+    {@render navRow('notifications', 'bell', m.settings_some_on({ on: onCount([model.notifyRegressions, model.notifyGriefing, model.notifyUpdates, model.notifyActivity]) }))}
+    {@render navRow('painters', 'presence', model.showPresence ? m.settings_on() : m.settings_off())}
     {@render navRow('privacy', 'shield')}
     {@render navRow('painting', 'toolBrush')}
-    {@render navRow('keyboard', 'keyboard', model.shortcuts.customised ? 'Customised' : '')}
+    {@render navRow('keyboard', 'keyboard', model.shortcuts.customised ? m.settings_customised() : '')}
     {@render navRow('accessibility', 'eye')}
-    {@render navRow('performance', 'speed', `${onCount((model.wplacePatches ?? []).map((patch) => patch.enabled))} of ${(model.wplacePatches ?? []).length} fixes`)}
+    {@render navRow('performance', 'speed', m.settings_fixes_on({ on: onCount((model.wplacePatches ?? []).map((patch) => patch.enabled)), total: (model.wplacePatches ?? []).length }))}
     {@render navRow('about', 'info', model.userscriptVersion ?? '')}
   </nav>
 {:else if page === 'servers'}
   <div class="connect">
-    <input class="caelestis-field" type="url" bind:value={addServer} placeholder="https://templates.example.org" aria-label="Server address" onkeydown={(event) => { if (event.key === 'Enter') submitServer() }} />
-    <Button label="Add" kind="primary" size="small" disabled={model.addServerPending === true} onclick={submitServer} />
+    <input class="caelestis-field" type="url" bind:value={addServer} placeholder="https://templates.example.org" aria-label={m.settings_server_address()} onkeydown={(event) => { if (event.key === 'Enter') submitServer() }} />
+    <Button label={m.settings_add()} kind="primary" size="small" disabled={model.addServerPending === true} onclick={submitServer} />
   </div>
   {#if model.addServerMessage !== undefined}<p class="message" role="status">{model.addServerMessage}</p>{/if}
 
@@ -247,11 +244,11 @@
       <section class="server">
         <button class="server-head" type="button" onpointerenter={() => emit({ type: 'prefetch-server', url: server.url })} onclick={() => open(`server:${server.url}`)}>
           <span class="server-name" title={server.url}>{server.name}</span>
-          {#if server.version !== undefined}<span class="server-version" title={`Backend ${server.version}`}>{server.version}</span>{/if}
-          {#if server.status !== 'connected'}<span class:warning={server.status === 'needs-token'} class="badge caelestis-badge">{server.status === 'needs-token' ? 'token' : 'offline'}</span>{/if}
+          {#if server.version !== undefined}<span class="server-version" title={m.settings_server_backend({ version: server.version })}>{server.version}</span>{/if}
+          {#if server.status !== 'connected'}<span class:warning={server.status === 'needs-token'} class="badge caelestis-badge">{server.status === 'needs-token' ? m.settings_server_badge_token() : m.settings_server_badge_offline()}</span>{/if}
           <span class="chevron" aria-hidden="true"><Icon name="chevronRight" size="1rem" /></span>
         </button>
-        {#if server.outdated !== undefined}<p class="subtle warn">Older than this userscript expects ({server.outdated.expected})</p>{/if}
+        {#if server.outdated !== undefined}<p class="subtle warn">{m.settings_server_outdated({ expected: server.outdated.expected })}</p>{/if}
         {#if server.status === 'unreachable' && server.error !== undefined}<p class="subtle">{server.error}</p>{/if}
       </section>
     {/each}
@@ -260,41 +257,41 @@
   {@const server = serverOf(page)!}
           <div class="server-body">
             <div class="token-row">
-              <input class="caelestis-field" type="password" autocomplete="off" value={tokenDrafts[server.url] ?? ''} oninput={(event) => tokenDrafts[server.url] = event.currentTarget.value} placeholder={server.tokenSaved ? '••••••••' : 'Access token'} aria-label="Your access token for this server" onkeydown={(event) => { if (event.key === 'Enter') submitToken(server) }} />
-              <Button label={server.status === 'connected' ? 'Update' : 'Connect'} kind="primary" size="small" disabled={server.pending === true} onclick={() => submitToken(server)} />
+              <input class="caelestis-field" type="password" autocomplete="off" value={tokenDrafts[server.url] ?? ''} oninput={(event) => tokenDrafts[server.url] = event.currentTarget.value} placeholder={server.tokenSaved ? '••••••••' : m.secret_token()} aria-label={m.settings_server_token_label()} onkeydown={(event) => { if (event.key === 'Enter') submitToken(server) }} />
+              <Button label={server.status === 'connected' ? m.settings_update() : m.settings_connect()} kind="primary" size="small" disabled={server.pending === true} onclick={() => submitToken(server)} />
             </div>
             <p class:error={server.message !== undefined} class="subtle" role="status">{tokenStatus(server)}</p>
             {#if server.accessTokens !== undefined}
-              <section class="access-tokens" aria-label="Access tokens">
-                <h3>Access tokens</h3>
+              <section class="access-tokens" aria-label={m.settings_access_tokens()}>
+                <h3>{m.settings_access_tokens()}</h3>
                 {#if server.accessTokens.status === 'loading'}
-                  <p class="subtle token-note">Loading…</p>
+                  <p class="subtle token-note">{m.common_loading()}</p>
                 {:else if server.accessTokens.status === 'error'}
-                  <p class="subtle token-note">Could not read the tokens on this server.</p>
+                  <p class="subtle token-note">{m.settings_tokens_error()}</p>
                 {:else if server.accessTokens.tokens.length === 0}
-                  <p class="subtle token-note">{server.accessTokens.hasMore ? 'No tokens on this page.' : 'No tokens yet. Anyone with the address can read this server.'}</p>
+                  <p class="subtle token-note">{server.accessTokens.hasMore ? m.settings_tokens_empty_page() : m.settings_tokens_empty()}</p>
                 {:else}
                   <div class="access-list">
                     {#each server.accessTokens.tokens as token (token.tokenHash)}
                       <div class="access-token">
-                        <div class="access-copy"><span title={token.label}>{token.label}</span><small>{token.bootstrap ? "admin · set in the server's environment" : `${token.scope.replace('_', ' ')} · ${dateText(token.createdAt)}`}</small></div>
-                        {#if !token.bootstrap}<Button label={`Delete ${token.label}`} kind="ghost" size="small" iconOnly ariaDisabled={token.pending === true} onclick={() => emit({ type: 'revoke-access-token', url: server.url, tokenHash: token.tokenHash, label: token.label })}><Icon name="close" /></Button>{/if}
+                        <div class="access-copy"><span title={token.label}>{token.label}</span><small>{token.bootstrap ? m.settings_token_bootstrap() : m.settings_token_meta({ scope: token.scope.replace('_', ' '), date: dateText(token.createdAt) })}</small></div>
+                        {#if !token.bootstrap}<Button label={m.settings_token_delete({ label: token.label })} kind="ghost" size="small" iconOnly ariaDisabled={token.pending === true} onclick={() => emit({ type: 'revoke-access-token', url: server.url, tokenHash: token.tokenHash, label: token.label })}><Icon name="close" /></Button>{/if}
                       </div>
                     {/each}
                   </div>
                 {/if}
-                {#if server.accessTokens.hasMore}<Button label="Load more" kind="ghost" size="compact" disabled={server.accessTokens.loadingMore === true} onclick={() => emit({ type: 'load-more-access-tokens', url: server.url })} />{/if}
+                {#if server.accessTokens.hasMore}<Button label={m.settings_load_more()} kind="ghost" size="compact" disabled={server.accessTokens.loadingMore === true} onclick={() => emit({ type: 'load-more-access-tokens', url: server.url })} />{/if}
                 <div class="new-token">
                   <div class="new-token-row">
-                    <input class="caelestis-field" type="text" maxlength="128" value={accessLabelDrafts[server.url] ?? ''} oninput={(event) => accessLabelDrafts[server.url] = event.currentTarget.value} placeholder="Who is it for?" aria-label="New token label" onkeydown={(event) => { if (event.key === 'Enter') submitAccessToken(server) }} />
-                    <select class="caelestis-select" aria-label="New token scope" value={accessScopeDrafts[server.url] ?? 'report'} onchange={(event) => accessScopeDrafts[server.url] = event.currentTarget.value as AccessTokenScope}><option value="read">Read</option><option value="report">Report</option><option value="admin">Admin</option></select>
-                    <Button label="Create" kind="primary" size="small" disabled={server.accessTokens.creating === true} onclick={() => submitAccessToken(server)} />
+                    <input class="caelestis-field" type="text" maxlength="128" value={accessLabelDrafts[server.url] ?? ''} oninput={(event) => accessLabelDrafts[server.url] = event.currentTarget.value} placeholder={m.settings_token_label_placeholder()} aria-label={m.settings_token_label()} onkeydown={(event) => { if (event.key === 'Enter') submitAccessToken(server) }} />
+                    <select class="caelestis-select" aria-label={m.settings_token_scope()} value={accessScopeDrafts[server.url] ?? 'report'} onchange={(event) => accessScopeDrafts[server.url] = event.currentTarget.value as AccessTokenScope}><option value="read">{m.settings_scope_read()}</option><option value="report">{m.settings_scope_report()}</option><option value="admin">{m.settings_scope_admin()}</option></select>
+                    <Button label={m.settings_create()} kind="primary" size="small" disabled={server.accessTokens.creating === true} onclick={() => submitAccessToken(server)} />
                   </div>
                   {#if server.accessTokens.createError !== undefined}<p class="error token-error" role="status">{server.accessTokens.createError}</p>{/if}
                 </div>
               </section>
             {/if}
-            <Button label="Disconnect" kind="danger-ghost" size="small" disabled={server.pending === true} onclick={() => emit({ type: 'disconnect-server', url: server.url })} />
+            <Button label={m.settings_disconnect()} kind="danger-ghost" size="small" disabled={server.pending === true} onclick={() => emit({ type: 'disconnect-server', url: server.url })} />
           </div>
 {:else if page === 'features'}
   {#each model.features as group (group.label)}
@@ -315,54 +312,55 @@
   <GlobalSettings section="dangerous" heading={false} {model} onIntent={emitGlobal} />
 {:else if page === 'accessibility'}
   {#if model.darkTheme !== undefined}
-    <SettingRow label="Dark theme" hint="Wplace's own theme, which Caelestis follows.">{#snippet children()}<Toggle label="Dark theme" checked={model.darkTheme ?? false} onChange={(value) => emit({ type: 'set-dark-theme', value })} />{/snippet}</SettingRow>
+    <SettingRow label={m.settings_dark_theme()} hint={m.settings_dark_theme_hint()}>{#snippet children()}<Toggle label={m.settings_dark_theme()} checked={model.darkTheme ?? false} onChange={(value) => emit({ type: 'set-dark-theme', value })} />{/snippet}</SettingRow>
   {/if}
   <GlobalSettings section="accessibility" heading={false} {model} onIntent={emitGlobal} />
 {:else if page === 'performance'}
   <GlobalSettings section="wplace-performance" heading={false} {model} onIntent={emitGlobal} />
   <div class="colour-order">
-    <label for="marker-budget">Visible marker limit<small>Approximate GPU target per marker kind across the viewport</small></label>
+    <label for="marker-budget">{m.settings_marker_budget()}<small>{m.settings_marker_budget_hint()}</small></label>
     <select class="caelestis-select" id="marker-budget" value={model.markerBudget} onchange={(event) => emit({ type: 'set-marker-budget', value: Number(event.currentTarget.value) })}>
       {#each model.markerBudgetOptions as option (option)}<option value={option}>{option.toLocaleString('en')}</option>{/each}
     </select>
   </div>
 {:else if page === 'about'}
   {#if model.userscriptVersion !== undefined}
-    <SettingRow label={model.build === 'extension' ? 'Extension' : 'Userscript'}>{#snippet children()}<span class="muted">{model.userscriptVersion}</span>{/snippet}</SettingRow>
+    <SettingRow label={model.build === 'extension' ? m.settings_build_extension() : m.settings_build_userscript()}>{#snippet children()}<span class="muted">{model.userscriptVersion}</span>{/snippet}</SettingRow>
   {/if}
   {#if model.otherBuild !== undefined}
     {@const other = model.otherBuild}
-    <p class="subtle">The {other} is installed too. Move your servers and settings between the two.</p>
+    <p class="subtle">{m.settings_other_build_note({ build: other })}</p>
     <div class="transfer">
-      <Button label={`Import from ${other}`} kind="ghost" size="small" onclick={() => emit({ type: 'import-from-other-build' })} />
-      <Button label={`Send to ${other}`} kind="ghost" size="small" onclick={() => emit({ type: 'send-to-other-build' })} />
+      <Button label={m.settings_import_from_build({ build: other })} kind="ghost" size="small" onclick={() => emit({ type: 'import-from-other-build' })} />
+      <Button label={m.settings_send_to_build({ build: other })} kind="ghost" size="small" onclick={() => emit({ type: 'send-to-other-build' })} />
     </div>
   {/if}
   <nav class="nav-list">{@render navRow('diagnostics', 'bug')}</nav>
 {:else if page === 'diagnostics'}
   <GlobalSettings section="diagnostics" heading={false} {model} onIntent={emitGlobal} />
   {#if model.profile !== undefined}
-    <section class="profile" aria-label="Performance profile">
+    <section class="profile" aria-label={m.settings_profile()}>
       <p class="subtle">{model.profile.note}</p>
       {#each model.profile.metrics as metric (metric.id)}<div class="metric"><span>{metric.label}</span><strong>{metric.value}</strong></div>{/each}
-      <div class="profile-actions"><span role="status">{model.profile.status ?? ''}</span><Button label="Reset" kind="ghost" size="compact" onclick={() => emit({ type: 'reset-profile' })} /><Button label="Copy report" kind="ghost" size="compact" onclick={() => emit({ type: 'copy-profile' })} /></div>
+      <div class="profile-actions"><span role="status">{model.profile.status ?? ''}</span><Button label={m.common_reset()} kind="ghost" size="compact" onclick={() => emit({ type: 'reset-profile' })} /><Button label={m.settings_copy_report()} kind="ghost" size="compact" onclick={() => emit({ type: 'copy-profile' })} /></div>
     </section>
   {/if}
 {:else if page === 'painting'}
   <GlobalSettings section="map" heading={false} {model} onIntent={emitGlobal} />
   <div class="colour-order">
-    <label for="colour-navigation-order">Middle-click colour order<small>Visits remaining pixels only inside the template intersecting the viewport centre; nearest is used only in empty space.</small></label>
-    <select class="caelestis-select" id="colour-navigation-order" aria-label="Middle-click colour order" value={model.colourNavigationOrder} onchange={(event) => emit({ type: 'set-colour-navigation-order', value: event.currentTarget.value as SettingsModel['colourNavigationOrder'] })}><option value="unpainted-first">Unpainted, then mismatched</option><option value="mismatched-first">Mismatched, then unpainted</option></select>
+    <label for="colour-navigation-order">{m.settings_colour_order()}<small>{m.settings_colour_order_hint()}</small></label>
+    <select class="caelestis-select" id="colour-navigation-order" aria-label={m.settings_colour_order()} value={model.colourNavigationOrder} onchange={(event) => emit({ type: 'set-colour-navigation-order', value: event.currentTarget.value as SettingsModel['colourNavigationOrder'] })}><option value="unpainted-first">{m.settings_colour_order_unpainted()}</option><option value="mismatched-first">{m.settings_colour_order_mismatched()}</option></select>
   </div>
   <nav class="nav-list">{@render navRow('danger', 'warning', dangerSummary, true)}</nav>
 {:else if page === 'keyboard'}
   <div class="keyboard-actions">
-    <p class="subtle">Select a key, then press the new one. A key already in use moves to the action you chose.</p>
-    <Button label="Reset" title="Reset all shortcuts to their defaults" kind="ghost" size="compact" disabled={!model.shortcuts.customised} onclick={() => emit({ type: 'reset-shortcut-bindings' })} />
+    <p class="subtle">{m.shortcuts_keyboard_note()}</p>
+    <Button label={m.common_reset()} title={m.shortcuts_reset_all()} kind="ghost" size="compact" disabled={!model.shortcuts.customised} onclick={() => emit({ type: 'reset-shortcut-bindings' })} />
   </div>
   {#each SHORTCUT_CATEGORIES as category}
-    <section class="shortcut-group" aria-label={`${category} shortcuts`}>
-      <h3>{category}</h3>
+    {@const categoryName = category === 'Painting' ? m.shortcuts_category_painting() : m.shortcuts_category_overlay()}
+    <section class="shortcut-group" aria-label={m.shortcuts_category_label({ category: categoryName })}>
+      <h3>{categoryName}</h3>
       {#each SHORTCUT_ACTIONS.filter((action) => action.category === category) as action (action.id)}
         {@const bindings = model.shortcuts.bindings[action.id]}
         {@const isRecording = recording === action.id}
@@ -381,11 +379,11 @@
             onkeydown={(event) => recordKey(event, action.id)}
             onblur={() => { if (recording === action.id) recording = null }}
           >
-            {#if isRecording}<span class="shortcut-prompt">Press a key…</span>
-            {:else if bindings.length === 0}<span class="shortcut-unset">Not set</span>
-            {:else}{#each bindings as binding, index}{#if index > 0}<span class="shortcut-or">or</span>{/if}<kbd>{keyBindingLabel(binding, model.shortcuts.platform)}</kbd>{/each}{/if}
+            {#if isRecording}<span class="shortcut-prompt">{m.shortcuts_press_a_key()}</span>
+            {:else if bindings.length === 0}<span class="shortcut-unset">{m.shortcuts_not_set()}</span>
+            {:else}{#each bindings as binding, index}{#if index > 0}<span class="shortcut-or">{m.shortcuts_or()}</span>{/if}<kbd>{keyBindingLabel(binding, model.shortcuts.platform)}</kbd>{/each}{/if}
           </button>
-          <span class="shortcut-clear" class:hidden={bindings.length === 0 || isRecording}><Button label={`Remove the key for ${action.label}`} kind="ghost" size="compact" iconOnly disabled={inert} onclick={() => emit({ type: 'set-shortcut-binding', id: action.id, binding: null })}><Icon name="close" /></Button></span>
+          <span class="shortcut-clear" class:hidden={bindings.length === 0 || isRecording}><Button label={m.shortcuts_remove_key({ action: action.label })} kind="ghost" size="compact" iconOnly disabled={inert} onclick={() => emit({ type: 'set-shortcut-binding', id: action.id, binding: null })}><Icon name="close" /></Button></span>
         </div>
       {/each}
     </section>

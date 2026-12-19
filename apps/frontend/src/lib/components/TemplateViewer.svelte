@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import type { CanvasRect, TileKey } from '@caelestis/shared'
   import { osmZoomFor } from '@caelestis/social'
   import { Icon } from '@caelestis/ui'
@@ -194,7 +195,7 @@
   bind:this={container}
   class={['relative touch-none overflow-hidden bg-base-200 select-none', className]}
   role="application"
-  aria-label="pannable view of {label} on the canvas"
+  aria-label={m.viewer_label({ label })}
   onwheel={onWheel}
   onpointerdown={onPointerDown}
   onpointermove={onPointerMove}
@@ -205,13 +206,13 @@
   ></canvas>
 
   <div class="absolute end-2 top-2 flex flex-col gap-1">
-    <button class="btn btn-xs btn-circle border-base-300 bg-base-100/90" aria-label="zoom in" onclick={() => zoomAt(viewWidth / 2, viewHeight / 2, 1.5)}>
+    <button class="btn btn-xs btn-circle border-base-300 bg-base-100/90" aria-label={m.viewer_zoom_in()} onclick={() => zoomAt(viewWidth / 2, viewHeight / 2, 1.5)}>
       <Icon name="add" class="size-4.5" />
     </button>
-    <button class="btn btn-xs btn-circle border-base-300 bg-base-100/90" aria-label="zoom out" onclick={() => zoomAt(viewWidth / 2, viewHeight / 2, 1 / 1.5)}>
+    <button class="btn btn-xs btn-circle border-base-300 bg-base-100/90" aria-label={m.viewer_zoom_out()} onclick={() => zoomAt(viewWidth / 2, viewHeight / 2, 1 / 1.5)}>
       <Icon name="remove" class="size-4.5" />
     </button>
-    <button class="btn btn-xs btn-circle border-base-300 bg-base-100/90" aria-label="fit artwork" onclick={() => { fitToArt(); }}>
+    <button class="btn btn-xs btn-circle border-base-300 bg-base-100/90" aria-label={m.viewer_fit()} onclick={() => { fitToArt(); }}>
       <Icon name="fitScreen" class="size-4.5" />
     </button>
   </div>

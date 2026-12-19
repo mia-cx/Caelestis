@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import {
   claimDocumentError,
   claimDocumentPixels,
@@ -227,12 +228,12 @@ export class ClaimRouter {
   ): Promise<ClaimSaveResult> {
     const fail = (error: string): ClaimSaveResult => ({ ids, error })
     const actor = this.host.actor()
-    if (actor === null) return fail('Sign in to Wplace to claim regions.')
+    if (actor === null) return fail(m.claim_sign_in())
     const previous: Entry[] = []
     for (const id of new Set(ids)) {
       const entry = this.entries.get(id)
       if (entry === undefined || entry.region.claimant.wplaceUserId !== actor.wplaceUserId)
-        return fail('That claim is no longer available.')
+        return fail(m.claim_unavailable())
       previous.push(entry)
     }
     const limitError = claimDocumentsLimitError(documents)
@@ -248,11 +249,10 @@ export class ClaimRouter {
         : this.servers().map((server) => server.season),
     )
     const season = seasons.size === 1 ? [...seasons][0] : undefined
-    if (documents.length > 0 && season === undefined)
-      return fail('Connect servers for the same season, then retry.')
+    if (documents.length > 0 && season === undefined) return fail(m.claim_same_season())
     const surface = previous[0]?.region.surface ?? WORLD_TEMPLATE_SURFACE
     if (previous.some(({ region }) => !sameTemplateSurface(region.surface, surface)))
-      return fail('That claim is no longer available.')
+      return fail(m.claim_unavailable())
     const unused = new Set(previous.filter(isLive))
     const matched = documents.map((document) => {
       const exact = [...unused].find(({ region }) => sameDocument(region.document, document))
@@ -305,7 +305,7 @@ export class ClaimRouter {
     } catch (error) {
       this.entries.clear()
       for (const [id, entry] of held) this.entries.set(id, entry)
-      return fail(`Could not save claims: ${String(error)}`)
+      return fail(m.claim_save_failed({ reason: String(error) }))
     }
     await this.reconcile()
     const error =
@@ -322,7 +322,7 @@ export class ClaimRouter {
         .flatMap((server) => this.host.claims(server).regions)
         .find((region) => region.id === id)
     if (region === undefined || region.claimant.wplaceUserId !== this.host.actor()?.wplaceUserId)
-      return 'That claim is no longer available.'
+      return m.claim_unavailable()
     const entry: Entry = { region, deleted: true, copies: [...(previous?.copies ?? [])] }
     for (const server of this.servers())
       if (this.host.claims(server).regions.some((region) => region.id === id))
@@ -333,7 +333,7 @@ export class ClaimRouter {
     } catch (error) {
       if (previous === undefined) this.entries.delete(id)
       else this.entries.set(id, previous)
-      return `Could not save deletion: ${String(error)}`
+      return m.claim_delete_failed({ reason: String(error) })
     }
     await this.reconcile()
     return this.errors.get(id) ?? null
@@ -435,14 +435,11 @@ export class ClaimRouter {
         ? new Map<ServerConnection, string | null>()
         : claimRecipients(entry.region, servers, this.host.templates)
       if (recipients === null) {
-        this.errors.set(
-          entry.region.id,
-          'Server templates are still loading. The claim will retry.',
-        )
+        this.errors.set(entry.region.id, m.claim_templates_loading())
         continue
       }
       if (!entry.deleted && recipients.size === 0) {
-        this.errors.set(entry.region.id, 'No compatible server is connected. The claim will retry.')
+        this.errors.set(entry.region.id, m.claim_no_server())
         continue
       }
       const puts = await Promise.all(

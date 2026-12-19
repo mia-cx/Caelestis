@@ -1,6 +1,7 @@
 <svelte:options customElement={{ shadow: 'open', props: { model: { type: 'Object' } } }} />
 
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import MenuStyles from '../foundations/MenuStyles.svelte'
   import PixelStyles from '../foundations/PixelStyles.svelte'
   import GlobalSettings from '../settings/GlobalSettings.svelte'
@@ -16,7 +17,7 @@
 
 {#if model}
   <div class="settings">
-    <p class="version">Extension {model.version}</p>
+    <p class="version">{m.extension_version({ version: model.version })}</p>
     {#each ['notifications', 'contribution', 'painters', 'map', 'wplace-performance', 'diagnostics', 'accessibility', 'dangerous'] as const as section}
       <GlobalSettings {section} {model} onIntent={emit} />
     {/each}

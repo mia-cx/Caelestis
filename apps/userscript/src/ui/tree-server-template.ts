@@ -1,7 +1,7 @@
+import * as m from '@caelestis/i18n/messages'
 import { encodeIndexedPng, sameTemplateSurface, templatesInFolderSubtree } from '@caelestis/shared'
 import { refreshAllianceManifest } from '../alliance-server-sync.js'
 import { setFolderTemplatesPublished } from '../application/folder-publication.js'
-import { plural } from '../application/plural.js'
 import { serverDestinations } from '../application/server-destinations.js'
 import { transferAuthoring } from '../application/template-authoring.js'
 import { busyRefusal, templateBusy } from '../application/template-busy.js'
@@ -68,22 +68,27 @@ export const moveServerTemplate = async (
     (destination) => destination.nodeId !== target.nodeId,
   )
   if (destinations.length === 0) {
-    showToast('There is nowhere else to put it.', 'warning')
+    showToast(m.tree_move_nowhere(), 'warning')
     return
   }
 
   let id = ''
   id = showOperation(
     {
-      label: `Move “${target.name}” to:`,
+      label: m.tree_move_to({ name: target.name }),
       options: destinations.slice(0, MAX_DESTINATIONS).map((destination) => ({
         value: destination.nodeId ?? '',
         label: destination.label,
       })),
       ...(destinations.length > MAX_DESTINATIONS
-        ? { note: `Showing the first ${MAX_DESTINATIONS} of ${destinations.length} folders.` }
+        ? {
+            note: m.tree_destinations_truncated({
+              shown: MAX_DESTINATIONS,
+              total: destinations.length,
+            }),
+          }
         : {}),
-      confirmLabel: 'Move',
+      confirmLabel: m.menu_move(),
     },
     rerender,
     {
@@ -123,7 +128,7 @@ export const replaceServerArtwork = async (
     (candidate) => candidate.origin === 'local' && sameTemplateSurface(candidate.surface, surface),
   )
   if (sources.length === 0) {
-    showToast('Import the new artwork into Local first, and place it where it belongs.', 'warning')
+    showToast(m.tree_replace_needs_local(), 'warning')
     return
   }
 
@@ -131,10 +136,10 @@ export const replaceServerArtwork = async (
   let id = ''
   id = showOperation(
     {
-      label: `Replace “${target.name}” with:`,
+      label: m.tree_replace_with({ name: target.name }),
       options: sources.map((candidate) => ({ value: candidate.id, label: candidate.name })),
-      note: 'Its position travels with it — the server re-slices from where it sits now.',
-      confirmLabel: 'Replace',
+      note: m.tree_replace_note(),
+      confirmLabel: m.tree_replace(),
     },
     rerender,
     {
@@ -146,20 +151,20 @@ export const replaceServerArtwork = async (
         // while the map was in use, and the template may have been moved, renamed or redrawn since.
         const source = templateById(value)
         if (source === undefined) {
-          showToast('That template is no longer here.', 'error')
+          showToast(m.tree_template_gone(), 'error')
           closeOperation(id)
           return
         }
-        const busy = busyRefusal(source, 'replacing from it')
+        const busy = busyRefusal(source, 'replace')
         if (busy !== null) {
           showToast(busy, 'warning')
           return
         }
-        updateOperation(id, { label: 'Encoding…', pending: true })
+        updateOperation(id, { label: m.tree_encoding(), pending: true })
         void runWhileBusy(`template:replace:${templateId}`, async () => {
           const png = await templateAsPng(source)
           if (png === null) {
-            showToast('Could not encode that template.', 'error')
+            showToast(m.tree_encode_failed(), 'error')
             closeOperation(id)
             return
           }
@@ -170,17 +175,17 @@ export const replaceServerArtwork = async (
             return
           }
           if (!isCurrentTemplate(source) || templateBusy(source.id, 'placing')) {
-            showToast(`“${source.name}” changed while it was being encoded — try again.`, 'warning')
+            showToast(m.tree_changed_while_encoding({ name: source.name }), 'warning')
             return
           }
           if (cancelled || !isOperationOpen(id)) return
           if (!isCurrentServerConnection(server)) {
-            showToast('That server was disconnected or replaced.', 'warning')
+            showToast(m.server_disconnected_or_replaced(), 'warning')
             closeOperation(id)
             return
           }
           updateOperation(id, {
-            label: `Uploading ${Math.round(png.size / 1024)} KB…`,
+            label: m.tree_uploading({ kilobytes: Math.round(png.size / 1024) }),
             cancellable: false,
           })
           const result = await uploadTemplateVersion(server, templateId, {
@@ -191,7 +196,7 @@ export const replaceServerArtwork = async (
             authoring: carried.authoring,
           })
           closeOperation(id)
-          if (result.ok) showToast(`Replaced the artwork for “${target.name}”.`)
+          if (result.ok) showToast(m.tree_replaced_artwork({ name: target.name }))
           else showToast(result.message, 'error')
           const reconciliation = refreshEditedSurface(server, surface, rerender)
           if (!result.ok && result.ambiguous === true) await reconciliation
@@ -217,7 +222,7 @@ export const replaceFromImage = async (
   const current = serverTemplateAt(server.url, templateId, surface)
   const installed = templateById(installedId)
   if (current === null || installed === undefined) {
-    showToast('This template has not finished loading. Try again in a moment.', 'warning')
+    showToast(m.tree_template_loading(), 'warning')
     return
   }
   const carried = await transferAuthoring(installed)
@@ -233,7 +238,7 @@ export const replaceFromImage = async (
       origin: { x: installed.originX, y: installed.originY },
       save: async (template) => {
         if (!isCurrentServerConnection(server)) {
-          showToast('That server was disconnected or replaced.', 'warning')
+          showToast(m.server_disconnected_or_replaced(), 'warning')
           return false
         }
         const png = new Blob(
@@ -258,7 +263,7 @@ export const replaceFromImage = async (
           showToast(result.message, 'error')
           return false
         }
-        showToast(`Replaced the artwork for “${target.name}”.`)
+        showToast(m.tree_replaced_artwork({ name: target.name }))
         return true
       },
     },
@@ -270,7 +275,7 @@ export const replaceFromImage = async (
           saved: authoring.recipe.processor === 'ditherette' ? { crop: authoring.recipe.crop } : {},
         },
   )
-  if (!opened) showToast('Finish the current placement or template, then try again.', 'warning')
+  if (!opened) showToast(m.import_finish_current(), 'warning')
 }
 
 /**
@@ -305,17 +310,14 @@ export const setServerFolderPublished = async (
   // One recursive batch per server, so ancestor and descendant operations cannot overlap.
   const releasePublication = claimBusy(`folder-publication:${server.url}`)
   if (releasePublication === null) {
-    showToast('Another folder on that server is already changing publication state.', 'warning')
+    showToast(m.tree_publication_busy(), 'warning')
     return
   }
   try {
     if (surface.kind === 'world') {
       const refreshed = await refreshCurrentNodes(server, rerender, true)
       if (refreshed?.status !== 'admitted') {
-        showToast(
-          refreshed?.message ?? 'That server was disconnected before the folder could change.',
-          'error',
-        )
+        showToast(refreshed?.message ?? m.tree_publication_disconnected(), 'error')
         return
       }
     } else {
@@ -324,33 +326,33 @@ export const setServerFolderPublished = async (
     }
     const current = serverByUrl(server.url)
     if (current === undefined) {
-      showToast('That server was disconnected before the folder could change.', 'error')
+      showToast(m.tree_publication_disconnected(), 'error')
       return
     }
     const rows = manifestRows(current, surface)
     const templates =
       rows === undefined ? null : templatesInFolderSubtree(rows.nodes, rows.templates, nodeId)
     if (templates === null) {
-      showToast(`Could not read what is inside “${target.name}”.`, 'error')
+      showToast(m.tree_folder_unreadable({ name: target.name }), 'error')
       return
     }
     const wanted = templates.filter((template) => template.published !== published).length
     if (wanted === 0) {
       showToast(
         templates.length === 0
-          ? `There are no templates in “${target.name}”.`
-          : `Everything in “${target.name}” is already ${published ? 'published' : 'unpublished'}.`,
+          ? m.tree_folder_empty({ name: target.name })
+          : m.tree_folder_already({ name: target.name, published: String(published) }),
       )
       return
     }
 
-    showToast(`${published ? 'Publishing' : 'Unpublishing'} ${plural(wanted, 'template')}…`)
+    showToast(m.tree_publishing({ count: wanted, published: String(published) }))
     const result = await setFolderTemplatesPublished(templates, published, (template) =>
       retryOptimisticMutation(async () => {
         if (!isCurrentServerConnection(current))
           return {
             ok: false,
-            message: 'That server was disconnected or replaced.',
+            message: m.server_disconnected_or_replaced(),
             stop: true,
           }
         return await patchTemplate(current, template.id, { published })
@@ -360,12 +362,21 @@ export const setServerFolderPublished = async (
     else rerender()
     if (result.failures.length === 0) {
       showToast(
-        `${published ? 'Published' : 'Unpublished'} ${plural(result.succeeded, 'template')} in “${target.name}”.`,
+        m.tree_published({
+          count: result.succeeded,
+          name: target.name,
+          published: String(published),
+        }),
       )
       return
     }
     showToast(
-      `${result.succeeded} of ${result.requested} templates changed; ${result.failures.length} could not be ${published ? 'published' : 'unpublished'}.`,
+      m.tree_publication_partial({
+        succeeded: result.succeeded,
+        requested: result.requested,
+        failed: result.failures.length,
+        published: String(published),
+      }),
       'error',
     )
   } finally {

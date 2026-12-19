@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import { PixelStyles, SliderStyles } from '@caelestis/ui'
   import type { Snippet } from 'svelte'
   import Seo from '#lib/Seo.svelte'
@@ -23,7 +24,7 @@
 <SliderStyles />
 
 <article data-caelestis-style="pixel" class="container mx-auto flex flex-col gap-6 px-4 py-12 sm:px-8">
-  <a href="/tools/" class="self-start text-muted">All tools</a>
+  <a href="/tools/" class="self-start text-muted">{m.tools_all()}</a>
   <h1 class="text-xl">{title}</h1>
   <p class="text-muted">{lede}</p>
   {@render children()}

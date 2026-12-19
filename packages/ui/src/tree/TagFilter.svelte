@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import MenuStyles from '../foundations/MenuStyles.svelte'
   import { tick } from 'svelte'
   import type { TemplateTreeModel } from './model.js'
@@ -69,23 +70,23 @@
 
 <MenuStyles />
 <div class="tag-filter" onfocusout={(event) => { if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) close() }}>
-  <label class="title" for={id}>Tags</label>
+  <label class="title" for={id}>{m.tags_title()}</label>
   <div class="box caelestis-field" bind:this={box}>
     {#each selected as tagId (tagId)}
       {@const option = options.find(option => option.id === tagId)}
       <span class="chip caelestis-badge" title={option?.owner}>
-        <span>{option?.name ?? 'Unavailable tag'}</span>
-        <button type="button" aria-label={`Remove ${option?.name ?? 'unavailable tag'}`} onclick={() => remove(tagId)}><Icon name="close" size="0.875rem" /></button>
+        <span>{option?.name ?? m.tree_tag_unavailable()}</span>
+        <button type="button" aria-label={option === undefined ? m.tree_tag_remove_unavailable() : m.tree_tag_remove({ name: option.name })} onclick={() => remove(tagId)}><Icon name="close" size="0.875rem" /></button>
       </span>
     {/each}
-    <input bind:this={input} id={id} role="combobox" aria-label="Search tags" aria-expanded={open} aria-controls={`${id}-list`} aria-autocomplete="list" aria-activedescendant={open && available[current] !== undefined ? optionId(current) : undefined} autocomplete="off" placeholder="Search tags..." bind:value={query} onfocus={show} oninput={() => { current = 0; show() }} onkeydown={keydown} />
+    <input bind:this={input} id={id} role="combobox" aria-label={m.tree_tag_search()} aria-expanded={open} aria-controls={`${id}-list`} aria-autocomplete="list" aria-activedescendant={open && available[current] !== undefined ? optionId(current) : undefined} autocomplete="off" placeholder={m.tree_tag_search_placeholder()} bind:value={query} onfocus={show} oninput={() => { current = 0; show() }} onkeydown={keydown} />
   </div>
-  <div bind:this={list} id={`${id}-list`} class="suggestions caelestis-menu" popover="manual" role="listbox" aria-label="Tags" aria-multiselectable="true" style:width={`${width}px`}>
+  <div bind:this={list} id={`${id}-list`} class="suggestions caelestis-menu" popover="manual" role="listbox" aria-label={m.tags_title()} aria-multiselectable="true" style:width={`${width}px`}>
     {#each available as option, index (option.id)}
       <button id={optionId(index)} class="caelestis-menu-item" class:highlighted={index === current} type="button" role="option" aria-selected="false" tabindex="-1" onpointerdown={(event) => event.preventDefault()} onclick={() => select(option.id)}>
         <span>{option.name}</span><small>{option.owner}</small>
       </button>
-    {:else}<span class="empty" role="status">{options.length === 0 ? 'No tags yet' : 'No matching tags'}</span>{/each}
+    {:else}<span class="empty" role="status">{options.length === 0 ? m.tree_tag_none() : m.tree_tag_no_match()}</span>{/each}
   </div>
 </div>
 

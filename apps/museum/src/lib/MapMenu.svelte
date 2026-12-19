@@ -5,6 +5,7 @@
 </script>
 
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import { onMount } from 'svelte'
 
   type Props = {
@@ -88,7 +89,7 @@
 <div
   class="menu caelestis-menu"
   role="menu"
-  aria-label="This place"
+  aria-label={m.museum_this_place()}
   bind:this={menu}
   style:left={`${at.left}px`}
   style:top={`${at.top}px`}
