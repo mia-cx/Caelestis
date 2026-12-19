@@ -355,8 +355,9 @@ Shared views keep their own preview URL, image and time range.
 
 The introduction opens on the museum gardens at dusk. **Visit the museum** leads
 straight to the map. As you scroll towards Kyoto, the foreground garden moves
-with the page. The museum, skyline, clouds and sky sit at increasing distances
-behind it. A CSS scroll timeline moves the perspective origin down the header
+with the page. The title and button move with the museum, and the path widens
+towards you from the steps. The skyline, clouds and sky sit farther back.
+A CSS scroll timeline moves the perspective origin down the header
 so the more distant layers move more slowly. Each layer fades to its night
 colours over the first 55% of the scroll. Reduced motion and browsers without
 scroll timelines keep the scene still at dusk.
@@ -370,7 +371,8 @@ frames as lossless WebPs. Keep the 960 × 500 canvas intact so the layers align.
 | sky | Sky and Stars |
 | clouds | Clouds |
 | city | City |
-| hall | Terrace through Visitors, including the gardens beside the steps |
+| terrace | Terrace |
+| hall | Wings through Visitors, including the gardens beside the steps |
 | garden | Foreground |
 
 Export the two FalseType words and the gallery ornaments separately so the
