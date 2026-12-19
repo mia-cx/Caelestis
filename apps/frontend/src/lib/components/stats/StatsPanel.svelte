@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import { archiveContributionDays, DAY_SECONDS, emptyProgress, type HistoryBucket, HOUR_SECONDS, inProgressWindow, mergeObservedProgress, type Progress, revisionKey, sumProgress, type Template } from '@caelestis/shared'
   import { completionPace, type TimeWindow } from '@caelestis/ui/progress-history'
   import Select from '#lib/components/Select.svelte'
@@ -102,12 +103,12 @@
   )
 
   const estimatePeriods = [
-    { key: '1d', seconds: DAY_SECONDS, label: 'last day' },
-    { key: '3d', seconds: 3 * DAY_SECONDS, label: 'last 3 days' },
-    { key: '7d', seconds: 7 * DAY_SECONDS, label: 'last 7 days' },
-    { key: '30d', seconds: 30 * DAY_SECONDS, label: 'last 30 days' },
-    { key: '1y', seconds: 365 * DAY_SECONDS, label: 'last year' },
-    { key: 'all', seconds: null, label: 'all' },
+    { key: '1d', seconds: DAY_SECONDS, label: m.stats_period_day() },
+    { key: '3d', seconds: 3 * DAY_SECONDS, label: m.stats_period_days({ days: 3 }) },
+    { key: '7d', seconds: 7 * DAY_SECONDS, label: m.stats_period_days({ days: 7 }) },
+    { key: '30d', seconds: 30 * DAY_SECONDS, label: m.stats_period_days({ days: 30 }) },
+    { key: '1y', seconds: 365 * DAY_SECONDS, label: m.stats_period_year() },
+    { key: 'all', seconds: null, label: m.stats_period_all() },
   ] as const
   const storedEstimatePeriod = new Persisted<string>(STORAGE_KEYS.estimatePeriod, '7d')
   const estimatePeriod = $derived(
@@ -130,28 +131,32 @@
   )
 
   const formatEta = (seconds: number): string => {
-    if (seconds < HOUR_SECONDS * 36) return `~${Math.max(1, Math.round(seconds / HOUR_SECONDS))} h`
-    if (seconds >= DAY_SECONDS * 365) return `~${(seconds / (DAY_SECONDS * 365)).toLocaleString(undefined, { maximumFractionDigits: 1 })} y`
-    return `~${Math.round(seconds / DAY_SECONDS)} d`
+    if (seconds < HOUR_SECONDS * 36)
+      return m.stats_eta_hours({ hours: Math.max(1, Math.round(seconds / HOUR_SECONDS)) })
+    if (seconds >= DAY_SECONDS * 365)
+      return m.stats_eta_years({
+        years: (seconds / (DAY_SECONDS * 365)).toLocaleString(undefined, { maximumFractionDigits: 1 }),
+      })
+    return m.stats_eta_days({ days: Math.round(seconds / DAY_SECONDS) })
   }
 </script>
 
 <div class="flex flex-col gap-4">
   <section class="pixel-card bg-base-100 p-4">
     <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-      <h2 class="font-semibold">Progress &amp; pace</h2>
+      <h2 class="font-semibold">{m.stats_progress_heading()}</h2>
       <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs tabular-nums text-base-content/60">
         <span class="font-medium text-base-content">
           {#if remainingPixels <= 0 && progress.total > 0}
-            Complete
+            {m.stats_complete()}
           {:else if eta !== null}
-            Estimated completion in {formatEta(eta)}
+            {m.stats_eta({ eta: formatEta(eta) })}
           {:else}
-            Completion estimate unavailable
+            {m.stats_eta_unavailable()}
           {/if}
         </span>
         <span class="inline-flex items-center gap-2">
-          <span id="estimate-period-label">based on</span>
+          <span id="estimate-period-label">{m.stats_based_on()}</span>
           <Select
             value={estimatePeriod.key}
             options={estimatePeriods}
@@ -163,13 +168,13 @@
     </div>
     {#if activity.failed}
       <div class="flex items-center justify-center text-sm text-base-content/50" style:height="{CHART_HEIGHT}px">
-        Could not load pace history.
+        {m.stats_history_failed()}
       </div>
     {:else if chartRange === undefined || activity.buckets === null || recordedObservations === null}
       <div class="skeleton w-full" style:height="{CHART_HEIGHT}px"></div>
     {:else if chartRange === null}
       <div class="flex items-center justify-center text-sm text-base-content/50" style:height="{CHART_HEIGHT}px">
-        No tile snapshots yet.
+        {m.stats_no_snapshots()}
       </div>
     {:else}
       <ProgressPaceChart
@@ -190,7 +195,7 @@
   </section>
 
   <section class="pixel-card bg-base-100 p-4">
-    <h2 class="mb-3 font-semibold">Leaderboard</h2>
+    <h2 class="mb-3 font-semibold">{m.stats_leaderboard()}</h2>
     {#if community.leaderboard === null}
       <div class="skeleton h-40 w-full"></div>
     {:else}
@@ -200,10 +205,10 @@
 
   <section class="pixel-card bg-base-100 p-4">
     <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-      <h2 class="font-semibold">Contributions</h2>
+      <h2 class="font-semibold">{m.stats_contributions()}</h2>
       {#if community.painters.length > 0}
-        <div class="flex items-center gap-2 text-xs" role="group" aria-label="whose contributions">
-          <span class="text-base-content/65">who</span>
+        <div class="flex items-center gap-2 text-xs" role="group" aria-label={m.stats_whose_contributions()}>
+          <span class="text-base-content/65">{m.stats_who()}</span>
           <PainterFilter
             options={community.painters}
             selected={community.painter}

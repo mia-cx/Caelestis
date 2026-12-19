@@ -1,4 +1,5 @@
 <script lang="ts">
+import * as m from '@caelestis/i18n/messages'
 import type { ColourProgress as Colour } from '@caelestis/shared'
 import { COLOUR_PROGRESS_SORTS, ColourProgress, type ColourProgressSort } from '@caelestis/ui'
 import Select from '#lib/components/Select.svelte'
@@ -14,7 +15,7 @@ const sort = $derived(
 </script>
 
 <div class="toolbar">
-  <span id="colour-sort-label">Sort by</span>
+  <span id="colour-sort-label">{m.colour_progress_sort_by()}</span>
   <Select
     value={sort}
     options={COLOUR_PROGRESS_SORTS}

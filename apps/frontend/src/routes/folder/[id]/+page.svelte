@@ -1,4 +1,5 @@
 <script lang="ts">
+import * as m from '@caelestis/i18n/messages'
 import { folderPath, folderTemplates } from '@caelestis/shared'
 import { page } from '$app/state'
 import FolderSection from '#lib/components/FolderSection.svelte'
@@ -25,16 +26,15 @@ const scope = $derived.by(() => {
 
 <ScopePage {scope}>
   {#snippet notFound()}
-    <p class="font-semibold">Folder not found</p>
+    <p class="font-semibold">{m.folder_not_found()}</p>
   {/snippet}
   {#snippet header()}
     {#if folder !== null}
       <header class="flex flex-wrap items-baseline justify-between gap-2">
         <h1 class="text-2xl font-bold">{folder.node.name}</h1>
         <span class="text-sm tabular-nums text-base-content/50">
-          {folder.templateCount}
-          {folder.templateCount === 1 ? 'template' : 'templates'}{#if folder.progress.total > 0}
-            · {folder.progress.completed.toLocaleString()} of {folder.progress.total.toLocaleString()} px{/if}
+          {m.folder_template_count({ count: folder.templateCount })}{#if folder.progress.total > 0}
+            · {m.folder_progress({ completed: folder.progress.completed, total: folder.progress.total })}{/if}
         </span>
       </header>
       {#if folder.node.description}
@@ -46,7 +46,7 @@ const scope = $derived.by(() => {
   {#if folder !== null}
     {#if folder.templates.length > 0}
       <section class="pixel-card bg-base-100 p-3">
-        <h2 class="px-1 pb-3 font-semibold">Templates</h2>
+        <h2 class="px-1 pb-3 font-semibold">{m.folder_templates()}</h2>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {#each folder.templates as entry (entry.template.id)}
             <TemplateCard {entry} />

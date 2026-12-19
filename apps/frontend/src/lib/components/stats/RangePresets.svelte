@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   /**
    * The chart's range presets as a segmented control. JS measures the active button and writes its
    * offset and width onto the pill; CSS owns the tween. The first paint and every re-measure snap
@@ -10,7 +11,7 @@
     onPreset,
     onAll,
   }: {
-    presets: readonly { readonly key: string; readonly label: string; readonly seconds: number }[]
+    presets: readonly { readonly key: string; readonly seconds: number }[]
     /** The active preset's key, `all` for the whole history, or null when none matches. */
     active: string | null
     onPreset: (seconds: number) => void
@@ -57,7 +58,7 @@
 <div
   class="presets"
   role="group"
-  aria-label="time range"
+  aria-label={m.range_label()}
   data-empty={active === null ? '' : undefined}
   bind:this={bar}
 >
@@ -68,7 +69,7 @@
       class="preset tabular-nums"
       aria-pressed={active === preset.key}
       data-range-preset={preset.key}
-      title="Show {preset.label}"
+      title={m.range_preset_title({ key: preset.key })}
       onclick={() => onPreset(preset.seconds)}
     >
       {preset.key}
@@ -79,10 +80,10 @@
     class="preset"
     aria-pressed={active === 'all'}
     data-range-preset="all"
-    title="Show the whole history"
+    title={m.range_all_title()}
     onclick={onAll}
   >
-    all
+    {m.range_all()}
   </button>
 </div>
 

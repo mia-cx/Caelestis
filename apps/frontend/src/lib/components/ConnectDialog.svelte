@@ -1,4 +1,5 @@
 <script lang="ts">
+import * as m from '@caelestis/i18n/messages'
 import {
   readServerUrl,
   readToken,
@@ -30,7 +31,7 @@ const connect = async (event: SubmitEvent): Promise<void> => {
     writeConnection(serverUrl, token.length > 0 ? token : null)
   } catch (error) {
     if (!(error instanceof TypeError)) throw error
-    refused = `This server URL can't be used: ${error.message}.`
+    refused = m.connect_url_refused({ reason: error.message })
     return
   }
   refused = null
@@ -47,18 +48,18 @@ const connect = async (event: SubmitEvent): Promise<void> => {
     >
       <div class="flex flex-col gap-2">
         <Dialog.Title class="text-base leading-none font-medium">
-          {serverUrlIsConfigured ? 'Access token' : 'Connect to a template server'}
+          {serverUrlIsConfigured ? m.connect_access_token() : m.connect_title()}
         </Dialog.Title>
         <Dialog.Description class="text-sm text-base-content/64">
           {serverUrlIsConfigured
-            ? 'Enter the access token you use in the userscript.'
-            : 'Enter a server URL and, if required, its access token.'}
+            ? m.connect_token_description()
+            : m.connect_description()}
         </Dialog.Description>
       </div>
       <form class="flex flex-col gap-3" onsubmit={connect}>
         {#if !serverUrlIsConfigured}
           <label class="flex flex-col gap-1">
-            <span class="text-sm font-medium">Server URL</span>
+            <span class="text-sm font-medium">{m.connect_server_url()}</span>
             <input
               class="input input-bordered w-full text-base sm:text-sm"
               type="url"
@@ -69,12 +70,12 @@ const connect = async (event: SubmitEvent): Promise<void> => {
           </label>
         {/if}
         <label class="flex flex-col gap-1">
-          <span class="text-sm font-medium">Access token</span>
+          <span class="text-sm font-medium">{m.connect_access_token()}</span>
           <input
             class="input input-bordered w-full text-base sm:text-sm"
             type="password"
             autocomplete="off"
-            placeholder="Leave empty for open servers"
+            placeholder={m.connect_token_placeholder()}
             bind:value={token}
           />
         </label>
@@ -82,16 +83,16 @@ const connect = async (event: SubmitEvent): Promise<void> => {
           <p class="text-sm text-error">{refused}</p>
         {/if}
         {#if app.authRequired}
-          <p class="text-sm text-error">This server requires a token with read access.</p>
+          <p class="text-sm text-error">{m.connect_needs_read_token()}</p>
         {/if}
         <div class="-mx-4 -mb-4 flex flex-col-reverse gap-2 rounded-b-xl border-t border-current bg-base-200/50 p-4 sm:flex-row sm:justify-end">
-          <button type="submit" class="btn btn-primary btn-sm">Connect</button>
+          <button type="submit" class="btn btn-primary btn-sm">{m.connect_submit()}</button>
         </div>
       </form>
       <!-- `absolute!` outranks the pixel `.btn` rule's `position: relative` in app.css. -->
       <Dialog.Close class="btn btn-ghost btn-sm btn-square absolute! top-2 right-2 size-7">
         <Icon name="close" />
-        <span class="sr-only">Close</span>
+        <span class="sr-only">{m.common_close()}</span>
       </Dialog.Close>
     </Dialog.Content>
   </Dialog.Portal>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   /**
    * Chooses whose contributions the heatmap shows: everyone, or one painter. Rows show the Wplace id
    * so namesakes stay apart, and the choice is that id, so renames and refreshes keep it.
@@ -21,7 +22,7 @@
   let open = $state(false)
   const summary = $derived(
     selected === null
-      ? 'all users'
+      ? m.picker_all_users()
       : painterLabel(
           options.find((painter) => painter.wplaceUserId === selected) ?? {
             wplaceUserId: selected,
@@ -38,24 +39,24 @@
 
 <SearchableMenu
   bind:open
-  label="choose whose contributions to show"
+  label={m.filter_label()}
   align="end"
-  searchLabel="Search painters"
+  searchLabel={m.picker_search()}
   rows={options}
   search={rankPainters}
   key={(painter) => String(painter.wplaceUserId)}
   onSelect={(painter) => choose(painter.wplaceUserId)}
   checked={(painter) => painter.wplaceUserId === selected}
-  states={['shown', 'not shown']}
+  states={[m.filter_shown(), m.filter_not_shown()]}
   pinned={{
-    label: 'All users',
+    label: m.stats_all_users(),
     // The heatmap's own ramp: everyone is what the heatmap draws by default.
     swatch: 'var(--heat-4)',
     checked: selected === null,
     onSelect: () => choose(null),
   }}
-  empty="No painters have reported yet."
-  noMatch="No painter matches."
+  empty={m.picker_empty()}
+  noMatch={m.picker_no_match()}
 >
   {#snippet trigger()}
     {#if selected !== null}
