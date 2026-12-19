@@ -1,4 +1,6 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
+  import { Sentence, slot } from '@caelestis/ui/sentence'
   import Seo from '#lib/Seo.svelte'
   import { ARCHIVE_PATH, ARCHIVE_URL, DASHBOARD_PATH, DOCS_PATH, SITE_URL } from '#lib/site.js'
   import kyoto from './kyoto.png'
@@ -7,11 +9,10 @@
   // Eralyon history, one frame a day, so it plays about thirteen days a second.
   const kyotoReplay = 'lat=35.0116&lng=135.7681&zoom=12&t=2025-08-28T23:00Z&end=2026-05-19T23:00Z&duration=20s'
 
-  const title = 'Make a timelapse with Wplace Museum · Caelestis'
-  const description =
-    'Make a Wplace timelapse even if you never hit record. Search for a place or paste a Wplace link, rewind the map and save a GIF.'
+  const title = $derived(m.archive_seo_title())
+  const description = $derived(m.archive_seo_description())
 
-  const structuredData = JSON.stringify([
+  const structuredData = $derived(JSON.stringify([
     {
       '@context': 'https://schema.org',
       '@type': 'WebApplication',
@@ -36,7 +37,7 @@
         },
       ],
     },
-  ]).replace(/</g, '\\u003c')
+  ]).replace(/</g, '\\u003c'))
 </script>
 
 <Seo
@@ -44,7 +45,7 @@
   {description}
   path={ARCHIVE_PATH}
   image={kyoto}
-  imageAlt="The Wplace canvas around Kyoto, Japan on 28 August 2025 at 23:00 UTC"
+  imageAlt={m.archive_image_alt()}
 />
 
 <svelte:head>
@@ -57,15 +58,14 @@
   <section class="container mx-auto px-4 sm:px-8 hero-band">
     <div class="hero-head">
       <div class="hero-copy">
-        <h1 class="text-hero lg:text-hero-lg">Rewind your corner of Wplace</h1>
+        <h1 class="text-hero lg:text-hero-lg">{m.archive_hero_title()}</h1>
         <p class="lede">
-          You can make a Wplace timelapse even if you never hit record.
-          Paste a Wplace link into Wplace Museum or search for your town.
+          {m.archive_hero_body()}
         </p>
       </div>
       <div class="hero-actions">
         <a class="pixel-button pixel-button-primary" href={ARCHIVE_URL} target="_blank" rel="noopener">
-          Visit the museum
+          {m.archive_visit()}
         </a>
       </div>
     </div>
@@ -74,51 +74,57 @@
       <div class="player-frame">
         <iframe
           src={`${ARCHIVE_URL}embed?${kyotoReplay}`}
-          title="Wplace timelapse of Kyoto from August 2025 to May 2026"
+          title={m.archive_player_title()}
           loading="eager"
           class="player-iframe"
         ></iframe>
       </div>
       <p class="player-note">
-        <a href={`${ARCHIVE_URL}?${kyotoReplay}`} target="_blank" rel="noopener">Open Kyoto in Wplace Museum</a>
+        <a href={`${ARCHIVE_URL}?${kyotoReplay}`} target="_blank" rel="noopener">{m.archive_open_kyoto()}</a>
       </p>
     </div>
   </section>
 
-  <section class="container mx-auto px-4 sm:px-8 tasks-band" aria-label="What you can do in the archive">
+  <section class="container mx-auto px-4 sm:px-8 tasks-band" aria-label={m.archive_tasks()}>
     <div class="task-col">
-      <h2 class="text-lg lg:text-xl">Find a painting that’s gone</h2>
+      <h2 class="text-lg lg:text-xl">{m.archive_find_title()}</h2>
+      {#snippet archive()}<a href="https://wplace.eralyon.net/">Wplace Daily Archives</a>{/snippet}
+      {#snippet layers()}<strong>{m.archive_layers()}</strong>{/snippet}
       <p>
-        Drag the timeline back until you see it again. Pause there to save a PNG or send a friend
-        a link to that spot in time. For older artwork, turn on the daily snapshots from
-        <a href="https://wplace.eralyon.net/">Wplace Daily Archives</a> by Hugi-R in <strong>Layers</strong>.
+        <Sentence text={m.archive_find_body({ archive: slot('archive'), layers: slot('layers') })} elements={{ archive, layers }} />
       </p>
     </div>
 
     <div class="task-col">
-      <h2 class="text-lg lg:text-xl">Turn a week of painting into a GIF</h2>
+      <h2 class="text-lg lg:text-xl">{m.archive_gif_title()}</h2>
+      {#snippet share()}<strong>{m.archive_share_or_download()}</strong>{/snippet}
+      {#snippet download()}<strong>{m.archive_download()}</strong>{/snippet}
+      {#snippet animation()}<strong>{m.archive_animation()}</strong>{/snippet}
+      {#snippet gif()}<strong>GIF</strong>{/snippet}
+      {#snippet length()}<strong>{m.archive_length()}</strong>{/snippet}
+      {#snippet downloadGif()}<strong>{m.archive_download_gif()}</strong>{/snippet}
       <p>
-        Choose <strong>Share or download</strong> and draw a box around your art.
-        Switch to <strong>Download</strong>, then pick <strong>Animation</strong> and <strong>GIF</strong>.
-        Set the dates a week apart, leave <strong>Length</strong> at ten seconds and choose <strong>Download GIF</strong>.
+        <Sentence text={m.archive_gif_box({ share: slot('share') })} elements={{ share }} />
+        <Sentence text={m.archive_gif_format({ download: slot('download'), animation: slot('animation'), gif: slot('gif') })} elements={{ download, animation, gif }} />
+        <Sentence text={m.archive_gif_length({ length: slot('length'), download: slot('download') })} elements={{ length, download: downloadGif }} />
       </p>
     </div>
   </section>
 
   <section class="container mx-auto px-4 sm:px-8 close-band">
-    <h2 class="text-lg lg:text-xl">Watch the map for free</h2>
+    <h2 class="text-lg lg:text-xl">{m.archive_free_title()}</h2>
+    {#snippet templates()}<a href="/alliances/">{m.archive_free_templates_link()}</a>{/snippet}
+    {#snippet demo()}<a href={DASHBOARD_PATH}>{m.archive_free_demo_link()}</a>{/snippet}
     <p class="close-copy">
-      You can replay and export without an account or extension. To follow
-      <a href="/alliances/">your alliance’s templates</a> alongside a progress graph,
-      <a href={DASHBOARD_PATH}>try the demo dashboard</a>.
+      <Sentence text={m.archive_free_body({ templates: slot('templates'), demo: slot('demo') })} elements={{ templates, demo }} />
     </p>
     <div class="close-actions">
       <a class="pixel-button pixel-button-primary" href={ARCHIVE_URL} target="_blank" rel="noopener">
-        Visit the museum
+        {m.archive_visit()}
       </a>
-      <a class="secondary-link" href={`${ARCHIVE_URL}about`}>About Wplace Museum</a>
-      <a class="secondary-link" href="/">Get the Caelestis extension</a>
-      <a class="secondary-link" href={DOCS_PATH}>Read the docs</a>
+      <a class="secondary-link" href={`${ARCHIVE_URL}about`}>{m.archive_about_museum()}</a>
+      <a class="secondary-link" href="/">{m.archive_get_extension()}</a>
+      <a class="secondary-link" href={DOCS_PATH}>{m.archive_read_docs()}</a>
     </div>
   </section>
 </div>

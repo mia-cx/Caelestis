@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 /**
  * The wasm player's bindings (tools/wplace-archive/bins/player/src/web.rs), as the module
  * `pnpm player` writes to static/player exposes them. The player draws the canvas and the
@@ -193,7 +194,7 @@ export async function loadPlayer(): Promise<Player> {
  * on the canvas. */
 export function startError(reason: unknown): string {
   if (typeof reason === 'string' && reason.startsWith('no graphics:')) {
-    return 'This player needs WebGPU or WebGL2. Try a browser with hardware acceleration enabled.'
+    return m.player_needs_graphics()
   }
-  return `The player couldn't start: ${reason}`
+  return m.player_start_failed({ reason: String(reason) })
 }

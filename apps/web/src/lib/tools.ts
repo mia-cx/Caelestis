@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 /**
  * Tools for Wplace painters that work without the extension, grouped by what the painter is doing.
  * `/tools/` lists them; the ones on this site are also in the sitemap.
@@ -21,50 +22,73 @@ export interface ToolGroup {
 export const DITHERETTE_URL = 'https://ditherette.mia.cx/'
 export const ASEPRITE_URL = 'https://www.aseprite.org/'
 
+// Getters, so the listing reads each message in the language the page shows now.
 export const TOOL_GROUPS: readonly ToolGroup[] = [
   {
-    heading: 'Watch the map',
+    get heading() {
+      return m.tools_watch_map()
+    },
     tools: [
       {
         name: 'Wplace Museum',
-        blurb: 'Rewind any corner of the map, and save it as a picture or an animation.',
+        get blurb() {
+          return m.tools_museum_blurb()
+        },
         href: ARCHIVE_URL,
       },
     ],
   },
   {
-    heading: 'Make a template',
+    get heading() {
+      return m.tools_make_template()
+    },
     tools: [
       {
         name: 'Ditherette',
-        blurb:
-          'Turn any image into a template in Wplace colours, sized to the pixels you’ll paint.',
+        get blurb() {
+          return m.tools_ditherette_blurb()
+        },
         href: DITHERETTE_URL,
       },
       {
         name: 'Aseprite',
-        blurb:
-          'A desktop pixel-art editor for drawing templates pixel by pixel. Load a Wplace palette first.',
+        get blurb() {
+          return m.tools_aseprite_blurb()
+        },
         href: ASEPRITE_URL,
       },
       {
-        name: 'Wplace palettes',
-        blurb: 'Every Wplace colour, as a palette file for Aseprite, GIMP, Krita and more.',
+        get name() {
+          return m.palettes_title()
+        },
+        get blurb() {
+          return m.tools_palettes_blurb()
+        },
         href: '/tools/palettes/',
       },
     ],
   },
   {
-    heading: 'Plan your painting',
+    get heading() {
+      return m.tools_plan()
+    },
     tools: [
       {
-        name: 'Template finish time',
-        blurb: 'How long a group of painters takes to finish a template.',
+        get name() {
+          return m.finish_title()
+        },
+        get blurb() {
+          return m.tools_finish_blurb()
+        },
         href: '/tools/finish-time/',
       },
       {
-        name: 'Level calculator',
-        blurb: 'Pixels, time and droplets until any level.',
+        get name() {
+          return m.feature_level_calculator()
+        },
+        get blurb() {
+          return m.tools_level_blurb()
+        },
         href: '/tools/level/',
       },
     ],

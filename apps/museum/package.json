@@ -17,6 +17,7 @@
     "clean": "rm -rf .svelte-kit .turbo static/player src/lib/server/card"
   },
   "devDependencies": {
+    "@caelestis/i18n": "workspace:*",
     "@caelestis/social": "workspace:*",
     "@caelestis/ui": "workspace:*",
     "@cloudflare/workers-types": "^5.20261210.1",

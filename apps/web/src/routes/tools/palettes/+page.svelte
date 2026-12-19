@@ -1,18 +1,20 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
+  import { Sentence, slot } from '@caelestis/ui/sentence'
   import ToolPage from '#lib/tools/ToolPage.svelte'
   import { PALETTE_FORMATS, PALETTES, paletteFile } from '#lib/tools/palettes.js'
   import { ASEPRITE_URL, DITHERETTE_URL } from '#lib/tools.js'
 </script>
 
 <ToolPage
-  title="Wplace palettes"
-  lede="Every Wplace colour as a palette file, so your editor only offers colours you can paint."
-  description="Download the Wplace colour palette for Aseprite, GIMP, Krita and Lospec: every colour, or the free colours only."
+  title={m.palettes_title()}
+  lede={m.palettes_lede()}
+  description={m.palettes_description()}
   path="/tools/palettes/"
 >
   {#each PALETTES as palette (palette.slug)}
     <section class="panel flex flex-col gap-6 p-6">
-      <h2 class="text-lg">{palette.name} <span class="text-muted">({palette.colours.length})</span></h2>
+      <h2 class="text-lg">{m.palettes_name({ slug: palette.slug })} <span class="text-muted">({palette.colours.length})</span></h2>
       <ul class="grid grid-cols-[repeat(auto-fill,minmax(2.25rem,1fr))] gap-1.5">
         {#each palette.colours as colour (colour.index)}
           <li
@@ -37,15 +39,18 @@
   {/each}
 
   <div class="page-prose">
-    <h2>Load it in Aseprite</h2>
+    <h2>{m.palettes_aseprite_title()}</h2>
     <ol>
-      <li>Download wplace.gpl, or wplace-free.gpl if you haven’t bought any colours.</li>
-      <li>In <a href={ASEPRITE_URL}>Aseprite</a>, open the menu above the colour palette and choose <b>Load Palette</b>.</li>
-      <li>Pick the file. Draw at one pixel per Wplace pixel, then export a PNG.</li>
+      <li>{m.palettes_step_download()}</li>
+      {#snippet aseprite()}<a href={ASEPRITE_URL}>Aseprite</a>{/snippet}
+      {#snippet load()}<b>{m.palettes_load_palette()}</b>{/snippet}
+      <li><Sentence text={m.palettes_step_open({ aseprite: slot('aseprite'), load: slot('load') })} elements={{ aseprite, load }} /></li>
+      <li>{m.palettes_step_draw()}</li>
     </ol>
+    {#snippet ditherette()}<a href={DITHERETTE_URL}>Ditherette</a>{/snippet}
+    {#snippet exportLabel()}<b>{m.palettes_export()}</b>{/snippet}
     <p>
-      For Photoshop, Procreate, Paint.NET and other apps, open <a href={DITHERETTE_URL}>Ditherette</a>,
-      pick the Wplace palette and choose <b>Export</b>.
+      <Sentence text={m.palettes_other_apps({ ditherette: slot('ditherette'), export: slot('export') })} elements={{ ditherette, export: exportLabel }} />
     </p>
   </div>
 </ToolPage>

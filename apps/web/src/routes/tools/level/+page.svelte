@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as m from '@caelestis/i18n/messages'
   import {
     CHARGE_COOLDOWN_MS,
     chargesToWait,
@@ -21,15 +22,15 @@
   const PERCENT = 100
   /** The level after a century of painting, so one past anyone who has painted the most. */
   const MAX_GOAL = Math.floor(levelAt(MOST_PIXELS_PAINTED)) + 1
-  const SPENDS = [
-    { id: 'none', label: 'None', detail: 'Every droplet is kept.' },
+  const SPENDS = $derived([
+    { id: 'none', label: m.level_spend_none(), detail: m.level_spend_none_detail() },
     {
       id: 'realistic',
-      label: 'Realistic',
-      detail: `A flag first if you don’t own one, then max charges up to a day’s worth (${whole(DAY_OF_CHARGES)}), then paint charges.`,
+      label: m.level_spend_realistic(),
+      detail: m.level_spend_realistic_detail({ charges: whole(DAY_OF_CHARGES) }),
     },
-    { id: 'optimal', label: 'Optimal', detail: 'Paint charges, after a flag if buying one first gets you there sooner.' },
-  ] as const satisfies readonly { id: DropletSpend; label: string; detail: string }[]
+    { id: 'optimal', label: m.level_spend_optimal(), detail: m.level_spend_optimal_detail() },
+  ] as const satisfies readonly { id: DropletSpend; label: string; detail: string }[])
 
   let painted = $state<number | null>(0)
   let goal = $state<number | null>(null)
@@ -64,30 +65,30 @@
   /** The limit a field breaks, shown in place of the answer. */
   const limit = $derived(
     (painted ?? 0) > MOST_PIXELS_PAINTED
-      ? `Pixels painted goes up to ${whole(MOST_PIXELS_PAINTED)}, past a century of painting.`
+      ? m.level_limit_pixels({ max: whole(MOST_PIXELS_PAINTED) })
       : (goal ?? 0) > MAX_GOAL
-        ? `Goal level goes up to ${whole(MAX_GOAL)}, past a century of painting.`
+        ? m.level_limit_goal({ max: whole(MAX_GOAL) })
         : spend === 'realistic' && maxCharges !== null && maxCharges < levelMaxCharges
-          ? `Level ${whole(reached)} holds at least ${whole(levelMaxCharges)} max charges.`
+          ? m.level_limit_charges({ level: whole(reached), charges: whole(levelMaxCharges) })
           : null,
   )
 </script>
 
 <ToolPage
-  title="Level calculator"
-  lede="Your Wplace level from the pixels you’ve painted, and what it takes to reach the next."
-  description="Wplace level calculator: how many pixels, how long, and how many droplets and max charges until any level."
+  title={m.feature_level_calculator()}
+  lede={m.level_lede()}
+  description={m.level_description()}
   path="/tools/level/"
 >
   <form class="flex flex-col gap-6" onsubmit={(event) => event.preventDefault()}>
     <div class="grid gap-6 sm:grid-cols-2">
       <label class="flex flex-col gap-2">
-        Pixels painted
+        {m.level_pixels_painted()}
         <input class="caelestis-field min-h-11 px-3 text-text tabular-nums" type="number" inputmode="numeric" min="0" max={MOST_PIXELS_PAINTED} step="1" bind:value={painted} />
-        <span class="text-muted">On your Wplace profile.</span>
+        <span class="text-muted">{m.level_on_profile()}</span>
       </label>
       <label class="flex flex-col gap-2">
-        Goal level
+        {m.level_goal_level()}
         <input
           class="caelestis-field min-h-11 px-3 text-text tabular-nums"
           type="number"
@@ -104,19 +105,18 @@
     <label class="flex items-start gap-3">
       <span class="mt-1 flex"><Checkbox checked={flag} onChange={(checked) => (flag = checked)} /></span>
       <span class="flex flex-col gap-1">
-        I paint where I own the flag
+        {m.level_flag()}
         <span class="text-muted">
-          A flag gives back {FLAG_RECOVERY * PERCENT}% of the charges you spend at once in its
-          region, rounded down, so you paint {FLAG_BATCH} at a time.
+          {m.level_flag_hint({ percent: FLAG_RECOVERY * PERCENT, batch: FLAG_BATCH })}
         </span>
       </span>
     </label>
 
     <div class="flex flex-col gap-2">
-      Droplets spent
+      {m.level_droplets_spent()}
       <!-- The library's choices are sized for Wplace's 11px type; scaled, they meet the copy's 18px. -->
       <div class="self-start [zoom:calc(18/11)]">
-        <Choices label="Droplets spent" options={SPENDS} active={spend} onChoose={(id) => (spend = id)} />
+        <Choices label={m.level_droplets_spent()} options={SPENDS} active={spend} onChoose={(id) => (spend = id)} />
       </div>
       <span class="text-muted">{SPENDS.find((option) => option.id === spend)?.detail}</span>
     </div>
@@ -124,7 +124,7 @@
     {#if spend === 'realistic'}
       <div class="grid gap-6 sm:grid-cols-2">
         <label class="flex flex-col gap-2">
-          Current max charges
+          {m.level_current_max_charges()}
           <input
             class="caelestis-field min-h-11 px-3 text-text tabular-nums"
             type="number"
@@ -143,26 +143,29 @@
     {#if limit}
       <span>{limit}</span>
     {:else}
-      <span class="text-muted">Level {whole(reached)}, {progress}% of the way to {whole(reached + 1)}</span>
-      <span class="text-xl">{whole(toGo)} pixels to level {whole(target)}</span>
+      <span class="text-muted">{m.level_progress({ level: whole(reached), percent: progress, next: whole(reached + 1) })}</span>
+      <span class="text-xl">{m.level_pixels_to({ pixels: whole(toGo), level: whole(target) })}</span>
       <span>
-        {duration(chargesToWait(toGo, { ...start, spend }) * CHARGE_COOLDOWN_MS)}
-        {flag
-          ? `painting ${FLAG_BATCH} charges at a time as they come back`
-          : spend === 'none'
-            ? 'painting every charge as soon as it’s back'
-            : `painting every charge as it comes back, ${FLAG_BATCH} at a time once you own the flag`}
+        {m.level_time({
+          duration: duration(chargesToWait(toGo, { ...start, spend }) * CHARGE_COOLDOWN_MS),
+          batch: FLAG_BATCH,
+          how: flag ? 'flag' : spend === 'none' ? 'every' : 'buying',
+        })}
       </span>
       <span class="text-muted">
-        On the way: {whole(toGo * DROPLETS_PER_PIXEL + levels * DROPLETS_PER_LEVEL)} droplets and
-        {whole(levels * MAX_CHARGES_PER_LEVEL)} more max charges.
+        {m.level_on_the_way({
+          droplets: whole(toGo * DROPLETS_PER_PIXEL + levels * DROPLETS_PER_LEVEL),
+          charges: whole(levels * MAX_CHARGES_PER_LEVEL),
+        })}
       </span>
     {/if}
   </output>
 
   <p class="text-muted">
-    Every level adds {MAX_CHARGES_PER_LEVEL} max charges and {DROPLETS_PER_LEVEL} droplets, and every
-    pixel painted earns {DROPLETS_PER_PIXEL} droplet. The time leaves out charges and droplets you’ve
-    already saved up.
+    {m.level_note({
+      charges: MAX_CHARGES_PER_LEVEL,
+      droplets: DROPLETS_PER_LEVEL,
+      perPixel: DROPLETS_PER_PIXEL,
+    })}
   </p>
 </ToolPage>

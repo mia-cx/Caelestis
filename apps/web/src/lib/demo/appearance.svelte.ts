@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { TRANSPARENT_INDEX, WPLACE_PALETTE } from '@caelestis/shared'
 import {
   type Appearance,
@@ -131,7 +132,7 @@ export class OverlayAppearance {
     const { values } = this
     const hidden = new Set(values.hiddenColours)
     return {
-      name: 'Caelestis moon',
+      name: m.story_moon_name(),
       failures: [],
       appearance: {
         variant: 'overlay',
