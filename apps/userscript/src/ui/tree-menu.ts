@@ -207,7 +207,11 @@ export const openContextMenu = (
     run: () => void deleteTreeRow(target, rerender),
   }
   const exportEntries: MenuEntry[] = [
-    { icon: 'download', label: m.menu_export_wplace(), run: () => void exportTemplate(target, 'wplace') },
+    {
+      icon: 'download',
+      label: m.menu_export_wplace(),
+      run: () => void exportTemplate(target, 'wplace'),
+    },
     { icon: 'download', label: m.menu_export_png(), run: () => void exportTemplate(target, 'png') },
   ]
   const showOnly = target.showOnly
@@ -458,7 +462,11 @@ export const openContextMenu = (
             label: m.menu_export_wplace(),
             run: () => void exportFolderAs(target, 'wplace'),
           },
-          { icon: 'download', label: m.menu_export_png(), run: () => void exportFolderAs(target, 'png') },
+          {
+            icon: 'download',
+            label: m.menu_export_png(),
+            run: () => void exportFolderAs(target, 'png'),
+          },
         ]
       : []
   const groups: MenuGroups = {

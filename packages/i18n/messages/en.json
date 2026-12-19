@@ -549,6 +549,8 @@
   "layout_name": "Name",
   "layout_hidden": "Hidden",
   "layout_drag_to_hide": "Drag here to hide",
+  "layout_open_archive": "Open the archive",
+  "layout_art_outside": "Art outside templates",
   "layout_size": "Size",
   "layout_size_small": "Small",
   "layout_size_medium": "Medium",
@@ -1453,11 +1455,37 @@
   "archive_template_not_loaded": "has not loaded yet",
   "archive_problem": "“{name}” {reason}",
   "archive_not_written": "could not be written: {error}",
-  "backup_too_many_entries": [{ "declarations": ["input max", "local maxText = max: number"], "selectors": [], "match": { "": "a backup holds up to {maxText} folders and templates" } }],
-  "backup_too_many_pixels": [{ "declarations": ["input max", "input area", "local maxText = max: number", "local areaText = area: number"], "selectors": [], "match": { "": "a backup holds up to {maxText} template pixels, and this holds {areaText}" } }],
+  "backup_too_many_entries": [
+    {
+      "declarations": ["input max", "local maxText = max: number"],
+      "selectors": [],
+      "match": { "": "a backup holds up to {maxText} folders and templates" }
+    }
+  ],
+  "backup_too_many_pixels": [
+    {
+      "declarations": [
+        "input max",
+        "input area",
+        "local maxText = max: number",
+        "local areaText = area: number"
+      ],
+      "selectors": [],
+      "match": { "": "a backup holds up to {maxText} template pixels, and this holds {areaText}" }
+    }
+  ],
   "backup_changed": "changed while it was backed up",
   "backup_too_large_to_restore": "is too large to restore",
-  "backup_others_failed": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": { "countPlural=one": "and {count} other template cannot be backed up", "countPlural=*": "and {count} other templates cannot be backed up" } }],
+  "backup_others_failed": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "and {count} other template cannot be backed up",
+        "countPlural=*": "and {count} other templates cannot be backed up"
+      }
+    }
+  ],
   "backup_too_large": "a backup holds up to {megabytes} MB, and this would be larger",
   "export_not_loaded": "That template has not finished loading yet.",
   "export_finish_placing": "Finish placing “{name}” before exporting it.",
@@ -1465,10 +1493,28 @@
   "export_changed": "“{name}” changed while it was being exported. Try again.",
   "export_done": "Exported “{name}”.",
   "export_failed": "Could not export “{name}”.",
-  "export_others_failed": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": { "countPlural=one": "and {count} other template could not be exported", "countPlural=*": "and {count} other templates could not be exported" } }],
+  "export_others_failed": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "and {count} other template could not be exported",
+        "countPlural=*": "and {count} other templates could not be exported"
+      }
+    }
+  ],
   "export_folder_empty": "“{name}” has no templates to export.",
   "export_folder_failed": "Could not export “{name}”: {reason}.",
-  "export_folder_done": [{ "declarations": ["input count", "input name", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": { "countPlural=one": "Exported {count} template from “{name}”.", "countPlural=*": "Exported {count} templates from “{name}”." } }],
+  "export_folder_done": [
+    {
+      "declarations": ["input count", "input name", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Exported {count} template from “{name}”.",
+        "countPlural=*": "Exported {count} templates from “{name}”."
+      }
+    }
+  ],
   "export_folder_partial": "{exported} {left}.",
   "menu_fly_to": "Fly to",
   "menu_backfill_history": "Backfill history",
@@ -1553,14 +1599,142 @@
   "invite_refused": "{url} didn't accept the invite's token.",
   "invite_unreachable": "Could not reach {url}.",
   "invite_superseded": "The invite was cancelled because the server was disconnected.",
-  "build_import_title": [{ "declarations": ["input build"], "selectors": ["build"], "match": { "build=userscript": "Import from the userscript?", "build=extension": "Import from the extension?", "build=*": "Import from the {build}?" } }],
-  "build_send_title": [{ "declarations": ["input build"], "selectors": ["build"], "match": { "build=userscript": "Send to the userscript?", "build=extension": "Send to the extension?", "build=*": "Send to the {build}?" } }],
-  "build_import_body": [{ "declarations": ["input build"], "selectors": ["build"], "match": { "build=userscript": "Your servers and settings here are replaced with the userscript's. Wplace then reloads.", "build=extension": "Your servers and settings here are replaced with the extension's. Wplace then reloads.", "build=*": "Your servers and settings here are replaced with the {build}'s. Wplace then reloads." } }],
-  "build_send_body": [{ "declarations": ["input build"], "selectors": ["build"], "match": { "build=userscript": "The userscript's servers and settings are replaced with the ones here.", "build=extension": "The extension's servers and settings are replaced with the ones here.", "build=*": "The {build}'s servers and settings are replaced with the ones here." } }],
+  "build_import_title": [
+    {
+      "declarations": ["input build"],
+      "selectors": ["build"],
+      "match": {
+        "build=userscript": "Import from the userscript?",
+        "build=extension": "Import from the extension?",
+        "build=*": "Import from the {build}?"
+      }
+    }
+  ],
+  "build_send_title": [
+    {
+      "declarations": ["input build"],
+      "selectors": ["build"],
+      "match": {
+        "build=userscript": "Send to the userscript?",
+        "build=extension": "Send to the extension?",
+        "build=*": "Send to the {build}?"
+      }
+    }
+  ],
+  "build_import_body": [
+    {
+      "declarations": ["input build"],
+      "selectors": ["build"],
+      "match": {
+        "build=userscript": "Your servers and settings here are replaced with the userscript's. Wplace then reloads.",
+        "build=extension": "Your servers and settings here are replaced with the extension's. Wplace then reloads.",
+        "build=*": "Your servers and settings here are replaced with the {build}'s. Wplace then reloads."
+      }
+    }
+  ],
+  "build_send_body": [
+    {
+      "declarations": ["input build"],
+      "selectors": ["build"],
+      "match": {
+        "build=userscript": "The userscript's servers and settings are replaced with the ones here.",
+        "build=extension": "The extension's servers and settings are replaced with the ones here.",
+        "build=*": "The {build}'s servers and settings are replaced with the ones here."
+      }
+    }
+  ],
   "build_move_note": "Templates stay as they are; both share them.",
   "build_import": "Import",
   "build_send": "Send",
-  "build_sent": [{ "declarations": ["input build"], "selectors": ["build"], "match": { "build=userscript": "Sent to the userscript.", "build=extension": "Sent to the extension.", "build=*": "Sent to the {build}." } }],
-  "build_import_failed": [{ "declarations": ["input build"], "selectors": ["build"], "match": { "build=userscript": "Could not import from the userscript.", "build=extension": "Could not import from the extension.", "build=*": "Could not import from the {build}." } }],
-  "build_send_failed": [{ "declarations": ["input build"], "selectors": ["build"], "match": { "build=userscript": "Could not send to the userscript.", "build=extension": "Could not send to the extension.", "build=*": "Could not send to the {build}." } }]
+  "build_sent": [
+    {
+      "declarations": ["input build"],
+      "selectors": ["build"],
+      "match": {
+        "build=userscript": "Sent to the userscript.",
+        "build=extension": "Sent to the extension.",
+        "build=*": "Sent to the {build}."
+      }
+    }
+  ],
+  "build_import_failed": [
+    {
+      "declarations": ["input build"],
+      "selectors": ["build"],
+      "match": {
+        "build=userscript": "Could not import from the userscript.",
+        "build=extension": "Could not import from the extension.",
+        "build=*": "Could not import from the {build}."
+      }
+    }
+  ],
+  "import_name_too_long": "template name is too long",
+  "import_image_too_large": "image is too large to import safely",
+  "import_png_only": "only PNG images can be imported",
+  "import_decoded_too_large": "decoded image is too large to import safely",
+  "import_artwork_damaged": "the artwork in this file is damaged",
+  "import_artwork_damaged_source": "the artwork in this file is damaged, and its source does not reproduce it",
+  "import_default_name": "Imported template",
+  "import_wplace_image_invalid": ".wplace image must be an embedded PNG data URL",
+  "import_marble_encoding": "Marble tile does not use the expected 3x stamped encoding",
+  "import_marble_too_many": "Marble file contains too many templates",
+  "import_marble_budget": "Marble file exceeds the cumulative image decode budget",
+  "import_tiles_too_large": "decoded tiles are too large",
+  "import_already_running": "another template import is already in progress",
+  "import_file_too_large": "file is too large to import safely",
+  "import_backup_too_large": "the backup is too large to restore",
+  "import_archive_too_large": "the archive is too large to import",
+  "import_skip_not_template": "not a template",
+  "import_skip_path": "its path leaves the archive",
+  "import_entry_too_large": "the file is too large to import safely",
+  "import_default_entry_name": "Template",
+  "import_not_wplace": "the file is not a .wplace template",
+  "import_skip_no_place": "it has no place on the canvas",
+  "import_skip_no_pixels": "it has no painted pixels",
+  "import_skip_too_many_pixels": "the archive holds more pixels than one import can take",
+  "overlay_no_admin_server": "Admin access to this server is no longer available.",
+  "overlay_unpublish_before_moving": "Unpublish this template before moving it.",
+  "overlay_unpublish_before_deleting": "Unpublish this template before deleting it here.",
+  "overlay_no_admin_template": "Admin access to this template is no longer available.",
+  "overlay_reopen_before_thawing": "Reopen the template before thawing.",
+  "overlay_update_failed": "Could not update this template. Try again.",
+  "overlay_saved_unconfirmed": "Change saved, but its current state could not be confirmed. Refresh the server before trying again.",
+  "overlay_changed_while_preparing": "This template changed while it was being prepared. Try again.",
+  "overlay_another_placement": "Finish the placement already in progress first.",
+  "overlay_show_to_move_failed": "Could not show “{name}” to move it.",
+  "overlay_ready_to_move": "“{name}” is ready to move — press Move again.",
+  "overlay_hidden_placement_stopped": "“{name}” was hidden, so its placement stopped.",
+  "overlay_hidden_placement_running": "“{name}” is hidden and its placement could not be stopped. Cancel it to undo.",
+  "overlay_finish_placing_before_delete": "Finish placing “{name}” before deleting it.",
+  "delete_published_title": "Delete published template?",
+  "delete_template_title": "Delete template?",
+  "delete_body": "{name} will be permanently removed.",
+  "delete_note_server": "Everyone connected to this server will stop seeing it.",
+  "delete_note_local": "It is stored in this browser only.",
+  "delete_failed": "Could not delete “{name}”.",
+  "delete_failed_this": "Could not delete this template.",
+  "overlay_saving_completion": "Saving completion…",
+  "overlay_reopen_template": "Reopen template",
+  "overlay_mark_complete": "Mark as complete",
+  "overlay_saving_timelapse": "Saving timelapse state…",
+  "overlay_thaw_timelapse": "Thaw timelapse",
+  "overlay_freeze_timelapse": "Freeze timelapse",
+  "overlay_reopen_before_thawing_title": "Reopen the template before thawing",
+  "overlay_hide_this": "Hide this overlay",
+  "overlay_show_this": "Show this overlay",
+  "overlay_unpublish_to_move": "Unpublish before moving this overlay",
+  "overlay_move_this": "Move this overlay",
+  "overlay_unpublish_to_delete": "Unpublish before deleting this template",
+  "overlay_delete_this": "Delete this template",
+  "build_send_failed": [
+    {
+      "declarations": ["input build"],
+      "selectors": ["build"],
+      "match": {
+        "build=userscript": "Could not send to the userscript.",
+        "build=extension": "Could not send to the extension.",
+        "build=*": "Could not send to the {build}."
+      }
+    }
+  ]
 }

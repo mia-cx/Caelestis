@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import type { OverlayControlsModel, RailControlModel } from '@caelestis/ui/elements'
 import { refreshAllianceManifest } from '../alliance-server-sync.js'
 import { transferAuthoring } from '../application/template-authoring.js'
@@ -128,11 +129,18 @@ const currentServerActionTargetFor = (id: string): ServerActionTarget | null => 
   return current === undefined ? null : serverActionTargetFor(current)
 }
 
-const NO_ADMIN = 'Admin access to this server is no longer available.'
-
-/** Why a server template refuses `action` (such as "moving it"), or null when it may proceed. */
-const serverRefusal = (target: ServerActionTarget | null, action: string): string | null =>
-  target === null ? NO_ADMIN : target.published ? `Unpublish this template before ${action}.` : null
+/** Why a server template refuses `action`, or null when it may proceed. */
+const serverRefusal = (
+  target: ServerActionTarget | null,
+  action: 'move' | 'delete',
+): string | null =>
+  target === null
+    ? m.overlay_no_admin_server()
+    : target.published
+      ? action === 'move'
+        ? m.overlay_unpublish_before_moving()
+        : m.overlay_unpublish_before_deleting()
+      : null
 
 const refreshServerTemplateSurface = async (
   server: ServerConnection,
@@ -171,11 +179,11 @@ const commitLifecycle = (
   const target = template === undefined ? null : serverLifecycleTargetFor(template)
   const lifecycle = template === undefined ? null : serverLifecycleFor(template)
   if (template === undefined || target === null || lifecycle === null) {
-    refuse(id, field, () => 'Admin access to this template is no longer available.', host)
+    refuse(id, field, () => m.overlay_no_admin_template(), host)
     return
   }
   if (field === 'frozen' && !value && lifecycle.finished && lifecycle.frozen) {
-    refuse(id, field, () => 'Reopen the template before thawing.', host)
+    refuse(id, field, () => m.overlay_reopen_before_thawing(), host)
     return
   }
   pendingLifecycle.set(id, field)
@@ -183,7 +191,7 @@ const commitLifecycle = (
     const current = templateFor(id)
     return current !== undefined && serverLifecycleFor(current)?.[field] === value
   }
-  let message = 'Could not update this template. Try again.'
+  let message: string = m.overlay_update_failed()
   settle(
     id,
     {
@@ -194,9 +202,7 @@ const commitLifecycle = (
           target.templateId,
           field === 'finished' ? { finished: value } : { timelapseFrozen: value },
         )
-        message = result.ok
-          ? 'Change saved, but its current state could not be confirmed. Refresh the server before trying again.'
-          : result.message
+        message = result.ok ? m.overlay_saved_unconfirmed() : result.message
         for (let attempt = 0; attempt < LIFECYCLE_REFRESH_ATTEMPTS; attempt++) {
           const server = serverByUrl(target.server.url)
           if (server === undefined) return false
@@ -223,8 +229,8 @@ const moveServerDraft = async (id: string, originX: number, originY: number): Pr
     return false
   }
   const before = templateFor(id)
-  if (before === undefined) return refused(NO_ADMIN)
-  const refusal = serverRefusal(serverActionTargetFor(before), 'moving it')
+  if (before === undefined) return refused(m.overlay_no_admin_server())
+  const refusal = serverRefusal(serverActionTargetFor(before), 'move')
   if (refusal !== null) return refused(refusal)
   const png = await templateAsPng(before)
   // Moving keeps the pixels, so the new version keeps the source and recipe that made them.
@@ -240,8 +246,8 @@ const moveServerDraft = async (id: string, originX: number, originY: number): Pr
     before.origin !== 'server' ||
     current.version !== before.version
   )
-    return refused('This template changed while it was being prepared. Try again.')
-  if (currentTarget.published) return refused('Unpublish this template before moving it.')
+    return refused(m.overlay_changed_while_preparing())
+  if (currentTarget.published) return refused(m.overlay_unpublish_before_moving())
   const result = await uploadTemplateVersion(currentTarget.server, currentTarget.templateId, {
     originX,
     originY,
@@ -290,13 +296,11 @@ const startPlacement = (id: string, host: MenuHost): void => {
   if (!started || movingId() !== id) host.rerender()
 }
 
-const ANOTHER_PLACEMENT = 'Finish the placement already in progress first.'
-
 const activateMove = (id: string, host: MenuHost): void => {
   if (isDeleting(id)) return
   const current = templateFor(id)
   if (current !== undefined && current.origin !== 'local') {
-    const refusal = serverRefusal(serverActionTargetFor(current), 'moving it')
+    const refusal = serverRefusal(serverActionTargetFor(current), 'move')
     if (refusal !== null) {
       refuse(
         id,
@@ -314,7 +318,7 @@ const activateMove = (id: string, host: MenuHost): void => {
   }
   if (isMoving()) {
     overlayFailures.unannounce(id, 'move')
-    refuse(id, 'move', () => ANOTHER_PLACEMENT, host)
+    refuse(id, 'move', () => m.overlay_another_placement(), host)
     return
   }
   overlayFailures.clear(id, 'move', 'move-ready', 'move-stopped')
@@ -327,7 +331,7 @@ const activateMove = (id: string, host: MenuHost): void => {
   const seq = intendVisible(id, true)
   overlayFailures.clear(id, 'visible')
   host.rerender()
-  const refused = (name: string): string => `Could not show “${name}” to move it.`
+  const refused = (name: string): string => m.overlay_show_to_move_failed({ name })
   void setLocalVisible(id, true).then(
     (shown) => {
       showingToMove.delete(id)
@@ -342,9 +346,9 @@ const activateMove = (id: string, host: MenuHost): void => {
         return
       }
       overlayFailures.clear(id, 'visible')
-      if (isMoving()) refuse(id, 'move', () => ANOTHER_PLACEMENT, host)
+      if (isMoving()) refuse(id, 'move', () => m.overlay_another_placement(), host)
       else if (host.openFor() !== null && host.openFor() !== id)
-        refuse(id, 'move-ready', (name) => `“${name}” is ready to move — press Move again.`, host)
+        refuse(id, 'move-ready', (name) => m.overlay_ready_to_move({ name }), host)
       else if (isDeleting(id)) host.rerender()
       else startPlacement(id, host)
     },
@@ -414,7 +418,7 @@ export const stopHiddenPlacement = (rerender: () => void): void => {
       overlayFailures.record(
         stopping,
         'move-stopped',
-        (name) => `“${name}” was hidden, so its placement stopped.`,
+        (name) => m.overlay_hidden_placement_stopped({ name }),
         // It is about *this* template's placement ending over a hidden overlay. Showing it again,
         // or placing it again, is the user having moved past it; another template moving says
         // nothing about this one and leaves the message standing.
@@ -436,7 +440,7 @@ export const stopHiddenPlacement = (rerender: () => void): void => {
     overlayFailures.record(
       stopping,
       'move-stopped',
-      (name) => `“${name}” is hidden and its placement could not be stopped. Cancel it to undo.`,
+      (name) => m.overlay_hidden_placement_running({ name }),
       // It claims a live placement over a hidden overlay. Either half becoming false retires it.
       () => movingId() !== stopping || templateFor(stopping)?.visible !== false,
     )
@@ -458,7 +462,7 @@ const refusedWhilePlacing = (id: string, host: MenuHost): boolean => {
   refuse(
     id,
     'delete',
-    (name) => `Finish placing “${name}” before deleting it.`,
+    (name) => m.overlay_finish_placing_before_delete({ name }),
     host,
     () => movingId() !== id,
   )
@@ -468,7 +472,7 @@ const refusedWhilePlacing = (id: string, host: MenuHost): boolean => {
 /** Refuse a delete of a server template this connection may not, or must not yet, remove. */
 const refusedOnServer = (template: PlacedTemplate, host: MenuHost): boolean => {
   if (template.origin === 'local') return false
-  const refusal = serverRefusal(serverActionTargetFor(template), 'deleting it here')
+  const refusal = serverRefusal(serverActionTargetFor(template), 'delete')
   if (refusal === null) return false
   refuse(template.id, 'delete', () => refusal, host)
   return true
@@ -482,13 +486,10 @@ const requestDelete = (id: string, host: MenuHost): void => {
   if (confirming.has(id)) return
   confirming.add(id)
   void requestConfirmation({
-    title: current.origin !== 'local' ? 'Delete published template?' : 'Delete template?',
-    body: `${current.name} will be permanently removed.`,
-    note:
-      current.origin !== 'local'
-        ? 'Everyone connected to this server will stop seeing it.'
-        : 'It is stored in this browser only.',
-    confirmLabel: 'Delete',
+    title: current.origin !== 'local' ? m.delete_published_title() : m.delete_template_title(),
+    body: m.delete_body({ name: current.name }),
+    note: current.origin !== 'local' ? m.delete_note_server() : m.delete_note_local(),
+    confirmLabel: m.menu_delete(),
   }).then((confirmed) => {
     confirming.delete(id)
     host.refocus(id, 'delete')
@@ -528,8 +529,8 @@ const confirmDelete = (id: string, host: MenuHost): void => {
           id,
           'delete',
           serverRemovalFailure === null
-            ? (name) => `Could not delete “${name}”.`
-            : () => serverRemovalFailure ?? 'Could not delete this template.',
+            ? (name) => m.delete_failed({ name })
+            : () => serverRemovalFailure ?? m.delete_failed_this(),
           host,
         )
         return
@@ -541,7 +542,7 @@ const confirmDelete = (id: string, host: MenuHost): void => {
     (error: unknown) => {
       releaseDeleting()
       warn(`delete for ${nameFor(id)} threw`, error)
-      refuse(id, 'delete', (name) => `Could not delete “${name}”.`, host)
+      refuse(id, 'delete', (name) => m.delete_failed({ name }), host)
     },
   )
 }
@@ -567,10 +568,10 @@ export const overlayActions = (template: PlacedTemplate, host: MenuHost): Overla
           icon: 'check',
           label:
             pending === 'finished'
-              ? 'Saving completion…'
+              ? m.overlay_saving_completion()
               : finished
-                ? 'Reopen template'
-                : 'Mark as complete',
+                ? m.overlay_reopen_template()
+                : m.overlay_mark_complete(),
           pressed: finished,
           disabled: deleting || pending !== undefined,
           busy: pending === 'finished',
@@ -583,11 +584,11 @@ export const overlayActions = (template: PlacedTemplate, host: MenuHost): Overla
           icon: 'snowflake',
           label:
             pending === 'frozen'
-              ? 'Saving timelapse state…'
+              ? m.overlay_saving_timelapse()
               : frozen
-                ? 'Thaw timelapse'
-                : 'Freeze timelapse',
-          ...(finished && frozen ? { title: 'Reopen the template before thawing' } : {}),
+                ? m.overlay_thaw_timelapse()
+                : m.overlay_freeze_timelapse(),
+          ...(finished && frozen ? { title: m.overlay_reopen_before_thawing_title() } : {}),
           pressed: frozen,
           disabled: deleting || pending !== undefined || (finished && frozen),
           busy: pending === 'frozen',
@@ -600,7 +601,7 @@ export const overlayActions = (template: PlacedTemplate, host: MenuHost): Overla
   actions.push({
     model: {
       icon: 'image',
-      label: visible ? 'Hide this overlay' : 'Show this overlay',
+      label: visible ? m.overlay_hide_this() : m.overlay_show_this(),
       ...(visible ? {} : { pressed: true }),
       disabled: deleting,
     },
@@ -612,7 +613,7 @@ export const overlayActions = (template: PlacedTemplate, host: MenuHost): Overla
     {
       model: {
         icon: 'move',
-        label: serverProtected ? 'Unpublish before moving this overlay' : 'Move this overlay',
+        label: serverProtected ? m.overlay_unpublish_to_move() : m.overlay_move_this(),
         pressed: false,
         disabled: deleting || serverProtected,
       },
@@ -622,7 +623,7 @@ export const overlayActions = (template: PlacedTemplate, host: MenuHost): Overla
     {
       model: {
         icon: 'trash',
-        label: serverProtected ? 'Unpublish before deleting this template' : 'Delete this template',
+        label: serverProtected ? m.overlay_unpublish_to_delete() : m.overlay_delete_this(),
         pressed: false,
         disabled: deleting || movingId() === id || serverProtected,
         busy: deleting,
