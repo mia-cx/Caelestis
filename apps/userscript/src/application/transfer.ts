@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import type { TemplateSurface } from '@caelestis/shared'
 import { errorText } from '../error-text.js'
 import {
@@ -251,13 +252,13 @@ export const copyLocalTemplateToServer = async (
   options: { readonly beforeUpload?: (png: Blob) => boolean } = {},
 ): Promise<LocalTemplateCopyResult> => {
   const png = await templateAsPng(template)
-  if (png === null) return { ok: false, message: 'Could not encode that template.' }
+  if (png === null) return { ok: false, message: m.tree_encode_failed() }
   const carried = await transferAuthoring(template)
   if ('message' in carried) return { ok: false, message: carried.message }
   if (!isCurrentTemplate(template) || templateBusy(template.id, 'placing')) {
     return {
       ok: false,
-      message: `“${template.name}” changed while it was being encoded — try again.`,
+      message: m.tree_changed_while_encoding({ name: template.name }),
       retryable: true,
     }
   }
@@ -267,7 +268,7 @@ export const copyLocalTemplateToServer = async (
   if (!isCurrentServerConnection(destination)) {
     return {
       ok: false,
-      message: 'That destination server was disconnected or replaced.',
+      message: m.transfer_destination_disconnected(),
     }
   }
   const surface = template.surface
@@ -297,7 +298,7 @@ export const copyCurrentLocalTemplateToServer = async (
 ): Promise<LocalTemplateCopyResult> => {
   const template = templateById(templateId)
   if (template === undefined) {
-    return { ok: false, message: `“${templateName}” is no longer here.`, missing: true }
+    return { ok: false, message: m.transfer_gone({ name: templateName }), missing: true }
   }
   return copyLocalTemplateToServer(template, destination, nodeId, rerender, options)
 }
@@ -331,11 +332,11 @@ export const moveServerTemplateToLocal = async (
 ): Promise<TransferResult> => {
   const surface = drawn.surface
   if (!isCurrentServerConnection(source)) {
-    return refused('That server connection changed before the move began.', 'warning')
+    return refused(m.transfer_connection_changed_before(), 'warning')
   }
   const current = sourceRow(source, drawn, published.id)
   if (current === null) {
-    return refused('That template has not finished loading its current version yet.', 'warning')
+    return refused(m.transfer_version_loading(), 'warning')
   }
   return await transferThenRemove({
     connections: [source],
@@ -348,22 +349,24 @@ export const moveServerTemplateToLocal = async (
       try {
         copied = await copyAsLocalTemplate(drawn, newTemplateId(), carried.authoring)
       } catch (error) {
-        throw refuse(`Could not copy “${current.name}” into Local: ${errorText(error)}`)
+        throw refuse(
+          m.transplant_local_copy_failed({ name: current.name, reason: errorText(error) }),
+        )
       }
       if (!(await setTemplateFolder(copied.id, folderId))) {
-        throw refuse('Copied into Local, but could not put it in that folder.')
+        throw refuse(m.transfer_local_folder_failed())
       }
       const release = leaseLocalTemplate(copied.id)
       if (release === null) {
-        throw refuse('Copied into Local, but could not keep the new copy for the move.')
+        throw refuse(m.transfer_local_not_kept())
       }
       hold(release)
       return copied
     },
     verifySource: async (_, { checkpoint }) =>
       checkpoint({
-        source: 'Copied into Local, but the source changed and was kept.',
-        connection: 'Copied into Local, but the source connection changed and was kept.',
+        source: m.transfer_local_source_changed(),
+        connection: m.transfer_local_connection_changed(),
       }),
     removeSource: async () => {
       const removed = await deleteTemplateOnServer(source, published.id, {
@@ -371,8 +374,8 @@ export const moveServerTemplateToLocal = async (
         updatedAt: current.updatedAt,
       })
       void refreshEditedSurface(source, surface, rerender)
-      if (!removed.ok) throw refuse(`Copied into Local, but ${removed.message}`)
-      return `Moved “${published.name}” into Local.`
+      if (!removed.ok) throw refuse(m.transfer_local_remove_failed({ reason: removed.message }))
+      return m.transfer_moved_local({ name: published.name })
     },
   })
 }
@@ -390,25 +393,25 @@ export const moveServerTemplateToServer = async (
   const destinationName = serverLabel(destination)
   const reconcile = (server: ServerConnection) => refreshEditedSurface(server, surface, rerender)
   if (!isCurrentServerConnection(source) || !isCurrentServerConnection(destination)) {
-    return refused('A server connection changed before the move began.', 'warning')
+    return refused(m.transfer_any_connection_changed_before(), 'warning')
   }
   const current = sourceRow(source, drawn, published.id)
   if (current === null) {
-    return refused('That template has not finished loading yet — try again in a moment.', 'warning')
+    return refused(m.transfer_loading(), 'warning')
   }
-  const connectionKept = `Copied to ${destinationName}, but a server connection changed and the source was kept.`
+  const connectionKept = m.transfer_connection_kept({ destination: destinationName })
   return await transferThenRemove({
     connections: [source, destination],
     sourceIsCurrent: () =>
       sameRevision(current, serverTemplateAt(source.url, published.id, surface)),
     copy: async ({ checkpoint }) => {
       const png = await templateAsPng(drawn)
-      if (png === null) throw refuse('Could not encode that template.')
+      if (png === null) throw refuse(m.tree_encode_failed())
       const carried = await transferAuthoring(drawn)
       if ('message' in carried) throw refuse(carried.message)
       checkpoint({
-        source: 'That template changed while it was being prepared.',
-        connection: 'A server connection changed while the template was being prepared.',
+        source: m.transfer_changed_preparing(),
+        connection: m.transfer_connection_changed_preparing(),
       })
       const uploaded = await uploadTemplate(destination, {
         nodeId,
@@ -428,16 +431,14 @@ export const moveServerTemplateToServer = async (
     verifySource: async (copied, { checkpoint }) => {
       checkpoint({
         connection: connectionKept,
-        source: `Copied to ${destinationName} as a draft, but the source changed and was kept.`,
+        source: m.transfer_draft_source_changed({ destination: destinationName }),
       })
       if (current.published) {
         const publishedAtDestination = await patchTemplate(destination, copied.id, {
           published: true,
         })
         if (!publishedAtDestination.ok) {
-          throw refuse(
-            `Copied to ${destinationName} as a draft, but could not publish it; the source was kept.`,
-          )
+          throw refuse(m.transfer_draft_publish_failed({ destination: destinationName }))
         }
       }
       checkpoint({ connection: connectionKept })
@@ -459,14 +460,11 @@ export const moveServerTemplateToServer = async (
         surface,
       )
       if (!admitted) {
-        throw refuse(
-          `Copied to ${destinationName}, but its destination could not be admitted; the source was kept.`,
-          'warning',
-        )
+        throw refuse(m.transfer_not_admitted({ destination: destinationName }), 'warning')
       }
       checkpoint({
         connection: connectionKept,
-        source: `Copied to ${destinationName}, but the source changed and was kept.`,
+        source: m.transfer_source_changed({ destination: destinationName }),
       })
     },
     removeSource: async () => {
@@ -477,11 +475,11 @@ export const moveServerTemplateToServer = async (
       void reconcile(source)
       if (!removed.ok) {
         throw refuse(
-          `Copied to ${destinationName}, but could not remove it from ${serverLabel(source)}.`,
+          m.transfer_remove_failed({ destination: destinationName, source: serverLabel(source) }),
         )
       }
       void reconcile(destination)
-      return `Moved “${published.name}” to ${destinationName}.`
+      return m.transfer_moved({ name: published.name, destination: destinationName })
     },
     // Whatever stopped the move after the upload, the destination now holds something the tree
     // has not drawn yet.

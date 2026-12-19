@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { DAY_SECONDS, parseProgressWindow } from '@caelestis/shared'
 import { refreshEditedSurface } from '../application/tree-server.js'
 import { patchNodeProgressWindow, patchTemplate } from '../server-api.js'
@@ -43,12 +44,12 @@ export const editProgressWindow = (target: TreeTarget, rerender: () => void): vo
           end: dateSeconds(intent.dates.end, DAY_SECONDS),
         })
         if (progressWindow === null) {
-          dialog.update({ error: 'Set the start on or before the end.' })
+          dialog.update({ error: m.tree_progress_window_order() })
           return
         }
         if (!isCurrentServerConnection(server) || !hasServerAdminToken(server)) {
           dialog.update({
-            error: 'The server connection changed. Close and reopen progress dates.',
+            error: m.tree_progress_window_connection(),
           })
           return
         }

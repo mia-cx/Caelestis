@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import { type TemplateSurface, WORLD_TEMPLATE_SURFACE } from '@caelestis/shared'
 import type { RailControlModel } from '@caelestis/ui/elements'
 import { onAlarmBadgeChange, unacknowledgedAlarmCount } from '../alarms.js'
@@ -93,8 +94,7 @@ const ALLIANCE_TARGET_MODE_ID = 'caelestis-alliance-target-mode'
  * third-party addition: it should not read as another wplace feature. The tooltip carries the
  * explanation, since "Caelestis" alone teaches a first-time user nothing.
  */
-const APP_NAME = 'Caelestis'
-const buttonTooltip = (): string => `${APP_NAME} — shared templates${shortcutHint('toggle-panel')}`
+const buttonTooltip = (): string => `${m.rail_panel_button()}${shortcutHint('toggle-panel')}`
 
 let panel: RailPanel | null = null
 
@@ -135,17 +135,17 @@ const panelButtonModel = (scope: PanelScope): RailControlModel => {
  */
 const colourModel = (surface: TemplateSurface = WORLD_TEMPLATE_SURFACE): RailControlModel => {
   const on = onlySelectedColourFor(surface)
-  const label = on ? 'Showing only the selected colour' : 'Show only the selected colour'
+  const label = on ? m.rail_colour_on() : m.rail_colour_off()
   return {
     icon: 'palette',
-    label: `${isPaintOpen() ? label : `${label} — open wplace's paint drawer to pick one`}${shortcutHint('toggle-colour')}`,
+    label: `${isPaintOpen() ? label : m.rail_colour_drawer_closed({ label })}${shortcutHint('toggle-colour')}`,
     pressed: on,
   }
 }
 
 const mismatchModel = (): RailControlModel => {
   const on = getState().appearance.markMismatch
-  const label = on ? 'Hide global mismatch markers' : 'Show global mismatch markers'
+  const label = on ? m.rail_hide_global_mismatch() : m.rail_show_global_mismatch()
   return { icon: 'bug', label: `${label}${shortcutHint('toggle-markers')}`, pressed: on }
 }
 
@@ -153,7 +153,7 @@ const allianceMismatchModel = (surface: TemplateSurface): RailControlModel => {
   const on = getSurfaceAppearance(surface).markMismatch
   return {
     icon: 'bug',
-    label: `${on ? 'Hide' : 'Show'} mismatch markers on this canvas${shortcutHint('toggle-markers')}`,
+    label: `${on ? m.rail_hide_canvas_mismatch() : m.rail_show_canvas_mismatch()}${shortcutHint('toggle-markers')}`,
     pressed: on,
   }
 }
@@ -161,11 +161,17 @@ const allianceMismatchModel = (surface: TemplateSurface): RailControlModel => {
 /** Pixels that still need the colour selected in Wplace. */
 const targetModel = (surface: TemplateSurface = WORLD_TEMPLATE_SURFACE): RailControlModel => {
   const on = getSurfaceAppearance(surface).markSelectedColour
-  const where =
-    surface === WORLD_TEMPLATE_SURFACE ? 'global target markers' : 'target markers on this canvas'
+  const world = surface === WORLD_TEMPLATE_SURFACE
+  const label = world
+    ? on
+      ? m.rail_hide_global_target()
+      : m.rail_show_global_target()
+    : on
+      ? m.rail_hide_canvas_target()
+      : m.rail_show_canvas_target()
   return {
     icon: 'targetMarkers',
-    label: `${on ? 'Hide' : 'Show'} ${where}${shortcutHint('toggle-selected-colour-markers')}`,
+    label: `${label}${shortcutHint('toggle-selected-colour-markers')}`,
     pressed: on,
   }
 }
@@ -175,7 +181,7 @@ const overflowModel = (): RailControlModel => {
   const on = getState().appearance.markOverflow
   return {
     icon: 'overflowMarkers',
-    label: `${on ? 'Hide' : 'Show'} global overflow markers`,
+    label: on ? m.rail_hide_global_overflow() : m.rail_show_global_overflow(),
     pressed: on,
   }
 }
@@ -184,19 +190,27 @@ const presenceModel = (): RailControlModel => {
   const on = getState().showPresence
   return {
     icon: 'presence',
-    label: `${on ? 'Hide' : 'Show'} other painters and claims${shortcutHint('toggle-presence')}`,
+    label: `${on ? m.rail_hide_presence() : m.rail_show_presence()}${shortcutHint('toggle-presence')}`,
     pressed: on,
   }
 }
 
 const tileBordersModel = (): RailControlModel => {
   const on = getState().showTileBorders
-  return { icon: 'tileBorders', label: `${on ? 'Hide' : 'Show'} tile borders`, pressed: on }
+  return {
+    icon: 'tileBorders',
+    label: on ? m.rail_hide_tile_borders() : m.rail_show_tile_borders(),
+    pressed: on,
+  }
 }
 
 const paintedArtModel = (): RailControlModel => {
   const on = getState().showPaintedArt
-  return { icon: 'paintedArt', label: `${on ? 'Hide' : 'Show'} art outside templates`, pressed: on }
+  return {
+    icon: 'paintedArt',
+    label: on ? m.rail_hide_painted_art() : m.rail_show_painted_art(),
+    pressed: on,
+  }
 }
 
 /**
@@ -205,9 +219,7 @@ const paintedArtModel = (): RailControlModel => {
  */
 const measureRefusal = (): string | null => {
   if (isMeasuring() || !claimEditorHoldsWork()) return null
-  return isCaptureModeActive()
-    ? 'Finish or leave capture mode to measure.'
-    : 'Save or leave claim mode to measure.'
+  return isCaptureModeActive() ? m.rail_measure_capture_busy() : m.rail_measure_claim_busy()
 }
 
 const measureModel = (): RailControlModel => {
@@ -215,9 +227,11 @@ const measureModel = (): RailControlModel => {
   const refusal = measureRefusal()
   return {
     icon: 'measure',
-    label: on ? 'Stop measuring (Esc)' : 'Measure a distance',
+    label: on ? m.rail_measure_stop() : m.rail_measure(),
     pressed: on,
-    ...(refusal === null ? {} : { title: `Measure a distance. ${refusal}`, disabled: true }),
+    ...(refusal === null
+      ? {}
+      : { title: m.rail_measure_refused({ reason: refusal }), disabled: true }),
   }
 }
 
@@ -228,18 +242,18 @@ const claimModel = (): RailControlModel => {
   return {
     icon: 'shapes',
     label: capturing
-      ? 'Leave capture mode (Esc)'
+      ? m.rail_capture_leave()
       : active
-        ? 'Leave claim mode (Esc)'
-        : `Claim a region${shortcutHint('claim-mode')}`,
+        ? m.rail_claim_leave()
+        : `${m.rail_claim()}${shortcutHint('claim-mode')}`,
     title:
       ready || active
         ? capturing
-          ? 'Leave capture mode without capturing (Esc)'
+          ? m.rail_capture_leave_title()
           : active
-            ? 'Leave claim mode without saving (Esc)'
-            : `Claim a region: draw shapes, paths, and strokes over the map${shortcutHint('claim-mode')}`
-        : 'Claim a region. Needs a connected server with painter presence and a Wplace sign-in.',
+            ? m.rail_claim_leave_title()
+            : `${m.rail_claim_title()}${shortcutHint('claim-mode')}`
+        : m.rail_claim_unavailable(),
     pressed: active,
     ...(ready || active ? {} : { disabled: true }),
   }
@@ -258,7 +272,13 @@ const syncFriends = (): void => syncModel(FRIENDS_ID, friendsModel())
 
 const friendsModel = (): RailControlModel => {
   const open = friendsMenuOpen()
-  return { icon: 'friends', label: 'Friends', pressed: open, expanded: open, popup: 'dialog' }
+  return {
+    icon: 'friends',
+    label: m.friends_title(),
+    pressed: open,
+    expanded: open,
+    popup: 'dialog',
+  }
 }
 
 const syncFinishCalendar = (): void => syncModel(FINISH_CALENDAR_ID, finishCalendarModel())
@@ -267,7 +287,7 @@ const finishCalendarModel = (): RailControlModel => {
   const open = finishCalendarOpen()
   return {
     icon: 'calendar',
-    label: 'Finish calendar',
+    label: m.finish_calendar_label(),
     pressed: open,
     expanded: open,
     popup: 'dialog',
@@ -329,7 +349,7 @@ const openArchive = (): void => {
 const TOGGLES = {
   archive: {
     id: 'caelestis-archive',
-    model: (): RailControlModel => ({ icon: 'swap', label: 'Open the archive' }),
+    model: (): RailControlModel => ({ icon: 'swap', label: m.layout_open_archive() }),
     activate: openArchive,
   },
   colour: {

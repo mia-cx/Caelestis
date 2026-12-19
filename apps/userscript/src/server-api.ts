@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import {
   isRecord,
   type ProgressWindow,
@@ -39,15 +40,17 @@ const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f
 type Failure = { readonly ok: false; readonly message: string }
 type Done = { readonly ok: true } | Failure
 
-const FORBIDDEN = 'That code cannot change this server — it needs admin access.'
-
 /** What an admin route's refusal says to the user. */
-const failureMessage = (response: Response, body: unknown, forbidden = FORBIDDEN): string =>
+const failureMessage = (
+  response: Response,
+  body: unknown,
+  forbidden: string = m.server_api_forbidden(),
+): string =>
   response.status === 401 || response.status === 403
     ? forbidden
     : isRecord(body) && typeof body.error === 'string'
       ? body.error
-      : `Server said ${response.status}.`
+      : m.server_api_status({ status: response.status })
 
 const retryable = (status: number): boolean => status === 408 || status === 429 || status >= 500
 
@@ -143,11 +146,11 @@ const fetchNodes = async (
       return {
         ok: false,
         status: response.status,
-        message: `Server said ${response.status}.`,
+        message: m.server_api_status({ status: response.status }),
       }
     const nodes = nodeListFrom(body)
     return nodes === null
-      ? { ok: false, message: 'Server returned an invalid folder list.' }
+      ? { ok: false, message: m.server_api_invalid_folder_list() }
       : { ok: true, nodes }
   } catch (error) {
     return { ok: false, message: String(error) }
@@ -168,8 +171,7 @@ export const createNode = async (
   description?: string,
   surface: TemplateSurface = WORLD_TEMPLATE_SURFACE,
 ): Promise<{ ok: true; node: TreeNode } | { ok: false; message: string }> => {
-  if (server.season === null)
-    return { ok: false, message: 'Refresh this server before editing it.' }
+  if (server.season === null) return { ok: false, message: m.server_api_refresh_before_editing() }
   try {
     const { response, body } = await adminRequest(server, '/admin/nodes', {
       method: 'POST',
@@ -185,17 +187,13 @@ export const createNode = async (
     if (response.ok) {
       const node = parseTreeNode(body)
       if (node === null || node.parentId !== parentId) {
-        return { ok: false, message: 'Server returned an invalid folder.' }
+        return { ok: false, message: m.server_api_invalid_folder() }
       }
       return { ok: true, node }
     }
     return {
       ok: false,
-      message: failureMessage(
-        response,
-        body,
-        'That code cannot create folders — it needs admin access.',
-      ),
+      message: failureMessage(response, body, m.server_api_forbidden_folders()),
     }
   } catch (error) {
     return { ok: false, message: String(error) }
@@ -246,20 +244,19 @@ const beginUpload = (
   server: ServerConnection,
 ): { readonly token: object } | { readonly failure: UploadFailure } => {
   if (!isCurrentServerConnection(server)) {
-    return { failure: { ok: false, message: 'The server connection changed before upload.' } }
+    return { failure: { ok: false, message: m.server_api_connection_changed() } }
   }
   if (pendingUploadAmbiguities.has(server.url)) {
     return {
       failure: {
         ok: false,
-        message:
-          'A previous upload may have completed. Refresh this server before uploading again.',
+        message: m.server_api_upload_ambiguous(),
         ambiguous: true,
       },
     }
   }
   if (activeUploads.has(server.url)) {
-    return { failure: { ok: false, message: 'Another upload to this server is still running.' } }
+    return { failure: { ok: false, message: m.server_api_upload_running() } }
   }
   const token = {}
   activeUploads.set(server.url, { token })
@@ -340,7 +337,7 @@ export const uploadTemplate = async (
     form.set('png', input.png, `${input.name}.png`)
     await setAuthoringParts(form, input.authoring)
     if (input.nodeId !== null) form.set('nodeId', input.nodeId)
-    if (server.season === null) return { ok: false, message: 'Refresh this server first.' }
+    if (server.season === null) return { ok: false, message: m.server_api_refresh_first() }
     form.set('season', String(server.season))
     form.set('name', input.name)
     form.set('originX', String(input.originX))
@@ -358,13 +355,9 @@ export const uploadTemplate = async (
         typeof version === 'string' &&
         UUID_V7.test(version)
         ? { ok: true, id, version }
-        : markUploadAmbiguous(server, 'Server returned an invalid uploaded template.')
+        : markUploadAmbiguous(server, m.server_api_invalid_upload())
     }
-    const message = failureMessage(
-      response,
-      body,
-      'That code cannot upload templates — it needs admin access.',
-    )
+    const message = failureMessage(response, body, m.server_api_forbidden_upload())
     return response.status >= 500 ? markUploadAmbiguous(server, message) : { ok: false, message }
   } catch (error) {
     return markUploadAmbiguous(server, String(error))
@@ -502,7 +495,7 @@ export const listServerTags = async (
         (id): id is string => typeof id === 'string' && tags.some((tag) => tag.id === id),
       )
     )
-      return { ok: false, message: 'The server returned invalid tags.' }
+      return { ok: false, message: m.server_api_invalid_tags() }
     return { ok: true, tags, selected }
   } catch (error) {
     return { ok: false, message: String(error) }
@@ -553,9 +546,9 @@ const activeServerRenames = new Set<string>()
 
 export const renameServer = async (server: ServerConnection, name: string): Promise<Done> => {
   const trimmed = name.trim()
-  if (trimmed === '') return { ok: false, message: 'A server needs a name.' }
+  if (trimmed === '') return { ok: false, message: m.server_api_needs_name() }
   if (activeServerRenames.has(server.url)) {
-    return { ok: false, message: 'A rename for this server is already in progress.' }
+    return { ok: false, message: m.server_api_rename_running() }
   }
   activeServerRenames.add(server.url)
   try {
@@ -627,7 +620,7 @@ export const updateServerDetails = async (
   patch: ServerDetailsPatch,
 ): Promise<Done> => {
   if (Object.values(patch).every((value) => value === undefined))
-    return { ok: false, message: 'Nothing to change.' }
+    return { ok: false, message: m.server_api_nothing_to_change() }
   return presentationWrite(server, '/admin/server', { method: 'PATCH', json: patch })
 }
 
@@ -638,11 +631,14 @@ export const uploadServerAsset = async (
   bytes: Uint8Array,
   contentType: string,
 ): Promise<Done> => {
-  if (bytes.byteLength === 0) return { ok: false, message: 'That file is empty.' }
+  if (bytes.byteLength === 0) return { ok: false, message: m.server_api_file_empty() }
   if (bytes.byteLength > SERVER_ASSET_MAX_BYTES[kind])
     return {
       ok: false,
-      message: `The ${kind} image must be at most ${Math.round(SERVER_ASSET_MAX_BYTES[kind] / 1024)} KiB.`,
+      message: m.server_api_asset_too_large({
+        kind,
+        kibibytes: Math.round(SERVER_ASSET_MAX_BYTES[kind] / 1024),
+      }),
     }
   return presentationWrite(server, `/admin/server/assets/${kind}`, {
     method: 'PUT',
@@ -705,10 +701,7 @@ export const uploadTemplateVersion = async (
       // user their artwork had been replaced on no evidence at all.
       return typeof versionId === 'string' && UUID_V7.test(versionId)
         ? { ok: true, versionId }
-        : markUploadAmbiguous(
-            server,
-            'The server accepted the upload but did not say what it stored.',
-          )
+        : markUploadAmbiguous(server, m.server_api_upload_unconfirmed())
     }
     const message = failureMessage(response, body)
     return response.status >= 500 ? markUploadAmbiguous(server, message) : { ok: false, message }

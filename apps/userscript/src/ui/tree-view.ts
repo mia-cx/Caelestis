@@ -1,3 +1,4 @@
+import * as m from '@caelestis/i18n/messages'
 import type { TemplateSurface } from '@caelestis/shared'
 import type { PanelModel, TemplateTreeIntent } from '@caelestis/ui/elements'
 import {
@@ -200,12 +201,11 @@ const applyToolbarIntent = (intent: TemplateTreeIntent, view: TreeViewHost): boo
       view.rerender()
       return true
     case 'display-mode':
-      if (!setTemplateDisplayMode(intent.mode))
-        showToast('Could not save the template view.', 'error')
+      if (!setTemplateDisplayMode(intent.mode)) showToast(m.tree_view_save_failed(), 'error')
       view.rerender()
       return true
     case 'pace-window':
-      if (!setPaceWindow(intent.window)) showToast('Could not save the pace window.', 'error')
+      if (!setPaceWindow(intent.window)) showToast(m.tree_pace_save_failed(), 'error')
       view.rerender()
       return true
     case 'filter':
