@@ -24,6 +24,8 @@ const VAPID_LIFETIME_S = 12 * 3600
 const RECORD_SIZE = 4096
 /** The length of a subscription's authentication secret. */
 const AUTH_BYTES = 16
+/** A key as browsers send it, short enough for any real key. */
+const BASE64URL = /^[A-Za-z0-9_-]{1,100}$/
 
 const text = new TextEncoder()
 
@@ -56,10 +58,12 @@ export async function parseSubscription(value: unknown): Promise<Subscription | 
   if (typeof endpoint !== 'string' || endpoint.length > MAX_ENDPOINT || !URL.canParse(endpoint))
     return
   const url = new URL(endpoint)
-  if (url.protocol !== 'https:' || !PUSH_SERVICES.test(url.hostname)) return
+  if (url.protocol !== 'https:' || url.port || !PUSH_SERVICES.test(url.hostname)) return
   if (typeof keys !== 'object' || keys === null) return
   const { p256dh, auth } = keys as Record<string, unknown>
+  // Unpadded base64url only: atob would also take spaces, which pad the stored metadata.
   if (typeof p256dh !== 'string' || typeof auth !== 'string') return
+  if (!BASE64URL.test(p256dh) || !BASE64URL.test(auth)) return
   try {
     if (fromBase64url(auth).length !== AUTH_BYTES) return
     const ecdh = { name: 'ECDH', namedCurve: 'P-256' }

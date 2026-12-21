@@ -13,15 +13,22 @@ self.addEventListener('notificationclick', (event) => {
   event.waitUntil(self.clients.openWindow('https://wplace.live/'))
 })
 
-// A browser that renews a subscription hands over the new one here. The old one is pruned at
-// the next notification, when its push service reports it gone.
+// A browser that renews a subscription hands over the new one here. The old one is forgotten
+// once the new one is stored, since it may still take pushes for a while.
 self.addEventListener('pushsubscriptionchange', (event) => {
-  if (!event.newSubscription) return
-  event.waitUntil(
+  const { newSubscription, oldSubscription } = event
+  if (!newSubscription) return
+  const send = (method, subscription) =>
     fetch('/api/push', {
-      method: 'PUT',
+      method,
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(event.newSubscription),
+      body: JSON.stringify(subscription),
+    })
+  event.waitUntil(
+    send('PUT', newSubscription).then((stored) => {
+      if (stored.ok && oldSubscription && oldSubscription.endpoint !== newSubscription.endpoint) {
+        return send('DELETE', oldSubscription)
+      }
     }),
   )
 })

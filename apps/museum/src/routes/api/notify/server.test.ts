@@ -184,12 +184,15 @@ describe('subscriptions', () => {
     }
   })
 
-  it('refuses keys no push can be encrypted for', async () => {
+  it('refuses keys no push can be encrypted for, or that would not fit in storage', async () => {
     const { subscription } = browser('https://fcm.googleapis.com/fcm/send/chrome')
-    const notAPoint = {
+    const withKeys = (keys: Partial<typeof subscription.keys>) => ({
       ...subscription,
-      keys: { ...subscription.keys, p256dh: `BA${'A'.repeat(85)}` },
-    }
-    expect((await subscribe(notAPoint)).status).toBe(400)
+      keys: { ...subscription.keys, ...keys },
+    })
+    expect((await subscribe(withKeys({ p256dh: `BA${'A'.repeat(85)}` }))).status).toBe(400)
+    expect(
+      (await subscribe(withKeys({ auth: `${subscription.keys.auth}${' '.repeat(600)}` }))).status,
+    ).toBe(400)
   })
 })
