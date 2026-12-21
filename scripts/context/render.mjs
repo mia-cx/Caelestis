@@ -367,6 +367,16 @@ const createSerializer = () => {
   }
 
   /**
+   * Whether `element` holds an open popover it must show past its own edges, as a menu holds its
+   * submenu: the top layer let it, but a render nests it inside `element`'s clip. Not when
+   * `element` scrolls, which needs its clip.
+   */
+  const holdsOverflowingPopover = (element) =>
+    element.scrollHeight <= element.clientHeight &&
+    element.scrollWidth <= element.clientWidth &&
+    element.querySelector('[popover]:popover-open') !== null
+
+  /**
    * Inline styles that put a top-layer element (a modal dialog or a showing popover) where it
    * showed, on top: a render has no top layer, and its own rules may place it from its anchor.
    */
@@ -374,6 +384,7 @@ const createSerializer = () => {
     const box = element.getBoundingClientRect()
     const display = getComputedStyle(element).display
     return [
+      ...(holdsOverflowingPopover(element) ? ['overflow:visible'] : []),
       'position:fixed',
       'inset:auto',
       `left:${box.left - origin.x}px`,
