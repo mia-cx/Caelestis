@@ -1,0 +1,56 @@
+name: Wplace watch
+
+# Polls wplace.live for new client builds and files an issue when one looks like event preparation,
+# so Caelestis and the archiver can be ready before the event starts. See scripts/wplace-watch.mjs.
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: wplace-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/wplace-watch.mjs
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+
+      # The last build's fingerprint. Each new build saves a new cache entry; the newest one restores.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .wplace-watch/fingerprint.json
+          key: wplace-watch-${{ github.run_id }}
+          restore-keys: wplace-watch-
+
+      - id: watch
+        run: node scripts/wplace-watch.mjs .wplace-watch
+
+      - if: steps.watch.outputs.report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.watch.outputs.version }}
+          REPORT: ${{ steps.watch.outputs.report }}
+        run: |
+          gh issue create --repo "$GITHUB_REPOSITORY" --assignee mia-riezebos \
+            --title "Wplace build $VERSION looks like event preparation" --body-file "$REPORT"
+
+      - if: steps.watch.outputs.changed
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .wplace-watch/fingerprint.json
+          key: wplace-watch-${{ github.run_id }}
