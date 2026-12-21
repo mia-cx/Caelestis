@@ -88,7 +88,8 @@ export const eventReport = (before, after) => {
           '',
         ]
       : []
-  const quote = (text) => text.replaceAll('\n', ' ').replaceAll('`', "'")
+  // Message text is Wplace's prose, outside code spans: a zero-width space keeps `@name` from pinging.
+  const quote = (text) => text.replaceAll('\n', ' ').replaceAll('`', "'").replaceAll('@', '@\u200b')
   return [
     ...section(
       'Public config',
@@ -154,6 +155,9 @@ const main = async (stateDir) => {
   const statePath = join(stateDir, 'fingerprint.json')
   const previous = await readJson(statePath)
   const { version } = JSON.parse(await get('/_app/version.json'))
+  // The version lands in GITHUB_OUTPUT and an issue title; a newline could forge another output.
+  if (!/^\d+$/.test(version))
+    throw new Error(`Unexpected Wplace version: ${JSON.stringify(version)}`)
   if (previous?.version === version) return console.log(`Wplace build ${version} unchanged.`)
 
   const current = { version, ...fingerprint(await crawl()) }
