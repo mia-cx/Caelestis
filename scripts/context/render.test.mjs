@@ -5,7 +5,13 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { createOutput } from './browser.mjs'
 import { markMessage } from './markers.mjs'
-import { attributeTreatment, cssUrls, replaceCssUrls, rewriteStatePseudos } from './render.mjs'
+import {
+  attributeTreatment,
+  cssUrls,
+  holdsFixedDescendants,
+  replaceCssUrls,
+  rewriteStatePseudos,
+} from './render.mjs'
 
 test('a render drops handlers and script URLs however they are disguised', () => {
   assert.equal(attributeTreatment('button', 'onclick', 'go()'), 'drop')
@@ -35,8 +41,8 @@ test('a render shows what external URLs load and cuts every other tie to the net
 
 test('a stylesheet loads its fonts and images from data URLs, and nothing it cannot load', () => {
   const css =
-    '@font-face { font-family: Pixel; src: url("/fonts/pixel.woff2"); }\n' +
-    '.map { background: url("https://wplace.live/missing.png"), url("data:image/png;base64,AA"); }\n' +
+    '@font-face { font-family: Pixel; src: url(/fonts/pixel.woff2) format("woff2"); }\n' +
+    '.map { background: url(\'https://wplace.live/missing.png\'), url("data:image/png;base64,AA"); }\n' +
     '.filtered { filter: url("#colour-blind"); }'
   assert.deepEqual(cssUrls(css), ['/fonts/pixel.woff2', 'https://wplace.live/missing.png'])
   const inlined = replaceCssUrls(
@@ -45,10 +51,33 @@ test('a stylesheet loads its fonts and images from data URLs, and nothing it can
   )
   assert.equal(
     inlined,
-    '@font-face { font-family: Pixel; src: url("data:font/woff2;base64,d09G"); }\n' +
+    '@font-face { font-family: Pixel; src: url("data:font/woff2;base64,d09G") format("woff2"); }\n' +
       '.map { background: url("data:,"), url("data:image/png;base64,AA"); }\n' +
       '.filtered { filter: url("#colour-blind"); }',
   )
+})
+
+test('a lifted popover is placed from the ancestor that holds fixed descendants', () => {
+  const plain = {
+    transform: 'none',
+    translate: 'none',
+    scale: 'none',
+    rotate: 'none',
+    perspective: 'none',
+    filter: 'none',
+    backdropFilter: 'none',
+    contain: 'none',
+    containerType: 'normal',
+    willChange: 'auto',
+  }
+  assert.equal(holdsFixedDescendants(plain), false)
+  // An entrance that ends at `translate: 0` still leaves a containing block behind.
+  assert.equal(holdsFixedDescendants({ ...plain, translate: '0px' }), true)
+  assert.equal(holdsFixedDescendants({ ...plain, contain: 'content' }), true)
+  // A query container, such as the panel, leaves its menus placed from the viewport.
+  assert.equal(holdsFixedDescendants({ ...plain, containerType: 'inline-size' }), false)
+  assert.equal(holdsFixedDescendants({ ...plain, willChange: 'opacity, transform' }), true)
+  assert.equal(holdsFixedDescendants({ ...plain, willChange: 'opacity' }), false)
 })
 
 test('state only a script could restore matches what the render records instead', () => {

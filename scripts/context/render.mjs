@@ -7,8 +7,8 @@
  * - Every open shadow root becomes declarative shadow DOM (`<template shadowrootmode="open">`).
  * - Every stylesheet, from `<style>`, `<link>` or `adoptedStyleSheets`, becomes a shared asset
  *   (`assets/<hash>.css`) linked from the root it styles, with the resources it loads inlined.
- * - Scripts, event handlers, embedded documents and `javascript:` URLs are dropped; images and
- *   canvases become assets; other external links are dropped.
+ * - Scripts, event handlers and `javascript:` URLs are dropped, and embedded documents become
+ *   empty boxes. Images and canvases become assets; other external links are dropped.
  * - Form state, open dialogs, details and popovers, and scroll positions become attributes.
  *
  * It walks the DOM synchronously before its first `await`, so the render shows the page as it was
@@ -37,11 +37,8 @@ const FREEZE_CSS =
 const DROPPED_ELEMENTS = new Set([
   'script',
   'noscript',
-  'iframe',
   'frame',
   'frameset',
-  'object',
-  'embed',
   'applet',
   'base',
   'template',
@@ -55,6 +52,23 @@ const DROPPED_ELEMENTS = new Set([
   'meta',
 ])
 const VOID_ELEMENTS = new Set(['area', 'br', 'col', 'hr', 'img', 'input', 'wbr'])
+const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml'
+/**
+ * Elements a render replaces, and with what: a canvas with an image of its pixels, an embedded
+ * document with an empty box of its size.
+ */
+const STAND_INS = { canvas: 'img', iframe: 'div', object: 'div', embed: 'div' }
+/** The properties that keep a stand-in in its original's box. */
+const STAND_IN_BOX = [
+  'display',
+  'width',
+  'height',
+  'box-sizing',
+  'vertical-align',
+  'image-rendering',
+  'object-fit',
+  'object-position',
+]
 /** Attributes that do nothing without scripts, or that a render replaces. */
 const DROPPED_ATTRIBUTES = new Set([
   'autofocus',
@@ -114,26 +128,37 @@ export const rewriteStatePseudos = (css) =>
     pseudo === 'defined' ? ':is(*)' : `[${OPEN_ATTRIBUTE}]`,
   )
 
-/** Chromium serializes every CSS URL as `url("…")`, escaping quotes and backslashes. */
-const CSS_URL = /url\("((?:[^"\\]|\\.)*)"\)/g
-const unescapeCss = (text) => text.replace(/\\(.)/g, '$1')
+/** A CSS `url()`, its URL double-quoted, single-quoted or bare. */
+const CSS_URL = /url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^\s"'()]*))\s*\)/gi
+const urlOf = (match) => (match[1] ?? match[2] ?? match[3]).replace(/\\(.)/g, '$1')
+const needsNothing = (url) => url.startsWith('#') || /^data:/i.test(url)
 
 /** The URLs `css` loads from, skipping `data:` and fragment URLs, which need nothing. */
 export const cssUrls = (css) =>
-  [...css.matchAll(CSS_URL)]
-    .map((match) => unescapeCss(match[1]))
-    .filter((url) => !url.startsWith('#') && !/^data:/i.test(url))
+  [...css.matchAll(CSS_URL)].map(urlOf).filter((url) => !needsNothing(url))
 
 /**
  * `css` with each URL replaced by `replacements.get(url)`. A URL with no replacement, which could
  * not be loaded, becomes an empty `data:` URL.
  */
 export const replaceCssUrls = (css, replacements) =>
-  css.replace(CSS_URL, (whole, raw) => {
-    const url = unescapeCss(raw)
-    if (url.startsWith('#') || /^data:/i.test(url)) return whole
+  css.replace(CSS_URL, (...match) => {
+    const url = urlOf(match)
+    if (needsNothing(url)) return match[0]
     return `url("${(replacements.get(url) ?? 'data:,').replace(/["\\]/g, '\\$&')}")`
   })
+
+/**
+ * Whether an element with the computed `style` is the containing block of its `position: fixed`
+ * descendants, in place of the viewport. A query container is not: `container-type` no longer
+ * implies layout containment.
+ */
+export const holdsFixedDescendants = (style) =>
+  ['transform', 'translate', 'scale', 'rotate', 'perspective', 'filter', 'backdropFilter'].some(
+    (property) => style[property] !== 'none',
+  ) ||
+  /layout|paint|strict|content/.test(style.contain) ||
+  /transform|translate|scale|rotate|perspective|filter/.test(style.willChange)
 
 const escapeText = (text) =>
   text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
@@ -214,8 +239,27 @@ const createAssets = () => {
   }
 }
 
+/**
+ * The text a `<style>` element's sheet was parsed from, unless a script has since changed its rules.
+ * Preferred over the rules' own text: Chromium serializes a shorthand set from `var()`, such as
+ * `font: var(--font)`, as empty longhands.
+ */
+const styleSource = (sheet) => {
+  const node = sheet.ownerNode
+  if (!node || node.localName !== 'style') return null
+  const text = node.textContent
+  // An `@import` loads another sheet, which only the rules can flatten.
+  if (/@import/i.test(text)) return null
+  const parsed = new CSSStyleSheet()
+  parsed.replaceSync(text)
+  return parsed.cssRules.length === sheet.cssRules.length ? text : null
+}
+
 /** Each rule's text in `sheet` with the base its URLs resolve against; `@import`s flattened. */
 const sheetSources = (sheet) => {
+  const base = sheet.href ?? document.baseURI
+  const source = styleSource(sheet)
+  if (source !== null) return [{ text: source, base }]
   let rules
   try {
     rules = [...sheet.cssRules]
@@ -224,7 +268,6 @@ const sheetSources = (sheet) => {
     console.warn(`[context] render left out the stylesheet ${sheet.href}`)
     return []
   }
-  const base = sheet.href ?? document.baseURI
   return rules.flatMap((rule) =>
     rule instanceof CSSImportRule
       ? rule.styleSheet
@@ -280,17 +323,35 @@ const createSerializer = () => {
   }
 
   /**
+   * Where a `position: fixed` element inside `element` is placed from once out of the top layer:
+   * the padding box of the nearest ancestor, across shadow roots, that holds fixed descendants, or
+   * the viewport.
+   */
+  const fixedOrigin = (element) => {
+    for (
+      let node = element.assignedSlot ?? element.parentElement ?? element.parentNode?.host;
+      node;
+      node = node.assignedSlot ?? node.parentElement ?? node.parentNode?.host
+    ) {
+      if (!holdsFixedDescendants(getComputedStyle(node))) continue
+      const box = node.getBoundingClientRect()
+      return { x: box.left + node.clientLeft, y: box.top + node.clientTop }
+    }
+    return { x: 0, y: 0 }
+  }
+
+  /**
    * Inline styles that put a top-layer element (a modal dialog or a showing popover) where it
    * showed, on top: a render has no top layer, and its own rules may place it from its anchor.
    */
-  const liftedStyle = (element) => {
+  const liftedStyle = (element, origin) => {
     const box = element.getBoundingClientRect()
     const display = getComputedStyle(element).display
     return [
       'position:fixed',
       'inset:auto',
-      `left:${box.left}px`,
-      `top:${box.top}px`,
+      `left:${box.left - origin.x}px`,
+      `top:${box.top - origin.y}px`,
       `width:${box.width}px`,
       `height:${box.height}px`,
       'margin:0',
@@ -308,7 +369,7 @@ const createSerializer = () => {
   }
 
   /** A stand-in for a top-layer element's `::backdrop`, or nothing when it shows none. */
-  const backdrop = (element) => {
+  const backdrop = (element, origin) => {
     const style = getComputedStyle(element, '::backdrop')
     const background = style.background
     const filter = style.backdropFilter
@@ -318,50 +379,74 @@ const createSerializer = () => {
       filter === 'none'
     )
       return ''
-    const rules = `position:fixed;inset:0;z-index:2147483647;background:${background};backdrop-filter:${filter}`
+    const rules = [
+      'position:fixed',
+      `left:${-origin.x}px`,
+      `top:${-origin.y}px`,
+      'width:100vw',
+      'height:100vh',
+      'z-index:2147483647',
+      `background:${background}`,
+      `backdrop-filter:${filter}`,
+    ].join(';')
     return `<div data-glossa-backdrop${attribute('style', rules)}></div>`
   }
 
-  /** A canvas's pixels as an `<img>`'s source, and the box it filled. */
-  const canvasImage = (canvas) => {
-    const style = getComputedStyle(canvas)
-    const box = `width:${style.width};height:${style.height};box-sizing:${style.boxSizing};image-rendering:${style.imageRendering}`
-    let source = null
+  /** A canvas's pixels as a PNG asset's path, or null when they can't be read. */
+  const canvasSource = (canvas) => {
     try {
       const url = canvas.toDataURL('image/png')
-      if (url !== 'data:,') source = Uint8Array.fromBase64(url.slice(url.indexOf(',') + 1))
+      if (url === 'data:,') return null
+      const png = Uint8Array.fromBase64(url.slice(url.indexOf(',') + 1))
+      return assets.bytes(png, 'png').then((path) => `../${path}`)
     } catch {
       // A tainted canvas, or one handed to a worker, cannot be read.
+      return null
     }
+  }
+
+  /**
+   * The element that stands in for `node`, if a render replaces it, with the box `node` filled:
+   * rules that matched `node` by its tag no longer match the stand-in.
+   */
+  const standIn = (node) => {
+    const tag = STAND_INS[node.localName]
+    if (!tag || node.namespaceURI !== HTML_NAMESPACE) return null
+    const style = getComputedStyle(node)
     return {
-      box,
-      src: source && assets.bytes(source, 'png').then((path) => `../${path}`),
+      tag,
+      box: STAND_IN_BOX.map((property) => `${property}:${style.getPropertyValue(property)}`).join(
+        ';',
+      ),
+      src: tag === 'img' ? canvasSource(node) : null,
     }
   }
 
   const element = (node, out) => {
-    const html = node.namespaceURI === 'http://www.w3.org/1999/xhtml'
+    const html = node.namespaceURI === HTML_NAMESPACE
     const name = node.localName
     if (DROPPED_ELEMENTS.has(name)) return
-    const canvas = html && name === 'canvas' ? canvasImage(node) : null
-    const tag = canvas ? 'img' : name
+    const replaced = standIn(node)
+    const tag = replaced?.tag ?? name
     const attributes = new Map()
     const styles = []
     for (const { name: key, value } of node.attributes) {
       const treatment = attributeTreatment(name, key, value)
       if (treatment === 'drop') continue
       if (treatment === 'link') attributes.set(key, '#')
-      else if (treatment === 'inline')
-        attributes.set(
-          key,
-          resource(name === 'img' && key === 'src' ? node.currentSrc || value : value),
-        )
-      else if (key === 'style') styles.push(inlineCss(value, document.baseURI))
+      else if (treatment === 'inline') {
+        // A stand-in loads nothing its original pointed at, such as an embedded document.
+        if (!replaced)
+          attributes.set(
+            key,
+            resource(name === 'img' && key === 'src' ? node.currentSrc || value : value),
+          )
+      } else if (key === 'style') styles.push(inlineCss(value, document.baseURI))
       else attributes.set(key, value)
     }
-    if (canvas) {
-      if (canvas.src) attributes.set('src', canvas.src)
-      styles.push(canvas.box)
+    if (replaced) {
+      if (replaced.src) attributes.set('src', replaced.src)
+      styles.push(replaced.box)
     }
     if (html && name === 'input' && node.type !== 'file') {
       attributes.set('value', node.value)
@@ -372,15 +457,17 @@ const createSerializer = () => {
     if (html && name === 'option')
       if (node.selected) attributes.set('selected', '')
       else attributes.delete('selected')
-    let lifted = false
     if (isOpen(node)) {
       attributes.set(OPEN_ATTRIBUTE, '')
-      lifted =
-        node.matches(':modal') || (node.hasAttribute('popover') && node.matches(':popover-open'))
-    }
-    if (lifted) {
-      out.push(backdrop(node))
-      styles.push(liftedStyle(node))
+      // In the top layer: a modal dialog, or a showing popover.
+      if (
+        node.matches(':modal') ||
+        (node.hasAttribute('popover') && node.matches(':popover-open'))
+      ) {
+        const origin = fixedOrigin(node)
+        out.push(backdrop(node, origin))
+        styles.push(liftedStyle(node, origin))
+      }
     }
     if (node.scrollLeft !== 0 || node.scrollTop !== 0)
       attributes.set(
@@ -405,7 +492,12 @@ const createSerializer = () => {
       out.push('<meta charset="utf-8">')
       out.push(...rootLinks(document))
     }
-    if (canvas || (html && VOID_ELEMENTS.has(name))) return
+    if (replaced) {
+      // An `<img>` is void; a `<div>` stand-in closes empty.
+      if (tag !== 'img') out.push(`</${tag}>`)
+      return
+    }
+    if (html && VOID_ELEMENTS.has(name)) return
     if (node.shadowRoot) {
       out.push(
         `<template shadowrootmode="open"${node.shadowRoot.delegatesFocus ? ' shadowrootdelegatesfocus' : ''}>`,
