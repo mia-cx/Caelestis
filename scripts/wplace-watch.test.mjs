@@ -10,7 +10,9 @@ const build = ({ env = {}, messages = {}, code = '' }) => {
   const ids = Object.keys(catalog).map((_, index) => `m${index}`)
   const defs = Object.values(catalog).map((text, index) => `${ids[index]}=\`${text}\``)
   const exports = Object.keys(catalog).map((key, index) => `${ids[index]} as ${key}`)
-  const envText = Object.entries({ PUBLIC_ENV: 'prod', ...env }).map(([key, value]) => `${key}:"${value}"`)
+  const envText = Object.entries({ PUBLIC_ENV: 'prod', ...env }).map(
+    ([key, value]) => `${key}:"${value}"`,
+  )
   return fingerprint(
     new Map([
       ['_app/env.js', `export const env={${envText.join(',')}}`],

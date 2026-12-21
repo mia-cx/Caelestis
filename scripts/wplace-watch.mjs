@@ -50,8 +50,12 @@ export const fingerprint = (files) => {
       for (const [, value] of text.matchAll(CODE_STRING)) strings.add(value)
       continue
     }
-    const defs = new Map(Array.from(text.matchAll(/(?:^|[,;\s])([\w$]+)=`([^`]*)`/g), ([, id, value]) => [id, value]))
-    const catalog = Object.fromEntries(exports.flatMap(([, id, key]) => (defs.has(id) ? [[key, defs.get(id)]] : [])))
+    const defs = new Map(
+      Array.from(text.matchAll(/(?:^|[,;\s])([\w$]+)=`([^`]*)`/g), ([, id, value]) => [id, value]),
+    )
+    const catalog = Object.fromEntries(
+      exports.flatMap(([, id, key]) => (defs.has(id) ? [[key, defs.get(id)]] : [])),
+    )
     if (catalog.close === 'Close') Object.assign(messages, catalog)
   }
   return { env, messages, strings: [...strings].sort() }
@@ -64,8 +68,12 @@ export const fingerprint = (files) => {
  */
 export const eventReport = (before, after) => {
   const env = Object.entries(after.env).filter(([key, value]) => before.env[key] !== value)
-  const messages = Object.entries(after.messages).filter(([key, text]) => before.messages[key] !== text)
-  const eventMessages = messages.filter(([key, text]) => EVENT_WORDS.test(key) || WEEKDAY_DATE.test(text))
+  const messages = Object.entries(after.messages).filter(
+    ([key, text]) => before.messages[key] !== text,
+  )
+  const eventMessages = messages.filter(
+    ([key, text]) => EVENT_WORDS.test(key) || WEEKDAY_DATE.test(text),
+  )
   const known = new Set(before.strings)
   const eventStrings = after.strings.filter((value) => !known.has(value) && EVENT_WORDS.test(value))
   if (!env.length && !eventMessages.length && !eventStrings.length) return undefined
@@ -84,7 +92,10 @@ export const eventReport = (before, after) => {
   return [
     ...section(
       'Public config',
-      env.map(([key, value]) => `- \`${key}\`: \`${value}\`${key in before.env ? ` (was \`${before.env[key]}\`)` : ' (new)'}`),
+      env.map(
+        ([key, value]) =>
+          `- \`${key}\`: \`${value}\`${key in before.env ? ` (was \`${before.env[key]}\`)` : ' (new)'}`,
+      ),
     ),
     ...section(
       'Event-like messages',
@@ -121,7 +132,7 @@ const crawl = async () => {
   for (const path of queue) {
     const text = await get(`/${path}`)
     files.set(path, text)
-    for (const next of references(text, path)) if (!seen.has(next)) (seen.add(next), queue.push(next))
+    for (const next of references(text, path)) if (!seen.has(next)) seen.add(next), queue.push(next)
   }
   return files
 }
@@ -148,13 +159,19 @@ const main = async (stateDir) => {
   const report = previous && eventReport(previous, current)
   if (report) {
     const reportPath = join(stateDir, 'report.md')
-    await writeFile(reportPath, `Wplace shipped build \`${version}\` (was \`${previous.version}\`).\n\n${report}\n`)
+    await writeFile(
+      reportPath,
+      `Wplace shipped build \`${version}\` (was \`${previous.version}\`).\n\n${report}\n`,
+    )
     output.push(`report=${reportPath}`)
   }
   console.log(
-    previous ? `Wplace build ${previous.version} → ${version}: ${report ? 'looks like an event' : 'nothing event-like'}.` : `Baseline build ${version}.`,
+    previous
+      ? `Wplace build ${previous.version} → ${version}: ${report ? 'looks like an event' : 'nothing event-like'}.`
+      : `Baseline build ${version}.`,
   )
-  if (process.env.GITHUB_OUTPUT) await writeFile(process.env.GITHUB_OUTPUT, `${output.join('\n')}\n`, { flag: 'a' })
+  if (process.env.GITHUB_OUTPUT)
+    await writeFile(process.env.GITHUB_OUTPUT, `${output.join('\n')}\n`, { flag: 'a' })
 }
 
 if (import.meta.main) await main(process.argv[2] ?? '.wplace-watch')
