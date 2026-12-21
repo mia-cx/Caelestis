@@ -132,7 +132,11 @@ const crawl = async () => {
   for (const path of queue) {
     const text = await get(`/${path}`)
     files.set(path, text)
-    for (const next of references(text, path)) if (!seen.has(next)) seen.add(next), queue.push(next)
+    for (const next of references(text, path)) {
+      if (seen.has(next)) continue
+      seen.add(next)
+      queue.push(next)
+    }
   }
   return files
 }
@@ -170,8 +174,10 @@ const main = async (stateDir) => {
       ? `Wplace build ${previous.version} → ${version}: ${report ? 'looks like an event' : 'nothing event-like'}.`
       : `Baseline build ${version}.`,
   )
+  // biome-ignore-start lint/suspicious/noUndeclaredEnvVars: This script runs directly in GitHub Actions, outside Turbo.
   if (process.env.GITHUB_OUTPUT)
     await writeFile(process.env.GITHUB_OUTPUT, `${output.join('\n')}\n`, { flag: 'a' })
+  // biome-ignore-end lint/suspicious/noUndeclaredEnvVars: This script runs directly in GitHub Actions, outside Turbo.
 }
 
 if (import.meta.main) await main(process.argv[2] ?? '.wplace-watch')
