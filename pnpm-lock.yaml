@@ -395,6 +395,9 @@ importers:
       happy-dom:
         specifier: ^21.0.4
         version: 21.0.4
+      http_ece:
+        specifier: 1.2.1
+        version: 1.2.1
       maplibre-gl:
         specifier: 6.22.0
         version: 6.22.0
@@ -3826,6 +3829,10 @@ packages:
 
   html-void-elements@3.0.0:
     resolution: {integrity: sha512-bEqo66MRXsUGxWHV5IP0PUiAWwoEjba4VCzg0LjFJBpchPaTfyfCKTG6bc5F8ucKec3q5y6qOdGyYTSBEvhCrg==}
+
+  http_ece@1.2.1:
+    resolution: {integrity: sha512-+tzLoMYgXvicu60sVFoswTiu6BiQ6EX3DORRJQ3W2dNpNWCyZ3tcmRFZZ3jgVyw8ziWUCeUARKCkYDY6JgFx+w==}
+    engines: {node: '>=16'}
 
   human-id@4.2.2:
     resolution: {integrity: sha512-Z+8unD6em/MJwyrkWQ2M3wygRGI1+MztbutiNwk1DCuEPXOZRWGjtcMPZYP1exY9iNZMhd7ZOSMQSo9WYtiQRw==}
@@ -8114,6 +8121,8 @@ snapshots:
   hono@5.0.3: {}
 
   html-void-elements@3.0.0: {}
+
+  http_ece@1.2.1: {}
 
   human-id@4.2.2: {}
 

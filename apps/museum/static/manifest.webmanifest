@@ -1,0 +1,9 @@
+{
+  "name": "Wplace Museum",
+  "short_name": "Wplace Museum",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#141518",
+  "theme_color": "#141518",
+  "icons": [{ "src": "/apple-touch-icon.png", "sizes": "1024x1024", "type": "image/png" }]
+}
