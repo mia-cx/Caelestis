@@ -8,10 +8,10 @@ export type Subscription = { endpoint: string; keys: { p256dh: string; auth: str
 /** What a notification shows. */
 export type Message = { title: string; body: string }
 
-/** The browsers' push services, so the Worker posts to no other host. Chrome's endpoints are
- * on fcm.googleapis.com or a google.com host such as jmt17.google.com. */
+/** The browsers' push services, so the Worker posts to no other host: Chrome's (FCM, and
+ * jmt17.google.com for older registrations), Firefox's, Safari's and Edge's (WNS). */
 const PUSH_SERVICES =
-  /(^|\.)(google\.com|googleapis\.com|push\.services\.mozilla\.com|push\.apple\.com|notify\.windows\.com)$/
+  /^(fcm\.googleapis\.com|jmt17\.google\.com|updates\.push\.services\.mozilla\.com|web\.push\.apple\.com|[a-z0-9-]+\.notify\.windows\.com)$/
 /** Keeps a subscription inside KV's 1024 bytes of metadata, where it is stored. */
 const MAX_ENDPOINT = 800
 /** Who push services contact about the museum's notifications (the VAPID `sub`). */
@@ -22,6 +22,8 @@ const TTL_S = 86_400
 const VAPID_LIFETIME_S = 12 * 3600
 /** The one record a payload is sent in; push services take bodies up to 4096 bytes. */
 const RECORD_SIZE = 4096
+/** The length of a subscription's authentication secret. */
+const AUTH_BYTES = 16
 
 const text = new TextEncoder()
 
@@ -44,8 +46,11 @@ function concat(...parts: Uint8Array[]): Uint8Array<ArrayBuffer> {
   return joined
 }
 
-/** A subscription from a visitor's browser, or `undefined` when it isn't one to a push service. */
-export function parseSubscription(value: unknown): Subscription | undefined {
+/**
+ * A subscription from a visitor's browser, or `undefined` when it isn't one to a push service
+ * with keys a push can be encrypted for: a P-256 point and a 16-byte secret.
+ */
+export async function parseSubscription(value: unknown): Promise<Subscription | undefined> {
   if (typeof value !== 'object' || value === null) return
   const { endpoint, keys } = value as Partial<Record<keyof Subscription, unknown>>
   if (typeof endpoint !== 'string' || endpoint.length > MAX_ENDPOINT || !URL.canParse(endpoint))
@@ -54,12 +59,13 @@ export function parseSubscription(value: unknown): Subscription | undefined {
   if (url.protocol !== 'https:' || !PUSH_SERVICES.test(url.hostname)) return
   if (typeof keys !== 'object' || keys === null) return
   const { p256dh, auth } = keys as Record<string, unknown>
-  if (
-    typeof p256dh !== 'string' ||
-    typeof auth !== 'string' ||
-    p256dh.length > 128 ||
-    auth.length > 64
-  ) {
+  if (typeof p256dh !== 'string' || typeof auth !== 'string') return
+  try {
+    if (fromBase64url(auth).length !== AUTH_BYTES) return
+    const ecdh = { name: 'ECDH', namedCurve: 'P-256' }
+    await crypto.subtle.importKey('raw', fromBase64url(p256dh), ecdh, false, [])
+  } catch {
+    // Not base64url, or not a point on the curve.
     return
   }
   return { endpoint, keys: { p256dh, auth } }
@@ -123,6 +129,8 @@ async function push(
         ttl: String(TTL_S),
       },
       body: await encrypt(payload, subscription.keys),
+      // Push services answer directly; a redirect would lead off the checked host.
+      redirect: 'manual',
     })
     if (response.ok) return 'sent'
     if (response.status === 404 || response.status === 410) {

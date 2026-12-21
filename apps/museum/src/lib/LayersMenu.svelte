@@ -15,7 +15,7 @@
   import * as m from '@caelestis/i18n/messages'
   import { onMount } from 'svelte'
   import MuseumLinks from './MuseumLinks.svelte'
-  import { canNotify, currentSubscription, subscribe, unsubscribe } from './notifications.ts'
+  import { canNotify, currentSubscription, store, subscribe, unsubscribe } from './notifications.ts'
   import type { Credit } from './player.ts'
   import Segments from './Segments.svelte'
   import Switch from './Switch.svelte'
@@ -91,8 +91,13 @@
   let notifyBusy = $state(false)
   let notifyBlocked = $state(notifiable && Notification.permission === 'denied')
 
-  onMount(() => {
-    if (notifiable) void currentSubscription().then((subscription) => (notifying = subscription !== null))
+  // Each visit stores this browser's subscription again, so one the Worker missed or that the
+  // browser renewed unseen still gets notified.
+  onMount(async () => {
+    if (!notifiable) return
+    const subscription = await currentSubscription()
+    notifying = subscription !== null
+    if (subscription) await store(subscription).catch((error) => console.error('Event notifications:', error))
   })
 
   /** Follows the switch, which has already flipped `notifying`, and settles on what worked. */

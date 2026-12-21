@@ -147,11 +147,21 @@ describe('notifying subscribed browsers', () => {
     for (const endpoint of [gone, expired, down]) await subscribe(browser(endpoint).subscription)
     answer = (endpoint) => ({ [gone]: 410, [expired]: 404 })[endpoint] ?? 503
 
-    expect(await (await notify(`Bearer ${TOKEN}`)).json()).toEqual({ sent: 0, failed: 1, gone: 2 })
+    const first = await notify(`Bearer ${TOKEN}`)
+    expect(await first.json()).toEqual({ sent: 0, failed: 1, gone: 2 })
 
     pushed = []
     await notify(`Bearer ${TOKEN}`)
     expect(pushed.map((push) => push.endpoint)).toEqual([down])
+  })
+
+  it('reports failure when no push got through, so the watcher announces it again', async () => {
+    await subscribe(browser('https://fcm.googleapis.com/fcm/send/down').subscription)
+    answer = () => 503
+    expect((await notify(`Bearer ${TOKEN}`)).status).toBe(502)
+
+    answer = () => 201
+    expect((await notify(`Bearer ${TOKEN}`)).status).toBe(200)
   })
 })
 
@@ -166,7 +176,20 @@ describe('subscriptions', () => {
   })
 
   it('refuses endpoints that are not a push service, so the Worker posts nowhere else', async () => {
-    const { subscription } = browser('https://example.com/fcm.googleapis.com')
-    expect((await subscribe(subscription)).status).toBe(400)
+    for (const endpoint of [
+      'https://example.com/fcm.googleapis.com',
+      'https://storage.googleapis.com/b/o',
+    ]) {
+      expect((await subscribe(browser(endpoint).subscription)).status).toBe(400)
+    }
+  })
+
+  it('refuses keys no push can be encrypted for', async () => {
+    const { subscription } = browser('https://fcm.googleapis.com/fcm/send/chrome')
+    const notAPoint = {
+      ...subscription,
+      keys: { ...subscription.keys, p256dh: `BA${'A'.repeat(85)}` },
+    }
+    expect((await subscribe(notAPoint)).status).toBe(400)
   })
 })

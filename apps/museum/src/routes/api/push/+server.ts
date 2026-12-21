@@ -10,14 +10,14 @@ export const GET: RequestHandler = () =>
   new Response(publicKey(), { headers: { 'content-type': 'application/octet-stream' } })
 
 export const PUT: RequestHandler = async ({ request }) => {
-  const subscription = parseSubscription(await request.json().catch(() => undefined))
+  const subscription = await parseSubscription(await request.json().catch(() => undefined))
   if (!subscription) return new Response('Not a push subscription.', { status: 400 })
   await store(subscription)
   return new Response(null, { status: 204 })
 }
 
 export const DELETE: RequestHandler = async ({ request }) => {
-  const subscription = parseSubscription(await request.json().catch(() => undefined))
+  const subscription = await parseSubscription(await request.json().catch(() => undefined))
   if (!subscription) return new Response('Not a push subscription.', { status: 400 })
   await remove(subscription.endpoint)
   return new Response(null, { status: 204 })

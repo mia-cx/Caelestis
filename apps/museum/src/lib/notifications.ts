@@ -13,6 +13,17 @@ export async function currentSubscription(): Promise<PushSubscription | null> {
   return (await registration?.pushManager.getSubscription()) ?? null
 }
 
+/** Stores `subscription` on the Worker. Storing it again changes nothing, so each visit does,
+ * in case an earlier store never arrived. */
+export async function store(subscription: PushSubscription): Promise<void> {
+  const stored = await fetch(API, {
+    method: 'PUT',
+    headers: JSON_BODY,
+    body: JSON.stringify(subscription),
+  })
+  if (!stored.ok) throw new Error(`The subscription wasn't stored (${stored.status}).`)
+}
+
 /** Asks to show notifications, then subscribes this browser. False when the visitor declines. */
 export async function subscribe(): Promise<boolean> {
   // First, while the click that asked still counts as one: Safari requires it.
@@ -24,14 +35,14 @@ export async function subscribe(): Promise<boolean> {
     userVisibleOnly: true,
     applicationServerKey: await key.arrayBuffer(),
   })
-  const stored = await fetch(API, {
-    method: 'PUT',
-    headers: JSON_BODY,
-    body: JSON.stringify(subscription),
-  })
-  if (stored.ok) return true
-  await subscription.unsubscribe()
-  throw new Error(`The subscription wasn't stored (${stored.status}).`)
+  try {
+    await store(subscription)
+  } catch (error) {
+    // Unstored, it would show as on while no notification can reach it.
+    await subscription.unsubscribe()
+    throw error
+  }
+  return true
 }
 
 /** Stops notifications to this browser, forgetting its subscription on the Worker first. */
