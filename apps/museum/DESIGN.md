@@ -390,8 +390,8 @@ rectangle starting at (1795932, 810860). The map credits sit below the frame.
 The comparison link opens the streets in the visitor's preferred player theme.
 The divider works across the whole picture. In the player,
 only its handle and line take the drag, so a drag anywhere else pans both sides.
-The page ships both pictures and their credits in the initial HTML. The fox and pagoda
-introduce what the museum preserves and what can happen between captures. GitHub and
+The page ships both pictures and their credits in the initial HTML. The About page
+uses the first person singular for the person who runs and pays for the museum. GitHub and
 the pink Sponsor button follow the annual domain fee and a dated estimate of storage
 at R2 Standard rates. The footer describes
 the museum's own recording and links to each archive in the collection. The player
