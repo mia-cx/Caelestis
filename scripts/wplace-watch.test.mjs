@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { eventReport, fingerprint } from './wplace-watch.mjs'
+
+/** A build shaped like Wplace's: public env, an English catalog chunk, and a code chunk. */
+const build = ({ env = {}, messages = {}, code = '' }) => {
+  const catalog = { close: 'Close', ...messages }
+  // Real catalogs export thousands of messages; filler keeps this one over the catalog threshold.
+  for (let index = 0; index < 1000; index++) catalog[`filler_${index}`] = `Filler ${index}`
+  const ids = Object.keys(catalog).map((_, index) => `m${index}`)
+  const defs = Object.values(catalog).map((text, index) => `${ids[index]}=\`${text}\``)
+  const exports = Object.keys(catalog).map((key, index) => `${ids[index]} as ${key}`)
+  const envText = Object.entries({ PUBLIC_ENV: 'prod', ...env }).map(([key, value]) => `${key}:"${value}"`)
+  return fingerprint(
+    new Map([
+      ['_app/env.js', `export const env={${envText.join(',')}}`],
+      ['_app/immutable/chunks/en.js', `var ${defs.join(',')};export{${exports.join(',')}};`],
+      ['_app/immutable/chunks/app.js', `const a={type:\`report_ignored\`};${code}`],
+    ]),
+  )
+}
+
+test('a build that prepares an event reports its backend, its messages and its code', () => {
+  const report = eventReport(
+    build({}),
+    build({
+      env: { PUBLIC_HARVEST_URL: 'https://backend.example/harvest' },
+      messages: { harvest_event_title: 'Harvest Festival', harvest_starts: 'Saturday, Oct 03' },
+      code: 'n.type===`harvest_event_reward`',
+    }),
+  )
+  assert.match(report, /`PUBLIC_HARVEST_URL`: `https:\/\/backend.example\/harvest` \(new\)/)
+  assert.match(report, /`harvest_event_title`: Harvest Festival/)
+  assert.match(report, /`harvest_starts`: Saturday, Oct 03/)
+  assert.match(report, /`harvest_event_reward`/)
+})
+
+test('a build that only adds ordinary features reports nothing', () => {
+  const report = eventReport(
+    build({}),
+    build({ messages: { settings_grid_size: 'Grid size' }, code: 'n.type===`grid_toggled`' }),
+  )
+  assert.equal(report, undefined)
+})
