@@ -21,6 +21,25 @@ it. Before each screenshot the page strips the markers, measures where each mess
 puts them back afterwards (`page.mjs`). Text covered by a dialog, hidden, or scrolled out of view is
 left out.
 
+## Renders
+
+Beside each screenshot, the capture saves a render: the page as one static HTML document with the
+markers still in, so Glossa can show a translator's draft in the real layout (`render.mjs`). Glossa
+serves it in a sandboxed iframe, swaps the marked text for the draft, and highlights it.
+
+```text
+manifest.json         keys (catalog keys in marker order), assets, and per screenshot an
+                      optional render: { file, viewport, clip }, in CSS pixels
+<surface>.png
+renders/<surface>.html
+assets/<hash>.<ext>   stylesheets (fonts inlined) and images, shared by every render
+```
+
+A render has no scripts and loads nothing but `../assets/` and `data:` URLs. Shadow roots become
+declarative shadow DOM. Form values, open dialogs, details and popovers (`data-glossa-open`), and
+scroll offsets (`data-glossa-scroll="<left>,<top>"`) become attributes; canvases become images. A
+surface whose render fails keeps its screenshot without one.
+
 ## Adding a surface
 
 Each app owns its surfaces in `apps/<app>/context/`:

@@ -6,10 +6,21 @@
  * is Glossa's origin. Elsewhere it sends none, for a local Glossa dev server.
  */
 import { readFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { extname, join, resolve } from 'node:path'
 
 /** Glossa refuses larger uploads. */
 const MAX_BYTES = 90 * 1024 * 1024
+/** Content types for the files a capture writes: screenshots, renders, and their assets. */
+const TYPES = {
+  png: 'image/png',
+  html: 'text/html',
+  css: 'text/css',
+  jpg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  avif: 'image/avif',
+  svg: 'image/svg+xml',
+}
 
 const [dir, url = process.env.GLOSSA_URL] = process.argv.slice(2)
 if (!dir || !url) {
@@ -35,10 +46,17 @@ const manifest = await readFile(join(root, 'manifest.json'), 'utf8')
 const form = new FormData()
 form.set('manifest', manifest)
 let bytes = manifest.length
-for (const { file } of JSON.parse(manifest).screenshots) {
-  const png = await readFile(join(root, file))
-  bytes += png.length
-  form.set(file, new Blob([png], { type: 'image/png' }), file)
+const { screenshots: shots, assets = [] } = JSON.parse(manifest)
+const files = [
+  ...shots.flatMap((shot) => [shot.file, ...(shot.render ? [shot.render.file] : [])]),
+  ...assets,
+]
+for (const file of files) {
+  const content = await readFile(join(root, file))
+  bytes += content.length
+  const type = TYPES[extname(file).slice(1)] ?? 'application/octet-stream'
+  // Each file's field is its path in the capture directory, which the manifest names it by.
+  form.set(file, new Blob([content], { type }), file)
 }
 if (bytes > MAX_BYTES)
   throw new Error(`The upload is ${Math.round(bytes / 2 ** 20)} MB; Glossa takes up to 90 MB`)
