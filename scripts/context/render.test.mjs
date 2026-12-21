@@ -10,6 +10,7 @@ import {
   cssUrls,
   holdsFixedDescendants,
   replaceCssUrls,
+  resolvePreferences,
   rewriteStatePseudos,
 } from './render.mjs'
 
@@ -87,6 +88,25 @@ test('state only a script could restore matches what the render records instead'
     ),
     '.menu[data-glossa-open], dialog[data-glossa-open] > header, details[data-glossa-open], ' +
       'x-panel:not(:is(*)), .opener, :host(:is(*))',
+  )
+})
+
+test("a render keeps the capture's motion and colour settings whatever the viewer's", () => {
+  // The capture: reduced motion, light colours.
+  const captured = (query) =>
+    ['(prefers-reduced-motion:reduce)', '(prefers-reduced-motion)'].includes(
+      query.replaceAll(' ', ''),
+    )
+  assert.equal(
+    resolvePreferences(
+      '@media (prefers-reduced-motion: no-preference) and (min-width: 40em){a{b:c}}' +
+        '@media (prefers-reduced-motion:reduce){d{e:f}}' +
+        '@media (prefers-color-scheme: dark){g{h:i}}:root{color-scheme: light dark}',
+      captured,
+    ),
+    '@media (max-width: -1px) and (min-width: 40em){a{b:c}}' +
+      '@media (min-width: 0px){d{e:f}}' +
+      '@media (max-width: -1px){g{h:i}}:root{color-scheme: light}',
   )
 })
 

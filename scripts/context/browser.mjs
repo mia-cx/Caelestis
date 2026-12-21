@@ -4,7 +4,7 @@
  */
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdir, mkdtemp, readdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { toImageBox } from './markers.mjs'
@@ -98,8 +98,6 @@ const clearOutput = async (dir) => {
     'uncovered.txt',
   ]
   await Promise.all(written.map((file) => rm(join(dir, file), { force: true })))
-  // Left in place if something else was put in them.
-  for (const folder of [RENDERS, ASSET_DIR]) await rmdir(join(dir, folder)).catch(() => undefined)
 }
 
 /**

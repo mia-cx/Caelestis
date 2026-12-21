@@ -128,6 +128,32 @@ export const rewriteStatePseudos = (css) =>
     pseudo === 'defined' ? ':is(*)' : `[${OPEN_ATTRIBUTE}]`,
   )
 
+/** A media feature that follows the viewer's settings, with or without a value. */
+const PREFERENCE =
+  /\(\s*((?:prefers-[a-z-]+|forced-colors|inverted-colors)(?:\s*:\s*[a-z-]+)?)\s*\)/gi
+/** Conditions that always and never hold, valid anywhere a media feature is. */
+const ALWAYS = '(min-width: 0px)'
+const NEVER = '(max-width: -1px)'
+/** A `color-scheme` that lets the viewer's setting choose. */
+const EITHER_SCHEME = /(color-scheme\s*:\s*)(?:light\s+dark|dark\s+light)/gi
+
+/**
+ * Settles `css` (a stylesheet or a `media` list) to the capture's settings, so a render looks like
+ * its screenshot whatever the translator's own: each preference query becomes a condition that
+ * always or never holds, as `matches` (a media query → boolean) says, and a `color-scheme` that
+ * offers both becomes the one the capture used.
+ */
+export const resolvePreferences = (css, matches) =>
+  css
+    .replace(PREFERENCE, (_, feature) => (matches(`(${feature})`) ? ALWAYS : NEVER))
+    .replace(
+      EITHER_SCHEME,
+      (_, property) => `${property}${matches('(prefers-color-scheme: dark)') ? 'dark' : 'light'}`,
+    )
+
+/** The capture browser's own answer to a media query. */
+const capturedMatches = (query) => matchMedia(query).matches
+
 /** A CSS `url()`, its URL double-quoted, single-quoted or bare. */
 const CSS_URL = /url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^\s"'()]*))\s*\)/gi
 const urlOf = (match) => (match[1] ?? match[2] ?? match[3]).replace(/\\(.)/g, '$1')
@@ -217,7 +243,7 @@ const inlineCss = async (css, base) => {
         )
     }),
   )
-  return rewriteStatePseudos(replaceCssUrls(css, replacements))
+  return resolvePreferences(rewriteStatePseudos(replaceCssUrls(css, replacements)), capturedMatches)
 }
 
 /** Assets the driver has written for this page, so each crosses CDP once. */
@@ -294,7 +320,7 @@ const createSerializer = () => {
         const sources = sheetSources(sheet)
         return Promise.all(sources.map(({ text, base }) => inlineCss(text, base)))
           .then((texts) => assets.css(`${texts.join('\n')}\n`))
-          .then((path) => linkTag(path, sheet.media.mediaText))
+          .then((path) => linkTag(path, resolvePreferences(sheet.media.mediaText, capturedMatches)))
       }),
       freeze.then((path) => linkTag(path)),
     ]
