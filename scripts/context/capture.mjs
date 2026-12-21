@@ -1,6 +1,7 @@
 /**
  * `pnpm context:capture [dir]`: renders Caelestis's interfaces in headless Chromium with every
- * message marked, and writes one screenshot per surface plus `manifest.json` into `dir` (default
+ * message marked, and writes one screenshot and one static render per surface, the files renders
+ * share, and `manifest.json` into `dir` (default
  * `.scratch/context`), for Glossa to show translators where each message appears.
  *
  * Needs `@caelestis/i18n` and `@caelestis/ui` built (`pnpm turbo build --filter=@caelestis/ui`).
@@ -14,7 +15,7 @@ import { captureMuseum } from '../../apps/museum/context/capture.mjs'
 import { captureUserscript } from '../../apps/userscript/context/capture.mjs'
 import { captureWeb } from '../../apps/web/context/capture.mjs'
 import { createOutput, launchBrowser } from './browser.mjs'
-import { captureMessagesSource } from './messages.mjs'
+import { captureMessagesSource, messageKeys } from './messages.mjs'
 
 const APPS = {
   userscript: captureUserscript,
@@ -28,7 +29,7 @@ const out = resolve(dir)
 const commit =
   process.env.GITHUB_SHA ?? execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
 const messages = await captureMessagesSource()
-const output = await createOutput(out, commit)
+const output = await createOutput(out, commit, await messageKeys())
 const browser = await launchBrowser()
 const failed = []
 try {
@@ -55,8 +56,10 @@ const covered = new Set(output.screenshots.flatMap((shot) => shot.messages.map((
 const uncovered = Object.keys(catalog).filter((key) => !covered.has(key))
 await writeFile(join(out, 'uncovered.txt'), uncovered.map((key) => `${key}\n`).join(''))
 const total = Object.keys(catalog).length
+const rendered = output.screenshots.filter((shot) => shot.render).length
 console.log(
-  `${output.screenshots.length} screenshots; ${total - uncovered.length} of ${total} messages ` +
+  `${output.screenshots.length} screenshots, ${rendered} with a render; ` +
+    `${total - uncovered.length} of ${total} messages ` +
     `appear in one (${Math.round(((total - uncovered.length) / total) * 100)}%). ` +
     `Uncovered keys: ${join(dir, 'uncovered.txt')}`,
 )

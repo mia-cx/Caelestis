@@ -1,13 +1,17 @@
 /**
  * The capture driver: a disposable headless Chromium, one tab at a time over CDP, and the output
- * directory each `snap` lands in (one PNG per surface and `manifest.json`).
+ * directory each `snap` lands in (one PNG and one render per surface, and `manifest.json`).
  */
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { toImageBox } from './markers.mjs'
+import { ASSET_DIR } from './render.mjs'
+
+/** Where renders go, relative to the capture directory. */
+const RENDERS = 'renders'
 
 /** The screen every surface renders on: 1280×800 CSS pixels, shot at twice that. */
 export const SCREEN = { width: 1280, height: 800, deviceScaleFactor: 2, mobile: false }
@@ -81,36 +85,54 @@ const clearOutput = async (dir) => {
   if (files.length === 0) return
   if (!files.includes('manifest.json'))
     throw new Error(`${dir} holds files a capture didn't write. Pick an empty or new directory.`)
-  const { screenshots } = JSON.parse(await readFile(join(dir, 'manifest.json'), 'utf8'))
+  const { screenshots, assets = [] } = JSON.parse(
+    await readFile(join(dir, 'manifest.json'), 'utf8'),
+  )
   const written = [
-    ...screenshots.map((shot) => basename(shot.file)),
+    ...screenshots.flatMap((shot) => [
+      basename(shot.file),
+      ...(shot.render ? [join(RENDERS, basename(shot.render.file))] : []),
+    ]),
+    ...assets.map((path) => join(ASSET_DIR, basename(path))),
     'manifest.json',
     'uncovered.txt',
   ]
   await Promise.all(written.map((file) => rm(join(dir, file), { force: true })))
+  // Left in place if something else was put in them.
+  for (const folder of [RENDERS, ASSET_DIR]) await rmdir(join(dir, folder)).catch(() => undefined)
 }
 
 /**
- * Collects the screenshots and their messages into `dir`. `add` takes what a tab's `contextShot`
- * binding reported, with its PNG; `finish` writes `manifest.json`.
+ * Collects the screenshots, their messages, and their renders into `dir`. `add` takes what a tab's
+ * `contextShot` binding reported, with its PNG; `finish` writes `manifest.json`. `keys` are the
+ * catalog's keys in marker order, which a render's markers number.
+ *
+ * Renders share their stylesheets and images as `assets/<hash>.<ext>`, each written once.
  */
-export const createOutput = async (dir, commit) => {
+export const createOutput = async (dir, commit, keys) => {
   await mkdir(dir, { recursive: true })
   await clearOutput(dir)
+  await mkdir(join(dir, RENDERS), { recursive: true })
+  await mkdir(join(dir, ASSET_DIR), { recursive: true })
   const screenshots = []
+  const assets = new Set()
   const writeManifest = () =>
-    writeFile(join(dir, 'manifest.json'), `${JSON.stringify({ commit, screenshots }, null, 2)}\n`)
+    writeFile(
+      join(dir, 'manifest.json'),
+      `${JSON.stringify({ commit, keys, assets: [...assets].sort(), screenshots }, null, 2)}\n`,
+    )
   // Claims the directory before the first screenshot.
   await writeManifest()
   return {
     screenshots,
-    async add({ name, clip, messages }, png) {
+    async add({ name, clip, messages, render }, png) {
       if (screenshots.some((shot) => shot.name === name))
         throw new Error(`Two surfaces are named ${name}`)
       const { width, height } = pngSize(png)
       const scale = width / clip.width
-      const file = `${name.replaceAll('/', '-')}.png`
-      screenshots.push({
+      const base = name.replaceAll('/', '-')
+      const file = `${base}.png`
+      const shot = {
         name,
         file,
         width,
@@ -119,11 +141,18 @@ export const createOutput = async (dir, commit) => {
           const placed = toImageBox(box, clip, scale)
           return placed ? [{ key, ...placed }] : []
         }),
-      })
+      }
+      if (render) shot.render = { file: `${RENDERS}/${base}.html`, viewport: render.viewport, clip }
+      screenshots.push(shot)
+      const fresh = (render?.assets ?? []).filter(({ path }) => !assets.has(path))
+      for (const { path } of fresh) assets.add(path)
       // Listed before it's written, so a stopped capture's manifest names every file it left.
       await writeManifest()
       await writeFile(join(dir, file), png)
-      console.log(`  ${name}: ${screenshots.at(-1).messages.length} messages`)
+      for (const { path, text, base64 } of fresh)
+        await writeFile(join(dir, path), text ?? Buffer.from(base64, 'base64'))
+      if (render) await writeFile(join(dir, shot.render.file), render.html)
+      console.log(`  ${name}: ${shot.messages.length} messages${render ? '' : ', no render'}`)
     },
     finish: writeManifest,
   }

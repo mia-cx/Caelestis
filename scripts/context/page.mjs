@@ -5,12 +5,14 @@
  * `snap(name, clip?)` strips every message marker from the page, measures where each message shows,
  * asks the capture driver (through the `contextShot` CDP binding) to screenshot the page or the
  * `clip` element, and then puts the markers back, so a later snap of a changed page still finds
- * text the page did not re-render.
+ * text the page did not re-render. It also hands the driver a static render of the page with the
+ * markers still in (render.mjs).
  *
  * `click(element, button?)` and `press(key)` send trusted input through the `contextInput` binding,
  * for controls that ignore synthetic events, such as context menus.
  */
 import { decodeMarkers, MAY_HOLD_MARKERS, openMarker, pairMarkers } from './markers.mjs'
+import { renderPage } from './render.mjs'
 
 /** Form controls whose current value shows as text without a text node. */
 const VALUE_CONTROLS = 'input:not([type=hidden]), textarea'
@@ -242,9 +244,22 @@ export const installContextCapture = (keys) => {
     /** Screenshots the page, or the `clip` element, as the surface `name`. */
     async snap(name, clip) {
       await settle()
+      // Walks the page with its markers in, before `collect` strips them.
+      const rendering = renderPage()
       const shot = collect(keys, clip)
       try {
-        await request('contextShot', { name, clip: shot.clip, messages: shot.messages })
+        // Best effort: a surface whose render fails still gets its screenshot.
+        const render = await rendering.catch((error) => {
+          console.warn(`[context] ${name}: no render (${error})`)
+          return undefined
+        })
+        await request('contextShot', {
+          name,
+          clip: shot.clip,
+          messages: shot.messages,
+          render: render && { html: render.html, viewport: render.viewport, assets: render.assets },
+        })
+        render?.delivered()
       } finally {
         shot.restore()
       }
