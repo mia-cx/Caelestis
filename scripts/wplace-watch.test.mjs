@@ -40,9 +40,15 @@ test('a build that prepares an event reports its backend, its messages and its c
 test('an announcement that names the event only in its text is reported', () => {
   const report = eventReport(
     build({ messages: { banner_title: 'Welcome' } }),
-    build({ messages: { banner_title: 'Territory Weekend starts tomorrow!' } }),
+    build({
+      messages: {
+        banner_title: 'Territory Weekend starts tomorrow!',
+        banner_hint: 'The event starts tomorrow! Search the map to take part.',
+      },
+    }),
   )
   assert.match(report, /`banner_title`: Territory Weekend starts tomorrow!/)
+  assert.match(report, /`banner_hint`: The event starts tomorrow!/)
 })
 
 test('a build that only adds ordinary features reports nothing', () => {

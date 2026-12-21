@@ -40,19 +40,23 @@ const CODE_STRING = /[`"']([A-Za-z_/][\w./:${}-]{2,79})[`"']/g
 
 const MAX_LISTED = 40
 
-/**
- * Whether keys, code strings or message text name a game event, read together as words split from
- * snake, kebab and camel case. A camelCase identifier such as `TouchEvent` is code, not an event.
- */
-const eventLike = (...parts) => {
-  const words = parts
-    .map((part) => part.replace(/([a-z])([A-Z])/g, '$1 $2'))
-    .join(' ')
+/** Snake, kebab and camel case split into lowercase words. */
+const words = (text) =>
+  text
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
     .toLowerCase()
     .replace(/[^a-z]+/g, ' ')
-  if (EVENT_WORDS.test(words)) return true
-  const code = parts.some((part) => /[a-z][A-Z]/.test(part))
-  return EVENT.test(words) && !code && !LOG_OR_DOM.test(words)
+
+/**
+ * Whether a message key or code string, with the message's text if any, names a game event.
+ * Log or DOM context comes from the identifier alone, so ordinary prose never hides an
+ * announcement. A camelCase identifier such as `TouchEvent` is code, not an event.
+ */
+const eventLike = (identifier, text = '') => {
+  const all = `${words(identifier)} ${words(text)}`
+  if (EVENT_WORDS.test(all)) return true
+  const context = /[a-z][A-Z]/.test(identifier) || LOG_OR_DOM.test(words(identifier))
+  return EVENT.test(all) && !context
 }
 
 /**
