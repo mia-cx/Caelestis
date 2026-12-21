@@ -16,7 +16,7 @@ import { join } from 'node:path'
 
 const ORIGIN = 'https://wplace.live'
 const USER_AGENT = 'Mozilla/5.0'
-/** ntfy truncates message bodies past 4096 bytes; stay under it with room for multi-byte text. */
+/** ntfy turns message bodies over 4096 bytes into attachments; stay under it with headroom. */
 const NTFY_LIMIT = 3500
 /** Lines a push notification shows before the system cuts it off. */
 const NOTIFICATION_LINES = 3
@@ -185,8 +185,23 @@ const readJson = async (path) => {
   }
 }
 
+/** The whole lines of `text` that fit in `limit` UTF-8 bytes, marking any it leaves out. */
+const fitBytes = (text, limit) => {
+  const marker = '\n…'
+  if (Buffer.byteLength(text) <= limit) return text
+  const kept = []
+  let size = Buffer.byteLength(marker)
+  for (const line of text.split('\n')) {
+    size += Buffer.byteLength(line) + 1
+    if (size > limit) break
+    kept.push(line)
+  }
+  return kept.join('\n') + marker
+}
+
 const post = async (name, url, init) => {
-  const response = await fetch(url, { method: 'POST', ...init })
+  // A redirect (say, to a login page) would end in someone else's 200, so it counts as a failure.
+  const response = await fetch(url, { method: 'POST', redirect: 'error', ...init })
   if (!response.ok) throw new Error(`${name}: ${response.status} ${await response.text()}`)
 }
 
@@ -203,7 +218,7 @@ const notifiers = (env) =>
       send: ({ title, report }) =>
         post('ntfy', `${env.NTFY_URL ?? 'https://ntfy.sh'}/${env.NTFY_TOPIC}`, {
           headers: { title, markdown: 'yes', tags: 'calendar' },
-          body: report.slice(0, NTFY_LIMIT),
+          body: fitBytes(report, NTFY_LIMIT),
         }),
     },
     // Wplace Museum: browser push to everyone who turned on event notifications there.
