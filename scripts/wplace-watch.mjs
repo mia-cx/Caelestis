@@ -2,11 +2,11 @@
 /**
  * Watches wplace.live's client bundle for signs of an upcoming event.
  *
- * Usage: `GITHUB_TOKEN=… node scripts/wplace-watch.mjs <state-dir>`
+ * Usage: `node scripts/wplace-watch.mjs <state-dir>`
  *
  * Keeps the last build's fingerprint in `<state-dir>/fingerprint.json`. When Wplace ships a new
- * build, it compares the two and, if the new build looks like event preparation, opens an issue
- * assigned to the owner; without `GITHUB_TOKEN` it prints the report instead. Past events left these
+ * build, it compares the two and, if the new build looks like event preparation, notifies every
+ * channel the environment configures (see `notifiers`), or prints the report if none. Past events left these
  * traces before they started: a `PUBLIC_*_URL` for the event's backend (Territory Weekend), and
  * English messages naming the event, its rewards and its dates (Seven Seals, the Christmas villages).
  * A CronJob in the homelab's `wplace-archive` namespace runs it every 15 minutes.
@@ -16,8 +16,10 @@ import { join } from 'node:path'
 
 const ORIGIN = 'https://wplace.live'
 const USER_AGENT = 'Mozilla/5.0'
-const ISSUE_REPOSITORY = 'mia-cx/Caelestis'
-const ISSUE_ASSIGNEE = 'mia-riezebos'
+/** ntfy truncates message bodies past 4096 bytes; stay under it with room for multi-byte text. */
+const NTFY_LIMIT = 3500
+/** Lines a push notification shows before the system cuts it off. */
+const NOTIFICATION_LINES = 3
 
 /** Whole words that past and likely events use, so `quest` never matches inside `request`. */
 const EVENT_WORDS =
@@ -183,27 +185,61 @@ const readJson = async (path) => {
   }
 }
 
-/** Open the report as an issue assigned to the owner, who gets GitHub's notification for it. */
-const fileIssue = async (token, title, body) => {
-  const response = await fetch(`https://api.github.com/repos/${ISSUE_REPOSITORY}/issues`, {
-    method: 'POST',
-    headers: {
-      accept: 'application/vnd.github+json',
-      authorization: `Bearer ${token}`,
-      'user-agent': 'wplace-watch',
-    },
-    body: JSON.stringify({ title, body, assignees: [ISSUE_ASSIGNEE] }),
-  })
-  if (!response.ok)
-    throw new Error(`Filing the issue failed: ${response.status} ${await response.text()}`)
-  return (await response.json()).html_url
+const post = async (name, url, init) => {
+  const response = await fetch(url, { method: 'POST', ...init })
+  if (!response.ok) throw new Error(`${name}: ${response.status} ${await response.text()}`)
 }
 
-const main = async (stateDir, token) => {
+/**
+ * Every notifier the environment configures. Each takes a short title, a few short lines for
+ * the notification itself, and the full Markdown report.
+ */
+const notifiers = (env) =>
+  [
+    // ntfy: phone and browser push from https://ntfy.sh or a self-hosted server. Topics are public,
+    // so NTFY_TOPIC should be unguessable.
+    env.NTFY_TOPIC && {
+      name: 'ntfy',
+      send: ({ title, report }) =>
+        post('ntfy', `${env.NTFY_URL ?? 'https://ntfy.sh'}/${env.NTFY_TOPIC}`, {
+          headers: { title, markdown: 'yes', tags: 'calendar' },
+          body: report.slice(0, NTFY_LIMIT),
+        }),
+    },
+    // Wplace Museum: browser push to everyone who turned on event notifications there.
+    env.MUSEUM_NOTIFY_URL && {
+      name: 'museum',
+      send: ({ title, lines }) =>
+        post('museum', env.MUSEUM_NOTIFY_URL, {
+          headers: {
+            authorization: `Bearer ${env.MUSEUM_NOTIFY_TOKEN}`,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ title, body: lines.join('\n') }),
+        }),
+    },
+  ].filter(Boolean)
+
+/**
+ * Send to every notifier. Throws if all of them failed, so the run repeats the comparison next
+ * time; a partial failure is logged and fails the job, but doesn't resend to the ones that worked.
+ */
+const notify = async (targets, message) => {
+  const results = await Promise.allSettled(targets.map(({ send }) => send(message)))
+  const failures = results.flatMap((result) =>
+    result.status === 'rejected' ? [result.reason] : [],
+  )
+  for (const failure of failures) console.error(failure)
+  if (failures.length === targets.length) throw new Error('Every notifier failed.')
+  if (failures.length) process.exitCode = 1
+  console.log(`Notified ${targets.length - failures.length} of ${targets.length}.`)
+}
+
+const main = async (stateDir, env) => {
   const statePath = join(stateDir, 'fingerprint.json')
   const previous = await readJson(statePath)
   const { version } = JSON.parse(await get('/_app/version.json'))
-  // The version lands in an issue title, so accept only what Wplace has always sent: digits.
+  // The version lands in notifications, so accept only what Wplace has always sent: digits.
   if (!/^\d+$/.test(version))
     throw new Error(`Unexpected Wplace version: ${JSON.stringify(version)}`)
   if (previous?.version === version) return console.log(`Wplace build ${version} unchanged.`)
@@ -216,14 +252,22 @@ const main = async (stateDir, token) => {
       : `Baseline build ${version}.`,
   )
   if (report) {
-    const title = `Wplace build ${version} looks like event preparation`
-    const body = `Wplace shipped build \`${version}\` (was \`${previous.version}\`).\n\n${report}\n`
-    console.log(token ? `Filed ${await fileIssue(token, title, body)}` : body)
+    const targets = notifiers(env)
+    const message = {
+      title: 'Wplace may be preparing an event',
+      lines: report
+        .split('\n')
+        .filter((line) => line.startsWith('- '))
+        .slice(0, NOTIFICATION_LINES)
+        .map((line) => line.slice(2).replaceAll('`', '')),
+      report: `Wplace shipped build \`${version}\` (was \`${previous.version}\`).\n\n${report}\n`,
+    }
+    if (targets.length) await notify(targets, message)
+    else console.log(message.report)
   }
   // Saved last, so a failed run compares the same builds again next time instead of dropping the alert.
   await mkdir(stateDir, { recursive: true })
   await writeFile(statePath, JSON.stringify(current))
 }
 
-// biome-ignore lint/suspicious/noUndeclaredEnvVars: This script runs on its own in a CronJob, outside Turbo.
-if (import.meta.main) await main(process.argv[2] ?? '.wplace-watch', process.env.GITHUB_TOKEN)
+if (import.meta.main) await main(process.argv[2] ?? '.wplace-watch', process.env)
