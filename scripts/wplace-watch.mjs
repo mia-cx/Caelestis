@@ -17,9 +17,9 @@ import { join } from 'node:path'
 const ORIGIN = 'https://wplace.live'
 const USER_AGENT = 'Mozilla/5.0'
 
-/** Words that past and likely events use in message keys, texts and code strings. */
+/** Whole words that past and likely events use, so `quest` never matches inside `request`. */
 const EVENT_WORDS =
-  /event|season|weekend|reward|prize|present|gift|village|christmas|xmas|halloween|easter|valentine|new.?year|anniversary|countdown|arena|territor|seal|quest|challenge|exclusive|limited.?time|start.?date|end.?date/i
+  /\b(?:events?|seasons?|weekends?|rewards?|prizes?|presents?|gifts?|villages?|christmas|xmas|halloween|easter|valentines?|new year|anniversary|countdown|arenas?|territor(?:y|ies)|seals?|quests?|challenges?|limited time|start date|end date)\b/
 
 /** A weekday date as Wplace writes event start and end dates: "Friday, Jan 02". */
 const WEEKDAY_DATE = /\b(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day, [A-Z][a-z]{2} \d{1,2}\b/
@@ -31,6 +31,15 @@ const CATALOG_EXPORTS = 1000
 const CODE_STRING = /[`"']([A-Za-z_/][\w./:${}-]{2,79})[`"']/g
 
 const MAX_LISTED = 40
+
+/** Whether a key, code string or message names an event, after splitting snake, kebab and camel case into words. */
+const eventLike = (text) =>
+  EVENT_WORDS.test(
+    text
+      .replace(/([a-z])([A-Z])/g, '$1 $2')
+      .toLowerCase()
+      .replace(/[^a-z]+/g, ' '),
+  )
 
 /**
  * Reduce a build's files to what an event changes.
@@ -72,10 +81,10 @@ export const eventReport = (before, after) => {
     ([key, text]) => before.messages[key] !== text,
   )
   const eventMessages = messages.filter(
-    ([key, text]) => EVENT_WORDS.test(key) || WEEKDAY_DATE.test(text),
+    ([key, text]) => eventLike(key) || eventLike(text) || WEEKDAY_DATE.test(text),
   )
   const known = new Set(before.strings)
-  const eventStrings = after.strings.filter((value) => !known.has(value) && EVENT_WORDS.test(value))
+  const eventStrings = after.strings.filter((value) => !known.has(value) && eventLike(value))
   if (!env.length && !eventMessages.length && !eventStrings.length) return undefined
 
   const section = (title, lines) =>

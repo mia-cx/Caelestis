@@ -37,10 +37,21 @@ test('a build that prepares an event reports its backend, its messages and its c
   assert.match(report, /`harvest_event_reward`/)
 })
 
+test('an announcement that names the event only in its text is reported', () => {
+  const report = eventReport(
+    build({ messages: { banner_title: 'Welcome' } }),
+    build({ messages: { banner_title: 'Territory Weekend starts tomorrow!' } }),
+  )
+  assert.match(report, /`banner_title`: Territory Weekend starts tomorrow!/)
+})
+
 test('a build that only adds ordinary features reports nothing', () => {
   const report = eventReport(
     build({}),
-    build({ messages: { settings_grid_size: 'Grid size' }, code: 'n.type===`grid_toggled`' }),
+    build({
+      messages: { settings_grid_size: 'Grid size', alliance_join_request_sent: 'Request sent' },
+      code: 'n.type===`grid_toggled`;r.kind===`requestSent`',
+    }),
   )
   assert.equal(report, undefined)
 })
