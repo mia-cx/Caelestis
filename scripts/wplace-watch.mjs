@@ -19,7 +19,15 @@ const USER_AGENT = 'Mozilla/5.0'
 
 /** Whole words that past and likely events use, so `quest` never matches inside `request`. */
 const EVENT_WORDS =
-  /\b(?:events?|seasons?|weekends?|rewards?|prizes?|presents?|gifts?|villages?|christmas|xmas|halloween|easter|valentines?|new year|anniversary|countdown|arenas?|territor(?:y|ies)|seals?|quests?|challenges?|limited time|start date|end date)\b/
+  /\b(?:seasons?|weekends?|rewards?|prizes?|presents?|gifts?|villages?|christmas|xmas|halloween|easter|valentines?|new year|anniversary|countdown|arenas?|territor(?:y|ies)|seals?|quests?|challenges?|limited time|start date|end date)\b/
+
+/**
+ * "Event" names a game event only outside logs and DOM code: Wplace also has alliance activity
+ * events, audit log events, Wayback paint events and pointer events.
+ */
+const EVENT = /\bevents?\b/
+const LOG_OR_DOM =
+  /\b(?:activity|audit|wayback|staff|dashboard|logs?|listener|dispatcher|handler|pointer|touch|mouse|hwm|sequence|row|search|id)\b/
 
 /** A weekday date as Wplace writes event start and end dates: "Friday, Jan 02". */
 const WEEKDAY_DATE = /\b(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day, [A-Z][a-z]{2} \d{1,2}\b/
@@ -32,14 +40,20 @@ const CODE_STRING = /[`"']([A-Za-z_/][\w./:${}-]{2,79})[`"']/g
 
 const MAX_LISTED = 40
 
-/** Whether a key, code string or message names an event, after splitting snake, kebab and camel case into words. */
-const eventLike = (text) =>
-  EVENT_WORDS.test(
-    text
-      .replace(/([a-z])([A-Z])/g, '$1 $2')
-      .toLowerCase()
-      .replace(/[^a-z]+/g, ' '),
-  )
+/**
+ * Whether keys, code strings or message text name a game event, read together as words split from
+ * snake, kebab and camel case. A camelCase identifier such as `TouchEvent` is code, not an event.
+ */
+const eventLike = (...parts) => {
+  const words = parts
+    .map((part) => part.replace(/([a-z])([A-Z])/g, '$1 $2'))
+    .join(' ')
+    .toLowerCase()
+    .replace(/[^a-z]+/g, ' ')
+  if (EVENT_WORDS.test(words)) return true
+  const code = parts.some((part) => /[a-z][A-Z]/.test(part))
+  return EVENT.test(words) && !code && !LOG_OR_DOM.test(words)
+}
 
 /**
  * Reduce a build's files to what an event changes.
@@ -76,12 +90,15 @@ export const fingerprint = (files) => {
  * @param {ReturnType<typeof fingerprint>} after
  */
 export const eventReport = (before, after) => {
-  const env = Object.entries(after.env).filter(([key, value]) => before.env[key] !== value)
+  // A new key is how an event backend appeared (PUBLIC_TERRITORY_URL); flags and rotated keys are routine.
+  const env = Object.entries(after.env).filter(
+    ([key, value]) => !(key in before.env) || (before.env[key] !== value && eventLike(key, value)),
+  )
   const messages = Object.entries(after.messages).filter(
     ([key, text]) => before.messages[key] !== text,
   )
   const eventMessages = messages.filter(
-    ([key, text]) => eventLike(key) || eventLike(text) || WEEKDAY_DATE.test(text),
+    ([key, text]) => eventLike(key, text) || WEEKDAY_DATE.test(text),
   )
   const known = new Set(before.strings)
   const eventStrings = after.strings.filter((value) => !known.has(value) && eventLike(value))

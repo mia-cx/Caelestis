@@ -47,10 +47,15 @@ test('an announcement that names the event only in its text is reported', () => 
 
 test('a build that only adds ordinary features reports nothing', () => {
   const report = eventReport(
-    build({}),
+    build({ env: { PUBLIC_MAINTENANCE: 'false' } }),
     build({
-      messages: { settings_grid_size: 'Grid size', alliance_join_request_sent: 'Request sent' },
-      code: 'n.type===`grid_toggled`;r.kind===`requestSent`',
+      env: { PUBLIC_MAINTENANCE: 'true' },
+      messages: {
+        settings_grid_size: 'Grid size',
+        alliance_join_request_sent: 'Request sent',
+        alliance_activity_event_hq_moved: 'moved the headquarters',
+      },
+      code: 'n.type===`grid_toggled`;r.kind===`requestSent`;new `TouchEvent`',
     }),
   )
   assert.equal(report, undefined)
