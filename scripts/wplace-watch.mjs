@@ -11,7 +11,7 @@
  * English messages naming the event, its rewards and its dates (Seven Seals, the Christmas villages).
  * A CronJob in the homelab's `wplace-archive` namespace runs it every 15 minutes.
  */
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 const ORIGIN = 'https://wplace.live'
@@ -267,7 +267,9 @@ const main = async (stateDir, env) => {
   }
   // Saved last, so a failed run compares the same builds again next time instead of dropping the alert.
   await mkdir(stateDir, { recursive: true })
-  await writeFile(statePath, JSON.stringify(current))
+  // Written beside it and renamed over it, so a run killed mid-write leaves the old fingerprint whole.
+  await writeFile(`${statePath}.tmp`, JSON.stringify(current))
+  await rename(`${statePath}.tmp`, statePath)
 }
 
 if (import.meta.main) await main(process.argv[2] ?? '.wplace-watch', process.env)
