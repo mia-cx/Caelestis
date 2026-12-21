@@ -2,20 +2,22 @@
 /**
  * Watches wplace.live's client bundle for signs of an upcoming event.
  *
- * Usage: `node scripts/wplace-watch.mjs <state-dir>`
+ * Usage: `GITHUB_TOKEN=… node scripts/wplace-watch.mjs <state-dir>`
  *
  * Keeps the last build's fingerprint in `<state-dir>/fingerprint.json`. When Wplace ships a new
- * build, it compares the two and writes `<state-dir>/report.md` if the new build looks like event
- * preparation. Past events left these traces before they started: a `PUBLIC_*_URL` for the event's
- * backend (Territory Weekend), and English messages naming the event, its rewards and its dates
- * (Seven Seals, the Christmas villages). The workflow `.github/workflows/wplace-watch.yml` files
- * the report as an issue.
+ * build, it compares the two and, if the new build looks like event preparation, opens an issue
+ * assigned to the owner; without `GITHUB_TOKEN` it prints the report instead. Past events left these
+ * traces before they started: a `PUBLIC_*_URL` for the event's backend (Territory Weekend), and
+ * English messages naming the event, its rewards and its dates (Seven Seals, the Christmas villages).
+ * A CronJob in the homelab's `wplace-archive` namespace runs it every 15 minutes.
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 const ORIGIN = 'https://wplace.live'
 const USER_AGENT = 'Mozilla/5.0'
+const ISSUE_REPOSITORY = 'mia-cx/Caelestis'
+const ISSUE_ASSIGNEE = 'mia-riezebos'
 
 /** Whole words that past and likely events use, so `quest` never matches inside `request`. */
 const EVENT_WORDS =
@@ -181,37 +183,47 @@ const readJson = async (path) => {
   }
 }
 
-const main = async (stateDir) => {
+/** Open the report as an issue assigned to the owner, who gets GitHub's notification for it. */
+const fileIssue = async (token, title, body) => {
+  const response = await fetch(`https://api.github.com/repos/${ISSUE_REPOSITORY}/issues`, {
+    method: 'POST',
+    headers: {
+      accept: 'application/vnd.github+json',
+      authorization: `Bearer ${token}`,
+      'user-agent': 'wplace-watch',
+    },
+    body: JSON.stringify({ title, body, assignees: [ISSUE_ASSIGNEE] }),
+  })
+  if (!response.ok)
+    throw new Error(`Filing the issue failed: ${response.status} ${await response.text()}`)
+  return (await response.json()).html_url
+}
+
+const main = async (stateDir, token) => {
   const statePath = join(stateDir, 'fingerprint.json')
   const previous = await readJson(statePath)
   const { version } = JSON.parse(await get('/_app/version.json'))
-  // The version lands in GITHUB_OUTPUT and an issue title; a newline could forge another output.
+  // The version lands in an issue title, so accept only what Wplace has always sent: digits.
   if (!/^\d+$/.test(version))
     throw new Error(`Unexpected Wplace version: ${JSON.stringify(version)}`)
   if (previous?.version === version) return console.log(`Wplace build ${version} unchanged.`)
 
   const current = { version, ...fingerprint(await crawl()) }
-  await mkdir(stateDir, { recursive: true })
-  await writeFile(statePath, JSON.stringify(current))
-  const output = [`changed=true`, `version=${version}`]
   const report = previous && eventReport(previous, current)
-  if (report) {
-    const reportPath = join(stateDir, 'report.md')
-    await writeFile(
-      reportPath,
-      `Wplace shipped build \`${version}\` (was \`${previous.version}\`).\n\n${report}\n`,
-    )
-    output.push(`report=${reportPath}`)
-  }
   console.log(
     previous
       ? `Wplace build ${previous.version} → ${version}: ${report ? 'looks like an event' : 'nothing event-like'}.`
       : `Baseline build ${version}.`,
   )
-  // biome-ignore-start lint/suspicious/noUndeclaredEnvVars: This script runs directly in GitHub Actions, outside Turbo.
-  if (process.env.GITHUB_OUTPUT)
-    await writeFile(process.env.GITHUB_OUTPUT, `${output.join('\n')}\n`, { flag: 'a' })
-  // biome-ignore-end lint/suspicious/noUndeclaredEnvVars: This script runs directly in GitHub Actions, outside Turbo.
+  if (report) {
+    const title = `Wplace build ${version} looks like event preparation`
+    const body = `Wplace shipped build \`${version}\` (was \`${previous.version}\`).\n\n${report}\n`
+    console.log(token ? `Filed ${await fileIssue(token, title, body)}` : body)
+  }
+  // Saved last, so a failed run compares the same builds again next time instead of dropping the alert.
+  await mkdir(stateDir, { recursive: true })
+  await writeFile(statePath, JSON.stringify(current))
 }
 
-if (import.meta.main) await main(process.argv[2] ?? '.wplace-watch')
+// biome-ignore lint/suspicious/noUndeclaredEnvVars: This script runs on its own in a CronJob, outside Turbo.
+if (import.meta.main) await main(process.argv[2] ?? '.wplace-watch', process.env.GITHUB_TOKEN)
