@@ -54,6 +54,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # The museum's capture runs its real player, which is compiled from Rust.
+      - name: Build Wplace Museum's player
+        uses: ./.github/actions/timelapse-build
+
       - name: Capture screenshots
         env:
           CHROMIUM_PATH: /usr/bin/google-chrome

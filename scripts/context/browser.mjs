@@ -18,7 +18,7 @@ export const SCREEN = { width: 1280, height: 800, deviceScaleFactor: 2, mobile: 
 /** How long one CDP command may take, in milliseconds. */
 const CALL_TIMEOUT = 60_000
 /** The tallest page `snapPage` shoots whole, in CSS pixels. */
-const MAX_PAGE = 3000
+const MAX_PAGE = 4000
 const EXECUTABLE =
   process.env.CHROMIUM_PATH ??
   (process.platform === 'darwin'
@@ -38,6 +38,8 @@ export const launchBrowser = async () => {
       '--remote-debugging-port=0',
       `--user-data-dir=${profile}`,
       '--hide-scrollbars',
+      // Emulating the scale alone leaves canvases that size themselves in device pixels at 1x.
+      `--force-device-scale-factor=${SCREEN.deviceScaleFactor}`,
       '--no-first-run',
       // GitHub's Ubuntu runners forbid the unprivileged namespaces Chromium's sandbox needs.
       ...(process.env.CI ? ['--no-sandbox'] : []),
@@ -285,12 +287,15 @@ export const openTab = async (endpoint, output, screen = SCREEN) => {
      * CSS pixels) for the shot, then returns to `screen`.
      */
     async snapPage(name) {
-      const height = await evaluate('document.documentElement.scrollHeight')
-      await call('Emulation.setDeviceMetricsOverride', {
-        ...screen,
-        height: Math.min(Math.max(height, screen.height), MAX_PAGE),
-      })
       try {
+        // Twice, since spacing that follows the viewport's height makes the page grow with it.
+        for (let pass = 0; pass < 2; pass++) {
+          const height = await evaluate('document.documentElement.scrollHeight')
+          await call('Emulation.setDeviceMetricsOverride', {
+            ...screen,
+            height: Math.min(Math.max(height, screen.height), MAX_PAGE),
+          })
+        }
         await evaluate(`caelestisContext.snap(${JSON.stringify(name)})`)
       } finally {
         await call('Emulation.setDeviceMetricsOverride', screen)
