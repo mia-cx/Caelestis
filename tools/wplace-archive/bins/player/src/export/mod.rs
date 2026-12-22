@@ -7,6 +7,7 @@
 //! timelapse's exact colours, and the stamp adds its band and text as palette entries of their
 //! own. Coarser levels average colours, and the street map has any, so those frames are RGBA.
 
+mod awebp;
 pub mod encode;
 pub mod plan;
 mod read;

@@ -80,17 +80,19 @@ pub enum Format {
     Webp,
     Apng,
     Gif,
+    /// An animated WebP.
+    Awebp,
 }
 
 impl Format {
     pub fn animated(self) -> bool {
-        matches!(self, Self::Apng | Self::Gif)
+        matches!(self, Self::Apng | Self::Gif | Self::Awebp)
     }
 
     /// The longest side the format can hold: WebP's 14-bit sizes, GIF's 16-bit ones.
     fn max_side(self) -> u32 {
         match self {
-            Self::Webp => 16_383,
+            Self::Webp | Self::Awebp => 16_383,
             Self::Gif => u16::MAX.into(),
             Self::Png | Self::Apng => u32::MAX,
         }
@@ -99,7 +101,7 @@ impl Format {
     pub fn extension(self) -> &'static str {
         match self {
             Self::Png | Self::Apng => "png",
-            Self::Webp => "webp",
+            Self::Webp | Self::Awebp => "webp",
             Self::Gif => "gif",
         }
     }
@@ -275,7 +277,7 @@ impl Settings {
         let later = match self.format {
             Format::Png | Format::Webp => 0.0,
             Format::Apng => 0.003,
-            Format::Gif => 0.004,
+            Format::Gif | Format::Awebp => 0.004,
         };
         (first + pixels * later * (self.time.frames() - 1) as f64) as u64
     }
@@ -290,11 +292,21 @@ pub const FPS: [u32; 5] = [10, 15, 24, 30, 50];
 pub const FIRST_HOLD: u16 = 1;
 pub const LAST_HOLD: u16 = 5;
 
-/// How long, in hundredths of a second, a GIF shows frames `from..to` of an animation at
-/// `fps`: rounded where they end, so the delays add up to the running time and never drift.
+/// How long, in `per_second`ths of a second, frames `from..to` of an animation at `fps` show:
+/// rounded where they end, so the delays add up to the running time and never drift.
+fn delay(from: u64, to: u64, fps: u32, per_second: u64) -> u64 {
+    let at = |k: u64| (k * per_second + u64::from(fps) / 2) / u64::from(fps);
+    at(to) - at(from)
+}
+
+/// [`delay`] in a GIF's hundredths of a second.
 pub fn gif_delay(from: u64, to: u64, fps: u32) -> u16 {
-    let at = |k: u64| (k * 100 + u64::from(fps) / 2) / u64::from(fps);
-    (at(to) - at(from)).min(u16::MAX.into()) as u16
+    delay(from, to, fps, 100).min(u16::MAX.into()) as u16
+}
+
+/// [`delay`] in a WebP's milliseconds.
+pub fn webp_delay(from: u64, to: u64, fps: u32) -> u32 {
+    delay(from, to, fps, 1000) as u32
 }
 
 #[cfg(test)]

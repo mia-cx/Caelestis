@@ -10,7 +10,17 @@ import { CANVAS_PIXELS, cssPerPixel, fromCanvas, linkCentre, type Place, toCanva
  * excluded. */
 export type Rect = { x: [number, number]; y: [number, number] }
 
-export type Format = 'png' | 'webp' | 'apng' | 'gif'
+/** `awebp` is an animated WebP. */
+export type Format = 'png' | 'webp' | 'apng' | 'gif' | 'awebp'
+
+/** Each format's file name extension and media type. */
+export const FILES: Record<Format, { extension: string; type: string }> = {
+  png: { extension: 'png', type: 'image/png' },
+  webp: { extension: 'webp', type: 'image/webp' },
+  apng: { extension: 'png', type: 'image/apng' },
+  gif: { extension: 'gif', type: 'image/gif' },
+  awebp: { extension: 'webp', type: 'image/webp' },
+}
 
 /** Stills show one moment; animations a range, `fps` frames a second, for a running time
  * or this many times faster than the archive's own time. */
@@ -123,7 +133,7 @@ export function fileName(rect: Rect, time: Time, format: Format): string {
   const place = `${Math.abs(lat).toFixed(4)}${lat < 0 ? 'S' : 'N'}-${Math.abs(lng).toFixed(4)}${lng < 0 ? 'W' : 'E'}`
   const minute = (ms: number) => `${new Date(ms).toISOString().slice(0, 16).replace(':', '')}Z`
   const when = 'at' in time ? minute(time.at) : `${minute(time.from)}-${minute(time.to)}`
-  return `wplace-${place}-${when}.${format === 'webp' ? 'webp' : format === 'gif' ? 'gif' : 'png'}`
+  return `wplace-${place}-${when}.${FILES[format].extension}`
 }
 
 /** `bytes` for people: "about 3.2 MB". */

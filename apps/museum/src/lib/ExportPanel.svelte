@@ -9,6 +9,7 @@
   } from './basemap.ts'
   import {
     type ExportSettings,
+    FILES,
     type Format,
     fileName,
     formatBytes,
@@ -59,6 +60,7 @@
     animation: [
       { value: 'apng', name: 'APNG' },
       { value: 'gif', name: 'GIF' },
+      { value: 'awebp', name: 'WebP' },
     ],
   }
   /** What a selection shows, named for sharing it or for the file it downloads as. */
@@ -82,7 +84,6 @@
   ])
   /** The smallest length in seconds and speed in times real time an animation takes. */
   const MIN_AMOUNT = { seconds: 0.1, speed: 1 }
-  const MIME: Record<Format, string> = { png: 'image/png', webp: 'image/webp', apng: 'image/apng', gif: 'image/gif' }
   const PANEL_WIDTH = 296
   const GAP = 12
   /** Below this map width the panel is a sheet along the bottom rather than beside the
@@ -215,7 +216,7 @@
       const file = await player.exportArea(settings, basemap, credit?.rgba, credit?.width ?? 0, (frame, of) => {
         progress = { frame, of }
       })
-      save(file, fileName(rect, time, format), MIME[format])
+      save(file, fileName(rect, time, format), FILES[format].type)
     } catch (reason) {
       if (!cancelling) error = reason instanceof Error ? reason.message : String(reason)
     } finally {

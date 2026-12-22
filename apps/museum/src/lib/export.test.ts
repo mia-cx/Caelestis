@@ -81,6 +81,7 @@ it('names the file by where and when', () => {
   expect(fileName(rect, range, 'apng')).toBe(
     'wplace-48.8566N-2.3522E-2026-12-10T1430Z-2026-12-11T1430Z.png',
   )
+  expect(fileName(rect, range, 'awebp')).toMatch(/T1430Z\.webp$/)
 })
 
 it('reads and writes time inputs in UTC', () => {
