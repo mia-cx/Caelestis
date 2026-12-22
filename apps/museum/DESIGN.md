@@ -330,8 +330,10 @@ The archive homepage shares a 1200×630 PNG of the Wplace canvas in Kyoto on 28 
 2025 at 23:00 UTC. A soft blur lets the city's colours show through while keeping the
 pixel moon and left-aligned headline distinct. The preview of a place, moment or replay
 renders a 1920×1080 map at the link's zoom. By default (`street=true`), OpenFreeMap
-tiles show through unpainted areas. The preview draws streets in the night theme
-without labels, icons or relief. A 48 px strip below the view credits wplace.live and
+tiles show through unpainted areas. The preview draws its streets, background and credits in
+the night theme, or in the day theme with `theme=day`, without labels, icons or relief.
+The address and copied links follow the theme on screen, and opening one never changes the
+viewer's own theme. A 48 px strip below the view credits wplace.live and
 the street map providers, bringing the file to 1920×1128. Turning Street map off adds
 `street=false` and leaves only the canvas credit. If tiles fail to load,
 the Worker returns the artwork without caching it so the next request can retry.

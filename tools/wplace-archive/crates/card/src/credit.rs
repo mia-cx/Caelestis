@@ -2,7 +2,7 @@
 
 use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Transform};
 
-use crate::SIZE;
+use crate::{SIZE, Theme, Themed};
 
 // Match the credits in apps/museum/src/lib/basemap.ts.
 const CANVAS: &str = "Canvas from wplace.live";
@@ -17,13 +17,14 @@ const FONT_SCALE: u32 = 3;
 const PAD: [u32; 2] = [6, 2];
 /// The credit banner's rows: one line of FalseType and its padding.
 pub(crate) const CREDIT_HEIGHT: u32 = (FONT_PIXELS_PER_EM + 2 * PAD[1]) * FONT_SCALE;
-/// The credit banner as the archive's export draws it at night (apps/museum/DESIGN.md):
+/// The credit banner as the archive's export draws it (apps/museum/DESIGN.md):
 /// `muted` on `surface-glass`, here opaque.
-const SURFACE: [u8; 3] = [0x1b, 0x1c, 0x20];
-const MUTED: [u8; 3] = [0x8b, 0x8d, 0x94];
+const SURFACE: Themed<[u8; 3]> = Themed { day: [0xfb, 0xfb, 0xfc], night: [0x1b, 0x1c, 0x20] };
+const MUTED: Themed<[u8; 3]> = Themed { day: [0x5f, 0x62, 0x6a], night: [0x8b, 0x8d, 0x94] };
 
 /// Fill the strip below the artwork, naming only the layers actually rendered.
-pub(crate) fn draw(rgb: &mut [u8], street: bool) {
+pub(crate) fn draw(rgb: &mut [u8], street: bool, theme: Theme) {
+    let (surface, muted) = (SURFACE.of(theme), MUTED.of(theme));
     let face = ttf_parser::Face::parse(FALSETYPE, 0).expect("FalseType is a font");
     let units = f32::from(face.units_per_em()) / FONT_PIXELS_PER_EM as f32;
     let ascender = (f32::from(face.ascender()) / units).round() as u32;
@@ -39,10 +40,10 @@ pub(crate) fn draw(rgb: &mut [u8], street: bool) {
         glyphs.at[0] += f32::from(face.glyph_hor_advance(glyph).unwrap_or_default()) * glyphs.scale;
     }
     let mut pixmap = Pixmap::new(SIZE[0], CREDIT_HEIGHT).expect("the banner has pixels");
-    pixmap.fill(Color::from_rgba8(SURFACE[0], SURFACE[1], SURFACE[2], 255));
+    pixmap.fill(Color::from_rgba8(surface[0], surface[1], surface[2], 255));
     if let Some(path) = glyphs.builder.finish() {
         let mut paint = Paint::default();
-        paint.set_color_rgba8(MUTED[0], MUTED[1], MUTED[2], 255);
+        paint.set_color_rgba8(muted[0], muted[1], muted[2], 255);
         // A pixel font at a whole scale: every edge on a pixel, nothing to smooth.
         paint.anti_alias = false;
         pixmap.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
@@ -99,7 +100,7 @@ mod tests {
         let width = SIZE[0] as usize;
         let rows = SIZE[1] as usize + CREDIT_HEIGHT as usize;
         let mut frame = vec![7u8; width * rows * 3];
-        draw(&mut frame, true);
+        draw(&mut frame, true, Theme::Night);
         let banner_start = (rows - CREDIT_HEIGHT as usize) * width * 3;
         assert!(frame[..banner_start].iter().all(|&v| v == 7), "the art above stays");
         let pixel = |x: usize, y: usize| -> [u8; 3] {
@@ -121,10 +122,10 @@ mod tests {
         assert!((0..width).all(|x| padded(x, 0) && padded(x, CREDIT_HEIGHT as usize - 1)), "text clear of the top and bottom");
         assert!((0..CREDIT_HEIGHT as usize).all(|y| padded(0, y) && padded(width - 1, y)), "text clear of both sides");
         let once = frame.clone();
-        draw(&mut frame, true);
+        draw(&mut frame, true, Theme::Night);
         assert_eq!(frame, once);
-        draw(&mut frame, false);
-        let ink = |frame: &[u8]| frame[banner_start..].chunks_exact(3).filter(|p| *p == MUTED).count();
+        draw(&mut frame, false, Theme::Night);
+        let ink = |frame: &[u8]| frame[banner_start..].chunks_exact(3).filter(|p| *p == MUTED.night).count();
         let canvas = ink(&frame);
         assert!(canvas > 0 && canvas < text, "the canvas credit remains without streets");
     }
