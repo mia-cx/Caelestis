@@ -221,18 +221,24 @@
     error = undefined
     cancelling = false
     progress = { frame: 0, of: plan.frames }
+    // The export as asked for: the selection can still move while it gets ready.
+    const { width, height, samples } = plan
+    const asked = settings
+    const name = fileName(rect, time, format)
+    const streets = streetMap && streetCredit ? look : undefined
+    const background = BACKGROUNDS[theme]
     let mp4: Mp4 | undefined
     try {
-      if (format === 'mp4') {
-        if (!(await encodesMp4(plan.width, plan.height))) throw new Error(m.export_video_too_large())
-        mp4 = await createMp4(plan.width, plan.height, BACKGROUNDS[theme], player.cancelExport)
-      }
       const credit = banner?.draw()
-      const basemap = streetMap && look && streetCredit ? await renderStreetMap(plan.samples, chosenLevel, look) : undefined
+      if (asked.format === 'mp4') {
+        if (!(await encodesMp4(width, height))) throw new Error(m.export_video_too_large())
+        mp4 = await createMp4(width, height, background, player.cancelExport)
+      }
+      const basemap = streets && (await renderStreetMap(samples, asked.level, streets))
       // Cancelled while getting ready, before the player had an export to stop.
       if (cancelling) return
       const exported = player.exportArea(
-        settings,
+        asked,
         basemap,
         credit?.rgba,
         credit?.width ?? 0,
@@ -246,7 +252,7 @@
       const written = await exported.catch((reason) => Promise.reject(mp4?.failure() ?? reason))
       const file = mp4 ? await mp4.finish() : written
       if (cancelling) return
-      save(file, fileName(rect, time, format), FILES[format].type)
+      save(file, name, FILES[asked.format].type)
       mp4 = undefined
     } catch (reason) {
       if (!cancelling) error = reason instanceof Error ? reason.message : String(reason)
