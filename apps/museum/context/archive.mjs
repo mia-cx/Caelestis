@@ -183,8 +183,6 @@ const archiveFiles = () => ({
   ...places(),
 })
 
-const PRODUCTION = 'https://cdn.wplace.museum'
-
 /** A Vite plugin that answers the dev server's `/cdn` from the stand-in, never from production. */
 export const archivePlugin = () => {
   const files = archiveFiles()
@@ -195,8 +193,14 @@ export const archivePlugin = () => {
     // The server reads the archive by its public address, for link previews.
     transform(code, id) {
       if (!id.endsWith('/src/lib/startup.ts')) return
-      if (!code.includes(PRODUCTION)) throw new Error(`startup.ts no longer names ${PRODUCTION}`)
-      return code.replaceAll(PRODUCTION, `${server.resolvedUrls.local[0]}cdn`)
+      const archive = new URL('/cdn', server.resolvedUrls.local[0]).href
+      const transformed = code.replace(
+        /^export const ARCHIVE = .+$/m,
+        `export const ARCHIVE = ${JSON.stringify(archive)}`,
+      )
+      if (transformed === code)
+        throw new Error('Could not replace the ARCHIVE declaration in startup.ts')
+      return transformed
     },
     configureServer(started) {
       server = started
