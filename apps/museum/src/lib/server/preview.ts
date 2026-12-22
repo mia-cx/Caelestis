@@ -7,7 +7,7 @@
 
 import { discordComponentEmbed, discordEmbedScript } from '@caelestis/social/discord'
 import { CANVAS_PIXELS, cssPerPixel, type Place, toCanvas } from '../geo.ts'
-import { formatMoment, formatSpan, type Permalink, type Span } from '../permalink.ts'
+import { formatMoment, formatSpan, type LinkLook, type Permalink, type Span } from '../permalink.ts'
 import { CARD_SIZE } from '../preview.ts'
 import { HISTORY_CREDIT, MUSEUM, showsHistory } from '../startup.ts'
 import type { Timelapse } from './archive.ts'
@@ -52,7 +52,7 @@ const NEARBY_METRES = 15_000
 const EQUATOR_METRES_PER_PIXEL = 40_075_016.686 / CANVAS_PIXELS
 
 /** What a card shows: a place (the whole canvas without one), at a moment or over a span. */
-export type CardView = Pick<Permalink, 'place' | 'street'> & ({ t: number } | { span: Span })
+export type CardView = Pick<Permalink, 'place'> & LinkLook & ({ t: number } | { span: Span })
 
 /** A link's preview: what its tags say, and its card. */
 export type Preview = {
@@ -95,9 +95,9 @@ function when(view: CardView): string {
 /** The view a link shows on its card, taken as it stands, or `undefined` for one without a
  * moment (it shows the newest). */
 export function linkView(link: Permalink): CardView | undefined {
-  const { place, street, span, t } = link
-  if (span) return { place, street, span }
-  return t === undefined ? undefined : { place, street, t }
+  const { place, street, theme, span, t } = link
+  if (span) return { place, street, theme, span }
+  return t === undefined ? undefined : { place, street, theme, t }
 }
 
 /**
@@ -109,18 +109,18 @@ export function linkView(link: Permalink): CardView | undefined {
  */
 export function resolve(link: Permalink, endMs: number): { view: CardView; pinned: boolean } {
   const newest = Math.floor(endMs / SECOND_MS) * SECOND_MS
-  const { place, street } = link
+  const { place, street, theme } = link
   if (link.span) {
     const end = Math.min(link.span.end, newest)
-    if (end <= link.span.start) return { view: { place, street, t: end }, pinned: true }
+    if (end <= link.span.start) return { view: { place, street, theme, t: end }, pinned: true }
     return {
-      view: { place, street, span: { ...link.span, end } },
+      view: { place, street, theme, span: { ...link.span, end } },
       pinned: end !== link.span.end,
     }
   }
   const t =
     link.t === undefined ? Math.floor(endMs / MINUTE_MS) * MINUTE_MS : Math.min(link.t, newest)
-  return { view: { place, street, t }, pinned: t !== link.t }
+  return { view: { place, street, theme, t }, pinned: t !== link.t }
 }
 
 /** The card's path for `view`, its query written as the app writes links (permalink.ts), so a
@@ -129,8 +129,8 @@ export function resolve(link: Permalink, endMs: number): { view: CardView; pinne
 export function cardPath(view: CardView): string {
   const query =
     'span' in view
-      ? formatSpan(view.place, view.span, view.street)
-      : formatMoment(view.place, view.t, view.street)
+      ? formatSpan(view.place, view.span, view)
+      : formatMoment(view.place, view.t, view)
   return `/card.webp?${query}&v=${CARD_VERSION}`
 }
 
@@ -144,7 +144,9 @@ export function cardKey(view: CardView): string {
     't' in view
       ? `t=${view.t}`
       : `t=${view.span.start}&end=${view.span.end}&speed=${Math.round(view.span.speed)}`
-  return `/card.webp?v=${CARD_VERSION}&${place}${when}${view.street === false ? '&street=false' : ''}`
+  const street = view.street === false ? '&street=false' : ''
+  const theme = view.theme === 'day' ? '&theme=day' : ''
+  return `/card.webp?v=${CARD_VERSION}&${place}${when}${street}${theme}`
 }
 
 /**
@@ -196,14 +198,19 @@ export function preview(
   const time = view ? when(view) : 'as it is now'
   const shown = name ? `The Wplace canvas around ${name}` : 'The whole Wplace canvas'
   const last = view &&
-    'span' in view && { place: view.place, street: view.street, t: view.span.end }
+    'span' in view && {
+      place: view.place,
+      street: view.street,
+      theme: view.theme,
+      t: view.span.end,
+    }
   return {
     title,
     description: `Wplace ${time}.`,
     discordDescription: `${title} ${time}.`,
     historic:
       showsHistory(view && earliest(view), live?.start) || showsHistory(link.compare, live?.start),
-    image: view ? cardPath(view) : `/card.webp?${formatMoment(link.place, link.t, link.street)}`,
+    image: view ? cardPath(view) : `/card.webp?${formatMoment(link.place, link.t, link)}`,
     imageAlt: view ? `${shown} ${when(view)}` : shown,
     twitterStill: last ? { image: cardPath(last), alt: `${shown} ${when(last)}` } : undefined,
   }

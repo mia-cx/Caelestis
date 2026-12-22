@@ -14,7 +14,7 @@ const query = (text: string) => new URLSearchParams(text)
 describe('permalinks', () => {
   it('keeps a later moment on the left of a comparison without turning it into a replay', () => {
     const place = { lat: 51.9, lng: 4.5, zoom: 12 }
-    const text = formatComparison(place, NEWEST, NEWEST - 1234, false)
+    const text = formatComparison(place, NEWEST, NEWEST - 1234, { street: false })
     expect(parsePermalink(query(text))).toEqual({
       place,
       t: NEWEST - 1234,
@@ -24,14 +24,17 @@ describe('permalinks', () => {
     expect(parsePermalink(query(`${text}&span=1d`)).compare).toBeUndefined()
   })
 
-  it('keeps the artwork-only choice in moment and replay links', () => {
+  it('keeps the artwork-only choice and the day theme in moment and replay links', () => {
     const shown = { lat: 1, lng: 2, zoom: 3, t: NEWEST, newest: NEWEST, speed: HOUR_PER_SECOND }
     const replay = { start: NEWEST - 60_000, end: NEWEST, speed: HOUR_PER_SECOND }
-    for (const text of [formatPermalink(shown, false), formatSpan(shown, replay, false)]) {
-      expect(parsePermalink(query(text)).street).toBe(false)
+    const look = { street: false, theme: 'day' } as const
+    for (const text of [formatPermalink(shown, look), formatSpan(shown, replay, look)]) {
+      expect(parsePermalink(query(text))).toMatchObject(look)
     }
     expect(parsePermalink(query('street=true')).street).toBe(true)
-    expect(parsePermalink(query('street=off')).street).toBeUndefined()
+    expect(parsePermalink(query('street=off&theme=blue'))).toEqual({})
+    // Night is how previews are drawn without the key.
+    expect(formatPermalink(shown, { theme: 'night' })).toBe(formatPermalink(shown))
   })
 
   it('read back the view and moment they were made from', () => {

@@ -215,6 +215,7 @@
     if (fade) fadePage(fade)
     player?.setTheme(theme, fade)
     basemap?.setLook({ theme, greyscale: untrack(() => greyscale) }, fade)
+    followAddress()
   })
 
   // Greyscale on or off fades the street map as a new theme does.
@@ -279,17 +280,19 @@
   /** The span the link opened with, and the view it opened on: the address keeps the span
    * until the viewer plays, seeks, changes the speed or moves the view. */
   let opened = $state.raw<{ span: Span; at?: View }>()
+  /** Links carry the street map choice and the theme shown, for their previews. */
+  const linkLook = $derived({ street: basemapOn, theme })
   // The Wplace link follows every frame. Only writes to browser history are throttled.
   const query = $derived.by(() => {
     if (!view) return ''
-    return opened ? formatSpan(view, opened.span, basemapOn) : placeQuery(view)
+    return opened ? formatSpan(view, opened.span, linkLook) : placeQuery(view)
   })
 
   /** The address and the context menu share the same dates, even at a different spot. */
   function placeQuery(shown: View) {
     return left !== undefined && right !== undefined
-      ? formatComparison(shown, left, right, basemapOn)
-      : formatPermalink(shown, basemapOn)
+      ? formatComparison(shown, left, right, linkLook)
+      : formatPermalink(shown, linkLook)
   }
 
   function onView(next: View) {
@@ -312,7 +315,7 @@
     followAddress()
   }
 
-  /** The address bar follows the view and the street map choice without adding history;
+  /** The address bar follows the view, the street map choice and the theme without adding history;
    * copying it shares them. */
   function followAddress() {
     urlTimer ??= setTimeout(() => {
@@ -576,6 +579,7 @@
       {view}
       look={basemap && { theme, greyscale }}
       street={basemapOn}
+      {theme}
       rect={selection}
       anchor={screenRect(view, selection, mapSize)}
       size={mapSize}

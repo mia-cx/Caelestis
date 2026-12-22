@@ -26,6 +26,7 @@
   import type { Player, View } from './player.ts'
   import Segments from './Segments.svelte'
   import Switch from './Switch.svelte'
+  import type { Theme } from './theme.ts'
 
   type Props = {
     player: Player
@@ -35,6 +36,8 @@
     look: Look | undefined
     /** Whether the player shows the street map, where shares and downloads start. */
     street: boolean
+    /** The theme a copied link's preview is drawn in. */
+    theme: Theme
     /** The selection, in canvas pixels, and where it lies on screen. */
     rect: Rect
     anchor: { left: number; top: number; width: number; height: number }
@@ -42,7 +45,7 @@
     onClose: () => void
   }
 
-  let { player, view, look, street, rect, anchor, size, onClose }: Props = $props()
+  let { player, view, look, street, theme, rect, anchor, size, onClose }: Props = $props()
 
   /** Share copies a link or an iframe of the selection; Download exports it as a file. */
   type Mode = 'share' | 'download'
@@ -174,11 +177,14 @@
   /** The link to the selection: its span, or the image's moment. */
   const linkQuery = $derived.by(() => {
     const place = framingRect(rect, CARD_SIZE)
-    return span ? formatSpan(place, span, streetMap) : formatMoment(place, 'at' in time ? time.at : time.from, streetMap)
+    const drawn = { street: streetMap, theme }
+    return span ? formatSpan(place, span, drawn) : formatMoment(place, 'at' in time ? time.at : time.from, drawn)
   })
   /** The embed of the selection: its span, or the day up to the image's moment. */
   const embedQuery = $derived(
-    formatSpan(framingRect(rect, EMBED_MAP), span ?? dayBefore('at' in time ? time.at : time.from), streetMap),
+    formatSpan(framingRect(rect, EMBED_MAP), span ?? dayBefore('at' in time ? time.at : time.from), {
+      street: streetMap,
+    }),
   )
   let copied = $state<'link' | 'iframe'>()
   let copiedTimer: ReturnType<typeof setTimeout> | undefined

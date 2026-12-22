@@ -8,6 +8,8 @@
  * - `speed` appears only when playback runs at another speed than the default.
  * - `compare` pins a second moment to the left of `t` on the full map.
  * - `street=false` hides the street map. It is on by default.
+ * - `theme=day` draws the link's preview in the day theme. Previews are drawn at night by
+ *   default. The page keeps the viewer's own theme.
  *
  * A link may name a span of time to play, as embeds, exports' links and link previews do: `t`
  * starts it, and either `end` (a time, as `t`) or `span` (a length added to `t`, such as
@@ -19,6 +21,7 @@
  */
 
 import { type Place, placeQuery } from './geo.ts'
+import type { Theme } from './theme.ts'
 
 /**
  * The units links write lengths and speeds in (`30s`, `45m`, `1.5h`, `3d`), largest first, in
@@ -54,6 +57,8 @@ export type Permalink = {
   place?: Place
   /** Show the street map unless explicitly disabled. */
   street?: boolean
+  /** The theme its preview is drawn in: night unless it names day. */
+  theme?: Theme
   /** Unix milliseconds. */
   t?: number
   /** A left-hand moment to compare with the one at `t`. */
@@ -65,6 +70,9 @@ export type Permalink = {
   /** The span to play, its speed resolved. */
   span?: Span
 }
+
+/** How a link's view is drawn. */
+export type LinkLook = Pick<Permalink, 'street' | 'theme'>
 
 /** What a link is made from: the player's view. */
 export type Shown = Place & {
@@ -79,6 +87,8 @@ export function parsePermalink(query: URLSearchParams): Permalink {
   const link: Permalink = {}
   const street = query.get('street')
   if (street === 'true' || street === 'false') link.street = street === 'true'
+  const theme = query.get('theme')
+  if (theme === 'day' || theme === 'night') link.theme = theme
   const number = (key: string) => {
     const text = query.get(key)
     const value = text === null || text.trim() === '' ? Number.NaN : Number(text)
@@ -152,28 +162,37 @@ function parseLength(text: string | null): number | undefined {
 }
 
 /** The query (without `?`) linking to what `shown` shows. */
-export function formatPermalink(shown: Shown, street = true): string {
+export function formatPermalink(shown: Shown, look?: LinkLook): string {
   const t = shown.t < shown.newest ? displayedSecond(shown.t) : undefined
-  return formatMoment(shown, t, street, shown.speed)
+  return formatMoment(shown, t, look, shown.speed)
 }
 
 /** Keep both sides in screen order, even while the left one follows the playhead. */
-export function formatComparison(place: Place, left: number, right: number, street = true): string {
-  return `${formatMoment(place, Math.floor(right), street)}&compare=${formatTime(Math.floor(left))}`
+export function formatComparison(
+  place: Place,
+  left: number,
+  right: number,
+  look?: LinkLook,
+): string {
+  return `${formatMoment(place, Math.floor(right), look)}&compare=${formatTime(Math.floor(left))}`
+}
+
+/** `look` as links write it: only what differs from the defaults. */
+function lookParts({ street, theme }: LinkLook): string[] {
+  return [...(street === false ? ['street=false'] : []), ...(theme === 'day' ? ['theme=day'] : [])]
 }
 
 /** A moment at a place, or the latest view when no time is given. */
 export function formatMoment(
   place: Place | undefined,
   t?: number,
-  street = true,
+  look: LinkLook = {},
   speed = DEFAULT_SPEED,
 ): string {
   const parts = place ? [placeQuery(place)] : []
   if (t !== undefined) parts.push(`t=${formatTime(t)}`)
   if (speed !== DEFAULT_SPEED) parts.push(`speed=${speedName(speed)}`)
-  if (!street) parts.push('street=false')
-  return parts.join('&')
+  return [...parts, ...lookParts(look)].join('&')
 }
 
 /** Write both UTC endpoints so readers can check the dates at a glance. Include a
@@ -181,7 +200,7 @@ export function formatMoment(
 export function formatSpan(
   place: Place | undefined,
   { start, end, speed }: Span,
-  street = true,
+  look: LinkLook = {},
 ): string {
   const length = end - start
   const parts = [
@@ -199,8 +218,7 @@ export function formatSpan(
     const [shortest = `speed=${speedName(speed)}`] = paces.sort((a, b) => a.length - b.length)
     parts.push(shortest)
   }
-  if (!street) parts.push('street=false')
-  return parts.join('&')
+  return [...parts, ...lookParts(look)].join('&')
 }
 
 /** `ms` as its shortest name in one unit to at most two decimals (`90m`, `1d`), if one reads

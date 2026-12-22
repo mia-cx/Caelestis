@@ -54,11 +54,35 @@ pub const FPS: f64 = 12.0;
 pub const MAX_FRAMES: usize = 360;
 /// Bound the encoded file to an eighth of the Worker's 128 MiB. X gets a separate still.
 pub const MAX_BYTES: usize = 16 << 20;
-/// The night theme's `background` (apps/museum/DESIGN.md), behind the art and through
-/// unpainted canvas: the canvas looks best on it.
-const BACKGROUND: [u8; 3] = [0x14, 0x15, 0x18];
+/// The `background` of each [`Theme`] (apps/museum/DESIGN.md), behind the art and through
+/// unpainted canvas.
+const BACKGROUND: Themed<[u8; 3]> = Themed { day: [0xe6, 0xe7, 0xea], night: [0x14, 0x15, 0x18] };
 /// Ranges in the same pack this close are fetched as one, as the player does.
 const GAP: u64 = 64 * 1024;
+
+/// The theme a card's background, streets and credits are drawn in. The art is the same in both.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Theme {
+    Day,
+    #[default]
+    Night,
+}
+
+/// A value for each [`Theme`].
+#[derive(Clone, Copy)]
+pub(crate) struct Themed<T> {
+    pub day: T,
+    pub night: T,
+}
+
+impl<T: Copy> Themed<T> {
+    pub fn of(&self, theme: Theme) -> T {
+        match theme {
+            Theme::Day => self.day,
+            Theme::Night => self.night,
+        }
+    }
+}
 
 /// When a card shows the view: Unix milliseconds.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -104,6 +128,7 @@ pub struct Card {
     /// The chain, oldest first.
     manifests: Vec<Manifest>,
     frame: Frame,
+    theme: Theme,
     street: Option<street::Street>,
     /// Each frame's moment, and how long each lasts in milliseconds (an animation's).
     times: Vec<u64>,
@@ -170,7 +195,12 @@ impl Card {
                 });
             }
         }
-        Ok(Self { manifests: parsed, frame, street: None, times, frame_ms, pages })
+        Ok(Self { manifests: parsed, frame, theme: Theme::default(), street: None, times, frame_ms, pages })
+    }
+
+    /// The card in `theme` rather than at night. Call it before adding street tiles.
+    pub fn with_theme(self, theme: Theme) -> Self {
+        Self { theme, ..self }
     }
 
     /// The first frame's moment, Unix milliseconds: a still's only one.
@@ -187,7 +217,7 @@ impl Card {
     pub fn street_tile(&mut self, data: &[u8], x: f64, y: f64, side: f64) -> anyhow::Result<()> {
         let street = self.street.get_or_insert_with(|| {
             let world = f64::from(wpa_pyramid::CANVAS) / self.frame.scale;
-            street::Street::new((world / 512.0).log2())
+            street::Street::new((world / 512.0).log2(), self.theme)
         });
         street.tile(data, x, y, side)
     }
@@ -272,11 +302,12 @@ impl Card {
     /// bytes once decoded.
     pub fn render(&mut self) -> anyhow::Result<Vec<u8>> {
         ensure!(self.wants().is_empty(), "the card's pages aren't all in");
-        let looks: Vec<Look> = self.manifests.iter().map(|m| Look::new(&m.palette, BACKGROUND)).collect();
+        let background = BACKGROUND.of(self.theme);
+        let looks: Vec<Look> = self.manifests.iter().map(|m| Look::new(&m.palette, background)).collect();
         let size = IMAGE_SIZE;
         let mut art = vec![0; (size[0] * size[1] * 3) as usize];
         // The map paints only the first SIZE[1] rows, so this survives every repaint.
-        credit::draw(&mut art, self.street.is_some());
+        credit::draw(&mut art, self.street.is_some(), self.theme);
         let mut playing = Playing::default();
         self.advance(&mut playing, self.times[0])?;
         self.paint(&looks, &playing, None, &mut art);
