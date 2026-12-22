@@ -30,6 +30,11 @@
   }
 
   const box = $derived(screenRect(place, rect, size))
+  /** The map's edge, then the selection's: what lies between them dims. */
+  const outside = $derived.by(() => {
+    const [left, top, right, bottom] = [box.left, box.top, box.left + box.width, box.top + box.height].map((v) => `${v}px`)
+    return `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${left} ${top}, ${right} ${top}, ${right} ${bottom}, ${left} ${bottom}, ${left} ${top})`
+  })
   const width = $derived(rect.x[1] - rect.x[0])
   const height = $derived(rect.y[1] - rect.y[0])
 
@@ -124,6 +129,7 @@
 <svelte:window onpointerdowncapture={onWindowDown} onmousedowncapture={onWindowMouseDown} />
 
 <div class="layer" style:width={`${size.width}px`} style:height={`${size.height}px`}>
+  <div class="dim" style:clip-path={outside}></div>
   <!-- A focusable group the pointer and arrow keys move and resize: no native control does. -->
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_no_noninteractive_tabindex -->
   <div
@@ -169,11 +175,15 @@
     overflow: hidden;
     pointer-events: none;
   }
+  .dim {
+    position: absolute;
+    inset: 0;
+    background: color-mix(in srgb, var(--background) 55%, transparent);
+  }
   .selection {
     position: absolute;
     box-sizing: border-box;
     border: 1px solid var(--text);
-    box-shadow: 0 0 0 100vmax color-mix(in srgb, var(--background) 55%, transparent);
     cursor: move;
     pointer-events: auto;
     touch-action: none;
@@ -181,9 +191,7 @@
   }
   .selection:focus-visible {
     border-color: var(--accent);
-    box-shadow:
-      0 0 0 1px var(--accent),
-      0 0 0 100vmax color-mix(in srgb, var(--background) 55%, transparent);
+    box-shadow: 0 0 0 1px var(--accent);
   }
   .size {
     position: absolute;
