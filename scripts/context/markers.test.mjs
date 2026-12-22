@@ -69,7 +69,8 @@ test('boxes move to the clip, scale to image pixels, and lose what falls outside
 
 test('no catalog message holds a marker sigil, so markers never misread translated text', async () => {
   const dir = new URL('../../packages/i18n/messages/', import.meta.url)
-  for (const file of await readdir(dir)) {
+  for (const file of await readdir(dir, { recursive: true })) {
+    if (!file.endsWith('.json')) continue
     const text = await readFile(new URL(file, dir), 'utf8')
     assert.doesNotMatch(text, /[\u2063\u2064]/, file)
   }

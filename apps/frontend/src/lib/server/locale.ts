@@ -5,7 +5,7 @@ import {
   type Locale,
   overwriteServerAsyncLocalStorage,
 } from '@caelestis/i18n/runtime'
-import { translatedLocales } from '@caelestis/i18n/translated'
+import { translatedLocales } from '@caelestis/i18n/translated/dashboard'
 
 /**
  * The dashboard speaks the browser's language. A server render reads it from the request's

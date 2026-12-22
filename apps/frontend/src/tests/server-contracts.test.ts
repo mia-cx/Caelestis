@@ -32,7 +32,7 @@ vi.mock('cloudflare:workers', () => workers)
 const pageState = vi.hoisted(() => ({ params: {} as Record<string, string> }))
 vi.mock('$app/state', () => ({ page: pageState }))
 // A catalog with Japanese translated and German still empty.
-vi.mock('@caelestis/i18n/translated', () => ({ translatedLocales: ['en', 'ja'] }))
+vi.mock('@caelestis/i18n/translated/dashboard', () => ({ translatedLocales: ['en', 'ja'] }))
 vi.mock('#lib/state/app.svelte.js', async (original) => {
   const { appState } = await import('./fixtures')
   return {
