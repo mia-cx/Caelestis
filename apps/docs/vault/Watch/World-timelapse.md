@@ -69,7 +69,7 @@ The controls use **Pixel** by default. Choose **Layers** → **Style** → **Cla
 ## Share or download an area
 
 1. Click **Share or download**, the download arrow at the top right. A selection appears in the middle of the view. Or right-click the map and choose **Share or download this area…** to select one whole tile.
-2. Drag the selection to move it, and drag its edges to resize it. The arrow keys move it, and `Ctrl` or `⌘` with the arrow keys resizes it.
+2. Drag the selection to move it, and drag its edges to resize it. Drag anywhere else to move the map, and scroll to zoom. Middle-click the map to center the selection there. The arrow keys move it, and `Ctrl` or `⌘` with the arrow keys resizes it.
 3. In **Share**, choose **Moment** for a single time or **Replay** for a range. For a replay, set **From (UTC)** and **To (UTC)**, then choose **Length** or **Speed**.
    In either **Share** or **Download**, move the timeline to the moment you want and click **Now** beside a date to copy that moment into just that field.
 4. **Street map** starts with the setting from **Layers**. Turn it off to share just the artwork.

@@ -1,6 +1,6 @@
 <script lang="ts">
   import * as m from '@caelestis/i18n/messages'
-  import { canvasAt, type MapSize, type Rect, screenRect, spanning } from './export.ts'
+  import { canvasAt, type MapSize, type Rect, screenRect } from './export.ts'
   import { CANVAS_PIXELS, cssPerPixel, type Place } from './geo.ts'
 
   type Props = {
@@ -10,14 +10,14 @@
     /** The selection, in canvas pixels. */
     rect: Rect
     onChange: (rect: Rect) => void
+    /** Zooms the map under the selection, which covers it, at the pointer. */
+    onwheel: (event: WheelEvent & { currentTarget: HTMLElement }) => void
     /** Whether a pointer press on `target` at height `y` lands on the map. */
     isMap: (target: EventTarget | null, y: number) => boolean
   }
 
-  let { place, size, rect, onChange, isMap }: Props = $props()
+  let { place, size, rect, onChange, onwheel, isMap }: Props = $props()
 
-  /** A press that moves less than this, in CSS pixels, is a click and draws nothing. */
-  const DRAG_SLOP = 4
   /** Keyboard steps: a screen pixel's worth of canvas, or ten with Shift. */
   const BIG_STEP = 10
   const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const
@@ -33,11 +33,9 @@
   const width = $derived(rect.x[1] - rect.x[0])
   const height = $derived(rect.y[1] - rect.y[0])
 
-  type Drag =
-    | { kind: 'draw'; from: [number, number]; start: [number, number]; drawing: boolean }
-    | { kind: 'move'; offset: [number, number] }
-    | { kind: 'resize'; handle: Handle }
+  type Drag = { kind: 'move'; offset: [number, number] } | { kind: 'resize'; handle: Handle }
   let drag: Drag | undefined
+  let element: HTMLElement
 
   function at(event: PointerEvent): [number, number] {
     return canvasAt(place, event.clientX, event.clientY, size)
@@ -90,27 +88,24 @@
     drag = undefined
   }
 
-  // Drawing starts on the map itself; these listen as events capture, since the player
-  // stops the map's events from bubbling, and keep the drag from panning the map.
+  // The middle button centres the selection on the pointer and holds it there until released,
+  // from anywhere on the map. This listens as events capture, since the player stops the
+  // map's events from bubbling, and keeps the button from panning the map.
   function onWindowDown(event: PointerEvent) {
-    if (event.button !== 0 || !isMap(event.target, event.clientY)) return
+    if (!centres(event)) return
     event.stopPropagation()
-    event.preventDefault()
-    drag = { kind: 'draw', from: at(event), start: [event.clientX, event.clientY], drawing: false }
+    drag = { kind: 'move', offset: [width / 2, height / 2] }
+    element.setPointerCapture(event.pointerId)
+    onPointerMove(event)
   }
 
-  function onWindowMove(event: PointerEvent) {
-    if (drag?.kind !== 'draw') return
-    event.stopPropagation()
-    const moved = Math.hypot(event.clientX - drag.start[0], event.clientY - drag.start[1])
-    drag.drawing ||= moved > DRAG_SLOP
-    if (drag.drawing) onChange(spanning(drag.from, at(event)))
+  /** Keeps the browser from scrolling with the middle button. */
+  function onWindowMouseDown(event: MouseEvent) {
+    if (centres(event)) event.preventDefault()
   }
 
-  function onWindowUp(event: PointerEvent) {
-    if (drag?.kind !== 'draw') return
-    event.stopPropagation()
-    drag = undefined
+  function centres(event: MouseEvent): boolean {
+    return event.button === 1 && (element.contains(event.target as Node) || isMap(event.target, event.clientY))
   }
 
   /** Arrow keys move the selection; with Ctrl or ⌘ they move its right or bottom edge. */
@@ -126,17 +121,13 @@
   }
 </script>
 
-<svelte:window
-  onpointerdowncapture={onWindowDown}
-  onpointermovecapture={onWindowMove}
-  onpointerupcapture={onWindowUp}
-  onpointercancelcapture={onWindowUp}
-/>
+<svelte:window onpointerdowncapture={onWindowDown} onmousedowncapture={onWindowMouseDown} />
 
 <div class="layer" style:width={`${size.width}px`} style:height={`${size.height}px`}>
   <!-- A focusable group the pointer and arrow keys move and resize: no native control does. -->
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_no_noninteractive_tabindex -->
   <div
+    bind:this={element}
     class="selection"
     role="group"
     aria-roledescription="selection"
@@ -152,6 +143,7 @@
     onpointermove={onPointerMove}
     onpointerup={endDrag}
     onpointercancel={endDrag}
+    {onwheel}
     onkeydown={onKeydown}
   >
     <span class="size" class:inside={box.top < 24}>{width.toLocaleString()} × {height.toLocaleString()}</span>
