@@ -144,12 +144,11 @@
   const placement = $derived.by(() => {
     if (size.width < NARROW) return undefined
     const right = anchor.left + anchor.width + GAP
-    const left =
-      right + PANEL_WIDTH + GAP <= size.width
-        ? right
-        : anchor.left - GAP - PANEL_WIDTH >= GAP
-          ? anchor.left - GAP - PANEL_WIDTH
-          : size.width - PANEL_WIDTH - GAP
+    const before = anchor.left - GAP - PANEL_WIDTH
+    const last = size.width - PANEL_WIDTH - GAP
+    const beside = right <= last || before < GAP ? right : before
+    // The selection can be off the window, as the map moves under it; the panel stays.
+    const left = Math.max(GAP, Math.min(beside, last))
     const top = Math.max(TOP_CLEAR, Math.min(anchor.top, size.height - height - GAP))
     // On a short window the panel scrolls rather than running past the map.
     return { left, top, maxHeight: size.height - TOP_CLEAR - GAP }

@@ -264,8 +264,8 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
   keys move it a screen pixel's worth (Shift: ten) and Ctrl or ⌘ with them moves its right
   or bottom edge. Outside it the map dims towards `background`.
 - **The panel** is one surface beside the selection: to its right, else its left, else at
-  the window's right edge; on a phone a sheet along the bottom. Taller than the map leaves
-  room for, it scrolls. It heads with Share or Download as a segmented control, Share
+  the window's right edge, and never past the window when the selection is; on a phone a
+  sheet along the bottom. Taller than the map leaves room for, it scrolls. It heads with Share or Download as a segmented control, Share
   picked, beside its close button. Both modes keep the selection, time and Street map choice, so
   switching loses nothing. Its groups are divided by rules.
 - **Share** asks only what a link needs: Moment or Replay, then the time, or From, To and
