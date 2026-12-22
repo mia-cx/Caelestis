@@ -8,6 +8,9 @@ use wpa_pyramid::{CANVAS, PAGE, PAGE_SAMPLES, TOP, sample_bytes};
 /// The most pixels a frame may have after upscaling: 64 MiP, the cap on Caelestis templates
 /// (`MAX_TEMPLATE_PIXELS`).
 pub const MAX_PIXELS: u64 = 64 << 20;
+/// The most pixels an animated WebP's frame may have: 16 MiP. webp-rust takes up to 45 bytes a
+/// pixel to encode one and the exporter 20, so this needs 1 GiB of the wasm's memory.
+const MAX_AWEBP_PIXELS: u64 = 16 << 20;
 /// Coarser levels are offered while the output's long side stays at least this long.
 pub const MIN_LONG_SIDE: u32 = 512;
 /// The largest whole-number upscale.
@@ -98,6 +101,14 @@ impl Format {
         }
     }
 
+    /// The most pixels a frame may have after upscaling.
+    fn max_pixels(self) -> u64 {
+        match self {
+            Self::Awebp => MAX_AWEBP_PIXELS,
+            Self::Png | Self::Webp | Self::Apng | Self::Gif => MAX_PIXELS,
+        }
+    }
+
     pub fn extension(self) -> &'static str {
         match self {
             Self::Png | Self::Apng => "png",
@@ -179,15 +190,15 @@ pub struct Settings {
 }
 
 /// The levels `area` exports at in `format`: from the finest from which every level's output
-/// fits [`MAX_PIXELS`] (and the format's sides), and its pages' decoders fit [`MAX_DECODED`],
-/// to the coarsest whose long side is still [`MIN_LONG_SIDE`], or the finest alone when even
+/// fits the format's pixels and sides, and its pages' decoders fit [`MAX_DECODED`], to
+/// the coarsest whose long side is still [`MIN_LONG_SIDE`], or the finest alone when even
 /// it is shorter. Level 0's samples are a quarter the size of the levels above, so a thin strip
 /// can fit at level 0 and not at level 1.
 pub fn levels(area: Rect, format: Format) -> std::ops::RangeInclusive<u8> {
     let fits = |level: u8| {
         let at = area.at_level(level);
         let decoded = at.pages() * 2 * (PAGE_SAMPLES * sample_bytes(level)) as u64;
-        at.pixels() <= MAX_PIXELS && at.long_side() <= format.max_side() && decoded <= MAX_DECODED
+        at.pixels() <= format.max_pixels() && at.long_side() <= format.max_side() && decoded <= MAX_DECODED
     };
     let finest = (0..=TOP).find(|&level| (level..=TOP).all(fits)).unwrap_or(TOP);
     let coarsest = (finest..=TOP)
@@ -197,10 +208,10 @@ pub fn levels(area: Rect, format: Format) -> std::ops::RangeInclusive<u8> {
 }
 
 /// The upscales a `size`-sample output takes in `format`: each whole number up to
-/// [`MAX_SCALE`] that keeps it within [`MAX_PIXELS`] and the format's sides; always 1×.
+/// [`MAX_SCALE`] that keeps it within the format's pixels and sides; always 1×.
 pub fn scales(size: Rect, format: Format) -> std::ops::RangeInclusive<u32> {
     let fits = |k: u32| {
-        size.pixels() * u64::from(k * k) <= MAX_PIXELS
+        size.pixels() * u64::from(k * k) <= format.max_pixels()
             && u64::from(size.long_side()) * u64::from(k) <= u64::from(format.max_side())
     };
     1..=(2..=MAX_SCALE).take_while(|&k| fits(k)).last().unwrap_or(1)
@@ -237,7 +248,7 @@ impl Settings {
             return Err(format!("{}× is too large for this selection.", self.scale));
         }
         let [width, height] = self.size(credit_height);
-        if height > self.format.max_side() || u64::from(width) * u64::from(height) > MAX_PIXELS {
+        if height > self.format.max_side() || u64::from(width) * u64::from(height) > self.format.max_pixels() {
             return Err("The footer makes this file too large. Choose a smaller scale or resolution.".into());
         }
         match self.time {
@@ -355,8 +366,13 @@ mod tests {
         assert_eq!(levels(rect([0, 400 * TILE], [0, 1]), Format::Png), 2..=9);
     }
 
+    /// An animated WebP stops at 16 MiP, which its encoder's memory allows: a tile at 4×, and a
+    /// selection of 5 × 5 tiles from level 1.
     #[test]
     fn upscales_stop_at_64_mip() {
+        assert_eq!(scales(rect([0, 1000], [0, 1000]), Format::Awebp), 1..=4);
+        assert_eq!(levels(rect([0, 5000], [0, 5000]), Format::Awebp), 1..=3);
+        assert_eq!(levels(rect([0, 5000], [0, 5000]), Format::Apng), 0..=3);
         assert_eq!(scales(rect([0, 1000], [0, 1000]), Format::Png), 1..=8);
         // 4,000² × 2² is 61 MiP; × 3² is 137 MiP.
         assert_eq!(scales(rect([0, 4000], [0, 4000]), Format::Png), 1..=2);
