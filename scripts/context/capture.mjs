@@ -4,7 +4,8 @@
  * share, and `manifest.json` into `dir` (default
  * `.scratch/context`), for Glossa to show translators where each message appears.
  *
- * Needs `@caelestis/i18n` and `@caelestis/ui` built (`pnpm turbo build --filter=@caelestis/ui`).
+ * Needs `@caelestis/i18n` and `@caelestis/ui` built (`pnpm turbo build --filter=@caelestis/ui`),
+ * and the museum's player (`pnpm --filter @caelestis/wplace-museum player`).
  * Pass app names after the directory to capture only those: `pnpm context:capture out userscript`.
  */
 import { execFileSync } from 'node:child_process'

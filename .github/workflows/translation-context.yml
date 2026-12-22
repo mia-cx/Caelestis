@@ -16,6 +16,11 @@ on:
       - apps/museum/src/**
       - apps/web/src/**
       - apps/*/context/**
+      # The museum's capture runs its Rust player on the codec's fixtures.
+      - apps/museum/scripts/build-player.sh
+      - tools/wplace-archive/bins/player/**
+      - tools/wplace-archive/crates/**
+      - .github/actions/timelapse-build/**
       - scripts/context/**
       - .github/workflows/translation-context.yml
   workflow_dispatch:
@@ -53,6 +58,10 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      # The museum's capture runs its real player, which is compiled from Rust.
+      - name: Build Wplace Museum's player
+        uses: ./.github/actions/timelapse-build
 
       - name: Capture screenshots
         env:
