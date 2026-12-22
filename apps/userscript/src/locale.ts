@@ -10,12 +10,15 @@ import { translatedLocales } from '@caelestis/i18n/translated'
  * once at startup follows every switch. Wplace writes Japanese and Chinese as `jp` and `ch`; the
  * catalog uses the BCP 47 codes.
  *
+ * Caelestis also speaks Dutch, which Wplace doesn't. A painter whose browser prefers Dutch gets it
+ * beside Wplace's English, until they choose a language in Wplace.
+ *
  * A language counts only once its catalog holds a message. An empty catalog renders English, so
  * choosing it would only mislabel the English text; the walk moves on to the next preference.
  *
  * Each bundle entry imports this module first, so the locale is set before any module reads a message.
  */
-const WPLACE_LOCALES: Readonly<Record<string, Locale>> = {
+const LOCALES: Readonly<Record<string, Locale>> = {
   en: 'en',
   pt: 'pt',
   ch: 'zh',
@@ -24,20 +27,21 @@ const WPLACE_LOCALES: Readonly<Record<string, Locale>> = {
   fr: 'fr',
   it: 'it',
   jp: 'ja',
+  nl: 'nl',
   pl: 'pl',
   ru: 'ru',
   uk: 'uk',
   vi: 'vi',
 }
 
-const fromWplace = (code: string | null | undefined): Locale | undefined =>
-  code != null && Object.hasOwn(WPLACE_LOCALES, code)
-    ? translatedLocales.find((locale) => locale === WPLACE_LOCALES[code])
+const translated = (code: string | null | undefined): Locale | undefined =>
+  code != null && Object.hasOwn(LOCALES, code)
+    ? translatedLocales.find((locale) => locale === LOCALES[code])
     : undefined
 
 const storedLocale = (): Locale | undefined => {
   try {
-    return fromWplace(localStorage.getItem('PARAGLIDE_LOCALE'))
+    return translated(localStorage.getItem('PARAGLIDE_LOCALE'))
   } catch {
     return undefined
   }
@@ -46,7 +50,7 @@ const storedLocale = (): Locale | undefined => {
 const browserLocale = (): Locale | undefined => {
   for (const language of navigator.languages ?? []) {
     const tag = language.toLowerCase()
-    const locale = fromWplace(tag) ?? fromWplace(tag.split('-')[0])
+    const locale = translated(tag) ?? translated(tag.split('-')[0])
     if (locale !== undefined) return locale
   }
   return undefined
