@@ -11,7 +11,7 @@ import { CANVAS_PIXELS, cssPerPixel, fromCanvas, linkCentre, type Place, toCanva
 export type Rect = { x: [number, number]; y: [number, number] }
 
 /** `awebp` is an animated WebP. */
-export type Format = 'png' | 'webp' | 'apng' | 'gif' | 'awebp'
+export type Format = 'png' | 'webp' | 'apng' | 'gif' | 'awebp' | 'mp4'
 
 /** Each format's file name extension and media type. */
 export const FILES: Record<Format, { extension: string; type: string }> = {
@@ -20,6 +20,7 @@ export const FILES: Record<Format, { extension: string; type: string }> = {
   apng: { extension: 'png', type: 'image/apng' },
   gif: { extension: 'gif', type: 'image/gif' },
   awebp: { extension: 'webp', type: 'image/webp' },
+  mp4: { extension: 'mp4', type: 'video/mp4' },
 }
 
 /** Stills show one moment; animations a range, `fps` frames a second, for a running time

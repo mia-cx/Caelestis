@@ -217,7 +217,7 @@ export async function renderStreetMap(
 }
 
 /** A colour role from the page's tokens (DESIGN.md), for drawing outside CSS. */
-function token(name: string): string {
+export function token(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim()
 }
 

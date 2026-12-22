@@ -1,0 +1,98 @@
+/**
+ * Encodes an exported animation as an MP4, with the browser's own H.264 encoder. The player
+ * hands over each distinct frame with how long it lasts (`exportArea` in player.ts), so the
+ * video has a frame per change rather than a fixed rate.
+ */
+
+/** H.264 High profile, level 5.1: up to 4096 × 2304, as the player plans an MP4 (plan.rs). */
+const H264 = 'avc1.640033'
+/** Frames waiting for the encoder at once; each takes 4 bytes a pixel. */
+const MAX_WAITING = 2
+
+/** H.264 halves its colour planes, so a frame's sides are even. */
+const even = (side: number) => side + (side % 2)
+
+/** Whether this browser encodes H.264 at `width` × `height`. */
+export async function encodesMp4(width: number, height: number): Promise<boolean> {
+  if (typeof VideoEncoder === 'undefined' || typeof OffscreenCanvas === 'undefined') return false
+  const size = { width: even(width), height: even(height) }
+  try {
+    return !!(await VideoEncoder.isConfigSupported({ codec: H264, ...size })).supported
+  } catch {
+    return false
+  }
+}
+
+export type Mp4 = {
+  /** Takes the next frame: RGBA, when it starts and how long it lasts, in milliseconds. */
+  add: (rgba: Uint8Array, starts: number, lasts: number) => void
+  /** Whether it has room for another frame. */
+  ready: () => boolean
+  /** Why a frame failed to encode, if one did. */
+  failure: () => unknown
+  /** The file, once every frame is in; rejects with why a frame failed. */
+  finish: () => Promise<Uint8Array>
+  /** Stops encoding, for an export that ended early. */
+  cancel: () => Promise<void>
+}
+
+/** An MP4 of `width` × `height` frames over `background`, which shows through unpainted
+ * canvas: a video has no transparency. `onError` hears once that a frame failed. */
+export async function createMp4(
+  width: number,
+  height: number,
+  background: string,
+  onError: () => void,
+): Promise<Mp4> {
+  const { BufferTarget, CanvasSource, Mp4OutputFormat, Output, Quality } = await import(
+    'mediabunny'
+  )
+  const image = new OffscreenCanvas(width, height)
+  const frame = new OffscreenCanvas(even(width), even(height))
+  const [pixels, drawn] = [image.getContext('2d'), frame.getContext('2d', { alpha: false })]
+  if (!pixels || !drawn) throw new Error('This browser can’t draw a video this large.')
+  const target = new BufferTarget()
+  const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target })
+  const source = new CanvasSource(frame, { codec: 'avc', quality: new Quality('very-high') })
+  output.addVideoTrack(source)
+
+  let waiting = 0
+  let failure: { reason: unknown } | undefined
+  let work = output.start()
+  const encode = async (rgba: Uint8Array, starts: number, lasts: number) => {
+    const bytes = new Uint8ClampedArray(rgba.buffer as ArrayBuffer, rgba.byteOffset, rgba.length)
+    pixels.putImageData(new ImageData(bytes, width, height), 0, 0)
+    drawn.fillStyle = background
+    drawn.fillRect(0, 0, frame.width, frame.height)
+    // On an odd side the first draw repeats the last row or column past the image's edge.
+    drawn.drawImage(image, frame.width - width, frame.height - height)
+    drawn.drawImage(image, 0, 0)
+    await source.add(starts / 1000, lasts / 1000)
+  }
+  return {
+    add(rgba, starts, lasts) {
+      waiting++
+      work = work
+        .then(() => (failure ? undefined : encode(rgba, starts, lasts)))
+        .catch((reason) => {
+          if (failure) return
+          failure = { reason }
+          onError()
+        })
+        .finally(() => waiting--)
+    },
+    ready: () => !failure && waiting < MAX_WAITING,
+    failure: () => failure?.reason,
+    async finish() {
+      await work
+      if (failure) throw failure.reason
+      await output.finalize()
+      if (!target.buffer) throw new Error('The video came out empty.')
+      return new Uint8Array(target.buffer)
+    },
+    async cancel() {
+      await work.catch(() => {})
+      await output.cancel()
+    },
+  }
+}

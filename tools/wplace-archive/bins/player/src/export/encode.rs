@@ -15,6 +15,7 @@
 //!   indexed frames are exact.
 //! - **WebP** is lossless in every colour. It draws only the changed pixels like a GIF, or
 //!   replaces the rectangle like an APNG when one of them isn't opaque.
+//! - **MP4** frames go to the page whole, which encodes them with the browser's own encoder.
 //!
 //! An APNG's frame count goes in its header, before the frames: the header names the most it
 //! could be, and the count is corrected once the frames are written.
@@ -90,7 +91,13 @@ enum Writer {
     Apng(png::Writer<Sink>),
     Gif(gif::Encoder<Sink>),
     Awebp,
+    /// The page encodes the frames ([`Encoder::emit`]), so there is no file.
+    Video,
 }
+
+/// Takes a video's next distinct frame: its pixels as RGBA, and the milliseconds it starts at
+/// and lasts.
+pub type Emit = Box<dyn Fn(Vec<u8>, u64, u32)>;
 
 /// Writes frames of one size and kind of [`Pixels`] into a file of a [`Format`].
 pub struct Encoder {
@@ -108,9 +115,17 @@ pub struct Encoder {
     /// Frame times and frames written.
     elapsed: u64,
     written: u32,
+    /// Where a video's frames go, and where the next one starts, in milliseconds.
+    emit: Option<Emit>,
+    starts: u64,
 }
 
 impl Encoder {
+    /// Send a video's frames to `emit`.
+    pub fn emit(&mut self, emit: Emit) {
+        self.emit = Some(emit);
+    }
+
     /// An encoder for frames `size` pixels of `pixels`, in `format`; an animation plays at
     /// `fps` and has at most `frames` frames.
     pub fn new(
@@ -145,6 +160,7 @@ impl Encoder {
                 *sink.0.borrow_mut() = awebp::header(size);
                 Writer::Awebp
             }
+            Format::Mp4 => Writer::Video,
         };
         let blank = vec![0; size[0] as usize * size[1] as usize * pixels.bytes()];
         Ok(Self {
@@ -159,6 +175,8 @@ impl Encoder {
             shown: blank,
             elapsed: 0,
             written: 0,
+            emit: None,
+            starts: 0,
         })
     }
 
@@ -182,7 +200,7 @@ impl Encoder {
             self.write_pending(None)?;
         }
         match self.writer {
-            Writer::Still | Writer::Awebp => {}
+            Writer::Still | Writer::Awebp | Writer::Video => {}
             Writer::Apng(writer) => writer.finish()?,
             Writer::Gif(encoder) => drop(encoder.into_inner()?),
         }
@@ -190,7 +208,7 @@ impl Encoder {
         match self.format {
             Format::Apng => set_frame_count(&mut file, self.written),
             Format::Awebp => awebp::finish(&mut file),
-            Format::Png | Format::Webp | Format::Gif => {}
+            Format::Png | Format::Webp | Format::Gif | Format::Mp4 => {}
         }
         Ok(file)
     }
@@ -326,6 +344,12 @@ impl Encoder {
                 let delay = webp_delay(from, to, self.fps).max(u32::from(hold) * 1000);
                 awebp::frame(&mut self.sink.0.borrow_mut(), rect, rgba, delay, over)?;
                 self.shown.copy_from_slice(&self.pending);
+            }
+            Writer::Video => {
+                let emit = self.emit.as_ref().context("a video needs the page to encode it")?;
+                let lasts = webp_delay(from, to, self.fps).max(u32::from(hold) * 1000);
+                emit(self.pixels.rgba(&self.pending), self.starts, lasts);
+                self.starts += u64::from(lasts);
             }
         }
         self.elapsed = to;

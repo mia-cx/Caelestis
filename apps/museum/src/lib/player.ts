@@ -170,6 +170,9 @@ export type Player = {
    * cancelled). `basemap` is the street map under the selection as RGBA, a pixel an output
    * sample before upscaling. The RGBA credit banner is `creditWidth` pixels wide and sits
    * below the selection and optional timestamp. `onProgress` reports the frames written and total.
+   *
+   * An MP4 resolves to no bytes, as the page encodes it: `onFrame` gets each distinct frame as
+   * RGBA, its start and its length in milliseconds, whenever `isReady` returns true (mp4.ts).
    */
   exportArea: (
     settings: ExportSettings,
@@ -177,6 +180,8 @@ export type Player = {
     credit: Uint8Array | undefined,
     creditWidth: number,
     onProgress: (frame: number, of: number) => void,
+    onFrame?: (rgba: Uint8Array, starts: number, lasts: number) => void,
+    isReady?: () => boolean,
   ) => Promise<Uint8Array>
   /** Stops the export under way; its promise rejects. */
   cancelExport: () => void

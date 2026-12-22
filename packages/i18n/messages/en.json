@@ -3123,6 +3123,7 @@
   "export_frame_of": "Frame {frame} of {of}",
   "export_frames": "{count} frames",
   "export_download": "Download {format}",
+  "export_video_too_large": "This browser can’t make a video this large. Choose a smaller scale or resolution.",
   "mode_timelapse": "Timelapse",
   "mode_timelapse_hint": "The canvas as painted",
   "mode_activity": "Activity",

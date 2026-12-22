@@ -14,7 +14,7 @@ use wpa_codec::manifest::{
 use wpa_codec::{PAGE_SAMPLES, SegmentWriter};
 use wpa_player::commands::{CANCELLED, Export};
 use wpa_player::export::plan::{Format, Rect, Settings, Time, Timing};
-use wpa_player::export::{Exporter, Job, Overlay, Source, Step, stamp};
+use wpa_player::export::{Exporter, Job, Overlay, Source, Step, Video, stamp};
 use wpa_pyramid::{PAGE, PageId, Reducer};
 
 const PALETTE: [[u8; 4]; 4] = [
@@ -275,6 +275,62 @@ fn an_animation_steps_through_the_range_merging_identical_frames() {
     );
 }
 
+/// A video hands the page each distinct frame whole, its start moved back by the first frame's
+/// hold, and only while the page's encoder has room.
+#[test]
+fn a_video_hands_its_frames_to_the_page_as_it_takes_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = Settings {
+        area: EDGE,
+        format: Format::Mp4,
+        level: 0,
+        scale: 1,
+        time: Time::Range {
+            from: 0,
+            to: 6_000,
+            fps: 10,
+            timing: Timing::Seconds(0.7),
+        },
+        timestamp: false,
+    };
+    let taken = Rc::new(RefCell::new(Vec::new()));
+    let room = Rc::new(RefCell::new(0));
+    let mut exporter = Exporter::new(settings, vec![timelapse(dir.path())], None, None, || {})
+        .unwrap()
+        .with_video(Video {
+            frame: Box::new({
+                let (taken, room) = (taken.clone(), room.clone());
+                move |rgba, starts, lasts| {
+                    taken.borrow_mut().push((rgba, starts, lasts));
+                    *room.borrow_mut() -= 1;
+                }
+            }),
+            ready: Box::new({
+                let room = room.clone();
+                move || *room.borrow() > 0
+            }),
+        });
+    assert_eq!(exporter.step(Duration::MAX), Step::Working { frame: 0, of: 7 });
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        *room.borrow_mut() = 1;
+        match exporter.step(Duration::from_millis(50)) {
+            Step::Working { .. } => std::thread::sleep(Duration::from_millis(1)),
+            step => {
+                assert_eq!(step, Step::Done(Vec::new()));
+                break;
+            }
+        }
+        assert!(Instant::now() < deadline, "the export never finished");
+    }
+    let blank = expected(EDGE, 1, |_, _| [0; 4]);
+    let [first, second, third] = [0, 1, 2].map(|v| expected(EDGE, 1, canvas(v)));
+    assert_eq!(
+        *taken.borrow(),
+        [(blank, 0, 1000), (first, 1000, 100), (second, 1100, 300), (third, 1400, 5000)]
+    );
+}
+
 /// A lossless WebP of level 1 holds each 2 × 2 block's colour, its edges rounded outward to
 /// whole samples.
 #[test]
@@ -404,6 +460,7 @@ fn a_cancelled_export_reports_it_and_stops() {
         },
         basemap: None,
         credit: None,
+        video: None,
         progress: Box::new({
             let progress = progress.clone();
             move |_, _| *progress.borrow_mut() += 1

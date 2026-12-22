@@ -11,6 +11,9 @@ pub const MAX_PIXELS: u64 = 64 << 20;
 /// The most pixels an animated WebP's frame may have: 16 MiP. webp-rust takes up to 45 bytes a
 /// pixel to encode one and the exporter 20, so this needs 1 GiB of the wasm's memory.
 const MAX_AWEBP_PIXELS: u64 = 16 << 20;
+/// The largest frame of H.264 level 5.1, the most browsers encode and phones play: 4096 × 2304.
+const MAX_MP4_SIDE: u32 = 4096;
+const MAX_MP4_PIXELS: u64 = 4096 * 2304;
 /// Coarser levels are offered while the output's long side stays at least this long.
 pub const MIN_LONG_SIDE: u32 = 512;
 /// The largest whole-number upscale.
@@ -85,18 +88,22 @@ pub enum Format {
     Gif,
     /// An animated WebP.
     Awebp,
+    /// H.264 video, which the page encodes.
+    Mp4,
 }
 
 impl Format {
     pub fn animated(self) -> bool {
-        matches!(self, Self::Apng | Self::Gif | Self::Awebp)
+        matches!(self, Self::Apng | Self::Gif | Self::Awebp | Self::Mp4)
     }
 
-    /// The longest side the format can hold: WebP's 14-bit sizes, GIF's 16-bit ones.
+    /// The longest side the format can hold: WebP's 14-bit sizes, GIF's 16-bit ones, and what
+    /// browsers encode as an MP4.
     fn max_side(self) -> u32 {
         match self {
             Self::Webp | Self::Awebp => 16_383,
             Self::Gif => u16::MAX.into(),
+            Self::Mp4 => MAX_MP4_SIDE,
             Self::Png | Self::Apng => u32::MAX,
         }
     }
@@ -105,6 +112,7 @@ impl Format {
     fn max_pixels(self) -> u64 {
         match self {
             Self::Awebp => MAX_AWEBP_PIXELS,
+            Self::Mp4 => MAX_MP4_PIXELS,
             Self::Png | Self::Webp | Self::Apng | Self::Gif => MAX_PIXELS,
         }
     }
@@ -114,6 +122,7 @@ impl Format {
             Self::Png | Self::Apng => "png",
             Self::Webp | Self::Awebp => "webp",
             Self::Gif => "gif",
+            Self::Mp4 => "mp4",
         }
     }
 }
@@ -289,6 +298,8 @@ impl Settings {
             Format::Png | Format::Webp => 0.0,
             Format::Apng => 0.003,
             Format::Gif | Format::Awebp => 0.004,
+            // At 2×, its default: a video pays for upscaled pixels too.
+            Format::Mp4 => 0.05,
         };
         (first + pixels * later * (self.time.frames() - 1) as f64) as u64
     }
@@ -373,6 +384,9 @@ mod tests {
         assert_eq!(scales(rect([0, 1000], [0, 1000]), Format::Awebp), 1..=4);
         assert_eq!(levels(rect([0, 5000], [0, 5000]), Format::Awebp), 1..=3);
         assert_eq!(levels(rect([0, 5000], [0, 5000]), Format::Apng), 0..=3);
+        // An MP4 stops at 4096 × 2304, lying down or standing up.
+        assert_eq!(scales(rect([0, 1024], [0, 576]), Format::Mp4), 1..=4);
+        assert_eq!(scales(rect([0, 576], [0, 1025]), Format::Mp4), 1..=3);
         assert_eq!(scales(rect([0, 1000], [0, 1000]), Format::Png), 1..=8);
         // 4,000² × 2² is 61 MiP; × 3² is 137 MiP.
         assert_eq!(scales(rect([0, 4000], [0, 4000]), Format::Png), 1..=2);
