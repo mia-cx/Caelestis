@@ -295,8 +295,9 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
 - **Choices left open by #1292:** the frame rates are 10, 15, 24, 30 and 50 fps, each a
   GIF frame of at least 2 hundredths, the shortest browsers play as written. The timing
   modes are #1292's ("this long" or "this many times faster"); a count of frames is the
-  length times the frame rate. Animations always loop. GIFs use up to 256 colours per
-  frame. The filename includes the selection's centre and the moment or range, as in
+  length times the frame rate. Animations always loop, holding the first distinct frame for at
+  least one second and the last for at least five, as link previews do. The holds add to the
+  chosen length. GIFs use up to 256 colours per frame. The filename includes the selection's centre and the moment or range, as in
   `wplace-48.8566N-2.3522E-2026-12-10T1430Z.png`.
 - **Still images without streets** have no credit banner. With Timestamp off, the whole
   selection is available as an overlay.

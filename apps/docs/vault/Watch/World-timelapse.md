@@ -84,6 +84,8 @@ To save a file, switch to **Download**. Your selection, times and **Street map**
    If the file is too small to fit the map credit, increase **Scale** to enable **Street map**.
 3. Check the dimensions and estimated file size, then click the download button for your format. **Cancel** stops an export partway.
 
+Animations pause for a second on the first frame and five seconds on the last before they loop, on top of the length you choose.
+
 The timestamp and credits sit below the artwork. The dimensions shown before download include those extra rows.
 
 For an overlay, choose **Image** and turn off **Street map** and **Timestamp**. The PNG or WebP contains just the artwork.

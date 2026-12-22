@@ -285,6 +285,11 @@ impl Settings {
 /// shortest browsers play as written.
 pub const FPS: [u32; 5] = [10, 15, 24, 30, 50];
 
+/// The least seconds an animation shows its first and last frames, so a viewer can compare them
+/// as it loops. Link previews hold theirs as long (wpa-card's `webp`).
+pub const FIRST_HOLD: u16 = 1;
+pub const LAST_HOLD: u16 = 5;
+
 /// How long, in hundredths of a second, a GIF shows frames `from..to` of an animation at
 /// `fps`: rounded where they end, so the delays add up to the running time and never drift.
 pub fn gif_delay(from: u64, to: u64, fps: u32) -> u16 {
