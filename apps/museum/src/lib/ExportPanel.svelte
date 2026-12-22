@@ -2,11 +2,11 @@
   import * as m from '@caelestis/i18n/messages'
   import { onDestroy, onMount, untrack } from 'svelte'
   import {
+    BACKGROUNDS,
     type Look,
     MAX_STREET_MAP,
     planCredit,
     renderStreetMap,
-    token,
   } from './basemap.ts'
   import {
     type ExportSettings,
@@ -39,7 +39,7 @@
     look: Look | undefined
     /** Whether the player shows the street map, where shares and downloads start. */
     street: boolean
-    /** The theme a copied link's preview is drawn in. */
+    /** The theme a copied link's preview and a video's background are drawn in. */
     theme: Theme
     /** The selection, in canvas pixels, and where it lies on screen. */
     rect: Rect
@@ -225,10 +225,12 @@
     try {
       if (format === 'mp4') {
         if (!(await encodesMp4(plan.width, plan.height))) throw new Error(m.export_video_too_large())
-        mp4 = await createMp4(plan.width, plan.height, token('background'), player.cancelExport)
+        mp4 = await createMp4(plan.width, plan.height, BACKGROUNDS[theme], player.cancelExport)
       }
       const credit = banner?.draw()
       const basemap = streetMap && look && streetCredit ? await renderStreetMap(plan.samples, chosenLevel, look) : undefined
+      // Cancelled while getting ready, before the player had an export to stop.
+      if (cancelling) return
       const exported = player.exportArea(
         settings,
         basemap,

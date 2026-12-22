@@ -64,9 +64,12 @@ export async function createMp4(
     pixels.putImageData(new ImageData(bytes, width, height), 0, 0)
     drawn.fillStyle = background
     drawn.fillRect(0, 0, frame.width, frame.height)
-    // On an odd side the first draw repeats the last row or column past the image's edge.
-    drawn.drawImage(image, frame.width - width, frame.height - height)
     drawn.drawImage(image, 0, 0)
+    // Past an odd side, repeat the last row or column as drawn.
+    if (frame.height > height)
+      drawn.drawImage(frame, 0, height - 1, frame.width, 1, 0, height, frame.width, 1)
+    if (frame.width > width)
+      drawn.drawImage(frame, width - 1, 0, 1, frame.height, width, 0, 1, frame.height)
     await source.add(starts / 1000, lasts / 1000)
   }
   return {
