@@ -1,5 +1,5 @@
 import { type Locale, overwriteGetLocale } from '@caelestis/i18n/runtime'
-import { translatedLocales } from '@caelestis/i18n/translated'
+import { translatedLocales } from '@caelestis/i18n/translated/userscript'
 
 /**
  * Caelestis speaks the language Wplace is showing.

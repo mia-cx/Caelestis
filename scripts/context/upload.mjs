@@ -1,13 +1,17 @@
 /**
- * `pnpm context:upload <dir> [glossa-url]`: posts a `context:capture` directory to Glossa, which
- * replaces the project's screenshots with it. The URL defaults to `GLOSSA_URL`.
+ * `pnpm context:upload <dir> [glossa-url]`: posts a `context:capture` directory to Glossa. Each app's
+ * catalog is a Glossa project, `caelestis-<app>`, and gets the screenshots that show its messages,
+ * which replace the ones it had. The URL defaults to `GLOSSA_URL`.
  *
  * In GitHub Actions (with `id-token: write`) it signs the upload with an OIDC token whose audience
  * is Glossa's origin. Elsewhere it sends none, for a local Glossa dev server.
  */
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import { extname, join, resolve } from 'node:path'
+import { splitManifest } from './split.mjs'
 
+/** One catalog per app, in a directory named after it. */
+const CATALOGS = new URL('../../packages/i18n/messages/', import.meta.url)
 /** Glossa refuses larger uploads. */
 const MAX_BYTES = 90 * 1024 * 1024
 /** Content types for the files a capture writes: screenshots, renders, and their assets. */
@@ -42,32 +46,54 @@ const actionsToken = async (audience) => {
 }
 
 const root = resolve(dir)
-const manifest = await readFile(join(root, 'manifest.json'), 'utf8')
-const form = new FormData()
-form.set('manifest', manifest)
-let bytes = manifest.length
-const { screenshots: shots, assets = [] } = JSON.parse(manifest)
-const files = [
-  ...shots.flatMap((shot) => [shot.file, ...(shot.render ? [shot.render.file] : [])]),
-  ...assets,
-]
-for (const file of files) {
-  const content = await readFile(join(root, file))
-  bytes += content.length
-  const type = TYPES[extname(file).slice(1)] ?? 'application/octet-stream'
-  // Each file's field is its path in the capture directory, which the manifest names it by.
-  form.set(file, new Blob([content], { type }), file)
-}
-if (bytes > MAX_BYTES)
-  throw new Error(`The upload is ${Math.round(bytes / 2 ** 20)} MB; Glossa takes up to 90 MB`)
+const capture = JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8'))
 
-const token = await actionsToken(origin)
-const response = await fetch(`${url.replace(/\/+$/, '')}/api/projects/caelestis/context`, {
-  method: 'POST',
-  headers: token ? { authorization: `Bearer ${token}` } : {},
-  body: form,
-})
-const body = await response.text()
-if (!response.ok) throw new Error(`Glossa answered HTTP ${response.status}: ${body}`)
-const { screenshots, messages } = JSON.parse(body)
-console.log(`Glossa took ${screenshots} screenshots placing ${messages} messages.`)
+/** Uploads what `capture` shows of `app`'s messages to its Glossa project. */
+const upload = async (app) => {
+  const { $schema, ...catalog } = JSON.parse(
+    await readFile(new URL(`${app}/en.json`, CATALOGS), 'utf8'),
+  )
+  const split = await splitManifest(capture, new Set(Object.keys(catalog)), (file) =>
+    readFile(join(root, file), 'utf8'),
+  )
+  const manifest = JSON.stringify(split)
+  const form = new FormData()
+  form.set('manifest', manifest)
+  let bytes = manifest.length
+  const files = [
+    ...split.screenshots.flatMap((shot) => [shot.file, ...(shot.render ? [shot.render.file] : [])]),
+    ...split.assets,
+  ]
+  for (const file of files) {
+    const content = await readFile(join(root, file))
+    bytes += content.length
+    const type = TYPES[extname(file).slice(1)] ?? 'application/octet-stream'
+    // Each file's field is its path in the capture directory, which the manifest names it by.
+    form.set(file, new Blob([content], { type }), file)
+  }
+  const size = `${Math.round(bytes / 2 ** 20)} MB`
+  if (bytes > MAX_BYTES) throw new Error(`The upload is ${size}; Glossa takes up to 90 MB`)
+
+  const token = await actionsToken(origin)
+  const response = await fetch(`${url.replace(/\/+$/, '')}/api/projects/caelestis-${app}/context`, {
+    method: 'POST',
+    headers: token ? { authorization: `Bearer ${token}` } : {},
+    body: form,
+  })
+  const body = await response.text()
+  if (!response.ok) throw new Error(`Glossa answered HTTP ${response.status}: ${body}`)
+  const { screenshots, messages } = JSON.parse(body)
+  console.log(
+    `${app}: Glossa took ${screenshots} screenshots placing ${messages} messages, ${size}.`,
+  )
+}
+
+for (const app of await readdir(CATALOGS)) {
+  try {
+    await upload(app)
+  } catch (error) {
+    // One project's upload failing still leaves the others' worth sending.
+    console.error(`${app} failed:`, error)
+    process.exitCode = 1
+  }
+}
