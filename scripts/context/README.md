@@ -13,6 +13,14 @@ The capture prints how many catalog messages appear in at least one screenshot a
 in `uncovered.txt`. The `Translation context` workflow runs it on `main` and uploads when the
 `GLOSSA_URL` repository variable is set, signed with the workflow's GitHub OIDC token.
 
+## One Glossa project per app
+
+Each app's catalog, `packages/i18n/messages/<app>/`, is its own Glossa project: `caelestis-userscript`,
+`caelestis-dashboard`, `caelestis-website` and `caelestis-museum`. One capture covers them all, and
+the upload sends each project the screenshots that show at least one of its messages, with only its
+messages outlined (`split.mjs`). When one project's upload fails, the others are still sent and the
+command exits with an error.
+
 ## How it finds messages
 
 The capture build swaps `@caelestis/i18n/messages` for a module that wraps every message's output

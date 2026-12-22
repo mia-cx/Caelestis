@@ -4,7 +4,7 @@ import {
   type Locale,
   overwriteGetLocale,
 } from '@caelestis/i18n/runtime'
-import { translatedLocales } from '@caelestis/i18n/translated'
+import { translatedLocales } from '@caelestis/i18n/translated/website'
 
 /**
  * caelest.is prerenders every page in English, and the browser then switches it to its own

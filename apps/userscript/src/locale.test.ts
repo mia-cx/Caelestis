@@ -2,7 +2,7 @@ import { getLocale, type Locale } from '@caelestis/i18n/runtime'
 import { expect, it, vi } from 'vitest'
 
 const translated = vi.hoisted(() => ({ translatedLocales: [] as Locale[] }))
-vi.mock('@caelestis/i18n/translated', () => translated)
+vi.mock('@caelestis/i18n/translated/userscript', () => translated)
 
 const startWith = async (locales: Locale[], languages: string[]): Promise<Locale> => {
   translated.translatedLocales = locales

@@ -1,7 +1,8 @@
 name: Translation context
 
 # Screenshots of every interface with each message's place marked, for translators on Glossa.
-# Each upload replaces the last, so only the newest commit's run matters.
+# Each app's Glossa project gets its own upload, which replaces the last, so only the newest
+# commit's run matters.
 
 on:
   push:

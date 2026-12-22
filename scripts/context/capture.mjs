@@ -8,7 +8,7 @@
  * Pass app names after the directory to capture only those: `pnpm context:capture out userscript`.
  */
 import { execFileSync } from 'node:child_process'
-import { readFile, writeFile } from 'node:fs/promises'
+import { writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { captureFrontend } from '../../apps/frontend/context/capture.mjs'
 import { captureMuseum } from '../../apps/museum/context/capture.mjs'
@@ -29,7 +29,8 @@ const out = resolve(dir)
 const commit =
   process.env.GITHUB_SHA ?? execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
 const messages = await captureMessagesSource()
-const output = await createOutput(out, commit, await messageKeys())
+const keys = await messageKeys()
+const output = await createOutput(out, commit, keys)
 const browser = await launchBrowser()
 const failed = []
 try {
@@ -49,13 +50,10 @@ try {
 }
 await output.finish()
 
-const { $schema, ...catalog } = JSON.parse(
-  await readFile(new URL('../../packages/i18n/messages/en.json', import.meta.url), 'utf8'),
-)
 const covered = new Set(output.screenshots.flatMap((shot) => shot.messages.map(({ key }) => key)))
-const uncovered = Object.keys(catalog).filter((key) => !covered.has(key))
+const uncovered = keys.filter((key) => !covered.has(key))
 await writeFile(join(out, 'uncovered.txt'), uncovered.map((key) => `${key}\n`).join(''))
-const total = Object.keys(catalog).length
+const total = keys.length
 const rendered = output.screenshots.filter((shot) => shot.render).length
 console.log(
   `${output.screenshots.length} screenshots, ${rendered} with a render; ` +
