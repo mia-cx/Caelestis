@@ -40,6 +40,8 @@ export const launchBrowser = async () => {
       '--hide-scrollbars',
       // Emulating the scale alone leaves canvases that size themselves in device pixels at 1x.
       `--force-device-scale-factor=${SCREEN.deviceScaleFactor}`,
+      // The museum's player needs WebGL2, which Chrome otherwise refuses on a machine without a GPU.
+      '--enable-unsafe-swiftshader',
       '--no-first-run',
       // GitHub's Ubuntu runners forbid the unprivileged namespaces Chromium's sandbox needs.
       ...(process.env.CI ? ['--no-sandbox'] : []),

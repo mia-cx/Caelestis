@@ -50,6 +50,14 @@ const surfaces = async ({ tab, origin }) => {
     else settle().catch(() => {})
   })
   await tab.call('Fetch.enable', { patterns: [{ urlPattern: 'http*' }] })
+  // A WebGL canvas empties once shown, and the render reads the player's and the street map's after.
+  await tab.call('Page.addScriptToEvaluateOnNewDocument', {
+    source: `const { getContext } = HTMLCanvasElement.prototype
+      HTMLCanvasElement.prototype.getContext = function (type, options) {
+        const kept = type === 'webgl2' ? { ...options, preserveDrawingBuffer: true } : options
+        return getContext.call(this, type, kept)
+      }`,
+  })
   /** Lets the held requests through, and holds `next`, if any, from now on. */
   const release = async (next) => {
     holding = next
@@ -63,7 +71,10 @@ const surfaces = async ({ tab, origin }) => {
   const until = async (condition, ...args) => {
     const deadline = Date.now() + LOAD_TIMEOUT
     while (!(await run(condition, ...args))) {
-      if (Date.now() > deadline) throw new Error(`Never: ${condition} ${args}`)
+      if (Date.now() > deadline) {
+        const shown = await run(() => document.body.innerText)
+        throw new Error(`Never: ${condition} ${args}\nThe page shows: ${shown}`)
+      }
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
   }
