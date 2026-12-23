@@ -1,5 +1,20 @@
 # @caelestis/wplace-museum
 
+## 0.4.0
+
+### Minor Changes
+
+- 11a3e2b: Download animations as WebP, which keeps every colour, also with the street map on.
+- 90a1ae0: Download animations as MP4 in browsers that can encode video.
+- 2cfcf19: Links shared from the day theme now preview in day colours.
+- 03d3f18: While you select an area to share or download, dragging outside it moves the map, scrolling over it zooms, and middle-click centers it on the pointer.
+
+### Patch Changes
+
+- 0765f8f: The About page says why the museum exists and that it records the map automatically.
+- 813f13e: Downloaded animations pause on their first and last frames before looping.
+- 95c67f5: While you select an area, the map outside it stays evenly dimmed however far you move or zoom.
+
 ## 0.3.0
 
 ### Minor Changes
