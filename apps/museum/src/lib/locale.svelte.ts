@@ -4,7 +4,7 @@ import {
   type Locale,
   overwriteGetLocale,
 } from '@caelestis/i18n/runtime'
-import { translatedLocales } from '@caelestis/i18n/translated'
+import { translatedLocales } from '@caelestis/i18n/translated/museum'
 
 /**
  * The museum renders in English first, prerendered or not, and the browser then switches it to its

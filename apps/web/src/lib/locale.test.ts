@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { followBrowserLanguage } from './locale.svelte.js'
 
 const translated = vi.hoisted(() => ({ translatedLocales: [] as Locale[] }))
-vi.mock('@caelestis/i18n/translated', () => translated)
+vi.mock('@caelestis/i18n/translated/website', () => translated)
 afterEach(() => vi.unstubAllGlobals())
 
 const followIn = (locales: Locale[], languages: string[]) => {
