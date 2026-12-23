@@ -41,9 +41,9 @@ const STYLES = {
     night: 'https://tiles.openfreemap.org/styles/dark',
   },
 } satisfies Record<string, Record<Theme, string>>
-/** Behind the greyscale map, as each theme's `background` in DESIGN.md, so it sits in the
- * app's own light or dark. The colour map keeps its own land colour. */
-const BACKGROUNDS: Record<Theme, string> = { day: '#e6e7ea', night: '#141518' }
+/** Behind the greyscale map and an exported video, as each theme's `background` in DESIGN.md,
+ * so they sit in the app's own light or dark. The colour map keeps its own land colour. */
+export const BACKGROUNDS: Record<Theme, string> = { day: '#e6e7ea', night: '#141518' }
 
 /** What the street map is drawn in: the page's theme, in colour or greyscale. */
 export type Look = { theme: Theme; greyscale: boolean }

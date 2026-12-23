@@ -79,7 +79,7 @@ The embedded player keeps the map fixed on your selection. Viewers can switch th
 
 To save a file, switch to **Download**. Your selection, times and **Street map** choice stay in place.
 
-1. Choose **Image** for a PNG or WebP, or **Animation** for an APNG, GIF or WebP. For an animation, choose the **Frame rate**.
+1. Choose **Image** for a PNG or WebP, or **Animation** for an APNG, GIF, WebP or MP4. **MP4** appears in browsers that can encode video. For an animation, choose the **Frame rate**.
 2. Choose the **Resolution** and **Scale**, and whether to add a **Timestamp** or the **Street map**.
    If the file is too small to fit the map credit, increase **Scale** to enable **Street map**.
 3. Check the dimensions and estimated file size, then click the download button for your format. **Cancel** stops an export partway.

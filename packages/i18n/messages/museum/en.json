@@ -59,6 +59,7 @@
   "export_timestamp": "Timestamp",
   "export_street_too_large": "Too large to draw the street map under",
   "export_street_too_small": "Too small to fit the street map credit",
+  "export_video_too_large": "This browser can’t make a video this large. Choose a smaller scale or resolution.",
   "export_street_map": "Street map",
   "export_link_copied": "Link copied",
   "export_copy_link": "Copy link",

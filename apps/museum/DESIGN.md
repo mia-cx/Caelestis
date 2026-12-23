@@ -275,7 +275,7 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
   confirms in place ("Link copied"). Copying a link also asks for its preview image, so
   it's rendered before a site fetches it. Share shows no file settings and never plans a
   file.
-- **Download** makes a file: Image or Animation, then PNG or WebP, or APNG, GIF or animated WebP; the same
+- **Download** makes a file: Image or Animation, then PNG or WebP, or APNG, GIF, animated WebP or MP4; the same
   time and pace, and Frame rate; how large (Resolution as `1:2ⁿ` with each level's size,
   Scale 1–8×) and an optional Timestamp, off by default. The footer shows
   the output's size, its frame count, and a rough file size, then "Download PNG" (the
@@ -299,6 +299,9 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
   length times the frame rate. Animations always loop, holding the first distinct frame for at
   least one second and the last for at least five, as link previews do. The holds add to the
   chosen length. GIFs use up to 256 colours per frame; animated WebPs keep every colour. The
+  browser encodes MP4s, so the format shows only where it can. They stop at 4096 × 2304 and
+  start at 2×, because video keeps one colour per 2 × 2 pixels and dithering blurs at 1×.
+  Unpainted canvas takes the theme's `background`, as video has no transparency. The
   filename includes the selection's centre and the moment or range, as in
   `wplace-48.8566N-2.3522E-2026-12-10T1430Z.png`.
 - **Still images without streets** have no credit banner. With Timestamp off, the whole

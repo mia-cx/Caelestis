@@ -1,7 +1,8 @@
 <script lang="ts">
   import * as m from '@caelestis/i18n/messages'
-  import { onDestroy, untrack } from 'svelte'
+  import { onDestroy, onMount, untrack } from 'svelte'
   import {
+    BACKGROUNDS,
     type Look,
     MAX_STREET_MAP,
     planCredit,
@@ -22,6 +23,7 @@
     toUtcInput,
   } from './export.ts'
   import { dayBefore, EMBED_MAP, embedCode } from './embed.ts'
+  import { createMp4, encodesMp4, type Mp4 } from './mp4.ts'
   import { displayedSecond, formatMoment, formatSpan, loopSpeed, type Span } from './permalink.ts'
   import { CARD_SIZE, warmPreview } from './preview.ts'
   import type { Player, View } from './player.ts'
@@ -37,7 +39,7 @@
     look: Look | undefined
     /** Whether the player shows the street map, where shares and downloads start. */
     street: boolean
-    /** The theme a copied link's preview is drawn in. */
+    /** The theme a copied link's preview and a video's background are drawn in. */
     theme: Theme
     /** The selection, in canvas pixels, and where it lies on screen. */
     rect: Rect
@@ -52,7 +54,11 @@
   type Mode = 'share' | 'download'
   type Kind = 'still' | 'animation'
 
-  const FORMATS: Record<Kind, { value: Format; name: string }[]> = {
+  /** Whether this browser can encode video at all, at a size any that can takes. */
+  let video = $state(false)
+  onMount(() => void encodesMp4(640, 360).then((can) => (video = can)))
+
+  const FORMATS: Record<Kind, { value: Format; name: string }[]> = $derived({
     still: [
       { value: 'png', name: 'PNG' },
       { value: 'webp', name: 'WebP' },
@@ -61,8 +67,9 @@
       { value: 'apng', name: 'APNG' },
       { value: 'gif', name: 'GIF' },
       { value: 'awebp', name: 'WebP' },
+      ...(video ? [{ value: 'mp4' as const, name: 'MP4' }] : []),
     ],
-  }
+  })
   /** What a selection shows, named for sharing it or for the file it downloads as. */
   const KINDS: Record<Mode, { value: Kind; name: string }[]> = $derived({
     share: [
@@ -108,7 +115,8 @@
   let speed = $state(3600)
   let fps = $state(30)
   let level = $state(shownLevel(shown.zoom, devicePixelRatio))
-  let scale = $state(1)
+  /** The upscale picked; until then, the format's own. */
+  let scale = $state<number>()
   let timestamp = $state(false)
   /** Shares and downloads both take it; a download draws it only where it can. */
   let streetMap = $state(untrack(() => street))
@@ -132,7 +140,10 @@
     Math.min(Math.max(level, offered.levels[0].level), offered.levels[offered.levels.length - 1].level),
   )
   const atLevel = $derived(player.exportPlan({ ...base, level: chosenLevel }))
-  const chosenScale = $derived(Math.min(scale, atLevel.scales[atLevel.scales.length - 1]))
+  // A video keeps one colour per 2 × 2 pixels, so at 1× neighbouring pixels blend.
+  const chosenScale = $derived(
+    Math.min(scale ?? (format === 'mp4' ? 2 : 1), atLevel.scales[atLevel.scales.length - 1]),
+  )
   const settings = $derived<ExportSettings>({ ...base, level: chosenLevel, scale: chosenScale })
   const sampleSize = $derived(offered.levels.find((l) => l.level === chosenLevel) ?? offered.levels[0])
   const tooLarge = $derived(Math.max(sampleSize.width, sampleSize.height) > MAX_STREET_MAP)
@@ -209,16 +220,43 @@
     error = undefined
     cancelling = false
     progress = { frame: 0, of: plan.frames }
+    // The export as asked for: the selection can still move while it gets ready.
+    const { width, height, samples } = plan
+    const asked = settings
+    const name = fileName(rect, time, format)
+    const streets = streetMap && streetCredit ? look : undefined
+    const background = BACKGROUNDS[theme]
+    let mp4: Mp4 | undefined
     try {
       const credit = banner?.draw()
-      const basemap = streetMap && look && streetCredit ? await renderStreetMap(plan.samples, chosenLevel, look) : undefined
-      const file = await player.exportArea(settings, basemap, credit?.rgba, credit?.width ?? 0, (frame, of) => {
-        progress = { frame, of }
-      })
-      save(file, fileName(rect, time, format), FILES[format].type)
+      if (asked.format === 'mp4') {
+        if (!(await encodesMp4(width, height))) throw new Error(m.export_video_too_large())
+        mp4 = await createMp4(width, height, background, player.cancelExport)
+      }
+      const basemap = streets && (await renderStreetMap(samples, asked.level, streets))
+      // Cancelled while getting ready, before the player had an export to stop.
+      if (cancelling) return
+      const exported = player.exportArea(
+        asked,
+        basemap,
+        credit?.rgba,
+        credit?.width ?? 0,
+        (frame, of) => {
+          progress = { frame, of }
+        },
+        mp4?.add,
+        mp4?.ready,
+      )
+      // A frame that failed to encode cancels the export, so it knows better why.
+      const written = await exported.catch((reason) => Promise.reject(mp4?.failure() ?? reason))
+      const file = mp4 ? await mp4.finish() : written
+      if (cancelling) return
+      save(file, name, FILES[asked.format].type)
+      mp4 = undefined
     } catch (reason) {
       if (!cancelling) error = reason instanceof Error ? reason.message : String(reason)
     } finally {
+      void mp4?.cancel()
       progress = undefined
     }
   }
