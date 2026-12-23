@@ -18,10 +18,11 @@ crc32fast = "1"
 eframe = { version = "0.38", default-features = false, features = ["default_fonts", "wgpu_no_default_features"] }
 ehttp = "0.8"
 # Export encoders, pure Rust so they run in the wasm (Caelestis #1291): GIF and APNG written
-# from palette indices, and lossless WebP stills.
+# from palette indices, lossless WebP stills (image-webp) and animations (webp-rust).
 gif = "0.14"
 image-webp = "0.2.5"
 png = "0.18"
+webp-rust = "0.5"
 serde.workspace = true
 serde_json = "1"
 # A clock that also runs in wasm, to time requests.

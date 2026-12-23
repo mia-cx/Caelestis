@@ -186,7 +186,7 @@ pub fn set_basemap(element: Option<web_sys::HtmlElement>) {
 }
 
 /// Export settings, as the page writes them: `{ area: { x: [from, to], y: [from, to] },
-/// format: "png" | "webp" | "apng" | "gif", level, scale, timestamp, time }`, the area in
+/// format: "png" | "webp" | "apng" | "gif" | "awebp", level, scale, timestamp, time }`, the area in
 /// canvas pixels and `time` either `{ at }` or `{ from, to, fps, timing: { seconds } | {
 /// speed } }` in Unix milliseconds ([`Settings`]).
 fn settings(value: &JsValue) -> Result<Settings, JsError> {
