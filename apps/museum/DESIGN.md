@@ -257,14 +257,15 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
   of the view selected; "Share or download this area…" enters it with the tile under the
   pointer selected.
   The button again, the panel's close button, or Escape leaves it, cancelling an export
-  under way. A drag on the map draws a new rectangle, snapped to canvas pixels; dragging
-  inside it moves it and its eight handles resize it; its size in pixels sits above its top
-  left. The wheel still zooms the map and the middle button still pans it. Focused, arrow
+  under way. Dragging the selection moves it, snapped to canvas pixels, and its eight handles
+  resize it; its size in pixels sits above its top left. Dragging outside it pans the map, and
+  the wheel zooms the map over the selection too. The middle button centres the selection on
+  the pointer, and holding it keeps it there as the pointer moves. Focused, arrow
   keys move it a screen pixel's worth (Shift: ten) and Ctrl or ⌘ with them moves its right
   or bottom edge. Outside it the map dims towards `background`.
 - **The panel** is one surface beside the selection: to its right, else its left, else at
-  the window's right edge; on a phone a sheet along the bottom. Taller than the map leaves
-  room for, it scrolls. It heads with Share or Download as a segmented control, Share
+  the window's right edge, and never past the window when the selection is; on a phone a
+  sheet along the bottom. Taller than the map leaves room for, it scrolls. It heads with Share or Download as a segmented control, Share
   picked, beside its close button. Both modes keep the selection, time and Street map choice, so
   switching loses nothing. Its groups are divided by rules.
 - **Share** asks only what a link needs: Moment or Replay, then the time, or From, To and

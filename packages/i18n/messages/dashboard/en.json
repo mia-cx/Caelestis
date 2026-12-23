@@ -1,0 +1,334 @@
+{
+  "$schema": "https://inlang.com/schema/inlang-message-format",
+  "accounts_same_browser": "Same browser",
+  "accounts_same_network": "Same network",
+  "accounts_same_machine": "Same machine info",
+  "accounts_title": "Linked accounts",
+  "accounts_needs_admin": "Linked accounts need an admin access token.",
+  "accounts_enter_token": "Enter access token",
+  "accounts_load_failed": "Could not load linked accounts. {reason}",
+  "accounts_shared": "Shared by several accounts",
+  "accounts_none_shared": "No accounts share a browser, network or machine info.",
+  "accounts_user_fallback": "user {id}",
+  "accounts_heading": "Accounts",
+  "accounts_search": "Search accounts",
+  "accounts_search_placeholder": "Name or ID",
+  "accounts_none": "No painter has connected in the last 30 days.",
+  "accounts_no_match": "No account matches “{query}”.",
+  "accounts_devices": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local countText = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{countText} device",
+        "countPlural=*": "{countText} devices"
+      }
+    }
+  ],
+  "accounts_network": "Network",
+  "accounts_unknown": "unknown",
+  "accounts_browser": "Browser",
+  "accounts_connections": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local countText = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{countText} connection",
+        "countPlural=*": "{countText} connections"
+      }
+    }
+  ],
+  "accounts_no_machine_info": "No machine info",
+  "stats_all_users": "All users",
+  "stats_pace_value": "{window} pace {rate} px/h",
+  "stats_painter_pace_value": "{painter} {window} placed pixels {rate} px/h",
+  "stats_no_completion_coverage": "No completion coverage",
+  "stats_correct_count": [
+    {
+      "declarations": ["input count", "local countText = count: number"],
+      "selectors": [],
+      "match": {
+        "": "{countText} correct"
+      }
+    }
+  ],
+  "stats_no_mismatch_coverage": "No mismatch coverage",
+  "stats_mismatched_count": [
+    {
+      "declarations": ["input count", "local countText = count: number"],
+      "selectors": [],
+      "match": {
+        "": "{countText} mismatched"
+      }
+    }
+  ],
+  "stats_timelapse_moved": "Timelapse moved to {time}",
+  "stats_chart_label": "Cumulative pixels painted and rolling pace from {from} to {to}. Use the arrow keys to read values.",
+  "stats_chart_label_painters": "Cumulative pixels painted and rolling pace from {from} to {to}, with placed pixels pace lines for {selected} of {total} painters. Use the arrow keys to read values.",
+  "stats_chart_seek_hint": "Click, or press Enter on a value, to move the timelapse there.",
+  "stats_legend_correct": "correct",
+  "stats_legend_mismatched": "mismatched",
+  "stats_pace_lines": "pace lines",
+  "stats_pace": "pace",
+  "stats_whose_pace_lines": "whose pace lines",
+  "stats_who": "who",
+  "stats_range": "range",
+  "stats_per_hour": "{pixels} per hour",
+  "stats_no_activity": "No paint activity reported in this window.",
+  "timelapse_fit_seconds": "{seconds} s",
+  "timelapse_fit_minutes": "{minutes} min",
+  "timelapse_overlay": "Template overlay",
+  "timelapse_overlay_opacity": "template overlay opacity",
+  "timelapse_no_snapshots": "No tile snapshots yet. New snapshots appear after the next six-hour canvas scan.",
+  "timelapse_pause": "pause timelapse",
+  "timelapse_play": "play timelapse",
+  "timelapse_speed_current": "playback speed, currently {speed}",
+  "timelapse_speed": "playback speed",
+  "timelapse_whole_history": "Whole history in",
+  "timelapse_position": "timelapse position",
+  "timelapse_current": "current",
+  "timelapse_live": "live",
+  "stats_period_day": "last day",
+  "stats_period_days": "last {days} days",
+  "stats_period_year": "last year",
+  "stats_period_all": "all",
+  "stats_eta_hours": "~{hours} h",
+  "stats_eta_years": "~{years} y",
+  "stats_eta_days": "~{days} d",
+  "stats_progress_heading": "Progress & pace",
+  "stats_complete": "Complete",
+  "stats_eta": "Estimated completion in {eta}",
+  "stats_eta_unavailable": "Completion estimate unavailable",
+  "stats_based_on": "based on",
+  "stats_history_failed": "Could not load pace history.",
+  "stats_no_snapshots": "No tile snapshots yet.",
+  "stats_leaderboard": "Leaderboard",
+  "stats_contributions": "Contributions",
+  "stats_whose_contributions": "whose contributions",
+  "dashboard_home": "{name} home",
+  "dashboard_join_discord_title": "Join {server} on Discord",
+  "dashboard_join_discord": "Join on Discord",
+  "dashboard_install_title": "Get the Caelestis extension or userscript",
+  "dashboard_install": "Install Caelestis",
+  "dashboard_toggle_theme": "toggle theme",
+  "dashboard_map_credit": "Map tiles © OpenStreetMap contributors",
+  "dashboard_connect": "connect to a server",
+  "dashboard_server": "server: {server}",
+  "dashboard_access_token": "access token",
+  "dashboard_linked_accounts": "linked accounts",
+  "dashboard_source": "source on GitHub",
+  "connect_url_refused": "This server URL can't be used: {reason}.",
+  "connect_access_token": "Access token",
+  "connect_title": "Connect to a template server",
+  "connect_token_description": "Enter the access token you use in the userscript.",
+  "connect_description": "Enter a server URL and, if required, its access token.",
+  "connect_server_url": "Server URL",
+  "connect_token_placeholder": "Leave empty for open servers",
+  "connect_needs_read_token": "This server requires a token with read access.",
+  "connect_submit": "Connect",
+  "dashboard_home_heading": "Wplace artwork progress and timelapses",
+  "dashboard_unreachable": "Could not reach the template server. {reason}",
+  "dashboard_about": "About {server}",
+  "dashboard_active_warnings": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} active template warning",
+        "countPlural=*": "{count} active template warnings"
+      }
+    }
+  ],
+  "dashboard_sustained_alarms": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} sustained griefing alarm",
+        "countPlural=*": "{count} sustained griefing alarms"
+      }
+    }
+  ],
+  "dashboard_ungrouped": "Ungrouped templates",
+  "dashboard_no_templates": "No templates yet",
+  "dashboard_no_templates_hint": "Upload templates in the userscript. Their canvas progress will appear here.",
+  "stats_archive_source": "Eralyon snapshot",
+  "stats_no_coverage": "No coverage",
+  "stats_includes_import": "Includes imported net progress.",
+  "stats_pace_heading": "Pace",
+  "stats_time_window": "time window",
+  "stats_time_window_hint": "Drag to choose the time window. Double-click to show everything.",
+  "stats_window_start": "window start",
+  "stats_window_end": "window end",
+  "leaderboard_today": "today",
+  "leaderboard_yesterday": "yesterday",
+  "leaderboard_days_ago": "{days} days ago",
+  "leaderboard_empty": "No contributions yet. Paint activity appears here when userscript reporting is on.",
+  "leaderboard_painter": "Painter",
+  "leaderboard_correct": "Correct",
+  "leaderboard_placed": "Placed",
+  "leaderboard_repairs": "Repairs",
+  "leaderboard_active_days": "Active days",
+  "leaderboard_last_seen": "Last seen",
+  "picker_selected": "{selected} of {total}",
+  "picker_selected_max": "{selected} of {total} (max)",
+  "picker_all_users": "all users",
+  "picker_all_users_and": "all users + {painters}",
+  "picker_none": "none",
+  "picker_label": "choose whose pace to draw",
+  "picker_search": "Search painters",
+  "picker_drawn": "drawn",
+  "picker_not_drawn": "not drawn",
+  "picker_empty": "No painters have reported yet.",
+  "picker_no_match": "No painter matches.",
+  "picker_all_lines": "All painter lines",
+  "picker_show_first": "Show first {count}",
+  "picker_show_all": "Show all",
+  "picker_hide_all": "Hide all",
+  "scope_back": "Back to all templates",
+  "scope_breadcrumb": "breadcrumb",
+  "scope_all_templates": "All templates",
+  "scope_scanned": "{percent}% of pixels scanned.",
+  "scope_no_templates": "No published templates yet.",
+  "scope_progress_by_colour": "Progress by colour",
+  "heatmap_monday": "Mon",
+  "heatmap_wednesday": "Wed",
+  "heatmap_friday": "Fri",
+  "heatmap_day": [
+    {
+      "declarations": [
+        "input date",
+        "input count",
+        "input imported",
+        "local countText = count: number"
+      ],
+      "selectors": ["imported"],
+      "match": {
+        "imported=true": "{date}: {countText} net correct pixels (imported)",
+        "imported=*": "{date}: {countText} pixels"
+      }
+    }
+  ],
+  "folder_collapse": "collapse {name}",
+  "folder_expand": "expand {name}",
+  "folder_stats_title": "Stats and charts for {name}",
+  "folder_template_count": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} template",
+        "countPlural=*": "{count} templates"
+      }
+    }
+  ],
+  "folder_empty": "This folder is empty.",
+  "social_open": "Open in Caelestis",
+  "social_default_description": "Follow Wplace pixel art, track template progress, and watch timelapses on Caelestis.",
+  "social_default_image_alt": "Caelestis · Wplace templates, progress and timelapses",
+  "social_folder_description": "Follow the Wplace templates and painting progress in {name}.",
+  "social_template_description": [
+    {
+      "declarations": ["input name", "input pixels", "local pixelsText = pixels: number"],
+      "selectors": [],
+      "match": {
+        "": "{name}: {pixelsText} pixels on Wplace. Watch its timelapse and follow its progress."
+      }
+    }
+  ],
+  "social_template_description_painted": [
+    {
+      "declarations": [
+        "input name",
+        "input pixels",
+        "input percent",
+        "local pixelsText = pixels: number"
+      ],
+      "selectors": [],
+      "match": {
+        "": "{name}: {pixelsText} pixels on Wplace. {percent}% painted correctly. Watch its timelapse and follow its progress."
+      }
+    }
+  ],
+  "social_timelapse_alt": "Painting timelapse of {name} on Wplace",
+  "pace_picker_none": "None",
+  "pace_picker_lines": "{count} lines",
+  "pace_picker_label": "Pace lines: {summary}",
+  "pace_picker_search": "Search pace lines",
+  "pace_picker_rolling": "Rolling average",
+  "pace_picker_no_history": "No suitable history",
+  "pace_picker_no_match": "No matching pace lines.",
+  "filter_label": "choose whose contributions to show",
+  "filter_shown": "shown",
+  "filter_not_shown": "not shown",
+  "viewer_label": "pannable view of {label} on the canvas",
+  "viewer_zoom_in": "zoom in",
+  "viewer_zoom_out": "zoom out",
+  "viewer_fit": "fit artwork",
+  "folder_not_found": "Folder not found",
+  "folder_progress": [
+    {
+      "declarations": [
+        "input completed",
+        "input total",
+        "local completedText = completed: number",
+        "local totalText = total: number"
+      ],
+      "selectors": [],
+      "match": {
+        "": "{completedText} of {totalText} px"
+      }
+    }
+  ],
+  "folder_templates": "Templates",
+  "artwork_page_not_found": "Template not found",
+  "artwork_page_not_found_hint": "It may have been deleted or unpublished.",
+  "artwork_page_unpublished": "unpublished",
+  "artwork_page_size": [
+    {
+      "declarations": [
+        "input pixels",
+        "input width",
+        "input height",
+        "input x",
+        "input y",
+        "local pixelsText = pixels: number"
+      ],
+      "selectors": [],
+      "match": {
+        "": "{pixelsText} px · {width}×{height} at ({x}, {y})"
+      }
+    }
+  ],
+  "artwork_page_view_on_wplace": "View on wplace",
+  "range_label": "time range",
+  "range_preset_title": [
+    {
+      "declarations": ["input key"],
+      "selectors": ["key"],
+      "match": {
+        "key=6h": "Show the last 6 hours",
+        "key=1d": "Show the last day",
+        "key=3d": "Show the last 3 days",
+        "key=7d": "Show the last 7 days",
+        "key=*": "Show the last 30 days"
+      }
+    }
+  ],
+  "range_all_title": "Show the whole history",
+  "range_all": "all",
+  "timelapse_import_failed": "Imported timelapse history could not load.",
+  "timelapse_partial_failed": "Some timelapse history could not load.",
+  "stats_progress_failed": "Progress history could not load.",
+  "colour_progress_sort_by": "Sort by",
+  "canvas_template_over": "{name} over the observed canvas",
+  "proxy_unavailable": "template server unavailable"
+}

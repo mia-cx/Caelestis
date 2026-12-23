@@ -394,8 +394,7 @@
     if (event.isPrimary) touches.clear()
     touches.add(event.pointerId)
     endPress()
-    // While selecting, a press on the map draws.
-    if (touches.size > 1 || selection || !onMap(event.target, event.clientY)) return
+    if (touches.size > 1 || !onMap(event.target, event.clientY)) return
     const { pointerId: id, clientX: x, clientY: y } = event
     press = { id, x, y, timer: setTimeout(() => openMenu(x, y), LONG_PRESS_MS) }
   }
@@ -491,14 +490,15 @@
     player?.compare(comparison.at, value / 100, comparison.pinnedLeft)
   }
 
-  function zoomAtDivider(event: WheelEvent & { currentTarget: HTMLInputElement }) {
+  /** Zooms the map at the pointer from a control lying over it. */
+  function zoomThrough(event: WheelEvent & { currentTarget: HTMLElement }) {
     event.preventDefault()
     // eframe anchors wheel zoom at the last mousemove over the map. Let its
     // elementFromPoint check see the map while we supply that position.
-    const input = event.currentTarget
-    input.style.pointerEvents = 'none'
+    const control = event.currentTarget
+    control.style.pointerEvents = 'none'
     canvas.dispatchEvent(new MouseEvent('mousemove', event))
-    input.style.pointerEvents = ''
+    control.style.pointerEvents = ''
     canvas.dispatchEvent(new WheelEvent('wheel', event))
   }
 
@@ -553,7 +553,7 @@
 {#if view && layers}
   {#if comparison && !view.popup && left !== undefined && right !== undefined}
     <div class="comparison">
-      <Divider {split} label={m.museum_compare_moments()} onChange={moveDivider} onwheel={zoomAtDivider} />
+      <Divider {split} label={m.museum_compare_moments()} onChange={moveDivider} onwheel={zoomThrough} />
       {#if !clean}
         <div class="moments" role="group" aria-label={m.museum_choose_side()}>
           {#each [left, right] as time, i}
@@ -573,7 +573,7 @@
     </div>
   {/if}
   {#if selection && player}
-    <Selection place={view} size={mapSize} rect={selection} onChange={(rect) => (selection = rect)} isMap={onMap} />
+    <Selection place={view} size={mapSize} rect={selection} onChange={(rect) => (selection = rect)} onwheel={zoomThrough} isMap={onMap} />
     <ExportPanel
       {player}
       {view}
