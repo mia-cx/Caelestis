@@ -2,8 +2,9 @@
 //! however long the animation runs.
 //!
 //! Frames arrive one per frame time. A frame identical to the one before lengthens it instead,
-//! so quiet stretches add next to nothing: a frame per the longest its 16-bit delay holds. Each frame after the first is written cropped to what
-//! changed since the last one shown:
+//! so quiet stretches add next to nothing: a frame per the longest its 16-bit delay holds. The
+//! first and last frames written hold for at least [`FIRST_HOLD`] and [`LAST_HOLD`]. Each frame
+//! after the first is written cropped to what changed since the last one shown:
 //!
 //! - **APNG** replaces that rectangle outright (`blend_op` source), so pixels may turn
 //!   transparent. Indexed frames keep the palette's exact colours and per-entry alpha.
@@ -22,7 +23,7 @@ use std::rc::Rc;
 
 use anyhow::Context;
 
-use super::plan::{Format, Rect, gif_delay};
+use super::plan::{FIRST_HOLD, Format, LAST_HOLD, Rect, gif_delay};
 
 /// The frames' pixels: a byte per pixel indexing this palette (straight RGBA, entry 0
 /// transparent), or straight RGBA.
@@ -195,6 +196,12 @@ impl Encoder {
             y: [0, 1],
         });
         let (from, to) = (self.elapsed, self.elapsed + self.lasts);
+        // The least seconds this frame shows. The frames between keep their pace.
+        let hold = match next {
+            None => LAST_HOLD,
+            Some(_) if self.written == 0 => FIRST_HOLD,
+            Some(_) => 0,
+        };
         match &mut self.writer {
             Writer::Still => {
                 *self.sink.0.borrow_mut() =
@@ -206,7 +213,8 @@ impl Encoder {
                 writer.reset_frame_position()?;
                 writer.set_frame_dimension(rect.width(), rect.height())?;
                 writer.set_frame_position(rect.x[0], rect.y[0])?;
-                writer.set_frame_delay(self.lasts as u16, self.fps as u16)?;
+                let fps = self.fps as u16;
+                writer.set_frame_delay((self.lasts as u16).max(hold * fps), fps)?;
                 writer.set_blend_op(png::BlendOp::Source)?;
                 writer.set_dispose_op(png::DisposeOp::None)?;
                 writer.write_image_data(&crop(&self.pending, width, bytes, rect))?;
@@ -256,7 +264,7 @@ impl Encoder {
                 frame.top = rect.y[0] as u16;
                 frame.width = rect.width() as u16;
                 frame.height = rect.height() as u16;
-                frame.delay = gif_delay(from, to, self.fps);
+                frame.delay = gif_delay(from, to, self.fps).max(hold * 100);
                 frame.dispose = if uncovers {
                     gif::DisposalMethod::Background
                 } else {
@@ -485,7 +493,7 @@ mod tests {
 
     /// Five frame times: a pixel painted, held for two more, a second pixel added, then the
     /// first erased. The held frames merge into one three times as long; the erased pixel
-    /// turns transparent again; every colour is the palette's own.
+    /// turns transparent again; every colour is the palette's own. The first and last hold.
     fn frames() -> Vec<Vec<u8>> {
         let a = frame(&[(5, 1)]);
         let b = frame(&[(5, 1), (10, 3)]);
@@ -506,7 +514,7 @@ mod tests {
             assert_eq!(canvas, &rgba(expected));
         }
         let delays: Vec<f64> = played.iter().map(|(_, s)| *s).collect();
-        assert_eq!(delays, [3.0 / 30.0, 1.0 / 30.0, 1.0 / 30.0]);
+        assert_eq!(delays, [1.0, 1.0 / 30.0, 5.0]);
     }
 
     #[test]
@@ -521,10 +529,9 @@ mod tests {
         for ((canvas, _), expected) in played.iter().zip(distinct) {
             assert_eq!(canvas, &rgba(expected));
         }
-        // 3, then 1 + 1 frame times at 30 fps, rounded where each ends: 10, 3, 4 hundredths.
         assert_eq!(
             played.iter().map(|(_, d)| *d).collect::<Vec<_>>(),
-            [10, 3, 4]
+            [100, 3, 500]
         );
     }
 

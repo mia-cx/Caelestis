@@ -233,7 +233,8 @@ fn a_png_at_level_0_holds_the_exact_colours_of_the_moment() {
 }
 
 /// Seven frame times, starting blank before the tile's first capture. Both animation
-/// formats keep the blank frame and merge only identical moments.
+/// formats keep the blank frame, merge only identical moments and hold the first for a second
+/// and the last for five.
 #[test]
 fn an_animation_steps_through_the_range_merging_identical_frames() {
     let time = Time::Range {
@@ -260,7 +261,7 @@ fn an_animation_steps_through_the_range_merging_identical_frames() {
     );
     assert_eq!(
         apng.iter().map(|(_, s)| *s).collect::<Vec<_>>(),
-        [0.1, 0.1, 0.3, 0.2]
+        [1.0, 0.1, 0.3, 5.0]
     );
 
     let gif = play_gif(&export(settings(Format::Gif)));
@@ -270,7 +271,7 @@ fn an_animation_steps_through_the_range_merging_identical_frames() {
     );
     assert_eq!(
         gif.iter().map(|(_, d)| *d).collect::<Vec<_>>(),
-        [10, 10, 30, 20]
+        [100, 10, 30, 500]
     );
 }
 
