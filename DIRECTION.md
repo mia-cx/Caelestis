@@ -26,6 +26,8 @@ caelest.is/tools lists the tools a painter can use without the extension: the ar
 
 **Wplace Museum** lets painters replay the map or compare two moments at the same place. The introduction at `/about` demonstrates the comparison in Kyoto and leads into the player at `/`. It lives at [wplace.museum](https://wplace.museum/), and older archive links keep working. Its [data host](tools/wplace-archive/README.md#museum-cdn) shares the archive bucket with `cdn.caelest.is`.
 
+The museum is not for profit and carries no ads or paid sponsor placements, because Wplace's terms prohibit scraping the canvas for commercial purposes. GitHub Sponsors helps cover its hosting costs.
+
 Eralyon history includes Hugi-R's daily snapshots through December 10, 2026, when the museum's own recording takes over. For earlier dates, merge Samuel Scheit, Snowpity and murolem via bczhc by tile, preserving when each image was seen and who collected it. The [insertion study](tools/wplace-archive/docs/research/history-insertion.md) compares ways to reuse the existing archive.
 
 Across all recordings, a tile stays blank before its first recorded version. Zooming out, sharing a link or downloading a replay should preserve that timing.
