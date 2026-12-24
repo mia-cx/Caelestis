@@ -30,6 +30,8 @@ export function connectHost(
   const id = String(Math.random())
   let origin: string | undefined
   let ready = false
+  /** Why the player stopped, for a host that greets the embed later. */
+  let stopped: string | undefined
   let reported = 0
   let timer: ReturnType<typeof setTimeout> | undefined
 
@@ -52,7 +54,12 @@ export function connectHost(
   }
 
   function greet() {
-    if (!origin || !ready) return
+    if (!origin) return
+    if (stopped !== undefined) {
+      post({ type: 'error', code: 'player', message: stopped })
+      return
+    }
+    if (!ready) return
     onConnect()
     post({ type: 'ready', id })
     report()
@@ -92,6 +99,7 @@ export function connectHost(
     },
     report,
     fail(code: 'player' | 'overlay', message: string) {
+      if (code === 'player') stopped = message
       post({ type: 'error', code, message })
     },
     disconnect() {

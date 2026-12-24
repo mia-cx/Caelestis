@@ -71,6 +71,13 @@ describe("the embed's connection to its host page", () => {
     expect(heard).toEqual([{ type: 'pause' }])
   })
 
+  it('tells a page that greets it late why the player stopped', () => {
+    host.fail('player', 'No graphics.')
+    expect(sent).toEqual([])
+    say({ type: 'hello' })
+    expect(sent).toEqual([{ type: 'error', code: 'player', origin: HOST }])
+  })
+
   it.each([
     ['another window', { source: {} as Window }],
     ['another origin than the one that greeted it', { origin: 'https://example.com' }],

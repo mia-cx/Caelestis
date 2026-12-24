@@ -235,7 +235,11 @@ export const connectMuseumEmbed = (
     // The origin is the museum's, whose messages carry the shapes above.
     const message = event.data as MuseumEmbedMessage
     // Every version keeps the shape of an error, so a host hears that it speaks another one.
-    if (message.type === 'error') on.onError?.(message)
+    if (message.type === 'error') {
+      // Neither changes until the iframe loads anew, so stop asking.
+      if (message.code === 'player' || message.code === 'version') clearInterval(greeting)
+      on.onError?.(message)
+    }
     if (version !== MUSEUM_EMBED_VERSION) return
     if (message.type === 'state') on.onState(message)
     if (message.type !== 'ready') return
