@@ -427,6 +427,10 @@ const readEvent = (layout: StagedLayout): void => {
           top: Math.min(...covered.map(({ top }) => top)),
           bottom: Math.max(...covered.map(({ bottom }) => bottom)),
         }
+  // With no room to clear it, the countdown goes back to Paint with the rest of the bottom dock.
+  // Judged without `owners`, so where the countdown sits now doesn't change the answer.
+  const { owners: _, ...unowned } = stage()
+  if (!layoutGeometry(layout.map, unowned).clear) eventStrip = null
 }
 
 const stage = (): Stage => ({

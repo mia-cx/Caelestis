@@ -109,7 +109,8 @@ export interface Stage {
   }
   /**
    * The strip across the bottom of the stage that controls outside the layout cover, as distances
-   * from the bottom edge. The bottom dock's rows stack past it instead of under those controls.
+   * from the bottom edge. The bottom dock's rows stack past it instead of under those controls,
+   * unless that would push one off the top of the stage.
    */
   readonly taken?: { readonly near: number; readonly far: number } | null
 }
@@ -321,6 +322,8 @@ export interface StageGeometry {
   /** The items whose owner's placement stands; they need no rule. */
   readonly untouched: ReadonlySet<string>
   readonly docks: Readonly<Record<DockId, DockGeometry>>
+  /** Whether the bottom dock's rows keep clear of the stage's taken strip, if there is one. */
+  readonly clear: boolean
 }
 
 /** Places every docked and floating item of `layout` on `stage`. */
@@ -594,6 +597,9 @@ export const layoutGeometry = (layout: StageLayout, stage: Stage): StageGeometry
   layoutDock('l', below('tl'), above('bl'), crowded('tl', 'bl'))
   layoutDock('t', beside('tl'), W - beside('tr'))
   layoutDock('b', beside('bl'), W - beside('br'))
+  // On a short stage, reaching every row matters more than uncovering the strip.
+  if (stage.taken != null && docks.b.bands.some((band) => edge + band.cross1 > H))
+    return { ...layoutGeometry(layout, { ...stage, taken: null }), clear: false }
 
   for (const [id, spot] of Object.entries(layout.floating)) {
     const size = extent(id)
@@ -608,7 +614,7 @@ export const layoutGeometry = (layout: StageLayout, stage: Stage): StageGeometry
       h,
     })
   }
-  return { rects, untouched: kept, docks }
+  return { rects, untouched: kept, docks, clear: true }
 }
 
 // ---- Drop targeting -------------------------------------------------------------------------
