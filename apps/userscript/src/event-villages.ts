@@ -1,0 +1,121 @@
+import { isRecord } from '@caelestis/shared'
+import { count } from './debug.js'
+import { notifyListeners, type Stop } from './listeners.js'
+import { observePageRequests, type RequestRoute } from './page-requests.js'
+import { pageWindow } from './page-world.js'
+import { BACKEND_ORIGIN } from './wplace-raster.js'
+
+/**
+ * The villages of Wplace's Christmas event (24 to 31 December 2026) and the challenges they hold,
+ * as Wplace's own requests carry them. Wplace reads them in square chunks around the view.
+ */
+
+/** A sticker a painter races for: whoever accepts it first gets the race. */
+export interface Challenge {
+  /** Counts up within one village, so it names a challenge only together with its host. */
+  readonly id: number
+  readonly sticker: string
+  /** When it was put up, in Unix milliseconds. */
+  readonly at: number
+}
+
+export interface Village {
+  readonly userId: number
+  readonly name: string
+  readonly x: number
+  readonly y: number
+  readonly offers: readonly Challenge[]
+}
+
+const MAP_PATH = /^\/album\/map\/-?\d+\/-?\d+$/
+/** Villages along one side of a chunk. */
+const CHUNK_SIZE = 32
+const READ_TIMEOUT_MS = 5_000
+
+const pathOf = (x: number, y: number): string =>
+  `/album/map/${Math.floor(x / CHUNK_SIZE)}/${Math.floor(y / CHUNK_SIZE)}`
+
+const isChallenge = (value: unknown): value is Challenge =>
+  isRecord(value) &&
+  typeof value.id === 'number' &&
+  typeof value.sticker === 'string' &&
+  typeof value.at === 'number'
+
+/** One unreadable challenge drops its whole village: a village without it would say it was taken. */
+const isVillage = (value: unknown): value is Village =>
+  isRecord(value) &&
+  typeof value.userId === 'number' &&
+  typeof value.name === 'string' &&
+  typeof value.x === 'number' &&
+  typeof value.y === 'number' &&
+  Array.isArray(value.offers) &&
+  value.offers.every(isChallenge)
+
+/** Each chunk by its path, with where its request falls in the order they were sent. */
+const chunks = new Map<string, { readonly sent: number; readonly villages: readonly Village[] }>()
+let requests = 0
+const listeners = new Set<() => void>()
+
+/** Run `listener` whenever a chunk of villages arrives. */
+export const onVillagesChange = (listener: () => void): Stop => {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
+/** The village at `x`, `y`, as last read. */
+export const villageAt = (x: number, y: number): Village | undefined =>
+  chunks.get(pathOf(x, y))?.villages.find((village) => village.x === x && village.y === y)
+
+const villagesRoute: RequestRoute = (request) => {
+  const { origin, pathname } = request.url
+  if (origin !== BACKEND_ORIGIN || !MAP_PATH.test(pathname) || !request.isGet()) return
+  requests += 1
+  const sent = requests
+  return {
+    response: (response) => {
+      if (response.ok)
+        void response
+          .clone()
+          .json()
+          .then((body: unknown) => {
+            // A read sent earlier can arrive last; it must not bring back a taken challenge.
+            if (!Array.isArray(body) || (chunks.get(pathname)?.sent ?? 0) > sent) return
+            chunks.set(pathname, { sent, villages: body.filter(isVillage) })
+            notifyListeners(listeners, 'village listener failed')
+          })
+          .catch(() => count('event:villages unreadable'))
+      return response
+    },
+  }
+}
+
+/** Follow Wplace's own reads of the villages. Install once, with the page hooks. */
+export const observeVillages = (): void => {
+  observePageRequests(villagesRoute)
+}
+
+const refreshing = new Set<string>()
+
+/**
+ * Read the chunk around `x`, `y` again, unless a read of it is still running. It goes out as
+ * Wplace's own read does, so an unchanged chunk answers without a body, and through the page's
+ * `fetch`, where the route above takes the answer in. A read that fails changes nothing.
+ */
+export const refreshVillages = async (x: number, y: number): Promise<void> => {
+  const path = pathOf(x, y)
+  if (refreshing.has(path)) return
+  refreshing.add(path)
+  try {
+    const page = pageWindow()
+    const response = await page.fetch(`${BACKEND_ORIGIN}${path}`, {
+      cache: 'no-cache',
+      signal: page.AbortSignal.timeout(READ_TIMEOUT_MS),
+    })
+    // The read runs until its body is in, not just its headers.
+    await response.arrayBuffer()
+  } catch {
+    count('event:village refresh failed')
+  } finally {
+    refreshing.delete(path)
+  }
+}

@@ -8,7 +8,9 @@ import { installClaims } from './claims.js'
 import { installCursorRefresh } from './cursor-refresh.js'
 import { installDebugApi, loadDebugSetting, warn } from './debug.js'
 import { installDraftPixels } from './draft-pixels.js'
+import { installTakenChallenges } from './event-taken.js'
 import { installEventTeam } from './event-team.js'
+import { observeVillages } from './event-villages.js'
 import { loadFeatures, startFeatures } from './features.js'
 import { installAllianceOverlayLayer } from './gl/artboard-layer.js'
 import { installOverlayLayers } from './gl/overlay-layers.js'
@@ -94,6 +96,7 @@ export const installPageHooks = (): void => {
   step('alliance surface observer', installAllianceSurfaceObserver)
   step('account reads', observeAccountReads)
   step('event team', installEventTeam)
+  step('event villages', observeVillages)
 }
 
 /**
@@ -128,6 +131,7 @@ export const installFeatures = (): void => {
   step('paint palette projection', installPaintPaletteProjection)
   step('cursor refresh', installCursorRefresh)
   step('territory refusals', () => void installTerritoryRefusals())
+  step('taken challenges', installTakenChallenges)
   // Wplace's picks answered from the template, which the colour picker feature arms.
   step('pick tile route', installPickTileRoute)
   step('presence', installPresenceFeatures)
