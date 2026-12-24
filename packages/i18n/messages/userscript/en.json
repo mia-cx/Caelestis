@@ -513,6 +513,7 @@
   "common_done": "Done",
   "calendar_today": "Today",
   "extension_version": "Extension {version}",
+  "event_challenge_taken": "Someone else already got this challenge.",
   "finish_calendar_finishing": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
