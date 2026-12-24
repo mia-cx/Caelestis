@@ -1,12 +1,14 @@
 import {
   COUNTER_GRACE_SECONDS,
+  decodeMismatchMask,
   millis,
+  mismatchClassAt,
   type PaintEvent,
   paletteIndexFromWplace,
   seconds,
-  TILE_SIZE,
   TRANSPARENT_INDEX,
   tileKey,
+  WRONG,
 } from '@caelestis/shared'
 import { Effect } from 'effect'
 import { IDS_PER_STATEMENT } from '../db/d1-limits.js'
@@ -21,7 +23,7 @@ import { type StorageError, storage } from '../runtime/errors.js'
 import { bestEffort } from '../status-read-model/port.js'
 import type { TemplateStore } from '../templates/store.js'
 import type { TileBlobStore } from './blobs/store.js'
-import { readDecodedCanvas, readTargetChunk } from './classification.js'
+import { readClassificationMask, readTargetChunk } from './classification.js'
 import { type PainterTelemetryBucket, painterBucketResolution } from './history/ladder.js'
 import type { HistoryStore, MissedPixel, PaintMiss } from './history/store.js'
 import { rescorePaintMisses } from './rescore.js'
@@ -32,6 +34,29 @@ const PAINT_RESCORE_STATEMENTS = 12
 
 /** Pixels per stored miss row: about 130 kB of JSON, far below D1's 2 MB value limit. */
 const MISSED_PIXELS_PER_ROW = 4_096
+
+/**
+ * How many of a target's correctly painted pixels the tile's latest canvas shows in a wrong colour,
+ * from the mismatch mask kept for that canvas. A canvas nobody reported yet, or one without a mask
+ * or image, says nothing about what was there, so it counts no repairs.
+ */
+const countRepairs = async (
+  ports: Parameters<typeof readClassificationMask>[0],
+  target: PaintTarget,
+  pixels: readonly { readonly x: number; readonly y: number }[],
+): Promise<number> => {
+  const { canvasHash, blobKey } = target
+  if (canvasHash === null || pixels.length === 0) return 0
+  const bytes = await ingestTimings.timed('paint', 'latestTile', () =>
+    readClassificationMask(ports, target, canvasHash, blobKey),
+  )
+  const mask = bytes === null ? null : decodeMismatchMask(bytes)
+  if (mask === null) {
+    ingestTimings.count('repairs.unknown')
+    return 0
+  }
+  return pixels.filter(({ x, y }) => mismatchClassAt(mask, x, y) === WRONG).length
+}
 
 const recordPaintPromise = async (
   ports: {
@@ -70,17 +95,7 @@ const recordPaintPromise = async (
     byTile.set(key, targets)
   }
   for (const paintedTile of event.tiles) {
-    const targets = byTile.get(tileKey(paintedTile))
-    const first = targets?.[0]
-    if (!targets || !first) continue
-    const { canvasHash, blobKey } = first
-    const previous =
-      canvasHash === null
-        ? null
-        : await ingestTimings.timed('paint', 'latestTile', () =>
-            readDecodedCanvas(ports, canvasHash, blobKey),
-          )
-
+    const targets = byTile.get(tileKey(paintedTile)) ?? []
     const classifyStartedAt = performance.now()
     for (const target of targets) {
       const chunk = await readTargetChunk(ports, target)
@@ -88,6 +103,7 @@ const recordPaintPromise = async (
       const { rect, indices } = chunk
       const total = totals.get(target.templateId) ?? { placed: 0, correct: 0, repairs: 0 }
       const misses = missed.get(target.templateId) ?? { versionId: target.versionId, pixels: [] }
+      const placedRight: { readonly x: number; readonly y: number }[] = []
       for (let index = 0; index < paintedTile.pixels.x.length; index += 1) {
         const x = paintedTile.pixels.x[index] ?? -1
         const y = paintedTile.pixels.y[index] ?? -1
@@ -111,10 +127,10 @@ const recordPaintPromise = async (
           misses.pixels.push([paintedTile.x, paintedTile.y, x, y, painted, 1])
           continue
         }
-        total.correct++
-        const before = previous?.[y * TILE_SIZE + x] ?? TRANSPARENT_INDEX
-        if (before !== TRANSPARENT_INDEX && before !== wanted) total.repairs++
+        placedRight.push({ x, y })
       }
+      total.correct += placedRight.length
+      total.repairs += await countRepairs(ports, target, placedRight)
       // A paint that placed nothing on this template's artwork is no activity on it.
       if (total.placed > 0) totals.set(target.templateId, total)
       if (misses.pixels.length > 0) missed.set(target.templateId, misses)

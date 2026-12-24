@@ -20,7 +20,13 @@ import type { BlobStore } from '../ports/index.js'
 import { BoundedCache, memoize } from '../runtime/bounded-cache.js'
 import { PortError } from '../runtime/errors.js'
 import type { TileBlobStore } from './blobs/store.js'
-import { type ClassificationKey, mismatchArtifactKey } from './derived-artifacts.js'
+import {
+  type ClassificationKey,
+  logArtifactFailure,
+  mismatchArtifactKey,
+  putMismatchArtifact,
+  readMismatchArtifact,
+} from './derived-artifacts.js'
 import { readTileBlob } from './tile-blobs.js'
 import type { TelemetryTarget } from './tiles/store.js'
 
@@ -302,4 +308,30 @@ export const classifyTarget = async (
   )
   ingestTimings.count(computed ? 'classification.computed' : 'classification.shared')
   return classified
+}
+
+/**
+ * The encoded mismatch mask of one target against the stored canvas `canvasHash`: the mask kept
+ * when that canvas was observed, or one rebuilt from its stored image. Null when neither exists,
+ * as for artwork published after the canvas was last observed and whose image is gone.
+ */
+export const readClassificationMask = async (
+  ports: Parameters<typeof readDecodedCanvas>[0],
+  target: ClassificationTarget,
+  canvasHash: string,
+  /** As for `readDecodedCanvas`. */
+  blobKey?: string | null,
+): Promise<Uint8Array | null> => {
+  const key = classificationKey(target, canvasHash)
+  // An observation's mask is stored after its reply, so a report right behind it finds it here.
+  // A classification that failed belongs to that report; this one looks further.
+  const shared = await sharedClassifications.get(mismatchArtifactKey(key))?.catch(() => null)
+  if (shared) return shared.mask
+  const stored = await readMismatchArtifact(ports.blobs, key)
+  if (stored !== null) return stored
+  const canvas = await readDecodedCanvas(ports, canvasHash, blobKey)
+  const rebuilt = canvas && (await classifyTarget(ports, target, canvas, canvasHash))
+  if (!rebuilt) return null
+  await putMismatchArtifact(ports.blobs, key, rebuilt.mask).catch(logArtifactFailure)
+  return rebuilt.mask
 }

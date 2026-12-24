@@ -32,13 +32,8 @@ import {
 import { type StorageError, storage } from '../runtime/errors.js'
 import type { TemplateStore } from '../templates/store.js'
 import type { TileBlobStore } from './blobs/store.js'
-import { classificationKey, classifyTarget, readDecodedCanvas } from './classification.js'
+import { readClassificationMask } from './classification.js'
 import { type DecayEdge, foldCutoff, targetWindowStart } from './decay.js'
-import {
-  logArtifactFailure,
-  putMismatchArtifact,
-  readMismatchArtifact,
-} from './derived-artifacts.js'
 import { LADDER_RESOLUTIONS, TELEMETRY_DECAY_EDGES } from './history/ladder.js'
 import { painterLabel } from './history/store.js'
 import {
@@ -570,15 +565,9 @@ const readMismatchMaskPromise = async (
   if (target === undefined) return { kind: 'not-found' }
   const latest = await ports.sql.readLatestTile(query.season, query.tile)
   if (latest === null) return { kind: 'unobserved' }
-  const key = classificationKey(target, latest.hash)
-  const artifact = await readMismatchArtifact(ports.blobs, key)
-  if (artifact !== null) return { kind: 'found', bytes: artifact, hash: await sha256Hex(artifact) }
-  const canvas = await readDecodedCanvas(ports, latest.hash)
-  if (canvas === null) return { kind: 'unobserved' }
-  const classified = await classifyTarget(ports, target, canvas, latest.hash)
-  if (classified === null) return { kind: 'unobserved' }
-  await putMismatchArtifact(ports.blobs, key, classified.mask).catch(logArtifactFailure)
-  return { kind: 'found', bytes: classified.mask, hash: await sha256Hex(classified.mask) }
+  const mask = await readClassificationMask(ports, target, latest.hash)
+  if (mask === null) return { kind: 'unobserved' }
+  return { kind: 'found', bytes: mask, hash: await sha256Hex(mask) }
 }
 
 /** The server-owned classification mask of the latest accepted canvas observation. */

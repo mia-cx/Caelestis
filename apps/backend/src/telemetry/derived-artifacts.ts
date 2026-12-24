@@ -20,12 +20,18 @@ export const mismatchArtifactKey = ({
 }: ClassificationKey): string =>
   `mismatches/templates/${templateId}/versions/${versionId}/tiles/${tile.x}/${tile.y}/canvas/${canvasHash}.cmm`
 
-/** A stored mismatch mask, or null when it is missing or does not decode. */
+/**
+ * A stored mismatch mask, or null when it is missing, does not decode, or cannot be read. A mask is
+ * a derived copy, so a failed read is logged and never fails the work that wanted it.
+ */
 export const readMismatchArtifact = async (
   blobs: BlobStore,
   key: ClassificationKey,
 ): Promise<Uint8Array | null> => {
-  const bytes = await blobs.get('derived', mismatchArtifactKey(key))
+  const bytes = await blobs.get('derived', mismatchArtifactKey(key)).catch((error: unknown) => {
+    console.error('failed to read derived mismatch artifact', error)
+    return null
+  })
   return bytes !== null && decodeMismatchMask(bytes) !== null ? bytes : null
 }
 
