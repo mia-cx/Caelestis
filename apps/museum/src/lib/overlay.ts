@@ -85,28 +85,36 @@ export function createOverlay(canvas: HTMLCanvasElement, onError: (message: stri
     const wanted: Placed[] = []
     const hidden: Placed[] = []
     for (const image of images) {
-      // The copy of the world nearest the centre, as the map repeats east and west.
-      const around = CANVAS_PIXELS * Math.round((image.x + image.width / 2 - cx) / CANVAS_PIXELS)
-      const left = middleX + (image.x - around - cx) * scale
       const top = middleY + (image.y - cy) * scale
-      // Whole screen pixels whose centres the image covers, so neighbours meet without a seam.
-      const from = [Math.max(0, Math.round(left)), Math.max(0, Math.round(top))]
-      const to = [
-        Math.min(width, Math.round(left + image.width * scale)),
-        Math.min(height, Math.round(top + image.height * scale)),
-      ]
-      const [w, h] = [to[0] - from[0], to[1] - from[1]]
-      if (w <= 0 || h <= 0) {
-        hidden.push(image)
-        continue
-      }
       const { decoded } = image
-      if (decoded?.level !== level && !image.broken) wanted.push(image)
-      if (!decoded) continue
-      const sample = scale * 2 ** decoded.level
-      const x = (from[0] - middleX) / sample + (cx + around) / 2 ** decoded.level - decoded.x
-      const y = (from[1] - middleY) / sample + cy / 2 ** decoded.level - decoded.y
-      context.drawImage(decoded.canvas, x, y, w / sample, h / sample, from[0], from[1], w, h)
+      let visible = false
+      // Each copy of the world in view, from the west, as the map repeats east and west.
+      const west = cx - middleX / scale
+      const first = Math.floor((image.x + image.width - west) / CANVAS_PIXELS) * CANVAS_PIXELS
+      for (let around = first; ; around -= CANVAS_PIXELS) {
+        const left = middleX + (image.x - around - cx) * scale
+        if (left >= width) break
+        // Whole screen pixels whose centres the image covers, so neighbours meet without a seam.
+        const from = [Math.max(0, Math.round(left)), Math.max(0, Math.round(top))]
+        const to = [
+          Math.min(width, Math.round(left + image.width * scale)),
+          Math.min(height, Math.round(top + image.height * scale)),
+        ]
+        const [w, h] = [to[0] - from[0], to[1] - from[1]]
+        if (w <= 0 || h <= 0) continue
+        visible = true
+        if (!decoded) break
+        const sample = scale * 2 ** decoded.level
+        const x = (from[0] - middleX) / sample + (cx + around) / 2 ** decoded.level - decoded.x
+        const y = (from[1] - middleY) / sample + cy / 2 ** decoded.level - decoded.y
+        // Far out, a screen pixel reaches past the image. Reading past it would fade the pixel.
+        const [x0, y0] = [Math.max(0, x), Math.max(0, y)]
+        const x1 = Math.min(decoded.canvas.width, x + w / sample)
+        const y1 = Math.min(decoded.canvas.height, y + h / sample)
+        context.drawImage(decoded.canvas, x0, y0, x1 - x0, y1 - y0, from[0], from[1], w, h)
+      }
+      if (!visible) hidden.push(image)
+      else if (decoded?.level !== level && !image.broken) wanted.push(image)
     }
     spare(hidden)
     if (wanted.length) decode(wanted, level)
