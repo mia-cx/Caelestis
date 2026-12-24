@@ -31,16 +31,24 @@
   }
 
   const events = $derived(eventsAt(t))
+  /** Where this moment's part of the map starts and ends, in CSS pixels. */
+  const west = $derived((size.width * from) / 100)
+  const east = $derived((size.width * to) / 100)
+
   type Box = ReturnType<typeof screenRect>
   /** A framed area's badge sits above its top left corner. While that is out of view it moves
    * along the frame's visible part, and it leaves with the frame. */
   const badgeAt = ({ left, top, width, height }: Box) => ({
-    left: Math.min(Math.max(left - 5, BADGE_MIN.left), left + width),
+    left: Math.min(Math.max(left - 5, west + BADGE_MIN.left), left + width),
     top: Math.min(Math.max(top - BADGE_ABOVE, BADGE_MIN.top), top + height),
   })
+  /** Whether any of the area is in view, give or take a badge. Without it the badge goes, so the
+   * keyboard never lands on one that can't be seen. */
+  const shows = ({ left, top, width, height }: Box) =>
+    left - BADGE_ABOVE < east && left + width > west && top - BADGE_ABOVE < size.height && top + height > 0
   /** Whether the area fills the view, leaving no frame to see. */
   const fills = ({ left, top, width, height }: Box) =>
-    left < 0 && top < 0 && left + width > size.width && top + height > size.height
+    left < west && top < 0 && left + width > east && top + height > size.height
 
   const days = $derived(new Intl.DateTimeFormat(getLocale(), { dateStyle: 'long', timeZone: 'UTC' }))
 </script>
@@ -60,7 +68,7 @@
         style:height={`${box.height}px`}
       ></div>
     {/if}
-    {#if !fills(box)}
+    {#if shows(box) && !fills(box)}
       <button
         class={['caelestis-bevel', { spot: !framed }]}
         style:left={`${badge.left}px`}
