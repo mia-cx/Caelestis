@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   archiveTileHash,
   liveCredentialProtocol,
+  liveTilePath,
   parseLiveCredentialProtocol,
   resolveServerUrl,
   tileImagePath,
@@ -46,6 +47,11 @@ describe('live credentials', () => {
 it('serves archived and live tile captures from their own routes', () => {
   expect(tileImagePath(archiveTileHash('abc'))).toBe('archive/tiles/abc')
   expect(tileImagePath('abc')).toBe('tiles/abc')
+})
+
+it('gives each version of a live tile its own URL', () => {
+  expect(liveTilePath(3, { x: 1, y: 2 })).toBe('canvas/1/2?season=3')
+  expect(liveTilePath(3, { x: 1, y: 2 }, 'abc')).toBe('canvas/1/2?season=3&v=abc')
 })
 
 it('lets a read proxy forward only the live protocols of an offer', () => {

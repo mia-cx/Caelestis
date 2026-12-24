@@ -54,6 +54,7 @@ const reads = [
   `/sources/${hash}`,
   `/recipes/${id}`,
   `/tiles/${hash}`,
+  '/canvas/0/0?season=3',
   `/archive/templates/${id}`,
   `/archive/tiles/${hash}`,
   '/work?season=3',

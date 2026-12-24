@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { encodeIndexedPng, liveTilePath } from '@caelestis/shared'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { LIVE_CAPABILITIES } from '../../src/live/session.js'
 import { ARCHIVE_ADMIN } from '../support/archive.js'
@@ -26,8 +27,11 @@ const exampleVars = (): Record<string, string> => {
   )
 }
 
-const open = async (vars?: Record<string, string>) => {
-  const cloudflare = await openCloudflare(worker, undefined, vars)
+const open = async (
+  vars?: Record<string, string>,
+  outbound?: Parameters<typeof openCloudflare>[1],
+) => {
+  const cloudflare = await openCloudflare(worker, outbound, vars)
   cleanups.push(cloudflare.dispose)
   return cloudflare
 }
@@ -51,6 +55,40 @@ describe('Cloudflare Worker composition', { timeout: 120_000 }, () => {
     const manifest = await cloudflare.fetch(`${api}/manifest?season=0`, { headers: admin })
     expect(manifest.status).toBe(200)
     expect((await cloudflare.fetch('https://cloudflare.test/v1/server')).status).toBe(404)
+  })
+
+  it("passes a tile's live picture on from Wplace, once for requests that arrive together", async () => {
+    const picture = await encodeIndexedPng(1000, 1000, new Uint8Array(1_000_000).fill(1))
+    const asked: string[] = []
+    const cloudflare = await open(undefined, async ({ url }) => {
+      asked.push(url)
+      return new Response(new Uint8Array(picture))
+    })
+    const body = new FormData()
+    const art = await encodeIndexedPng(1, 1, new Uint8Array([1]))
+    body.set('png', new File([new Uint8Array(art)], 'art.png'))
+    for (const [name, value] of Object.entries({
+      name: 'Art',
+      season: '0',
+      originX: '5500',
+      originY: '7500',
+    }))
+      body.set(name, value)
+    const created = await cloudflare.fetch(`${cloudflare.api}/admin/templates`, {
+      method: 'POST',
+      headers: admin,
+      body,
+    })
+    expect(created.status).toBe(201)
+    const url = `${cloudflare.api}/${liveTilePath(0, { x: 5, y: 7 })}`
+    const responses = await Promise.all(
+      Array.from({ length: 8 }, () => cloudflare.fetch(url, { headers: admin })),
+    )
+    for (const response of responses) {
+      expect(response.status).toBe(200)
+      expect(new Uint8Array(await response.arrayBuffer())).toEqual(picture)
+    }
+    expect(asked).toEqual(['https://backend.wplace.live/files/s0/tiles/5/7.png'])
   })
 
   it('reaches presence rooms and status shards through the context ports', async () => {

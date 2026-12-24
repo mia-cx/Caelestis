@@ -26,10 +26,10 @@ import {
   createIngestSinks,
   flushIngestSinks,
   type IngestSinks,
-  MAX_CANVAS_TILE_BYTES,
   type MirrorOutcome,
   mirrorTile,
 } from './ingest.js'
+import { downloadWplaceTile } from './wplace-tile.js'
 
 export const FETCHER_DISPLAY_NAME = 'Caelestis tile fetcher'
 
@@ -49,8 +49,6 @@ export interface FetcherStores {
   readonly sql: SqlStore
   readonly statusReadModel?: StatusReadModelPort
 }
-
-const WPLACE_TILE_USER_AGENT = 'Caelestis-Tile-Fetcher/1.0'
 
 export interface FetchReport {
   readonly fetched: number
@@ -76,9 +74,6 @@ const compareAlarmTileFreshness = (
   (left.observedAt ?? -1) - (right.observedAt ?? -1) ||
   left.tile.y - right.tile.y ||
   left.tile.x - right.tile.x
-
-const wplaceTileUrl = (season: number, tile: TileCoord): string =>
-  `https://backend.wplace.live/files/s${season}/tiles/${tile.x}/${tile.y}.png`
 
 /** One fetcher job: its stores, clock, and the sinks its tiles share until the job ends. */
 interface FetchRun {
@@ -118,19 +113,6 @@ const finishRun = async (run: FetchRun): Promise<void> => {
   } finally {
     await run.writer.drain()
   }
-}
-
-const downloadTile = async (
-  run: FetchRun,
-  season: number,
-  tile: TileCoord,
-): Promise<Uint8Array | null> => {
-  const response = await run.fetchImpl(wplaceTileUrl(season, tile), {
-    headers: { 'user-agent': WPLACE_TILE_USER_AGENT },
-  })
-  if (!response.ok) return null
-  const bytes = new Uint8Array(await response.arrayBuffer())
-  return bytes.byteLength === 0 || bytes.byteLength > MAX_CANVAS_TILE_BYTES ? null : bytes
 }
 
 const mirror = async (
@@ -243,7 +225,7 @@ export const fetchCanvasTiles = async (
   try {
     for (const { tile, template, recordHistory, latest } of budgeted) {
       try {
-        const bytes = await downloadTile(run, season, tile)
+        const bytes = await downloadWplaceTile(season, tile, run)
         if (bytes === null) {
           failed++
           continue
@@ -378,7 +360,7 @@ export const fetchAlarmFollowUps = async (
         for (const { tile } of batch) {
           remaining--
           try {
-            const bytes = await downloadTile(run, probe.season, tile)
+            const bytes = await downloadWplaceTile(probe.season, tile, run)
             if (bytes === null) {
               complete = false
               break

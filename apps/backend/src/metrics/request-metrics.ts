@@ -128,6 +128,7 @@ export const normalizeMetricRoute = (method: string, pathname: string): string =
   if (/^\/admin\/templates\/[^/]+$/.test(pathname)) return route(verb, '/admin/templates/:id')
   if (/^\/chunks\/[^/]+$/.test(pathname)) return route(verb, '/chunks/:hash')
   if (/^\/tiles\/[^/]+$/.test(pathname)) return route(verb, '/tiles/:hash')
+  if (/^\/canvas\/[^/]+\/[^/]+$/.test(pathname)) return route(verb, '/canvas/:x/:y')
   if (/^\/telemetry\/tiles\/[^/]+\/[^/]+\/history$/.test(pathname))
     return route(verb, '/telemetry/tiles/:x/:y/history')
   if (/^\/telemetry\/tiles\/[^/]+\/[^/]+\/[^/]+$/.test(pathname))
