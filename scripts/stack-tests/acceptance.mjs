@@ -34,6 +34,7 @@ export function acceptance({
   adminToken,
   readToken,
   fetch: fetchRequest = globalThis.fetch,
+  openWebSocket = (url, protocols) => new WebSocket(url, protocols),
 }) {
   const request = async (path, { token = adminToken, ...init } = {}) =>
     fetchRequest(`${api}${path}`, {
@@ -59,7 +60,7 @@ export function acceptance({
     url.search = '?season=0&scope=public&stateVector=1'
     const protocols = ['caelestis.live.v2']
     if (token) protocols.push(`caelestis.auth.b64.${Buffer.from(token).toString('base64url')}`)
-    const socket = new WebSocket(url, protocols)
+    const socket = await openWebSocket(url, protocols)
     const messages = []
     let failed
     socket.addEventListener('message', ({ data }) => {
