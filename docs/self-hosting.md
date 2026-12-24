@@ -272,6 +272,7 @@ For an application running inside the cluster, use the CNPG Helm example instead
 | `BASE_PATH` | `/backend` | Backend mount; `/backend` remains a compatibility alias |
 | `TILE_BLOB_GC_MODE` | `dry-run` | Set `delete` to enable deletion of unreferenced tile blobs |
 | `ARCHIVE_SETTLE_SECONDS` | `2` | How long a [server archive](server-archives.md) restore waits for cached gate reads |
+| `MUSEUM_ARCHIVE_URL` | `https://cdn.wplace.museum` | Where [backfill](../apps/docs/vault/Lead%20a%20group/Manage-a-templates-history.md) reads Wplace Museum's archive, without a trailing slash. A mirror needs the same files and byte ranges |
 | `REPLICAS`, `SHARD_STRATEGY` | `1`, `single` | Other values fail startup |
 
 Keep databases and buckets dedicated to one server. Sharing a bucket across unrelated database instances is unsupported.

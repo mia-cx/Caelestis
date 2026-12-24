@@ -1,11 +1,12 @@
-import type {
-  ArchiveHistory,
-  ArchiveSnapshot,
-  BackfillJob,
-  BackfillPreview,
-  FolderBackfillJob,
-  FolderBackfillPreview,
-  TileCoord,
+import {
+  ARCHIVE_HISTORY_SOURCE,
+  type ArchiveHistory,
+  type ArchiveSnapshot,
+  type BackfillJob,
+  type BackfillPreview,
+  type FolderBackfillJob,
+  type FolderBackfillPreview,
+  type TileCoord,
 } from '@caelestis/shared'
 import { type D1Usage, measureD1Usage } from '../metrics/request-metrics.js'
 
@@ -18,6 +19,12 @@ export class BackfillError extends Error {
     super(message)
   }
 }
+
+/**
+ * A tile that would read the same way again: damaged data, or bytes the archive no longer holds.
+ * Any other failure of a read may pass, so an import tries it again.
+ */
+export class UnreadableTileError extends Error {}
 
 /** Durable storage needed by the import, independent of the Cloudflare adapter. */
 export interface BackfillStorage {
@@ -45,18 +52,19 @@ export interface BackfillSink {
 }
 
 /**
- * A canvas archive. Snapshot ids are hours since 2025-01-01, and the archive stores each tile's
- * snapshots one week to a file, so reading a week's snapshots in a row costs one download.
+ * A canvas archive. Snapshot ids are hours since 2025-01-01. One file holds many of a tile's
+ * snapshots, so reading them in a row, oldest first, costs one download.
  */
 export interface ArchiveSource {
   snapshots(): Promise<readonly ArchiveSnapshot[]>
+  /** The tile's palette indices, or null when the archive didn't see the tile at that snapshot. */
   tile(snapshotId: number, tile: TileCoord): Promise<Uint8Array | null>
 }
 
-const HOURS_PER_ARCHIVE_WEEK = 168
+const HOURS_PER_WEEK = 168
 
-export const archiveWeek = (snapshotId: number): number =>
-  Math.floor(snapshotId / HOURS_PER_ARCHIVE_WEEK)
+/** Imports walk the archive a week at a time, tile by tile within it. */
+export const archiveWeek = (snapshotId: number): number => Math.floor(snapshotId / HOURS_PER_WEEK)
 
 /** What an import covers: one template, or every template below a folder. */
 export interface BackfillSubject {
@@ -139,5 +147,5 @@ export const noBackfill: BackfillClients = () =>
     start: unsupported,
     job: unsupported,
     cancel: unsupported,
-    history: async () => ({ source: 'eralyon', basis: null, samples: [], frames: [] }),
+    history: async () => ({ source: ARCHIVE_HISTORY_SOURCE, basis: null, samples: [], frames: [] }),
   })

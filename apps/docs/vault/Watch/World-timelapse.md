@@ -61,7 +61,7 @@ Open **Layers** to switch:
 - **Street map** and **Tile grid**, which show what's under the art and where Wplace's tiles end.
 - **Event areas**, which mark where some Wplace events took place while they ran. Click a badge to fly there.
 - **Greyscale map**, so only the art has colour.
-- **Other archives** includes [Eralyon’s snapshots](Glossary#eralyon-archive) going back to August 2025 by default. Turn it off to see only the museum’s own recording.
+- **Other archives** includes the snapshots of [Wplace Daily Archives](https://wplace.eralyon.net) by Hugi-R, going back to August 2025 by default. Turn it off to see only the museum’s own recording.
 - **Art opacity**, to fade the art and see the map under it.
 - **Theme** changes the colours. Pick **Day**, **Night**, or **Auto** to follow your device.
 

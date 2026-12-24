@@ -15,7 +15,7 @@ Your Wplace alliance's HQ, avatar or banner. Each opens in its own editor, apart
 
 ## Backfill
 
-Importing a server template's older history from the Eralyon archive, so its graph and timelapse start before your group's server first saw it. See [Manage a template's history](Manage-a-templates-history#backfill-a-template-or-folder).
+Importing a server template's older history from [Wplace Museum](#wplace-museum), so its graph and timelapse start before your group's server first saw it. See [Manage a template's history](Manage-a-templates-history#backfill-a-template-or-folder).
 
 ## Blue Marble
 
@@ -52,10 +52,6 @@ Pixels you've placed in Wplace's paint mode but not submitted yet. A draft costs
 ## Edit layout
 
 The Caelestis tool for moving, resizing and hiding the controls on the map. Hidden controls go to its **Hidden** tray. See [Arrange your controls](Arrange-your-controls#edit-layout).
-
-## Eralyon archive
-
-A public archive of Wplace map snapshots. A server for [season](#season) 0 can [backfill](#backfill) template history from it.
 
 ## Favourite
 
@@ -155,3 +151,7 @@ A Caelestis template file. It holds the image and its position on the map, so it
 ## Widget
 
 A Caelestis control that shows information instead of only a button, such as the charge countdown or the level calculator. You arrange widgets in [Edit layout](#edit-layout) like any other control.
+
+## Wplace Museum
+
+A public archive of the Wplace map at [wplace.museum](https://wplace.museum), made by the same people as Caelestis. A server for [season](#season) 0 can [backfill](#backfill) template history from it. Its snapshots up to 10 December 2026 come from [Wplace Daily Archives](https://wplace.eralyon.net) by Hugi-R. See [World timelapse](World-timelapse).

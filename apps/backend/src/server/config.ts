@@ -6,6 +6,7 @@ import {
 } from '@caelestis/shared'
 import { ARCHIVE_SETTLE_MILLISECONDS } from '../archive/fence.js'
 import { MAX_LIVE_SUBSCRIBERS } from '../live/session.js'
+import { MUSEUM_ARCHIVE_URL } from '../museum/archive.js'
 import type { TileBlobGcMode } from '../telemetry/tile-blobs.js'
 import { buildId, type Release } from './release.js'
 
@@ -24,6 +25,7 @@ export type ServerEnvironment = {
     | 'BASE_PATH'
     | 'SHARD_STRATEGY'
     | 'CLIENT_IP_HEADER'
+    | 'MUSEUM_ARCHIVE_URL'
     | 'CAELESTIS_LIVE_SUBSCRIBER_LIMIT']?: string | undefined
 }
 
@@ -48,6 +50,8 @@ export interface ServerConfig {
   readonly liveSubscriberLimit: number
   /** The lowercase header a trusted proxy sets to the client's IP; unset records no IP. */
   readonly clientIpHeader: string | undefined
+  /** Where history from before the server's own comes from, without a trailing slash. */
+  readonly museumArchiveUrl: string
   readonly version: string | undefined
   readonly build: string
 }
@@ -123,6 +127,10 @@ export const parseServerConfig = (env: ServerEnvironment, release: Release = {})
   if (clientIpHeader !== undefined && !/^[a-z0-9-]+$/.test(clientIpHeader))
     refuse('CLIENT_IP_HEADER', 'a header name')
 
+  const museumArchiveUrl = read('MUSEUM_ARCHIVE_URL') ?? MUSEUM_ARCHIVE_URL
+  if (!/^https?:\/\/[^/?#]+(\/[^/?#]+)*$/.test(museumArchiveUrl))
+    refuse('MUSEUM_ARCHIVE_URL', 'an http or https URL without a trailing slash')
+
   const liveSubscriberLimit = wholeNumber('CAELESTIS_LIVE_SUBSCRIBER_LIMIT', MAX_LIVE_SUBSCRIBERS)
   if (liveSubscriberLimit < 1) refuse('CAELESTIS_LIVE_SUBSCRIBER_LIMIT', 'at least 1')
 
@@ -142,6 +150,7 @@ export const parseServerConfig = (env: ServerEnvironment, release: Release = {})
     basePath,
     liveSubscriberLimit,
     clientIpHeader,
+    museumArchiveUrl,
     version: release.version,
     build: buildId(release.build),
   }

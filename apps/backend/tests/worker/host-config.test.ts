@@ -40,6 +40,8 @@ describe('server configuration', () => {
     expect(() => parseServerConfig({ SHARD_STRATEGY: 'region' })).toThrow('SHARD_STRATEGY')
     expect(() => parseServerConfig({ TILE_BLOB_GC_MODE: 'purge' })).toThrow('TILE_BLOB_GC_MODE')
     expect(() => parseServerConfig({ BASE_PATH: '/backend/' })).toThrow('BASE_PATH')
+    for (const url of ['museum.test', 'https://museum.test/', 'https://museum.test?x=1'])
+      expect(() => parseServerConfig({ MUSEUM_ARCHIVE_URL: url })).toThrow('MUSEUM_ARCHIVE_URL')
     expect(() => parseServerConfig({ CAELESTIS_LIVE_SUBSCRIBER_LIMIT: '0' })).toThrow(
       'CAELESTIS_LIVE_SUBSCRIBER_LIMIT',
     )

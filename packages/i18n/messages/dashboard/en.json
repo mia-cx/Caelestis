@@ -160,7 +160,7 @@
   "dashboard_ungrouped": "Ungrouped templates",
   "dashboard_no_templates": "No templates yet",
   "dashboard_no_templates_hint": "Upload templates in the userscript. Their canvas progress will appear here.",
-  "stats_archive_source": "Eralyon snapshot",
+  "stats_archive_source": "Wplace Museum snapshot",
   "stats_no_coverage": "No coverage",
   "stats_includes_import": "Includes imported net progress.",
   "stats_pace_heading": "Pace",

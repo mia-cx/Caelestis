@@ -6,17 +6,16 @@ import {
   seconds,
   TILE_SIZE,
   type TileCoord,
-  TRANSPARENT_INDEX,
   WORLD_TEMPLATE_SURFACE,
 } from '@caelestis/shared'
 import { describe, expect, it } from 'vitest'
 import { MemoryBlobStore } from '../src/adapters/memory/memory-blob-store.js'
-import { EralyonArchive, parseSnapshots } from '../src/backfill/eralyon.js'
 import { TemplateBackfill } from '../src/backfill/import.js'
-import type { ArchiveSource } from '../src/backfill/port.js'
+import { type ArchiveSource, UnreadableTileError } from '../src/backfill/port.js'
+import { MuseumArchive } from '../src/museum/archive.js'
 import { openMemoryDatabase, seedTileObservation } from '../src/node/memory-stores.js'
 import { MemoryBackfillStorage } from '../src/testing.js'
-import { archiveWeek } from './support/eralyon.js'
+import { museumFetch, publishMuseum, snapshotMs, tilePixels } from './support/museum.js'
 
 const templateId = '01890f3e-7b2c-7abc-8def-012345678901'
 const versionId = '01890f3e-7b2c-7abc-8def-012345678902'
@@ -24,7 +23,7 @@ const template = { kind: 'template', id: templateId } as const
 const chunkHash = 'a'.repeat(64)
 const snapshot = { id: 1, at: 100 } satisfies ArchiveSnapshot
 
-const createImporter = async (archive: ArchiveSource) => {
+const createImporter = async (archive: ArchiveSource, now: () => number = () => 200_000) => {
   const { sql } = openMemoryDatabase()
   const blobs = new MemoryBlobStore()
   await blobs.put('chunks', chunkHash, await encodeIndexedPng(1, 1, new Uint8Array([1])))
@@ -44,7 +43,7 @@ const createImporter = async (archive: ArchiveSource) => {
   })
   const storage = new MemoryBackfillStorage()
   return {
-    importer: new TemplateBackfill(storage, sql, blobs, archive, () => 200_000),
+    importer: new TemplateBackfill(storage, sql, blobs, archive, now),
     storage,
     sql,
     blobs,
@@ -68,14 +67,6 @@ const addNextVersion = (sql: Awaited<ReturnType<typeof createImporter>>['sql'], 
   })
 
 describe('template backfill contract', () => {
-  it('reads the archive catalogue in chronological order without duplicate snapshots', () => {
-    expect(
-      parseSnapshots(
-        "const WPLACE_VERSIONS = [{ version: '3' }, { version: '1' }, { version: '3' }]",
-      ),
-    ).toMatchObject([{ id: 1 }, { id: 3 }])
-  })
-
   it('does not start archive work after cancellation', async () => {
     let reads = 0
     const { importer } = await createImporter({
@@ -139,88 +130,138 @@ describe('template backfill contract', () => {
     expect(colours.sort()).toEqual([1, 2])
   })
 
-  it('decodes each snapshot of a week from one download, forward and back', async () => {
-    const UNCHANGED = 254
-    const base = new Uint8Array(TILE_SIZE * TILE_SIZE).fill(1)
-    const diff = (index: number, colour: number) => {
-      const pixels = new Uint8Array(TILE_SIZE * TILE_SIZE).fill(UNCHANGED)
-      pixels[index] = colour
-      return pixels
-    }
-    const week = archiveWeek([
-      [170, base],
-      [172, diff(0, 5)],
-      [175, diff(1, 0)],
-    ])
-    let downloads = 0
-    const archive = new EralyonArchive(async () => {
-      downloads++
-      return new Response(week)
-    })
-    const tile = { x: 3, y: 4 }
-    const read = async (id: number) => {
-      const pixels = await archive.tile(id, tile)
-      return pixels === null ? null : [pixels[0], pixels[1], pixels[2]]
-    }
-    // Archive colours are one above palette indices; zero is transparent.
-    expect(await read(169)).toBeNull()
-    expect(await read(170)).toEqual([0, 0, 0])
-    expect(await read(173)).toEqual([4, 0, 0])
-    expect(await read(175)).toEqual([4, TRANSPARENT_INDEX, 0])
-    expect(await read(171)).toEqual([0, 0, 0])
-    expect(await read(175)).toEqual([4, TRANSPARENT_INDEX, 0])
-    expect(downloads).toBe(1)
-  })
-
-  it('downloads each tile of a week once, even for jobs larger than the decoded-week budget', async () => {
-    const { sql } = openMemoryDatabase()
-    // A cache with room for two decoded weeks, and a job of eight tiles or more.
-    const cachedWeeks = 2
-    await sql.createTemplate({
-      templateId,
-      versionId,
-      surface: WORLD_TEMPLATE_SURFACE,
-      season: 0,
-      nodeId: null,
-      name: 'Wide mural',
-      createdWithToken: 'b'.repeat(64),
-      createdByUserId: null,
-      createdAt: millis(1),
-      bbox: { minX: 100_000, minY: 100_000, maxX: 103_000, maxY: 101_000 },
-      totalPixels: 3_000_000,
-      chunks: [],
-    })
-    const week = archiveWeek([
-      [170, new Uint8Array(TILE_SIZE * TILE_SIZE).fill(1)],
-      [172, new Uint8Array(TILE_SIZE * TILE_SIZE).fill(254)],
-    ])
-    const downloads = new Map<string, number>()
-    const archive = new EralyonArchive(
-      async (input: string | URL | Request) => {
-        const url = String(input)
-        downloads.set(url, (downloads.get(url) ?? 0) + 1)
-        return new Response(week)
+  it('downloads each tile of a week once', async () => {
+    const week = 24 * 7 * 20
+    const states = (colour: number) =>
+      [
+        [snapshotMs(week), tilePixels(colour)],
+        [snapshotMs(week + 24), tilePixels(colour, { 0: 1 })],
+      ] as const
+    const files = await publishMuseum({
+      dailyArchives: {
+        startMs: snapshotMs(week),
+        endMs: snapshotMs(week + 24),
+        // Every tile an import of the one-pixel template reads.
+        tiles: [2_047, 0, 1].flatMap((x) =>
+          [0, 1].map((y) => ({ tile: { x, y }, segments: [states(x % 60)] })),
+        ),
       },
-      // A decoded week costs its download and a tile of pixels; these downloads are tiny.
-      (cachedWeeks + 1) * TILE_SIZE * TILE_SIZE - 1,
+      recording: { startMs: snapshotMs(week + 48), endMs: snapshotMs(week + 48), tiles: [] },
+    })
+    const { fetch, requests } = museumFetch(() => files)
+    const { importer } = await createImporter(new MuseumArchive('https://museum.test', fetch), () =>
+      snapshotMs(week + 72),
     )
-    const snapshots = [
-      { id: 170, at: 1_000 },
-      { id: 172, at: 2_000 },
-    ]
-    const importer = new TemplateBackfill(
-      new MemoryBackfillStorage(),
-      sql,
-      new MemoryBlobStore(),
-      { snapshots: async () => snapshots, tile: (id, tile) => archive.tile(id, tile) },
-      () => 200_000_000,
-    )
-    const job = await importer.start(template, [versionId], 170)
-    expect(job.total / snapshots.length).toBeGreaterThan(cachedWeeks * 3)
+    const job = await importer.start(template, [versionId], week)
     for (let step = 0; step < job.total; step++) await importer.step()
     expect(await importer.job()).toMatchObject({ status: 'completed', imported: job.total })
-    expect(downloads.size).toBe(job.total / snapshots.length)
-    expect(Math.max(...downloads.values())).toBe(1)
+    expect((await importer.history(versionId)).samples).toMatchObject([
+      { snapshotId: week, correct: 0 },
+      { snapshotId: week + 24, correct: 1 },
+    ])
+    // Two parts for each tile's one segment, and an index for each of the two areas they are in.
+    expect(requests.filter((path) => path.includes('/packs/'))).toHaveLength(job.total + 2)
+  })
+
+  it('reads the other tiles while one waits out an outage, then fills in its progress', async () => {
+    let now = 200_000
+    let down = true
+    const reads: string[] = []
+    const { importer, storage } = await createImporter(
+      {
+        snapshots: async () => [snapshot, { id: 2, at: 150 }],
+        tile: async (id, tile) => {
+          reads.push(`${id}:${tile.x}/${tile.y}`)
+          if (down && id === 1 && tile.x === 0 && tile.y === 0) throw new Error('HTTP 502')
+          return new Uint8Array(1_000_000).fill(1)
+        },
+      },
+      () => now,
+    )
+    const job = await importer.start(template, [versionId], snapshot.id)
+    for (let step = 0; step < job.total; step++) await importer.step()
+    expect(new Set(reads).size).toBe(job.total)
+    expect(await importer.job()).toMatchObject({
+      status: 'running',
+      completed: job.total - 1,
+      failed: 0,
+      error: null,
+    })
+    expect((await importer.history(versionId)).samples).toMatchObject([
+      { snapshotId: 1, correct: null },
+      { snapshotId: 2, correct: 1 },
+    ])
+
+    // Nothing is left to read before the tile's next try, whose wakeup is set.
+    await importer.step()
+    expect(reads).toHaveLength(job.total)
+    down = false
+    now = (await storage.getAlarm()) ?? 0
+    await importer.step()
+    expect(await importer.job()).toMatchObject({ status: 'completed', imported: job.total })
+    expect((await importer.history(versionId)).samples).toMatchObject([
+      { snapshotId: 1, correct: 1 },
+      { snapshotId: 2, correct: 1 },
+    ])
+  })
+
+  it.each([
+    ['keeps failing', () => new Error('HTTP 502'), 4],
+    ['can never read', () => new UnreadableTileError('Damaged.'), 1],
+  ])('fails a tile that %s, and a second import reads only that one', async (_, failure, tries) => {
+    let now = 200_000
+    let broken = true
+    const reads: string[] = []
+    const { importer, storage } = await createImporter(
+      {
+        snapshots: async () => [snapshot],
+        tile: async (_id, tile) => {
+          reads.push(`${tile.x}/${tile.y}`)
+          if (broken && tile.x === 0 && tile.y === 0) throw failure()
+          return new Uint8Array(1_000_000).fill(1)
+        },
+      },
+      () => now,
+    )
+    const run = async () => {
+      while ((await importer.job())?.status === 'running') {
+        await importer.step()
+        now = (await storage.getAlarm()) ?? now
+      }
+    }
+    const job = await importer.start(template, [versionId], snapshot.id)
+    await run()
+    expect(reads.filter((read) => read === '0/0')).toHaveLength(tries)
+    expect(await importer.job()).toMatchObject({
+      status: 'failed',
+      imported: job.total - 1,
+      failed: 1,
+      error: failure().message,
+    })
+
+    broken = false
+    reads.length = 0
+    await importer.start(template, [versionId], snapshot.id)
+    await run()
+    expect(reads).toEqual(['0/0'])
+    expect(await importer.job()).toMatchObject({ status: 'completed', failed: 0 })
+    expect((await importer.history(versionId)).samples).toMatchObject([{ correct: 1 }])
+  })
+
+  it('waits for the archive instead of trying every tile against an outage', async () => {
+    const reads = new Set<string>()
+    const { importer } = await createImporter({
+      snapshots: async () => Array.from({ length: 100 }, (_, id) => ({ id, at: id })),
+      tile: async (id, tile) => {
+        reads.add(`${id}:${tile.x}/${tile.y}`)
+        throw new Error('HTTP 502')
+      },
+    })
+    const job = await importer.start(template, [versionId], 0)
+    for (let step = 0; step < 100; step++) await importer.step()
+    expect(job.total).toBeGreaterThan(100)
+    expect(reads.size).toBeLessThan(100)
+    expect(await importer.job()).toMatchObject({ status: 'running', completed: 0, failed: 0 })
   })
 
   it('keeps the samples of snapshots every tile has seen when a job stops part-way through a week', async () => {
@@ -276,7 +317,8 @@ describe('template backfill contract', () => {
     const plan = await storage.get<{ snapshots: unknown; tiles: unknown }>('plan')
     const progress = await storage.get<Record<string, unknown>>('job')
     await storage.delete(['plan'])
-    await storage.put('job', { ...progress, snapshots: plan?.snapshots, tiles: plan?.tiles })
+    const { reachedStep: _, ...released } = progress ?? {}
+    await storage.put('job', { ...released, snapshots: plan?.snapshots, tiles: plan?.tiles })
 
     const resumed = new TemplateBackfill(storage, sql, blobs, archive, () => 200_000)
     for (let step = 0; step < job.total; step++) await resumed.step()

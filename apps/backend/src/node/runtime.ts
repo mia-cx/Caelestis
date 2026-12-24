@@ -216,7 +216,13 @@ export const openNodeRuntime = async (
     const backfills = lazily(
       (name: string) => name,
       (name): BackfillHandle =>
-        openBackfill(state({ kind: 'backfill', name }), stores, serialQueue(), backfills.get),
+        openBackfill(
+          state({ kind: 'backfill', name }),
+          stores,
+          serialQueue(),
+          backfills.get,
+          config.museumArchiveUrl,
+        ),
     )
     const backend = composeBackend(
       {

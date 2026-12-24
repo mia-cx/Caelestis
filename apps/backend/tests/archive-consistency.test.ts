@@ -198,7 +198,7 @@ describe('archive snapshot boundary', () => {
     expect((await opened.sql.readServerSettings()).name).toBeNull()
   })
 
-  it('pauses an Eralyon import without changing the state an export reads', async () => {
+  it('pauses an import without changing the state an export reads', async () => {
     const values = new Map<string, unknown>([['job', runningImport('mural')]])
     const alarms: number[] = []
     const storage: BackfillStorage = {

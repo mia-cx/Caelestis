@@ -105,7 +105,7 @@
   "backfill_loading": "Loading available snapshots…",
   "backfill_from": "Backfill from",
   "backfill_pick_day": "Pick a day with a snapshot",
-  "backfill_legend": "Days with an Eralyon snapshot",
+  "backfill_legend": "Days with a Wplace Museum snapshot",
   "backfill_templates": [
     {
       "declarations": [
@@ -158,7 +158,7 @@
   "backfill_coverage_note": "Tile coverage is checked during import. Existing observations are preserved.",
   "backfill_no_snapshots_template": "No snapshots are available before this template's history cutoff.",
   "backfill_no_snapshots_folder": "No snapshots are available before these templates' history cutoff.",
-  "backfill_note": "Compares Eralyon snapshots with the current artwork and position. Pace shows net progress between snapshots, without painter data.",
+  "backfill_note": "Compares Wplace Museum snapshots with the current artwork and position. Snapshots up to 10 December 2026 come from Wplace Daily Archives by Hugi-R. Pace shows net progress between snapshots, without painter data.",
   "backfill_running": "Backfilling…",
   "backfill_cancelled": "Backfill cancelled",
   "backfill_failed": "Backfill finished with errors",

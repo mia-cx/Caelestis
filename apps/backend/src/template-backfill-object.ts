@@ -1,4 +1,4 @@
-import { cloudflareStores } from './adapters/cloudflare/bindings.js'
+import { cloudflareConfig, cloudflareStores } from './adapters/cloudflare/bindings.js'
 import { forwardingObject } from './adapters/cloudflare/forwarding-object.js'
 import { type BackfillHandle, openBackfill } from './server/backfill.js'
 
@@ -26,6 +26,7 @@ export class TemplateBackfillObject extends forwardingObject<BackfillHandle>()([
       cloudflareStores(env),
       (operation) => ctx.blockConcurrencyWhile(operation),
       (name) => env.TEMPLATE_BACKFILL.getByName(name),
+      cloudflareConfig(env).museumArchiveUrl,
     )
   }
   override alarm(): Promise<void> {
