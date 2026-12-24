@@ -13,12 +13,15 @@ import {
 import { vi } from 'vitest'
 
 const ORIGIN = 'https://wplace.museum'
+const DAY_MS = 86_400_000
 
 type Embed = {
   /** What the page asked of it, oldest first, without the greetings. */
   readonly messages: MuseumHostMessage[]
   readonly state: MuseumState
   readonly post: (message: MuseumEmbedMessage) => void
+  readonly play: (ms: number) => void
+  readonly press: () => void
 }
 
 export class FakeMuseum {
@@ -61,6 +64,12 @@ export class FakeMuseum {
       view: { lat: 0, lng: 0, zoom: 4 },
     }
     let held: { time: number; playing: boolean } | undefined
+    /** It played to its span's end and stands there a moment, which a pause doesn't cut short. */
+    let atLoopEnd = false
+    const setPlaying = (playing: boolean) => {
+      if (playing && !atLoopEnd && state.time === state.span[1]) state.time = state.span[0]
+      state.playing = playing
+    }
     const messages: MuseumHostMessage[] = []
     const within = (time: number) => Math.min(state.span[1], Math.max(state.span[0], time))
     const source: Pick<Window, 'postMessage'> = {
@@ -74,21 +83,27 @@ export class FakeMuseum {
         }
         messages.push(message)
         if (message.type === 'span') {
-          state.span = [
-            Math.max(this.range[0], message.start),
-            Math.min(this.range[1], message.end ?? this.range[1]),
-          ]
+          const [first, newest] = this.range
+          // A span after everything it holds becomes its last day.
+          state.span =
+            message.start < newest
+              ? [Math.max(first, message.start), Math.min(newest, message.end ?? newest)]
+              : [newest - DAY_MS, newest]
           state.time = state.span[0]
-        } else if (message.type === 'seek') state.time = within(message.time)
-        else if (message.type === 'speed') state.speed = message.speed
+          atLoopEnd = false
+        } else if (message.type === 'seek') {
+          state.time = within(message.time)
+          atLoopEnd = false
+        } else if (message.type === 'speed') state.speed = message.speed
         else if (message.type === 'play' || message.type === 'pause') {
           if (held) held.playing = message.type === 'play'
-          else state.playing = message.type === 'play'
+          else setPlaying(message.type === 'play')
         } else if (message.type === 'scrub') {
           if (message.phase === 'cancel') state.time = held?.time ?? state.time
           else {
             held ??= { time: state.time, playing: state.playing }
             if ('time' in message && message.time !== undefined) state.time = within(message.time)
+            atLoopEnd = false
           }
           if (message.phase === 'cancel' || message.phase === 'end') {
             state.playing = held?.playing ?? state.playing
@@ -109,7 +124,22 @@ export class FakeMuseum {
         ),
       )
     }
-    this.embeds.push({ messages, state, post })
+    this.embeds.push({
+      messages,
+      state,
+      post,
+      play: (ms) => {
+        if (state.playing && !state.scrubbing) {
+          state.time = within(state.time + (ms / 1_000) * state.speed)
+          atLoopEnd = state.time === state.span[1]
+        }
+        post({ type: 'state', ...state })
+      },
+      press: () => {
+        setPlaying(!state.playing)
+        post({ type: 'state', ...state })
+      },
+    })
     return source
   }
 
@@ -128,9 +158,11 @@ export class FakeMuseum {
 
   /** Plays on for `ms` of viewing, and tells the page, which hears it once timers run. */
   play(ms: number) {
-    const { state, post } = this.embed
-    if (state.playing && !state.scrubbing)
-      state.time = Math.min(state.span[1], state.time + (ms / 1_000) * state.speed)
-    post({ type: 'state', ...state })
+    this.embed.play(ms)
+  }
+
+  /** The viewer clicks the map, or presses Space on it. */
+  press() {
+    this.embed.press()
   }
 }

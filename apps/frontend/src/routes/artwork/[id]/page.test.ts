@@ -303,13 +303,70 @@ it('follows play and pause on the map itself', async () => {
   await show()
   clickChart(start + 200)
   await settle()
-  museum.embed.state.playing = true
+  museum.press()
+  await settle()
+  expect(paused()).toBe(false)
+  await play(35)
+  expect(position()).toBeCloseTo(560, -1)
+  museum.press()
+  await settle()
+  expect(paused()).toBe(true)
+})
+
+it('plays again from the start when the map is pressed after the end', async () => {
+  fixture.app.manifest = manifest({
+    season: 0,
+    templates: [{ ...template, finished: true, finishedAt: millis((start + 3_600) * 1_000) }],
+  })
+  await show()
+  click('play timelapse')
+  await settle()
+  await play(5_000)
+  expect(position()).toBe(3_600)
+  expect(paused()).toBe(true)
+
+  museum.press()
+  await settle()
   await play(35)
   expect(paused()).toBe(false)
-  expect(position()).toBeCloseTo(560, -1)
-  museum.embed.state.playing = false
-  await play(0)
+  expect(position()).toBeCloseTo(360, -1)
+})
+
+it('keeps the newest picture for a template the museum hasn’t caught up with', async () => {
+  museum.range = [(start - DAY_SECONDS) * 1_000, (start - 600) * 1_000]
+  await show()
+  museum.press()
+  await settle()
+  await settle()
+  expect(paused()).toBe(false)
+  expect(museum.embed.state).toMatchObject({ playing: false, time: museum.range[1] })
+  // Pressed again while the playhead runs on, it pauses.
+  museum.press()
+  await settle()
+  await settle()
   expect(paused()).toBe(true)
+  expect(museum.embed.state).toMatchObject({ playing: false, time: museum.range[1] })
+})
+
+it('ends a frozen timelapse, and the graph with it, where it was frozen', async () => {
+  fixture.app.manifest = manifest({
+    season: 0,
+    templates: [
+      {
+        ...template,
+        timelapseFrozen: true,
+        timelapseFrozenAt: millis((start + 3_600) * 1_000),
+      },
+    ],
+  })
+  await show()
+  expect(museum.sent('span')).toEqual([
+    { type: 'span', start: start * 1_000, end: (start + 3_600) * 1_000 },
+  ])
+  expect(position()).toBe(3_600)
+  expect(
+    Number(document.querySelector('[data-handle="tail"]')?.getAttribute('aria-valuemax')),
+  ).toBe(start + 3_600)
 })
 
 it('ends a finished timelapse at its finish', async () => {

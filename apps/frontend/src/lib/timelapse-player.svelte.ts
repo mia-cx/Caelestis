@@ -7,7 +7,6 @@ import {
   type MuseumOverlayImage,
   type MuseumState,
 } from '@caelestis/shared/museum-embed'
-import type { TimeWindow } from '@caelestis/ui/progress-history'
 import { untrack } from 'svelte'
 import { getArchiveHistory, getChunk } from '#lib/api/client.js'
 import type { PlayheadDrag } from '#lib/components/stats/ProgressPaceChart.svelte'
@@ -18,6 +17,7 @@ import {
   largestGroup,
   playbackSpeed,
   RECORDED_SECONDS_PER_SECOND,
+  type TimelapsePeriod,
   transportScale,
 } from '#lib/timelapse.js'
 
@@ -69,10 +69,8 @@ const loadOverlay = async (chunks: TimelapseLayout['chunks']): Promise<MuseumOve
 export interface TimelapseSource {
   /** Every new list frames the map again, so pass a new one only when the scope changes. */
   readonly templates: () => readonly Template[]
-  /** When it plays, in Unix seconds. Undefined until that is known; nothing loads before then. */
-  readonly period: () => TimeWindow | undefined
-  /** Whether the period ends now, and so moves on with the clock. */
-  readonly running: () => boolean
+  /** Undefined until it is known; nothing loads before then. */
+  readonly period: () => TimelapsePeriod | undefined
 }
 
 /**
@@ -115,6 +113,7 @@ export class TimelapsePlayer {
 
   readonly #from = $derived(this.period?.from ?? 0)
   readonly #to = $derived(this.period?.to ?? 0)
+  readonly #running = $derived(this.period?.running ?? false)
   readonly transport = $derived(transportScale(this.#from, this.#to))
   /** Recorded seconds that playback covers. */
   readonly span = $derived(this.#to - this.#from)
@@ -154,7 +153,7 @@ export class TimelapsePlayer {
     $effect(() => {
       if (this.#session === 0) return
       const start = this.#from * 1_000
-      const end = this.#source.running() ? undefined : this.#to * 1_000
+      const end = this.#running ? undefined : this.#to * 1_000
       this.#send(end === undefined ? { type: 'span', start } : { type: 'span', start, end })
       // A new span starts at its beginning, so put the playhead and playback back.
       untrack(() => {
@@ -195,7 +194,7 @@ export class TimelapsePlayer {
   }
 
   /** Undefined until it is known when the timelapse plays, and so what to load. */
-  get period(): TimeWindow | undefined {
+  get period(): TimelapsePeriod | undefined {
     return this.#source.period()
   }
 
@@ -265,9 +264,11 @@ export class TimelapsePlayer {
   /** Play from the start after the end; otherwise toggle playback in place. */
   toggle(): void {
     if (this.playing) {
+      const inTail = this.#stopTail !== undefined
       this.#endTail()
       this.playing = false
-      this.#command(false)
+      if (inTail) this.#stand()
+      else this.#command(false)
       return
     }
     // Seeking lands on the nearest snapshot. From its last one, the museum would start over.
@@ -291,8 +292,7 @@ export class TimelapsePlayer {
     this.#endTail()
     this.#place(time)
     this.playing = false
-    this.#send({ type: 'seek', time: this.playhead * 1_000 })
-    this.#command(false)
+    this.#stand()
   }
 
   /** Drag the playhead: the map follows live, and stays paused where the drag ends. */
@@ -353,6 +353,12 @@ export class TimelapsePlayer {
     this.#send({ type: playing ? 'play' : 'pause' })
   }
 
+  /** Holds the embed still on the picture nearest the playhead. */
+  #stand(): void {
+    this.#send({ type: 'seek', time: this.playhead * 1_000 })
+    this.#command(false)
+  }
+
   /** Puts the playhead on `time`, or at the end that moves on with the clock. */
   #place(time: number): void {
     this.#at = time >= this.#to ? null : Math.max(this.#from, Math.floor(time))
@@ -370,8 +376,10 @@ export class TimelapsePlayer {
 
   #play(pastNewest: boolean): void {
     this.playing = true
-    if (pastNewest) this.#runTail()
-    else this.#command(true)
+    if (pastNewest) {
+      this.#stand()
+      this.#runTail()
+    } else this.#command(true)
   }
 
   #follow(state: MuseumState): void {
@@ -383,14 +391,18 @@ export class TimelapsePlayer {
       this.#expected = undefined
     }
     this.status = 'ready'
-    // The viewer can also play and pause on the map itself.
     if (state.playing) {
-      this.#endTail()
-      this.playing = true
+      // The viewer pressed the map while the embed stood still. That does what the button does: from
+      // its end the embed would only finish its pause there, and it has a span of its own for a
+      // timelapse newer than its recording.
+      if (!this.playing || this.#stopTail !== undefined) {
+        this.toggle()
+        return
+      }
       this.#place(state.time / 1_000)
       if (state.time < state.span[1]) return
       // The embed would start over; the timelapse ends here instead.
-      this.#command(false)
+      this.#stand()
       this.#runTail()
     } else if (this.playing && this.#stopTail === undefined) {
       this.playing = false
