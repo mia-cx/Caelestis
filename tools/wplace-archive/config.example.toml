@@ -43,6 +43,13 @@ refetch_404_every = "6h"         # re-probe empty tiles to catch new paint (fron
 # from   = "2026-12-24T18:00:00Z"
 # until  = "2027-01-01T00:00:00Z"
 
+# Take watches and checks from Wplace Museum's admin page too. The token both share comes from
+# WPA_MUSEUM_TOKEN; without it the archiver asks for nothing.
+# [museum]
+# url       = "https://wplace.museum"
+# max_rate  = 500                  # requests per second all its watches may add, over all shards
+# max_tiles = 20000                # tiles in one area
+
 [storage]
 path = "./archive"               # tiles, revision journal and learned state
 # The timelapse directory wpa-encoder writes from this store (encoder.example.toml). With it,

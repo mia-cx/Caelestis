@@ -304,6 +304,11 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
         self.put(tile, state);
     }
 
+    /// How often `tile` is polled now, watches included, if it is in the working set.
+    pub fn pace(&self, tile: TileId) -> Option<Duration> {
+        self.tiles.get(&tile).map(|state| state.interval)
+    }
+
     /// When `tile` is next due, if it is in the working set.
     pub fn due_at(&self, tile: TileId) -> Option<Instant> {
         self.tiles.get(&tile).map(|state| state.next_due)
@@ -489,7 +494,7 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
 
     /// Makes `tile` due by `by`, unless it is already, is being polled, or isn't in the
     /// working set. It still waits [`SchedulerConfig::min_interval`] after its last poll.
-    fn hasten(&mut self, tile: TileId, by: Instant) {
+    pub fn hasten(&mut self, tile: TileId, by: Instant) {
         let last = self.tiles.get(&tile).and_then(|state| state.last_polled);
         let by = last.map_or(by, |last| by.max(self.instant(last) + self.config.min_interval));
         if self.tiles.get(&tile).is_some_and(|state| !state.leased && state.next_due > by) {
@@ -504,7 +509,8 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
         self.tiles.insert(tile, state);
     }
 
-    fn unix(&self, at: Instant) -> u64 {
+    /// Wall-clock Unix seconds of `at`, on the scheduler's clock.
+    pub fn unix(&self, at: Instant) -> u64 {
         self.unix_ms(at) / MILLIS_PER_SEC
     }
 

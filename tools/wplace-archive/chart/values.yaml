@@ -43,6 +43,18 @@ archive:
   watch: []
   userAgent: wplace-archive/0.1
 
+# Take watches and checks from Wplace Museum's admin page too, asked for every 10 seconds.
+museum:
+  # Its address, such as https://wplace.museum. Off while empty.
+  url: ''
+  # Secret with WPA_MUSEUM_TOKEN, the same value as the Museum's RECORDER_TOKEN. Without it the
+  # shards record as usual and ask for nothing.
+  existingSecret: wplace-archive-museum
+  # Requests per second all its watches together may add, over every shard, and the tiles one
+  # area may cover.
+  maxRate: 500
+  maxTiles: 20000
+
 publish:
   # The encoder encodes every shard's new captures into its timelapse this often, all at
   # once; the shards then free them.

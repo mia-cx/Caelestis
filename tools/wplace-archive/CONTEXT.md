@@ -23,6 +23,10 @@ _Avoid_: latest, now
 How often to check which tiles, at least, between two times. It begins and ends by itself, and its tiles then go back to the pace the archiver learned for them.
 _Avoid_: event (a change inside a segment; also a Wplace event, on the museum's map), boost, schedule
 
+**Check**:
+Two looks at an area's tiles, now and a minute later, that set each tile's pace and report what changed in between.
+_Avoid_: scan, probe (a probe is a HEAD request), refresh
+
 ### Counting change
 
 **Change**:

@@ -83,6 +83,19 @@ watches overlap the fastest counts, and a tile that changes faster keeps its own
 ends, its tiles go straight back to the pace learned for them. That pace keeps learning from
 their changes meanwhile, but not from how fast they were polled.
 
+With `[museum]` (`museum.url` in the chart), watches can also be made on
+[Wplace Museum's admin page](../../apps/museum/docs/admin.md). The archiver asks for them every
+10 seconds and reports what it does with each; nothing connects to it. Its own limits hold
+whatever the Museum sends: `min_poll_interval`, `max_rate`, `max_tiles` and 31 days. While the
+Museum is down or answers nonsense, the archiver goes on with the last watches it got, which it
+also keeps in `storage.path/museum-watches.json` for a restart. Watches in the config are beside
+these and outside those limits.
+
+The admin page can also ask for a **check**: the archiver looks at an area's tiles at once and
+again a minute later. The first look sets each tile's pace from the age of its newest paint, and
+the second tells paint still going on from paint that has stopped. It reports how many tiles and
+pixels changed in that minute, and the paces its tiles ended up on.
+
 The archiver runs until Ctrl-C or SIGTERM unless `runtime.stop_after` says otherwise. `"capture"` asks
 every tile once (on a fresh store, both passes) and stops when all have answered; a duration
 such as `"24h"` stops after that long. Either way it saves what it learned before exiting. A

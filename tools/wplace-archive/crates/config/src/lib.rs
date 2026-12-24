@@ -25,6 +25,8 @@ pub struct Config {
     /// Areas to poll fast between two times, such as where an event is painted.
     #[serde(default)]
     pub watch: Vec<Watch>,
+    /// Take watches and checks from Wplace Museum's admin page too. Off when absent.
+    pub museum: Option<Museum>,
     pub storage: Storage,
     /// Archive one shard of the canvas. Without it, this process archives all of it.
     pub shard: Option<Shard>,
@@ -169,6 +171,33 @@ pub struct Watch {
     /// When its tiles go back to their own cadence, as RFC 3339 in UTC.
     #[serde(with = "humantime_serde")]
     pub until: SystemTime,
+}
+
+/// Wplace Museum, whose admin page asks for watches and checks, and the most it may ask for.
+/// The secret both share comes from [`MUSEUM_TOKEN`], never the file.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Museum {
+    /// Its address, e.g. `https://wplace.museum`: HTTPS, or HTTP on this machine.
+    pub url: String,
+    /// Requests per second all its watches together may add, over every shard. Beyond it,
+    /// each slows by the same factor.
+    #[serde(default = "default_museum_rate")]
+    pub max_rate: u32,
+    /// Tiles one watch or check may cover.
+    #[serde(default = "default_museum_tiles")]
+    pub max_tiles: u32,
+}
+
+/// The environment variable holding the secret Wplace Museum knows this archiver by.
+pub const MUSEUM_TOKEN: &str = "WPA_MUSEUM_TOKEN";
+
+fn default_museum_rate() -> u32 {
+    500
+}
+
+fn default_museum_tiles() -> u32 {
+    20_000
 }
 
 /// Where archived tiles and learned state are kept.
@@ -343,6 +372,15 @@ pub fn load_with_env(path: &Path, env: impl Fn(&str) -> Option<String>) -> Resul
             "watch.every must be at least politeness.min_poll_interval"
         );
         ensure!(watch.from.is_none_or(|from| from < watch.until), "watch.from must be before watch.until");
+    }
+    if let Some(museum) = &config.museum {
+        let local = ["http://127.0.0.1:", "http://localhost:", "http://[::1]:"];
+        ensure!(
+            museum.url.starts_with("https://") || local.iter().any(|host| museum.url.starts_with(host)),
+            "museum.url must start with https://, as its token goes with every request"
+        );
+        ensure!(museum.max_rate > 0, "museum.max_rate must be > 0");
+        ensure!(museum.max_tiles > 0, "museum.max_tiles must be > 0");
     }
     Ok(config)
 }

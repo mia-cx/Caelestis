@@ -36,10 +36,22 @@ pub const PALETTE: [[u8; 4]; 64] = {
     palette
 };
 
-/// `Ok` when `bytes` is a PNG of `TILE`×`TILE` pixels, each fully transparent or exactly a
-/// colour of [`PALETTE`]: what the encoder accepts. Otherwise why not. Its decoding checks are
-/// the encoder's own, so a tile this passes is one the encoder reads.
-pub fn check(bytes: &[u8]) -> Result<(), String> {
+/// A decoded tile: its pixel buffer, how many bytes each pixel takes, and how to read one as
+/// RGBA.
+struct Pixels {
+    bytes: Vec<u8>,
+    samples: usize,
+    rgba: fn(&[u8]) -> [u8; 4],
+}
+
+impl Pixels {
+    fn colors(&self) -> impl Iterator<Item = [u8; 4]> + '_ {
+        self.bytes.chunks_exact(self.samples).map(self.rgba)
+    }
+}
+
+/// Decode a PNG of `TILE`×`TILE` pixels, or say why it isn't one.
+fn decode(bytes: &[u8]) -> Result<Pixels, String> {
     let limits = png::Limits { bytes: DECODER_BYTES };
     let mut decoder = png::Decoder::new_with_limits(Cursor::new(bytes), limits);
     // Neither colours a pixel, and either can inflate far past the tile.
@@ -66,9 +78,16 @@ pub fn check(bytes: &[u8]) -> Result<(), String> {
         png::ColorType::Grayscale => |p| [p[0], p[0], p[0], 255],
         png::ColorType::Indexed => return Err("PNG palette didn't expand".into()),
     };
+    pixels.truncate(frame.buffer_size());
+    Ok(Pixels { bytes: pixels, samples: frame.color_type.samples(), rgba })
+}
+
+/// `Ok` when `bytes` is a PNG of `TILE`×`TILE` pixels, each fully transparent or exactly a
+/// colour of [`PALETTE`]: what the encoder accepts. Otherwise why not. Its decoding checks are
+/// the encoder's own, so a tile this passes is one the encoder reads.
+pub fn check(bytes: &[u8]) -> Result<(), String> {
     let mut last = PALETTE[0];
-    for pixel in pixels[..frame.buffer_size()].chunks_exact(frame.color_type.samples()) {
-        let color = rgba(pixel);
+    for color in decode(bytes)?.colors() {
         if color == last || color[3] == 0 {
             continue;
         }
@@ -79,6 +98,22 @@ pub fn check(bytes: &[u8]) -> Result<(), String> {
         last = color;
     }
     Ok(())
+}
+
+/// How many pixels differ between two bodies of one tile, `None` being an unpainted one.
+pub fn changed_pixels(before: Option<&[u8]>, after: Option<&[u8]>) -> Result<u64, String> {
+    /// The colour a pixel shows: every transparent one looks the same.
+    fn shown(color: [u8; 4]) -> [u8; 4] {
+        if color[3] == 0 { PALETTE[0] } else { color }
+    }
+    match (before, after) {
+        (None, None) => Ok(0),
+        (Some(only), None) | (None, Some(only)) => Ok(decode(only)?.colors().filter(|color| color[3] != 0).count() as u64),
+        (Some(before), Some(after)) => {
+            let (before, after) = (decode(before)?, decode(after)?);
+            Ok(before.colors().zip(after.colors()).filter(|&(a, b)| shown(a) != shown(b)).count() as u64)
+        }
+    }
 }
 
 #[cfg(test)]
@@ -128,6 +163,23 @@ mod tests {
                 (Err(error), Err(start)) => assert!(error.starts_with(start), "{case}: {error}"),
                 (actual, _) => panic!("{case}: {actual:?}"),
             }
+        }
+    }
+
+    /// Only what a viewer would see counts as a change, erased pixels included.
+    #[test]
+    fn changed_pixels_are_the_ones_that_look_different() {
+        let (red, clear) = (rgba(TILE, TILE, PALETTE[7]), rgba(TILE, TILE, [1, 2, 3, 0]));
+        let blank = rgba(TILE, TILE, [0; 4]);
+        for (before, after, expected) in [
+            (Some(&red), Some(&red), 0),
+            (Some(&red), Some(&clear), 1),
+            (Some(&clear), Some(&blank), 0),
+            (Some(&red), None, 1),
+            (None, Some(&red), 1),
+            (None, None, 0),
+        ] {
+            assert_eq!(changed_pixels(before.map(Vec::as_slice), after.map(Vec::as_slice)), Ok(expected));
         }
     }
 
