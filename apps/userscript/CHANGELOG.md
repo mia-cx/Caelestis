@@ -1,5 +1,15 @@
 # @caelestis/userscript
 
+## 1.19.0
+
+### Minor Changes
+
+- cc0a20c: Interface text now comes from a translation catalog, ready for community translations.
+
+### Patch Changes
+
+- 5517493: Name tags on claims and other painters show and hide as soon as the pointer moves, even once the map has finished loading.
+
 ## 1.18.0
 
 ### Minor Changes
