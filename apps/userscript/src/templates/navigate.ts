@@ -25,17 +25,25 @@ export interface NavigateTarget {
   readonly height?: number
 }
 
+/** A part of the window, in CSS pixels. */
+export interface ScreenArea {
+  readonly left: number
+  readonly top: number
+  readonly width: number
+  readonly height: number
+}
+
 /**
- * Zoom that fits `width x height`, never below 11.
+ * Zoom that fits `width x height` into `area`, never below 11.
  *
  * Below roughly 10.6 wplace stops serving tiles at all, so fitting a very large template by zooming
  * out past that would frame it against nothing.
  */
-const zoomToFit = (width?: number, height?: number): number => {
+const zoomToFit = (area: ScreenArea, width?: number, height?: number): number => {
   if (width === undefined || height === undefined || width <= 0 || height <= 0) return 13
   // A margin, so the template is framed rather than bleeding off every edge.
-  const usableWidth = window.innerWidth * 0.8
-  const usableHeight = window.innerHeight * 0.8
+  const usableWidth = area.width * 0.8
+  const usableHeight = area.height * 0.8
   const fit = Math.min(
     usableWidth / ((width / TILE_SIZE) * TILE_CSS_AT_ZOOM_11),
     usableHeight / ((height / TILE_SIZE) * TILE_CSS_AT_ZOOM_11),
@@ -46,18 +54,33 @@ const zoomToFit = (width?: number, height?: number): number => {
 /**
  * With `reload: false`, a map Caelestis can't fly leaves the page where it is: for callers whose
  * live state, such as a lobby place, a reload would lose. Returns whether the map moved or the page
- * is navigating.
+ * is navigating. `area` is the part of the window to frame the target in, for a caller whose own
+ * window covers the rest; without it, the whole window.
  */
-export const navigateTo = (target: NavigateTarget, { reload = true } = {}): boolean => {
+export const navigateTo = (
+  target: NavigateTarget,
+  { reload = true, area }: { readonly reload?: boolean; readonly area?: ScreenArea } = {},
+): boolean => {
   const { lat, lng } = canvasPixelToLatLng({ x: target.x, y: target.y })
-  const zoom = zoomToFit(target.width, target.height)
+  const screen = { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight }
+  const zoom = zoomToFit(area ?? screen, target.width, target.height)
   const map = getMap()
 
   if (map !== null) {
     try {
       if (map.getCanvas().isConnected) {
         log('flying', { lat, lng, zoom })
-        map.flyTo({ center: [lng, lat], zoom })
+        map.flyTo({
+          center: [lng, lat],
+          zoom,
+          // From the middle of the window to the middle of the area.
+          ...(area && {
+            offset: [
+              area.left + (area.width - screen.width) / 2,
+              area.top + (area.height - screen.height) / 2,
+            ],
+          }),
+        })
         return true
       }
       log('captured map is detached, falling back to the URL')

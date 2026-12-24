@@ -110,17 +110,16 @@ export const observeVillages = (): void => {
   observePageRequests(villagesRoute)
 }
 
-const refreshing = new Set<string>()
+/** How a read of one chunk went; `refused` means Wplace wants no more reads now. */
+type ReadOutcome = 'read' | 'failed' | 'refused'
 
-/**
- * Read the chunk around `x`, `y` again, unless a read of it is still running. It goes out as
- * Wplace's own read does, so an unchanged chunk answers without a body, and through the page's
- * `fetch`, where the route above takes the answer in. A read that fails changes nothing.
- */
-export const refreshVillages = async (x: number, y: number): Promise<void> => {
-  const path = pathOf(x, y)
-  if (refreshing.has(path)) return
-  refreshing.add(path)
+/** The reads Caelestis sent that are still running, by chunk path. */
+const refreshing = new Map<string, Promise<ReadOutcome>>()
+/** Chunks read at once when all of them are, so a painter who has panned far doesn't flood Wplace. */
+const READS_AT_ONCE = 4
+const TOO_MANY_REQUESTS = 429
+
+const readChunk = async (path: string): Promise<ReadOutcome> => {
   try {
     const page = pageWindow()
     const response = await page.fetch(`${BACKEND_ORIGIN}${path}`, {
@@ -129,9 +128,47 @@ export const refreshVillages = async (x: number, y: number): Promise<void> => {
     })
     // The read runs until its body is in, not just its headers.
     await response.arrayBuffer()
-  } catch {
+    if (response.ok) return 'read'
+    return response.status === TOO_MANY_REQUESTS ? 'refused' : 'failed'
+  } catch (error) {
     count('event:village refresh failed')
-  } finally {
-    refreshing.delete(path)
+    // The browser hides a refusal sent without CORS headers, so it looks like being offline.
+    return (error as Error).name === 'TimeoutError' ? 'failed' : 'refused'
   }
+}
+
+/**
+ * Read one chunk again, or join the read of it still running. It goes out as Wplace's own read
+ * does, so an unchanged chunk answers without a body, and through the page's `fetch`, where the
+ * route above takes the answer in. A read that fails changes nothing.
+ */
+const refreshChunk = (path: string): Promise<ReadOutcome> => {
+  const running = refreshing.get(path)
+  if (running !== undefined) return running
+  const read = readChunk(path).finally(() => refreshing.delete(path))
+  refreshing.set(path, read)
+  return read
+}
+
+/** Read the chunk around `x`, `y` again, unless a read of it is still running. */
+export const refreshVillages = async (x: number, y: number): Promise<void> => {
+  await refreshChunk(pathOf(x, y))
+}
+
+/**
+ * Read every chunk read in this tab again, a few at a time, until Wplace refuses one. Returns
+ * whether any of them came in.
+ */
+export const refreshAllVillages = async (): Promise<boolean> => {
+  const queue = [...chunks.keys()]
+  let anyRead = false
+  const readQueue = async (): Promise<void> => {
+    for (let path = queue.shift(); path !== undefined; path = queue.shift()) {
+      const outcome = await refreshChunk(path)
+      if (outcome === 'read') anyRead = true
+      if (outcome === 'refused') queue.length = 0
+    }
+  }
+  await Promise.all(Array.from({ length: READS_AT_ONCE }, readQueue))
+  return anyRead
 }

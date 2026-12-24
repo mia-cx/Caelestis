@@ -19,6 +19,11 @@ export interface ChallengesModel {
   readonly anchor: Element | null
   /** The painter takes part in the event. */
   readonly joined: boolean
+  /**
+   * Reading the villages again: `ready` to, `busy` with it, `failed` when none could be read, or
+   * `unavailable` before there are any.
+   */
+  readonly refresh: 'ready' | 'busy' | 'failed' | 'unavailable'
   /** Challenges for stickers the painter's album misses, in the order to list them. */
   readonly missing: readonly ChallengeModel[]
   /** The other challenges, in the order to list them. */
@@ -26,7 +31,9 @@ export interface ChallengesModel {
 }
 
 export type ChallengesIntent =
-  /** Move the map to the challenge's village. */
-  | { readonly type: 'go'; readonly key: string }
-  /** A press outside the menu, or Escape. */
+  /** Move the map to the challenge's village, clear of what the menu `covers`. */
+  | { readonly type: 'go'; readonly key: string; readonly covers: DOMRect }
+  /** Read every village again. */
+  | { readonly type: 'refresh' }
+  /** The close button, or Escape in the menu. */
   | { readonly type: 'close' }

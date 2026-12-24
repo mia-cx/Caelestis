@@ -68,6 +68,7 @@ import {
   surfaceAppearanceStore,
 } from './appearance.js'
 import { positionChargeForecast } from './charge-forecast.js'
+import { closeChallenges } from './event-challenges.js'
 import { followPanel, isEditingLayout, onEditLayoutChange, openEditLayout } from './layout.js'
 import { CLEAR_OF_RAIL, EDGE, GAP, PANEL_LAYER } from './metrics.js'
 import { mountNotificationsIn, showToast, syncToastPlacement } from './notification-host.js'
@@ -615,7 +616,11 @@ const setOpen = (next: boolean): void => {
   insetAllianceDrawer(panelWidthForViewport(getState().panelWidth))
   const host = panelHost ?? document.body
   const panel = existing ?? buildPanel()
-  if (existing === null) host.appendChild(panel)
+  if (existing === null) {
+    // The challenges stay open for presses elsewhere, and would lie over the panel.
+    closeChallenges()
+    host.appendChild(panel)
+  }
   // The layout fills the rail on the next frame, then keeps its items with the panel as it slides.
   followPanel(0)
   // Map-anchored controls glide out of the panel's way in step with its slide. That starts once the

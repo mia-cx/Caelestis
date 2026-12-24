@@ -43,3 +43,19 @@ it('flies a live map', async () => {
   expect(lng).toBeCloseTo(-4.21875, 6)
   expect(lat).toBeCloseTo(4.214943, 6)
 })
+
+it('frames the target in the middle of the part of the window that is free', async () => {
+  const flyTo = vi.fn()
+  const { navigateTo } = await withMap({ getCanvas: () => ({ isConnected: true }), flyTo })
+  vi.stubGlobal('innerWidth', 390)
+  vi.stubGlobal('innerHeight', 844)
+  // A window covers the lower part of a phone's screen.
+  navigateTo(target, { area: { left: 0, top: 0, width: 390, height: 344 } })
+  navigateTo(target)
+  const [free, whole] = flyTo.mock.calls.map(([options]) => options)
+  // The free part's middle is 172 px down, 250 px above the screen's own at 422.
+  expect(free.offset).toEqual([0, -250])
+  expect(free.center).toEqual(whole.center)
+  // 40 pixels fill 80% of the shorter side: 275.2 px here, 312 px on the whole screen.
+  expect(whole.zoom - free.zoom).toBeCloseTo(Math.log2(312 / 275.2), 6)
+})
