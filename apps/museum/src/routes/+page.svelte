@@ -170,6 +170,9 @@
     if (t !== undefined) loaded.seek(t)
     if (link.compare !== undefined) loaded.compare(link.compare, split / 100, true)
     if (speed !== undefined) loaded.setSpeed(speed)
+    // The other layers start as the player's own do.
+    if (link.flash && still()) flashesHeld = true
+    else if (link.flash) loaded.setLayers(undefined, 'week', 1, false, 1, true)
     loaded.setArchives(archives)
     loaded.onView(onView)
     player = loaded
@@ -301,8 +304,12 @@
   /** The span the link opened with, and the view it opened on: the address keeps the span
    * until the viewer plays, seeks, changes the speed or moves the view. */
   let opened = $state.raw<{ span: Span; at?: View }>()
-  /** Links carry the street map choice and the theme shown, for their previews. */
-  const linkLook = $derived({ street: basemapOn, theme })
+  /** The link asked for flashes that this viewer, who prefers reduced motion, isn't shown: what
+   * they pass on still asks for them, until they choose otherwise. */
+  let flashesHeld = $state(false)
+  const flashing = $derived(!!view?.layers.flash || flashesHeld)
+  /** Links carry the street map choice, the theme shown, for their previews, and the flashes. */
+  const linkLook = $derived({ street: basemapOn, theme, flash: flashing })
   // The Wplace link follows every frame. Only writes to browser history are throttled.
   const query = $derived.by(() => {
     if (!view) return ''
@@ -352,7 +359,7 @@
   }
 
   function setLayers(layers: Layers) {
-    player?.setLayers(layers.heat ?? undefined, layers.window, layers.opacity, layers.grid, layers.art)
+    player?.setLayers(layers.heat ?? undefined, layers.window, layers.opacity, layers.grid, layers.art, layers.flash)
   }
 
   function pickArt(layers: Layers, art: number) {
@@ -611,6 +618,7 @@
       {view}
       look={basemap && { theme, greyscale }}
       street={basemapOn}
+      flashes={flashing}
       {theme}
       rect={selection}
       anchor={screenRect(view, selection, mapSize)}
@@ -627,6 +635,12 @@
         onRegionOpacity={(opacity) => (regionOpacity = opacity)}
         {events}
         onEvents={pickEvents}
+        flash={layers.flash}
+        onFlash={(flash) => {
+          flashesHeld = false
+          setLayers({ ...layers, flash })
+          followAddress()
+        }}
         overlays={[
           ...(basemap
             ? [

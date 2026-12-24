@@ -77,14 +77,23 @@ describe('oEmbed', () => {
   })
 
   it.each([
-    ['a span', '?lat=1&lng=2&zoom=3&t=2026-12-10T12:00Z&end=2026-12-11T12:00Z&street=false'],
-    ['a moment', '?lat=1&lng=2&zoom=3&t=2026-12-10T12:00Z&street=false'],
-    ['the newest moment', '?lat=1&lng=2&zoom=3&street=false'],
-  ])('keeps the street map off for an app link to %s that turns it off', (_, link) => {
-    const html = ask(`${ORIGIN}/${link}`)?.html ?? ''
-    const src = /src="([^"]+)"/.exec(html)?.[1].replaceAll('&amp;', '&') ?? ''
-    expect(parsePermalink(new URL(src).searchParams).street).toBe(false)
-  })
+    [
+      'a span',
+      '?lat=1&lng=2&zoom=3&t=2026-12-10T12:00Z&end=2026-12-11T12:00Z&street=false&flash=true',
+    ],
+    ['a moment', '?lat=1&lng=2&zoom=3&t=2026-12-10T12:00Z&street=false&flash=true'],
+    ['the newest moment', '?lat=1&lng=2&zoom=3&street=false&flash=true'],
+  ])(
+    'keeps the street map off and the flashes on for an app link to %s that asks so',
+    (_, link) => {
+      const html = ask(`${ORIGIN}/${link}`)?.html ?? ''
+      const src = /src="([^"]+)"/.exec(html)?.[1].replaceAll('&amp;', '&') ?? ''
+      expect(parsePermalink(new URL(src).searchParams)).toMatchObject({
+        street: false,
+        flash: true,
+      })
+    },
+  )
 
   it('keeps the pace of a link to the newest moment, which names no t', () => {
     const html = ask(`${ORIGIN}/?lat=1&lng=2&zoom=3&speed=2h`)?.html ?? ''

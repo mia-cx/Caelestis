@@ -92,6 +92,8 @@ pub struct Playback {
     pub span: Option<[f64; 2]>,
     /// Seconds of viewing left on the loop's last moment before it starts over.
     hold: f64,
+    /// Whether the playhead jumped, rather than played on, since [`Playback::take_jump`].
+    jumped: bool,
 }
 
 impl Playback {
@@ -106,6 +108,7 @@ impl Playback {
             speed: DEFAULT_SPEED,
             span: None,
             hold: 0.0,
+            jumped: false,
         }
     }
 
@@ -126,6 +129,7 @@ impl Playback {
         self.span = Some(span);
         self.t = span[0];
         self.hold = 0.0;
+        self.jumped = true;
     }
 
     /// The timeline runs `start..=end` now, as when timelapses join or leave the chain: the
@@ -169,7 +173,7 @@ impl Playback {
             }
             return;
         }
-        self.seek(self.t + seconds * self.rate());
+        self.move_to(self.t + seconds * self.rate());
         if self.t == self.end_ahead() {
             match self.span {
                 Some(_) => self.hold = LOOP_HOLD,
@@ -180,6 +184,16 @@ impl Playback {
 
     /// Jump to `t`, kept within the span, or else the timelapse.
     pub fn seek(&mut self, t: f64) {
+        self.move_to(t);
+        self.jumped = true;
+    }
+
+    /// Whether the playhead jumped since this was last asked.
+    pub fn take_jump(&mut self) -> bool {
+        std::mem::take(&mut self.jumped)
+    }
+
+    fn move_to(&mut self, t: f64) {
         let [from, to] = self.bounds();
         self.t = t.clamp(from, to);
         self.hold = 0.0;
@@ -252,6 +266,7 @@ impl Playback {
     fn start_over(&mut self) {
         let [from, to] = self.bounds();
         self.t = if self.direction == Direction::Forward { from } else { to };
+        self.jumped = true;
         self.hold = 0.0;
     }
 
@@ -270,6 +285,23 @@ mod tests {
 
     fn day() -> Playback {
         Playback::new(0, 24 * HOUR as u64)
+    }
+
+    /// Playing on isn't a jump; a seek and a loop starting over are, each told once.
+    #[test]
+    fn only_jumps_are_told_as_jumps() {
+        let mut p = day();
+        p.set_span(Some(2.0 * HOUR), Some(4.0 * HOUR));
+        assert!(p.take_jump());
+        p.toggle();
+        p.advance(1.0);
+        assert!(!p.take_jump());
+        p.advance(1.0);
+        assert_eq!((p.t, p.take_jump()), (4.0 * HOUR, false), "holding on the last moment");
+        p.advance(LOOP_HOLD);
+        assert_eq!((p.t, p.take_jump(), p.take_jump()), (2.0 * HOUR, true, false));
+        p.seek(3.0 * HOUR);
+        assert!(p.take_jump());
     }
 
     #[test]

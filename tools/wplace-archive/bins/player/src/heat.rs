@@ -40,6 +40,8 @@ pub struct Layers {
     /// How opaque the timelapse's art is, 0 to 1: below 1 the background, or the street map,
     /// shows through it. The heatmap and the grid draw over it as they would at 1.
     pub art: f32,
+    /// Flash what playback changes white ([`crate::flash`]).
+    pub flash: bool,
 }
 
 impl Default for Layers {
@@ -50,6 +52,7 @@ impl Default for Layers {
             opacity: 1.0,
             grid: false,
             art: 1.0,
+            flash: false,
         }
     }
 }

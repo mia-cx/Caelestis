@@ -8,6 +8,7 @@
  * - `speed` appears only when playback runs at another speed than the default.
  * - `compare` pins a second moment to the left of `t` on the full map.
  * - `street=false` hides the street map. It is on by default.
+ * - `flash=true` flashes pixels white as they change during playback, in the link's preview too.
  * - `theme=day` draws the link's preview in the day theme. Previews are drawn at night by
  *   default. The page keeps the viewer's own theme.
  *
@@ -59,6 +60,8 @@ export type Permalink = {
   street?: boolean
   /** The theme its preview is drawn in: night unless it names day. */
   theme?: Theme
+  /** Flash what playback changes. */
+  flash?: boolean
   /** Unix milliseconds. */
   t?: number
   /** A left-hand moment to compare with the one at `t`. */
@@ -72,7 +75,7 @@ export type Permalink = {
 }
 
 /** How a link's view is drawn. */
-export type LinkLook = Pick<Permalink, 'street' | 'theme'>
+export type LinkLook = Pick<Permalink, 'street' | 'theme' | 'flash'>
 
 /** What a link is made from: the player's view. */
 export type Shown = Place & {
@@ -89,6 +92,7 @@ export function parsePermalink(query: URLSearchParams): Permalink {
   if (street === 'true' || street === 'false') link.street = street === 'true'
   const theme = query.get('theme')
   if (theme === 'day' || theme === 'night') link.theme = theme
+  if (query.get('flash') === 'true') link.flash = true
   const number = (key: string) => {
     const text = query.get(key)
     const value = text === null || text.trim() === '' ? Number.NaN : Number(text)
@@ -178,8 +182,12 @@ export function formatComparison(
 }
 
 /** `look` as links write it: only what differs from the defaults. */
-function lookParts({ street, theme }: LinkLook): string[] {
-  return [...(street === false ? ['street=false'] : []), ...(theme === 'day' ? ['theme=day'] : [])]
+function lookParts({ street, theme, flash }: LinkLook): string[] {
+  return [
+    ...(street === false ? ['street=false'] : []),
+    ...(theme === 'day' ? ['theme=day'] : []),
+    ...(flash ? ['flash=true'] : []),
+  ]
 }
 
 /** A moment at a place, or the latest view when no time is given. */

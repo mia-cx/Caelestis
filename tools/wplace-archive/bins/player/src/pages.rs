@@ -31,7 +31,9 @@ use web_time::Instant;
 use wpa_codec::Decoder;
 use wpa_codec::manifest::{PageIndex, TileBounds};
 use wpa_pyramid::{PAGE_SAMPLES, PageId, TOP, sample_bytes};
+use wpa_view::flash;
 
+use crate::flash::Slot;
 use crate::gpu::{Slots, entry, uploads};
 use crate::loader::{Fetched, Job, Loader, RETRY, SNAPSHOT, due};
 use crate::playback::{Direction, Lead};
@@ -101,6 +103,15 @@ pub struct Beyond {
     pub finer: Vec<Grid>,
 }
 
+/// What a frame of playback changed, for [`crate::flash`].
+#[derive(Default)]
+pub struct Flashed {
+    /// Slots now holding another page.
+    pub refilled: Vec<Slot>,
+    /// Slots whose page changed, with the samples that flash, in order.
+    pub changed: Vec<(Slot, Vec<u32>)>,
+}
+
 /// Writes whole rows of a page into its GPU slot.
 pub type Write<'a> = dyn FnMut(PageId, u32, Range<u32>, &[u8]) + 'a;
 
@@ -137,6 +148,10 @@ pub struct Pages {
     deferred: bool,
     /// Whether a page in view this frame waits to fetch again what failed to load.
     retrying: bool,
+    /// What playback changed, kept while the map flashes it ([`Pages::flash`]).
+    flashed: Option<Flashed>,
+    /// The playhead jumped, and pages are still catching up with it.
+    jumping: bool,
 }
 
 struct Pool {
@@ -164,6 +179,11 @@ struct Entry {
     /// dropped, so the slot fills whole again.
     slot: Option<(u32, Option<usize>)>,
     touched: u64,
+    /// The last frame its slot showed the playhead's moment.
+    synced: u64,
+    /// The segment its slot still shows while playback fills it with the next, to flash what
+    /// differs.
+    leaving: Option<Box<Decoder>>,
     /// Segments kept loaded beyond playback's own, for per-pixel heat, and the frame that
     /// last asked for them ([`Pages::hold_history`]).
     held: Range<usize>,
@@ -194,10 +214,10 @@ impl Entry {
     /// Bytes its decoders hold.
     fn memory(&self) -> usize {
         let ready = self.segments.values().filter_map(|segment| match segment {
-            Segment::Ready(decoder) => Some(decoder.memory()),
+            Segment::Ready(decoder) => Some(decoder),
             _ => None,
         });
-        ready.sum()
+        ready.chain(&self.leaving).map(|decoder| decoder.memory()).sum()
     }
 }
 
@@ -253,6 +273,8 @@ impl Pages {
             drawn_held: [false; 2],
             deferred: false,
             retrying: false,
+            flashed: None,
+            jumping: false,
         }
     }
 
@@ -345,6 +367,17 @@ impl Pages {
         }
     }
 
+    /// Keep what the next [`Pages::table`] changes when `on`, for [`Pages::take_flashed`]. Only
+    /// playback flashes: not a playhead that `jumped`, until every page has caught up with it.
+    pub fn flash(&mut self, on: bool, jumped: bool) {
+        self.flashed = on.then(Flashed::default);
+        self.jumping |= jumped;
+    }
+
+    pub fn take_flashed(&mut self) -> Flashed {
+        self.flashed.take().unwrap_or_default()
+    }
+
     /// The page table for `frame` at time `t`: each grid's entries in turn, row by row.
     /// Pages outside `tiles` are empty. Requests what is missing from `loader`, and what the
     /// pages in view play next as `lead` says, then focuses the loader on all of it; writes
@@ -424,6 +457,7 @@ impl Pages {
             }
         }
         self.focus(landing.as_ref().unwrap_or(&shown), &stand_in, loader);
+        self.jumping &= self.deferred || self.stalled > 0;
         tables.concat()
     }
 
@@ -566,6 +600,7 @@ impl Pages {
     pub fn release_slots(&mut self) {
         for entry in self.entries.values_mut() {
             entry.slot = None;
+            entry.leaving = None;
         }
         self.pools = self.pools.each_ref().map(|pool| Pool::new(pool.owners.len() as u32));
         // Deferred uploads in a probe must not throttle the first real draw.
@@ -633,6 +668,12 @@ impl Pages {
     /// Forget last frame's answers, and drop decoders nobody has looked at for a while.
     fn begin_frame(&mut self) {
         self.frame += 1;
+        // A page that left the view, or whose slot another took, has nothing left to flash.
+        for (page, entry) in &mut self.entries {
+            if entry.leaving.is_some() && (entry.slot.is_none() || !self.resolved.contains_key(page)) {
+                entry.leaving = None;
+            }
+        }
         self.resolved.clear();
         self.stalled = 0;
         self.waiting = 0;
@@ -815,11 +856,22 @@ impl Pages {
                 entry.request(page, k, loader);
                 self.wanted.push((urgency, Job::Segment(page, k)));
             }
+            let drawn = entry.slot.and_then(|(_, segment)| segment).filter(|&k| k != n);
+            if let Some(k) = drawn
+                && self.flashed.is_some()
+                && entry.synced + 1 >= frame
+                && let Some(Segment::Ready(decoder)) = entry.segments.remove(&k)
+            {
+                entry.leaving = Some(decoder);
+            }
             entry.segments.retain(|&k, _| {
                 k == n || k == recording || ahead.iter().any(|&(a, _)| a == k) || held.contains(&k)
             });
         }
 
+        if self.flashed.is_none() || self.jumping || lead == Lead::Still {
+            entry.leaving = None;
+        }
         let decoder_ready = matches!(entry.segments.get(&n), Some(Segment::Ready(_)));
         // Any segment it keeps, playing, ahead or held, that failed is fetched again.
         let failed = entry.segments.values().any(|segment| matches!(segment, Segment::Failed(Some(_))));
@@ -835,7 +887,13 @@ impl Pages {
             (true, Some((slot, Some(segment)))) if segment == n => {
                 let Some(Segment::Ready(decoder)) = entry.segments.get_mut(&n) else { unreachable!() };
                 let before = decoder.applied();
-                let changed = decoder.seek(t);
+                // A page back in view may show a moment long past: it catches up quietly.
+                let plays_on = !self.jumping && lead != Lead::Still && entry.synced + 1 >= frame;
+                let (changed, flashed) = if self.flashed.is_some() && plays_on {
+                    flash::seek(decoder, t)
+                } else {
+                    (decoder.seek(t), Vec::new())
+                };
                 let bytes: usize = uploads(&changed, page.level, decoder.state()).map(|(_, bytes)| bytes.len()).sum();
                 // The top page can be the last current image for the whole view. If the
                 // changed rows used their allowance, try the remaining fill budget.
@@ -851,6 +909,10 @@ impl Pages {
                     for (rows, bytes) in uploads(&changed, page.level, decoder.state()) {
                         write(page, slot, rows, bytes);
                     }
+                    if let Some(out) = self.flashed.as_mut().filter(|_| !flashed.is_empty()) {
+                        out.changed.push(((pool(page), slot), flashed));
+                    }
+                    entry.synced = frame;
                     Ready::Slot(slot)
                 } else {
                     decoder.seek_events(before);
@@ -878,6 +940,7 @@ impl Pages {
                 let Some(slot) = current.map(|(slot, _)| slot).or_else(|| self.allocate(page)) else {
                     return Ready::Crowded;
                 };
+                let kept = current.is_some();
                 self.filled += page_bytes;
                 let entry = self.entries.get_mut(&page).expect("entry exists");
                 let Some(Segment::Ready(decoder)) = entry.segments.get_mut(&n) else { unreachable!() };
@@ -886,7 +949,16 @@ impl Pages {
                 for (rows, bytes) in uploads(std::slice::from_ref(&whole), page.level, decoder.state()) {
                     write(page, slot, rows, bytes);
                 }
+                if let Some(left) = entry.leaving.take().filter(|_| kept)
+                    && let Some(out) = &mut self.flashed
+                {
+                    let flashed = flash::between(left.state(), decoder.state(), sample_bytes(page.level));
+                    if !flashed.is_empty() {
+                        out.changed.push(((pool(page), slot), flashed));
+                    }
+                }
                 entry.slot = Some((slot, Some(n)));
+                entry.synced = frame;
                 Ready::Slot(slot)
             }
             (false, Some((slot, _))) => Ready::Behind(slot),
@@ -910,8 +982,8 @@ impl Pages {
 
     /// A slot for `page`: a free one, or the least recently drawn one not drawn this frame.
     fn allocate(&mut self, page: PageId) -> Option<u32> {
-        let frame = self.frame;
-        let pool = &mut self.pools[pool(page)];
+        let (frame, pool_of) = (self.frame, pool(page));
+        let pool = &mut self.pools[pool_of];
         let slot = pool.owners.iter().position(Option::is_none).or_else(|| {
             (0..pool.owners.len()).filter(|&s| pool.used[s] < frame).min_by_key(|&s| pool.used[s])
         })?;
@@ -919,6 +991,9 @@ impl Pages {
             && let Some(entry) = self.entries.get_mut(&previous)
         {
             entry.slot = None;
+        }
+        if let Some(out) = &mut self.flashed {
+            out.refilled.push((pool_of, slot as u32));
         }
         Some(slot as u32)
     }
@@ -1039,6 +1114,23 @@ mod tests {
         pages.keep_decoders_within(0);
         let segments = &pages.entries[&page].segments;
         assert!(matches!(segments.get(&1), Some(Segment::Loading)) && !segments.contains_key(&0));
+    }
+
+    /// Criterion: a page's last segment, kept to flash what the next one changes, goes once the
+    /// page is out of view, and counts as memory until then.
+    #[test]
+    fn a_page_out_of_view_lets_go_of_the_segment_it_was_leaving() {
+        let (mut pages, one) = pages_drawn_in(10, &[9, 10]);
+        for (page, entry) in &mut pages.entries {
+            let Some(Segment::Ready(decoder)) = entry.segments.remove(&0) else { unreachable!() };
+            (entry.leaving, entry.slot) = (Some(decoder), Some((u32::from(page.x), Some(0))));
+        }
+        assert_eq!(pages.memory(), 2 * one);
+        pages.resolved.insert(PageId::new(0, 10, 0), Ready::Behind(10));
+        pages.begin_frame();
+        assert_eq!(kept(&pages), [10]);
+        pages.begin_frame();
+        assert_eq!(pages.memory(), 0);
     }
 
     /// Criterion: the timelapses of a chain share one budget. Those not drawing give up

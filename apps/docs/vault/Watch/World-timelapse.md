@@ -60,6 +60,7 @@ Open **Layers** to switch:
 
 - **Street map** and **Tile grid**, which show what's under the art and where Wplace's tiles end.
 - **Event areas**, which mark where some Wplace events took place while they ran. Click a badge to fly there.
+- **Flash changes**, which shows where people paint during playback: each changed pixel turns white, then fades to its new colour.
 - **Greyscale map**, so only the art has colour.
 - **Other archives** includes [Eralyon’s snapshots](Glossary#eralyon-archive) going back to August 2025 by default. Turn it off to see only the museum’s own recording.
 - **Art opacity**, to fade the art and see the map under it.
@@ -73,7 +74,7 @@ The controls use **Pixel** by default. Choose **Layers** → **Style** → **Cla
 2. Drag the selection to move it, and drag its edges to resize it. Drag anywhere else to move the map, and scroll to zoom. Middle-click the map to center the selection there. The arrow keys move it, and `Ctrl` or `⌘` with the arrow keys resizes it.
 3. In **Share**, choose **Image** for a single time or **Timelapse** for a range. For a timelapse, set **From (UTC)** and **To (UTC)**, then choose **Length** or **Speed**.
    In either **Share** or **Download**, move the timeline to the moment you want and click **Now** beside a date to copy that moment into just that field.
-4. **Street map**, under **Overlays**, starts with the setting from **Layers**. Turn it off to share just the artwork.
+4. **Street map**, under **Overlays**, starts with the setting from **Layers**. Turn it off to share just the artwork. For a timelapse, turn on **Flash changes** to have the link, its preview and the iframe show where people paint.
 5. Click **Copy link** to open the view in the full archive or **Copy iframe** to put a timelapse on a website.
 
 The embedded player keeps the map fixed on your selection. Viewers can switch themes, play, pause and scrub through the time range you chose. An iframe for an image loops the day leading up to it.

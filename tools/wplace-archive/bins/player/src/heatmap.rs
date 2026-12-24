@@ -76,6 +76,7 @@ impl Heatmap {
                 heat_opacity: layers.opacity,
                 areas,
                 pixels,
+                ..Overlay::default()
             },
             legend,
         )

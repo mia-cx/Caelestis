@@ -7,6 +7,7 @@
 //
 // The art may be faded, letting the background or a map under the canvas show through it.
 // The heatmap (see `heat.rs`) and tile grid each draw over the art at their own opacity.
+// A sample that just changed may flash white, fading to its colour (see `flash.rs`).
 //
 // Colours are linear light, premultiplied by alpha.
 
@@ -16,6 +17,8 @@ const CANVAS_TILES: f32 = 2048.0;
 const HEAT_ACTIVITY: u32 = 1u;
 const HEAT_CONTESTED: u32 = 2u;
 const RAMP_STOPS: u32 = 5u;
+const FLASH_ROUND: f32 = 255.0; // ticks before the flash clock comes round
+const FLASH_TICKS: f32 = 25.0; // ticks a flash takes
 const PIXEL_HEAT: u32 = 0x40000000u; // a table entry whose slot has per-pixel heat
 
 // One level's pages in view, as a grid of entries in `table`.
@@ -51,7 +54,7 @@ struct View {
     tile0: vec2<f32>,  // where the reference point falls within its tile, in tiles
     tile_row0: f32,    // the reference point's tile row
     heat_mode: u32,    // 0 none, else HEAT_ACTIVITY or HEAT_CONTESTED
-    _pad: f32,
+    flash: f32,        // the flash clock, in ticks from 1; 0 draws no flashes
     pixel_top: f32,    // the per-pixel count at the top of the ramp; 0 when none is drawn
     heat_opacity: f32, // how strongly the heat ramp covers the map, 0 to 1
     art: f32,          // how opaque the art is, 0 to 1
@@ -73,6 +76,9 @@ struct View {
 @group(0) @binding(5) var heat: texture_2d_array<f32>;
 // Per level-0 slot whose table entries carry PIXEL_HEAT: each pixel's count (see `pixels.rs`).
 @group(0) @binding(6) var pixel_heat: texture_2d_array<u32>;
+// Per slot of `indexed` and of `color`: the tick each sample last changed at, or 0.
+@group(0) @binding(7) var flash_indexed: texture_2d_array<u32>;
+@group(0) @binding(8) var flash_color: texture_2d_array<u32>;
 
 struct Varyings {
     @builtin(position) position: vec4<f32>,
@@ -91,6 +97,16 @@ fn vs(@builtin(vertex_index) vertex: u32) -> Varyings {
 fn page_entry(g: Grid, cell: vec2<u32>) -> u32 {
     let i = g.base + cell.y * g.size.x + cell.x;
     return table[i / 4u][i % 4u];
+}
+
+// `c` with the flash of a sample stamped `stamp` over it, as `wpa_view::flash::cover` fades it.
+fn flashed(c: vec4<f32>, stamp: u32) -> vec4<f32> {
+    if stamp == 0u {
+        return c;
+    }
+    let since = view.flash - f32(stamp);
+    let age = select(since, since + FLASH_ROUND, since < 0.0);
+    return mix(c, vec4<f32>(1.0), pow(clamp(1.0 - age / FLASH_TICKS, 0.0, 1.0), 5.0));
 }
 
 // Sample `at` (grid coordinates) of grid `g`.
@@ -115,9 +131,17 @@ fn texel(g: Grid, at: vec2<i32>) -> vec4<f32> {
     let within = vec2<u32>(page & vec2<i32>((1 << up) - 1));
     let local = (within * PAGE + vec2<u32>(at) - cell * PAGE) >> vec2<u32>(up);
     if g.level + up == 0u {
-        return palette[textureLoad(indexed, local, slot, 0).r];
+        let c = palette[textureLoad(indexed, local, slot, 0).r];
+        if view.flash == 0.0 {
+            return c;
+        }
+        return flashed(c, textureLoad(flash_indexed, local, slot, 0).r);
     }
-    return textureLoad(color, local, slot, 0);
+    let c = textureLoad(color, local, slot, 0);
+    if view.flash == 0.0 {
+        return c;
+    }
+    return flashed(c, textureLoad(flash_color, local, slot, 0).r);
 }
 
 // Grid `g` filtered at `s` (samples, edges on integers). `sharpness` 1 is bilinear; above 1

@@ -12,6 +12,7 @@ use eframe::egui_glow;
 use eframe::glow::{self, HasContext as _};
 use wpa_pyramid::{PAGE, PageId};
 
+use crate::flash::Slot;
 use crate::gpu::{MAX_ENTRIES, Map, Overlay, Slots, Uniforms, View, palette_colours};
 use crate::heat::HEAT_SIDE;
 use crate::theme::Palette;
@@ -31,6 +32,8 @@ const LEVEL_0: usize = 0;
 const COLOUR: usize = 1;
 const HEAT: usize = 2;
 const PIXEL_HEAT: usize = 3;
+/// Level 0's flash stamps, then the colour levels'.
+const FLASH: usize = 4;
 /// The WGSL binding of the first texture; the uniform buffers come before it.
 const FIRST_TEXTURE: u32 = 3;
 /// The texture unit of the first texture, after unit 0, which egui draws with.
@@ -45,9 +48,9 @@ struct Bindings {
     vertex_array: glow::VertexArray,
     /// At WGSL bindings 0 to 2: view, palette, page table.
     buffers: [glow::Buffer; 3],
-    /// At WGSL bindings 3 to 6: level 0, colour, heat, pixel heat; tiny stand-ins for the
-    /// heat textures until a heatmap is drawn.
-    textures: [glow::Texture; 4],
+    /// At WGSL bindings 3 to 8: level 0, colour, heat, pixel heat, and each pool's flashes; tiny
+    /// stand-ins for the heat and flash textures until those are drawn.
+    textures: [glow::Texture; 6],
 }
 
 impl Bindings {
@@ -77,6 +80,8 @@ pub struct MapGl {
     slots: Slots,
     /// Whether the heat textures are made: the first time a heatmap is drawn.
     has_heat: Cell<bool>,
+    /// Whether the flash textures are made: with the first flash.
+    has_flash: Cell<bool>,
     uniforms: Uniforms,
     /// Whether the program is linked and bound to its buffers and textures ([`MapGl::program`]).
     program: Cell<Program>,
@@ -152,6 +157,8 @@ impl MapGl {
                     slots(&gl, glow::SRGB8_ALPHA8, PAGE, pools.color),
                     slots(&gl, glow::RGBA32F, 1, 1),
                     slots(&gl, glow::R8UI, 1, 1),
+                    slots(&gl, glow::R8UI, 1, 1),
+                    slots(&gl, glow::R8UI, 1, 1),
                 ],
             }
         };
@@ -160,6 +167,7 @@ impl MapGl {
             bindings: Cell::new(bindings),
             slots: pools,
             has_heat: Cell::new(false),
+            has_flash: Cell::new(false),
             // The canvas holds sRGB-encoded bytes; the shader encodes them.
             uniforms: Uniforms::new(false, theme),
             program: Cell::new(Program::Linking),
@@ -221,6 +229,19 @@ impl MapGl {
         self.bindings.set(bindings);
     }
 
+    /// Makes the flash textures, with the first flash.
+    fn flash(&self) {
+        if LOST.get() || self.has_flash.replace(true) {
+            return;
+        }
+        let mut bindings = self.bindings.get();
+        for (pool, layers) in [self.slots.indexed, self.slots.color].into_iter().enumerate() {
+            // SAFETY: as in `new`.
+            bindings.textures[FLASH + pool] = unsafe { slots(&self.gl, glow::R8UI, PAGE, layers) };
+        }
+        self.bindings.set(bindings);
+    }
+
     /// Writes `rows` of layer `layer` of [`Bindings::textures`]`[texture]`, `width` texels wide.
     fn upload(&self, texture: usize, layer: u32, rows: Range<u32>, width: u32, [format, ty]: [u32; 2], bytes: &[u8]) {
         let gl = &self.gl;
@@ -270,6 +291,11 @@ impl Map for MapGl {
     fn write_pixel_heat(&self, slot: u32, rows: Range<u32>, counts: &[u8]) {
         self.heat();
         self.upload(PIXEL_HEAT, slot, rows, PAGE, INDICES, counts);
+    }
+
+    fn write_flash(&self, (pool, slot): Slot, rows: Range<u32>, stamps: &[u8]) {
+        self.flash();
+        self.upload(FLASH + pool, slot, rows, PAGE, INDICES, stamps);
     }
 
     fn set_frame(&self, frame: &Frame, table: &[u32], overlay: Overlay<'_>) {

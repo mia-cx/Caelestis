@@ -37,10 +37,10 @@ fn main() {
     }
     blocks.sort();
     textures.sort();
-    // gl.rs keeps a buffer for each of bindings 0–2 and a texture for each of 3–6.
+    // gl.rs keeps a buffer for each of bindings 0–2 and a texture for each of 3–8.
     let bound = |pairs: &[(String, u32)]| pairs.iter().map(|&(_, binding)| binding).collect::<std::collections::BTreeSet<_>>();
     assert!(bound(&blocks).into_iter().eq(0..3), "map.wgsl's uniform blocks moved from bindings 0–2: {blocks:?}");
-    assert!(bound(&textures).into_iter().eq(3..7), "map.wgsl's textures moved from bindings 3–6: {textures:?}");
+    assert!(bound(&textures).into_iter().eq(3..9), "map.wgsl's textures moved from bindings 3–8: {textures:?}");
     writeln!(out, "/// Each uniform block, in either stage, and its WGSL binding.").unwrap();
     writeln!(out, "pub const BLOCKS: &[(&str, u32)] = &{blocks:?};").unwrap();
     writeln!(out, "/// Each texture, in either stage, and its WGSL binding.").unwrap();

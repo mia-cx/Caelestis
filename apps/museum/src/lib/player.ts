@@ -53,6 +53,8 @@ export type Layers = {
   grid: boolean
   /** How opaque the timelapse's art is, 0 to 1; below 1 the street map shows through it. */
   art: number
+  /** Whether pixels flash white as playback changes them. */
+  flash: boolean
 }
 
 /** How to read the heatmap on screen. */
@@ -144,6 +146,7 @@ export type Player = {
     opacity: number,
     grid: boolean,
     art: number,
+    flash: boolean,
   ) => void
   /** Plays the timelapses built from someone else's archive before the archive's own, or
    * leaves them out of the timeline. */

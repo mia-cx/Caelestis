@@ -79,6 +79,10 @@
     loaded.loopSpan(span?.start, span?.end)
     const speed = span?.speed ?? link.speed
     if (speed !== undefined) loaded.setSpeed(speed)
+    // The other layers start as the player's own do.
+    if (link.flash && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      loaded.setLayers(undefined, 'week', 1, false, 1, true)
+    }
     loaded.setArchives(archives)
     loaded.onView(onView)
     player = loaded

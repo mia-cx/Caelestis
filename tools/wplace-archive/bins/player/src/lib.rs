@@ -16,6 +16,7 @@ pub use wpa_view::chain;
 pub mod commands;
 pub mod decode;
 pub mod export;
+pub mod flash;
 pub mod fly;
 #[cfg(target_arch = "wasm32")]
 pub mod gl;

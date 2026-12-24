@@ -91,7 +91,7 @@ pub fn set_archives(shown: bool) {
 /// they are); `opacity` from 0 to 1; the tile grid; and `art`, the timelapse's own opacity
 /// from 0 to 1.
 #[wasm_bindgen(js_name = setLayers)]
-pub fn set_layers(heat: Option<String>, window: &str, opacity: f32, grid: bool, art: f32) {
+pub fn set_layers(heat: Option<String>, window: &str, opacity: f32, grid: bool, art: f32, flash: bool) {
     let heat = match heat.as_deref() {
         Some("activity") => Some(Heat::Activity),
         Some("contested") => Some(Heat::Contested),
@@ -99,7 +99,7 @@ pub fn set_layers(heat: Option<String>, window: &str, opacity: f32, grid: bool, 
     };
     let Some(window) = Window::ALL.into_iter().find(|w| window_name(*w) == window) else { return };
     let [opacity, art] = [opacity, art].map(|v| v.clamp(0.0, 1.0));
-    commands::send(Command::SetLayers(Layers { heat, window, opacity, grid, art }));
+    commands::send(Command::SetLayers(Layers { heat, window, opacity, grid, art, flash }));
 }
 
 /// Draw in the `"day"` or `"night"` theme's colours (another name is night): the map's
@@ -136,7 +136,7 @@ fn look(theme: &str) -> egui::Theme {
 }
 
 /// The view as last drawn, `undefined` until playback starts, as [`View`]: `{ lat, lng, zoom,
-/// t, newest, comparison, window: [from, to], span: [from, to] | null, playing, speed, loading, layers: { heat, window, opacity, grid, art }, legend, credit
+/// t, newest, comparison, window: [from, to], span: [from, to] | null, playing, speed, loading, layers: { heat, window, opacity, grid, art, flash }, legend, credit
 /// }`, with `heat` and `window` named as [`set_layers`] takes them; `legend` `null` or `{
 /// title, low, high, top, perPixel, since }`: what the ramp measures, the values at its ends
 /// as labelled, the top's value, and for contested when counting began (Unix milliseconds) or
@@ -317,7 +317,7 @@ fn object<const N: usize>(fields: [(&str, JsValue); N]) -> JsValue {
 
 /// `view` as a plain object, as [`view`] describes it.
 fn to_js(view: &View) -> JsValue {
-    let Layers { heat, window, opacity, grid, art } = view.layers;
+    let Layers { heat, window, opacity, grid, art, flash } = view.layers;
     let heat = match heat {
         Some(Heat::Activity) => "activity".into(),
         Some(Heat::Contested) => "contested".into(),
@@ -329,6 +329,7 @@ fn to_js(view: &View) -> JsValue {
         ("opacity", opacity.into()),
         ("grid", grid.into()),
         ("art", art.into()),
+        ("flash", flash.into()),
     ]);
     let legend = view.legend.map_or(JsValue::NULL, |legend| {
         object([
