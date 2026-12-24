@@ -496,6 +496,29 @@ describe('frontend API client against the built backend', () => {
     // Seeding 181 templates and replaying every one twice takes seconds, not a flaky wait.
   }, 30_000)
 
+  it('reads when a template’s timelapse was frozen, and nothing once it is thawed', async () => {
+    const { backend, template } = await createPublishedTemplate()
+    vi.stubGlobal('fetch', frontendFetch(backend.app))
+    const freeze = async (timelapseFrozen: boolean) => {
+      const response = await backend.app.fetch(
+        authorized(`/admin/templates/${template.templateId}`, {
+          method: 'PATCH',
+          ...json({ timelapseFrozen }),
+        }),
+      )
+      expect(response.status).toBe(200)
+      return (await getManifest(3)).templates[0]
+    }
+    const before = Date.now()
+    const frozen = await freeze(true)
+    expect(frozen?.timelapseFrozen).toBe(true)
+    expect(frozen?.timelapseFrozenAt).toBeGreaterThanOrEqual(before)
+    expect(frozen?.timelapseFrozenAt).toBeLessThanOrEqual(Date.now())
+    const thawed = await freeze(false)
+    expect(thawed?.timelapseFrozen).toBe(false)
+    expect(thawed).not.toHaveProperty('timelapseFrozenAt')
+  })
+
   it('reads populated telemetry from real canvas and paint reports', async () => {
     const { backend, template } = await createPublishedTemplate()
     const telemetry = await seedTelemetry(backend, template)

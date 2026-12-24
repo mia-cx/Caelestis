@@ -44,7 +44,7 @@
     (scope?.templates ?? [])
       .map(
         (template) =>
-          `${template.id}:${template.version}:${template.createdAt}:${template.finishedAt}:${template.finished}:${template.timelapseFrozen}:${windows?.get(template.id)?.start}:${windows?.get(template.id)?.end}`,
+          `${template.id}:${template.version}:${template.createdAt}:${template.finishedAt}:${template.finished}:${template.timelapseFrozen}:${template.timelapseFrozenAt}:${windows?.get(template.id)?.start}:${windows?.get(template.id)?.end}`,
       )
       .join(' '),
   )
@@ -59,17 +59,15 @@
   })
   const stats = new StatsScope(() => templates)
   const reads = new ProgressReads(stats)
-  // The last second the scope's history covers: `progressTo` is exclusive.
   const period = $derived(
     reads.history === null || templates.length === 0
       ? undefined
-      : scopePeriod(templates, reads.archiveSamples, stats.progressTo - 1),
+      : scopePeriod(templates, reads.archiveSamples, stats.clock.now),
   )
   const recorded = $derived(museumRecords(app.manifest, app.server))
   const player = new TimelapsePlayer({
     templates: () => templates,
     period: () => period,
-    running: () => stats.progressLive,
   })
   /** The graph moves the timelapse once there is one to move. */
   const linked = $derived(recorded && player.status === 'ready')

@@ -92,7 +92,7 @@ export interface ManifestTemplateRecord {
   readonly published: boolean
   readonly finished: boolean
   readonly finishedAt: Millis | null
-  readonly timelapseFrozen: boolean
+  readonly timelapseFrozenAt: Millis | null
   readonly createdAt: Millis
   readonly updatedAt: Millis
 }

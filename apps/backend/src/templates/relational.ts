@@ -459,7 +459,7 @@ export class RelationalTemplateStore extends RelationalStore implements Template
       published: row.publishedAt !== null,
       finished: row.finishedAt !== null,
       finishedAt: row.finishedAt,
-      timelapseFrozen: row.timelapseFrozenAt !== null,
+      timelapseFrozenAt: row.timelapseFrozenAt,
       ...(row.progressStart === null && row.progressEnd === null
         ? {}
         : { progressWindow: { start: row.progressStart, end: row.progressEnd } }),

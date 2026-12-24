@@ -52,6 +52,7 @@ it('has a timelapse only for Wplace’s main map', () => {
 describe('the period a timelapse plays', () => {
   const created = (at: number, start: number | null = null) => ({
     createdAt: millis(at * 1_000),
+    finishedAt: null,
     progressWindow: { start: start === null ? null : seconds(start), end: null },
   })
 
@@ -70,7 +71,35 @@ describe('the period a timelapse plays', () => {
     ['its end, when created after it', [created(2_000)], [], 1_000],
   ] as const)('starts at %s', (_name, templates, imported, from) => {
     const samples = imported.map(([at, total]) => ({ at, total }))
-    expect(scopePeriod(templates, samples, 1_000)).toEqual({ from, to: 1_000 })
+    expect(scopePeriod(templates, samples, 1_000)).toEqual({
+      from,
+      to: 1_000,
+      running: true,
+    })
+  })
+
+  it.each([
+    ['frozen', { timelapseFrozenAt: millis(600_000) }, 600],
+    [
+      'finished after it was frozen',
+      { timelapseFrozenAt: millis(600_000), finishedAt: millis(800_000) },
+      600,
+    ],
+    ['past its end date', { progressWindow: { start: null, end: seconds(700) } }, 699],
+  ])('ends where its only template was %s', (_name, change, to) => {
+    expect(scopePeriod([{ ...created(300), ...change }], [], 1_000)).toEqual({
+      from: 300,
+      to,
+      running: false,
+    })
+  })
+
+  it('runs on while any template does, and with a server that doesn’t say when it froze', () => {
+    const frozen = { ...created(300), timelapseFrozenAt: millis(600_000) }
+    expect(scopePeriod([frozen, created(400)], [], 1_000)).toMatchObject({
+      to: 1_000,
+      running: true,
+    })
   })
 })
 

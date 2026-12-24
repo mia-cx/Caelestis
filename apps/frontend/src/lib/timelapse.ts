@@ -22,21 +22,41 @@ export const museumRecords = (
   server: ServerInfo | null,
 ): boolean => manifest?.season === MUSEUM_SEASON && !isEventServer(server)
 
+/** When a timelapse plays, in Unix seconds. */
+export interface TimelapsePeriod extends TimeWindow {
+  /** It ends now, and so moves on with the clock. */
+  readonly running: boolean
+}
+
 /**
- * When a scope's history runs, in Unix seconds: from its first imported snapshot, or where its
- * earliest template was created or started counting, up to `to`.
+ * When a scope's timelapse plays: from its first imported snapshot, or where its earliest template
+ * was created or started counting, until its last template was frozen, finished or stopped
+ * counting, or now.
  */
 export const scopePeriod = (
-  templates: readonly Pick<Template, 'createdAt' | 'progressWindow'>[],
+  templates: readonly Pick<
+    Template,
+    'createdAt' | 'finishedAt' | 'progressWindow' | 'timelapseFrozenAt'
+  >[],
   imported: readonly { readonly at: number; readonly total: number }[],
-  to: number,
-): TimeWindow => {
+  now: number,
+): TimelapsePeriod => {
+  const ends = templates.map(({ finishedAt, progressWindow, timelapseFrozenAt }) =>
+    Math.min(
+      Math.floor((finishedAt ?? Infinity) / 1_000),
+      Math.floor((timelapseFrozenAt ?? Infinity) / 1_000),
+      // A window's end is the first second it leaves out.
+      (progressWindow?.end ?? Infinity) - 1,
+    ),
+  )
+  const end = Math.max(...ends)
+  const to = Math.min(now, end)
   // A snapshot outside every template's dates sums no pixels.
   const firstImport = imported.find((sample) => sample.total > 0)?.at ?? Infinity
   const starts = templates.map(({ createdAt, progressWindow }) =>
     Math.max(progressWindow?.start ?? 0, Math.floor(createdAt / 1_000)),
   )
-  return { from: Math.min(to, firstImport, ...starts), to }
+  return { from: Math.min(to, firstImport, ...starts), to, running: end > now }
 }
 
 /**
