@@ -3,6 +3,8 @@
  * tile hash naming that the frontend, userscript and backend must agree on.
  */
 
+import type { TileCoord } from './tiles.js'
+
 /** The conventional backend mount under an origin-only server address. */
 export const BACKEND_MOUNT = '/backend'
 
@@ -74,3 +76,18 @@ export const tileImagePath = (hash: string): string =>
   hash.startsWith(ARCHIVE_TILE_PREFIX)
     ? `archive/tiles/${hash.slice(ARCHIVE_TILE_PREFIX.length)}`
     : `tiles/${hash}`
+
+/** Seconds a server may answer with the same live tile picture before asking Wplace again. */
+export const LIVE_TILE_SECONDS = 5
+
+/**
+ * The API path, without a leading slash, that serves a world canvas tile's current picture straight
+ * from Wplace. Pass the newest canvas hash heard for the tile as `version`: each hash is its own
+ * URL, so no cache answers with an older picture.
+ *
+ * The reply's `ETag` is the picture's own SHA-256. When it is the `version` asked for, the reply
+ * caches forever. Any other picture may be newer or up to about 15 seconds older, so it caches for
+ * `LIVE_TILE_SECONDS`; ask once more after that to be sure of the newer one.
+ */
+export const liveTilePath = (season: number, { x, y }: TileCoord, version?: string): string =>
+  `canvas/${x}/${y}?season=${season}${version === undefined ? '' : `&v=${version}`}`

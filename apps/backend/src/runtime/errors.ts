@@ -55,6 +55,14 @@ export class ForbiddenError extends Data.TaggedError('ForbiddenError') {
   override readonly message = 'forbidden'
 }
 
+/** A service this server reads for the caller, such as Wplace, refused, failed, or sent nonsense. */
+export class UpstreamError extends Data.TaggedError('UpstreamError')<{
+  readonly message: string
+  readonly cause?: unknown
+}> {
+  readonly status = 502
+}
+
 /** How a store refusal reads to the caller. */
 export type PortErrorKind = 'invalid' | 'not-found' | 'conflict' | 'gone'
 
@@ -99,6 +107,7 @@ export type BackendHttpError =
   | GoneError
   | UnauthorizedError
   | ForbiddenError
+  | UpstreamError
 
 /** `cause` is an ordinary property, so a chain may point back at itself; a walk stops here. */
 const MAX_CAUSE_DEPTH = 8

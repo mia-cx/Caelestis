@@ -18,6 +18,7 @@ import {
   type TileHistoryResponse,
   type TileKey,
   tileKey,
+  timelapseCaptureIncludesTile,
   WORLD_TEMPLATE_SURFACE,
 } from '@caelestis/shared'
 import { Effect } from 'effect'
@@ -492,6 +493,43 @@ const currentSeasonTileVisible = (
     return candidates.some(({ templateId, versionId }) => current.has(`${templateId}:${versionId}`))
   })
 
+/** One canvas tile a caller asks about. */
+interface TileScope {
+  readonly season: number
+  readonly tile: TileCoord
+  /** Present for the current season, whose visibility the manifest read model caches. */
+  readonly server?: ServerInfo | undefined
+}
+
+/** Whether a published template's timelapse capture covers a tile. */
+const publishedTileVisible = ({
+  season,
+  tile,
+  server,
+}: TileScope): Effect.Effect<boolean, StorageError, SqlStoreService | StatusReadModelService> =>
+  Effect.gen(function* () {
+    if (server !== undefined) return yield* currentSeasonTileVisible(server, season, tileKey(tile))
+    const sql = yield* SqlStoreService
+    const tiles = yield* storage('listManifestTemplates', () => publishedCanvasTiles(sql, season))
+    return tiles.has(tileKey(tile))
+  })
+
+/**
+ * Whether a template the caller can see covers a tile, or shows it around itself in the
+ * dashboard's 16:9 view.
+ */
+export const isTileInView = (
+  scope: TileScope & { readonly includeUnpublished: boolean },
+): Effect.Effect<boolean, StorageError, SqlStoreService | StatusReadModelService> =>
+  Effect.gen(function* () {
+    if (!scope.includeUnpublished) return yield* publishedTileVisible(scope)
+    const sql = yield* SqlStoreService
+    const templates = yield* storage('listManifestTemplates', () =>
+      sql.listManifestTemplates({ season: scope.season, surface: WORLD_TEMPLATE_SURFACE }, true),
+    )
+    return templates.some(({ bbox }) => timelapseCaptureIncludesTile(bbox, scope.tile))
+  })
+
 export const readTileHistory = (input: {
   readonly season: number
   readonly tile: TileCoord
@@ -504,15 +542,9 @@ export const readTileHistory = (input: {
   Effect.gen(function* () {
     const sql = yield* SqlStoreService
     const resolution = input.legacyResolution
-    const hidden = input.includeUnpublished
-      ? false
-      : input.server === undefined
-        ? !(yield* storage('listManifestTemplates', () =>
-            publishedCanvasTiles(sql, input.season),
-          )).has(tileKey(input.tile))
-        : !(yield* currentSeasonTileVisible(input.server, input.season, tileKey(input.tile)))
     // Indistinguishable from a tile nobody captured.
-    if (hidden) return { ...(resolution === undefined ? {} : { resolution }), frames: [] }
+    if (!input.includeUnpublished && !(yield* publishedTileVisible(input)))
+      return { ...(resolution === undefined ? {} : { resolution }), frames: [] }
     const resolutions = resolution === undefined ? TILE_HISTORY_RESOLUTIONS : [resolution]
     const tiers = yield* storage('readTileHistory', () =>
       Promise.all(

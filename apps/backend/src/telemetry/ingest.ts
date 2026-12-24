@@ -45,8 +45,8 @@ import type { HistoryStore } from './history/store.js'
 import { foldTileHistoryThrottled } from './history-fold-throttle.js'
 import { reserveTileBlob, reserveTileBlobUpload, storeTileBlob } from './tile-blobs.js'
 import type { TemplateTileStatusRecord, TileObservation, TileStore } from './tiles/store.js'
+import { MAX_CANVAS_TILE_BYTES } from './wplace-tile.js'
 
-export const MAX_CANVAS_TILE_BYTES = 8 * 1024 * 1024
 /** Ordinary device-clock skew a reporter's observation time may run ahead of the server. */
 const MAX_TILE_FUTURE_SKEW_SECONDS = 5 * 60
 /** Tiles of one offer batch processed at the same time; a viewport rarely spans more. */

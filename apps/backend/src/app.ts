@@ -8,6 +8,7 @@ import { createAccountRoutes } from './routes/accounts.js'
 import { archiveHold, createArchiveAdminRoutes } from './routes/archive.js'
 import { createAuthRoutes } from './routes/auth.js'
 import { createBackfillAdminRoutes, createCanvasHistoryRoutes } from './routes/backfill.js'
+import { createLiveTileRoutes } from './routes/live-tiles.js'
 import { createManifestRoutes } from './routes/manifest.js'
 import { createNodeRoutes } from './routes/nodes.js'
 import {
@@ -97,6 +98,7 @@ export const createApp = (context: BackendContext, options: AppOptions) => {
     ['/chunks', createBlobRoutes(runtime, 'chunks'), 'read'],
     ['/sources', createBlobRoutes(runtime, 'sources'), 'read'],
     ['/tiles', createBlobRoutes(runtime, 'tiles'), 'read'],
+    ['/canvas', createLiveTileRoutes(runtime, { server, currentSeason }), 'read'],
     ['/recipes', createRecipeRoutes(runtime), 'read'],
     ['/admin/accounts', createAccountRoutes(runtime), 'admin'],
     [
