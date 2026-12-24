@@ -60,7 +60,13 @@ import {
 } from '../stored-values.js'
 import { isWplaceMutation } from '../wplace-dom.js'
 import { isPaintOpen } from '../wplace-paint.js'
-import { positionChargeForecast } from './charge-forecast.js'
+import { keepChargeForecastAbove, positionChargeForecast } from './charge-forecast.js'
+import {
+  drawnEventControls,
+  eventPlacePicker,
+  followEventControls,
+  writeEventRules,
+} from './event-controls.js'
 import {
   DEFAULT_LAYOUT,
   LAYOUT_ITEMS,
@@ -93,6 +99,10 @@ import { applyWplaceTheme, wplaceUiGap } from './theme.js'
  *
  * An item still at its default spot and size gets no rule at all, so the default layout leaves
  * Wplace exactly as Wplace draws it; the geometry reads such an item's real rect instead.
+ *
+ * A Wplace event's controls sit in a shadow root, so their rules go in a stylesheet of their own
+ * there. The default layout gives them no place at all: one without a place stays where Wplace draws
+ * it, and the bottom dock's rows and the countdown keep clear of it.
  *
  * The panel's stage has one dock, its button rail, which the panel draws as a column. Our own
  * toggles sit in it as themselves. Anything else on the rail gets an empty slot its size there,
@@ -283,7 +293,9 @@ const liveItem = (id: string): LayoutItem | undefined => {
 const liveItems = (): LayoutItem[] => LAYOUT_ITEMS.filter(live)
 
 const element = (item: LayoutItem): HTMLElement | null =>
-  item.element?.() ?? document.querySelector<HTMLElement>(item.box)
+  item.element?.() ??
+  (item.within === undefined ? document : item.within())?.querySelector<HTMLElement>(item.box) ??
+  null
 
 /** Our own element for an item of ours, which we may move; null for Wplace's, which we never do. */
 const ownElement = (item: LayoutItem): HTMLElement | null =>
@@ -299,6 +311,8 @@ const shownByOwner = (el: HTMLElement | null): boolean =>
 let onPage = new Set<string>()
 /** Each item's size before the layout scales it, read off the page. */
 const natural = new Map<string, Extent>()
+/** How far each event item draws above its own box at its natural size. */
+const overs = new Map<string, number>()
 /** The zoom each item's rule applies now. */
 const zooms = new Map<string, number>()
 /** Where each item's containing block starts: a transformed Wplace dock moves `position: fixed`. */
@@ -310,7 +324,8 @@ let ruled = new Set<string>()
 const measure = (): boolean => {
   let changed = false
   for (const item of LAYOUT_ITEMS) {
-    if (!onPage.has(item.id)) continue
+    // Event items are measured as Wplace draws them, on screen or not; see `readEvent`.
+    if (!onPage.has(item.id) || item.within !== undefined) continue
     const rect = element(item)?.getBoundingClientRect()
     if (rect === undefined || rect.width === 0 || rect.height === 0) continue
     const zoom = zooms.get(item.id) ?? 1
@@ -341,7 +356,7 @@ const sizeOf = (layout: StagedLayout, item: LayoutItem): ItemSize =>
 const extentAt = (item: LayoutItem, size: ItemSize): Extent => {
   const base = natural.get(item.id) ?? { w: ITEM_SIZE_PX[item.size], h: ITEM_SIZE_PX[item.size] }
   const zoom = zoomFor(item, size)
-  return { w: base.w * zoom, h: base.h * zoom }
+  return { w: base.w * zoom, h: (base.h + (overs.get(item.id) ?? 0)) * zoom }
 }
 
 const dims: Stage['measure'] = (id, layout) => {
@@ -354,7 +369,64 @@ const drawn = (id: string): LayoutRect | null => {
   const item = liveItem(id)
   if (item === undefined || ruled.has(id) || drag?.id === id) return null
   const rect = element(item)?.getBoundingClientRect()
-  return rect === undefined ? null : { x: rect.x, y: rect.y, w: rect.width, h: rect.height }
+  if (rect === undefined) return null
+  const over = (overs.get(id) ?? 0) * (zooms.get(id) ?? 1)
+  return { x: rect.x, y: rect.y - over, w: rect.width, h: rect.height + over }
+}
+
+// ---- A Wplace event's controls ----------------------------------------------------------------
+
+/** The items on the page that `layout` gives no place, so they stay where their owner draws them. */
+const unplacedItems = (layout: StagedLayout): LayoutItem[] =>
+  liveItems().filter((item) => onPage.has(item.id) && stageOfItem(layout, item.id) === null)
+
+/** Where Wplace draws each event item while none is moved, for a drop to put one back. */
+const eventSpots = new Map<string, LayoutRect>()
+/** The strip of the screen the event's unmoved controls cover above Paint, from top to bottom. */
+let eventStrip: { readonly top: number; readonly bottom: number } | null = null
+/** Half the width of the column above Paint kept clear of the event: the countdown's, at its widest. */
+const STRIP_REACH = 80
+
+/**
+ * Reads the event's controls: their sizes, their spots, and the strip that the ones `layout` leaves
+ * in place cover. The strip spans the row and the village button alike, whichever shows, so what
+ * sits above it stays still as the painter's village comes and goes.
+ */
+const readEvent = (layout: StagedLayout): void => {
+  followEventControls(render, schedule)
+  const items = LAYOUT_ITEMS.filter((item) => item.within !== undefined)
+  eventSpots.clear()
+  const all = drawnEventControls([])
+  for (const { id, box } of items) {
+    const control = all.get(box)
+    if (control === undefined) continue
+    const { rect, over } = control
+    natural.set(id, { w: Math.round(rect.w), h: Math.round(rect.h) })
+    overs.set(id, over)
+    eventSpots.set(id, { ...rect, y: rect.y - over, h: rect.h + over })
+  }
+  const covered: { top: number; bottom: number }[] = []
+  if (items.some(({ id }) => onPage.has(id))) {
+    const unplaced = items.filter(({ id }) => stageOfItem(layout, id) === null)
+    const placed = items.filter((item) => !unplaced.includes(item))
+    const left = drawnEventControls(placed.map(({ box }) => box))
+    const centre = document.documentElement.clientWidth / 2
+    for (const item of unplaced) {
+      const rect = left.get(item.box)?.rect
+      if (rect === undefined) continue
+      if (rect.x > centre + STRIP_REACH || rect.x + rect.w < centre - STRIP_REACH) continue
+      const bottom = rect.y + rect.h
+      covered.push({ top: bottom - extentAt(item, sizeOf(layout, item)).h, bottom })
+    }
+  }
+  covered.push(...[eventPlacePicker()].filter((rect) => rect !== null))
+  eventStrip =
+    covered.length === 0
+      ? null
+      : {
+          top: Math.min(...covered.map(({ top }) => top)),
+          bottom: Math.max(...covered.map(({ bottom }) => bottom)),
+        }
 }
 
 const stage = (): Stage => ({
@@ -364,10 +436,21 @@ const stage = (): Stage => ({
   gap: wplaceUiGap(),
   measure: dims,
   owners: { defaults: OWNER_PLACEMENT, drawn },
+  taken:
+    eventStrip === null
+      ? null
+      : {
+          near: document.documentElement.clientHeight - eventStrip.bottom,
+          far: document.documentElement.clientHeight - eventStrip.top,
+        },
 })
 
+/** The element around `node`, out through the shadow root it's in. */
+const parentOf = (node: Element): Element | null =>
+  node.parentElement ?? (node.parentNode instanceof ShadowRoot ? node.parentNode.host : null)
+
 const containingBlockOrigin = (el: HTMLElement): { x: number; y: number } => {
-  for (let node = el.parentElement; node !== null; node = node.parentElement) {
+  for (let node = parentOf(el); node !== null; node = parentOf(node)) {
     const style = getComputedStyle(node)
     const contains =
       style.transform !== 'none' ||
@@ -784,6 +867,8 @@ const overlaps = (a: LayoutRect, b: LayoutRect): boolean =>
 /** Where the rail and the profile menu's dock last drew their items, for drop targeting. */
 let lastRailRects = new Map<string, LayoutRect>()
 let lastMenuRects = new Map<string, LayoutRect>()
+/** Where the items without a place in the layout were last drawn by their owner. */
+let lastOwnerRects = new Map<string, LayoutRect>()
 
 type Point = { readonly x: number; readonly y: number }
 
@@ -891,6 +976,7 @@ const writeRules = (
     out.push(`${PROFILE_MENU} { max-block-size: ${height}px !important; overflow-y: auto !important; flex-wrap: nowrap !important; }
 ${PROFILE_MENU} > * { flex-shrink: 0 !important; }`)
   }
+  const inEvent = ['@layer caelestis-layout {']
   const next = new Set<string>()
   const lifted = liftedOverPopout(layout)
   for (const item of LAYOUT_ITEMS) {
@@ -899,6 +985,7 @@ ${PROFILE_MENU} > * { flex-shrink: 0 !important; }`)
       continue
     }
     const el = element(item)
+    const rules = item.within === undefined ? out : inEvent
     // Our items in the open profile menu sit in the lifted dock too, and show with the menu.
     const besideRail = !onRail(layout, item.id) && !inMenu(layout, item.id)
     if (besideRail && lifted.some((dock) => el !== null && dock.contains(el)))
@@ -909,13 +996,13 @@ ${PROFILE_MENU} > * { flex-shrink: 0 !important; }`)
     const zoom = zoomFor(item, sizeOf(layout, item))
     zooms.set(item.id, zoom)
     if (untouched.has(item.id)) {
-      if (zoom !== 1) out.push(`${item.box} { zoom: ${zoom} !important; }`)
+      if (zoom !== 1) rules.push(`${item.box} { zoom: ${zoom} !important; }`)
       continue
     }
     next.add(item.id)
     const rect = rects.get(item.id)
     if (rect === undefined) {
-      out.push(`${item.box} { display: none !important; }`)
+      rules.push(`${item.box} { display: none !important; }`)
       continue
     }
     // `zoom` scales the element's own `left` and `top` too, so they're given unscaled.
@@ -926,9 +1013,13 @@ ${PROFILE_MENU} > * { flex-shrink: 0 !important; }`)
       : drag?.id === item.id
         ? 'transition: none !important;'
         : `transition: left ${MOVE}, top ${MOVE} !important;`
-    out.push(`${item.box} {
-  position: fixed !important; left: ${(rect.x - origin.x) / own}px !important;
-  top: ${(rect.y - origin.y) / own}px !important; right: auto !important; bottom: auto !important;
+    // An event item's rect holds its icon too, above the box these place. The village button
+    // centres itself with a translate.
+    const over = (overs.get(item.id) ?? 0) * zoom
+    const event = item.within === undefined ? '' : 'translate: none !important;'
+    rules.push(`${item.box} {
+  position: fixed !important; ${event} left: ${(rect.x - origin.x) / own}px !important;
+  top: ${(rect.y + over - origin.y) / own}px !important; right: auto !important; bottom: auto !important;
   margin: 0 !important; ${own === 1 ? '' : `zoom: ${zoom} !important;`} ${transition}
 }`)
     if (item.scales !== undefined && zoom !== 1)
@@ -938,6 +1029,8 @@ ${PROFILE_MENU} > * { flex-shrink: 0 !important; }`)
   }
   out.push('}')
   ruled = next
+  inEvent.push('}')
+  writeEventRules(inEvent.join('\n'))
   const text = out.join('\n')
   if (rulesStyle === null || rulesStyle.textContent === text) return
   rulesStyle.textContent = text
@@ -1069,6 +1162,7 @@ const modelFor = (
   }
   const target = drag?.target ?? null
   const dragged = drag === null ? null : dims(drag.id, shown[drag.to])
+  const spot = drag === null ? undefined : eventSpots.get(drag.id)
   const menuAt = openDock === null ? null : placed.docks[openDock].overflowAt
   const toolbar = drag === null ? toolbarFor(shown, placed, rects) : undefined
   // The open profile menu covers the items and docks under it, so they can't be pressed there.
@@ -1117,13 +1211,17 @@ const modelFor = (
       items: session.layouts.map(({ id, document }) => ({ id, name: document.name })),
       active: session.active,
     },
-    hidden: Object.values<StageLayout>(base).flatMap((stage) => stage.hidden.flatMap(chip)),
+    hidden: Object.values<StageLayout>(base)
+      .flatMap((stage) => stage.hidden)
+      .filter((id) => liveItem(id)?.passing !== true || onPage.has(id))
+      .flatMap(chip),
     trayTarget: target?.kind === 'hidden',
     ...(selected === null ? {} : { selected }),
     ...(drag === null ? {} : { dragging: drag.id }),
     ...(target?.kind === 'float' && dragged !== null
       ? { guide: { x: target.x, y: target.y, ...dragged } }
       : {}),
+    ...(target?.kind === 'owner' && spot !== undefined ? { guide: spot } : {}),
     ...(toolbar === undefined ? {} : { toolbar }),
     ...(openDock === null || menuAt === null
       ? {}
@@ -1159,11 +1257,17 @@ const render = (): void => {
       .map((item) => item.id),
   )
   measure()
+  readEvent(shown)
+  keepChargeForecastAbove(eventStrip?.top ?? null)
+  const unplaced = unplacedItems(shown).map(({ id }) => id)
   // Items back at their owner's spot drop their rule first, so their owner's placement can be
   // read. Not mid-drag: the dragged item leaving its row moves the owner's placement under it.
   if (drag === null) {
-    const back = untouchedItems(shown.map, OWNER_PLACEMENT, (id) => onPage.has(id))
-    if ([...back].some((id) => ruled.has(id)))
+    const back = [
+      ...untouchedItems(shown.map, OWNER_PLACEMENT, (id) => onPage.has(id)),
+      ...unplaced,
+    ]
+    if (back.some((id) => ruled.has(id)))
       writeRules(written.layout, written.rects, new Set([...written.untouched, ...back]))
   }
   const placed = layoutGeometry(shown.map, stage())
@@ -1171,7 +1275,7 @@ const render = (): void => {
   const rects = new Map(placed.rects)
   if (draft === null && openDock !== null)
     lineUpOverflow(openDock, shown.map, placed, rects, stage())
-  const untouched = new Set(placed.untouched)
+  const untouched = new Set([...placed.untouched, ...unplaced])
   lastRailRects =
     railDock() === null
       ? new Map()
@@ -1211,6 +1315,14 @@ const render = (): void => {
   // its controls are fixed, or a transformed one, moves where `left` and `top` count from.
   writeRules(shown, rects, untouched)
   if (updateOrigins()) writeRules(shown, rects, untouched)
+  // Read last: Wplace closes the event's row up around what the rules just moved out of it.
+  lastOwnerRects = new Map()
+  for (const id of unplaced) {
+    const rect = drawn(id)
+    if (rect === null) continue
+    lastOwnerRects.set(id, rect)
+    rects.set(id, rect)
+  }
   // Follow a docking popout until its rail is back and settled, however long it takes to fade.
   if (popoutClosing()) followUntil = performance.now() + DOCK_SETTLE_MS
   if (measure() || performance.now() < followUntil) schedule()
@@ -1300,7 +1412,7 @@ export const openEditLayout = (): void => {
       el !== host &&
       !el.hasAttribute(MENU_SPOT) &&
       !el.hasAttribute('inert') &&
-      !items.some((item) => el.contains(item)),
+      !items.some((item) => el.contains(item) || el.shadowRoot?.contains(item)),
   )
   for (const el of inerted) el.setAttribute('inert', '')
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
@@ -1357,6 +1469,7 @@ const carry = (intent: DragIntent, layout: StagedLayout): void => {
       intent.from === 'item'
         ? (lastRailRects.get(intent.id) ??
           lastMenuRects.get(intent.id) ??
+          lastOwnerRects.get(intent.id) ??
           geometry?.rects.get(intent.id))
         : undefined
     // A chip has no spot on screen yet, so the item grows out of the pointer.
@@ -1380,6 +1493,7 @@ const carry = (intent: DragIntent, layout: StagedLayout): void => {
     at.x <= cover.x + cover.w &&
     at.y >= cover.y &&
     at.y <= cover.y + cover.h
+  const spot = eventSpots.get(intent.id)
   const [to, target]: [StageName, DropTarget | null] = intent.overTray
     ? [home, hideable ? { kind: 'hidden' } : null]
     : menu !== null
@@ -1388,7 +1502,9 @@ const carry = (intent: DragIntent, layout: StagedLayout): void => {
         ? [home, null]
         : rail !== null
           ? ['panel', rail]
-          : ['map', dropTarget(layout.map, intent.id, stage(), at, corner)]
+          : spot !== undefined && near(spot, at)
+            ? ['map', { kind: 'owner' }]
+            : ['map', dropTarget(layout.map, intent.id, stage(), at, corner)]
   drag = { id: intent.id, grip, at, to, target, intent }
 }
 
@@ -1468,6 +1584,13 @@ const handleIntent = (intent: EditLayoutIntent): void => {
   render()
 }
 
+/** The focused element, inside whichever shadow roots it's in. */
+const focusedElement = (): Element | null => {
+  let focused = document.activeElement
+  while (focused?.shadowRoot?.activeElement != null) focused = focused.shadowRoot.activeElement
+  return focused
+}
+
 /**
  * While editing, no key reaches Wplace or Caelestis: they stop at the window, where only Escape
  * acts. It closes a popover first, then finishes as Done. A modal dialog an item opened, such as
@@ -1482,7 +1605,7 @@ const onKey = (event: KeyboardEvent): void => {
     }
     return
   }
-  if (document.activeElement?.closest(':modal') != null) return
+  if (focusedElement()?.closest(':modal') != null) return
   event.stopImmediatePropagation()
   if (event.type !== 'keydown' || event.key !== 'Escape') return
   event.preventDefault()

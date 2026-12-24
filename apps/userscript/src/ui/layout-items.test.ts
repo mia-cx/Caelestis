@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
-import { applyLayoutDocument, parseLayoutDocument } from '@caelestis/shared'
+import { applyLayoutDocument, parseLayoutDocument, stageOfItem } from '@caelestis/shared'
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_LAYOUT, layoutItem, PROFILE_DROPDOWN } from './layout-items.js'
+import { DEFAULT_LAYOUT, LAYOUT_ITEMS, layoutItem, PROFILE_DROPDOWN } from './layout-items.js'
 
 it('finds Wplace’s profile menu whatever language Wplace speaks', () => {
   document.body.innerHTML = `
@@ -93,5 +93,26 @@ describe('a layout saved before the level calculator went in the profile menu', 
     const loaded = load({ map: { hidden: ['w-overlays'] } })
     expect(loaded.profile.docks.menu).toEqual([['c-level']])
     expect(loaded.map.hidden).not.toContain('c-level')
+  })
+})
+
+describe('a layout saved before the Christmas event', () => {
+  it('leaves the event’s buttons where Wplace draws them, whatever the painter did around Paint', () => {
+    const loaded = load({
+      map: {
+        docks: {
+          b: [
+            ['w-paint', 'c-measure'],
+            ['c-countdown', 'c-friends'],
+          ],
+        },
+      },
+    })
+    expect(loaded.map.docks.b).toEqual([
+      ['w-paint', 'c-measure', 'w-welcome'],
+      ['c-countdown', 'c-friends'],
+    ])
+    const inEvent = LAYOUT_ITEMS.filter((item) => item.within !== undefined)
+    expect(inEvent.map(({ id }) => stageOfItem(loaded, id))).toEqual([null, null, null, null, null])
   })
 })

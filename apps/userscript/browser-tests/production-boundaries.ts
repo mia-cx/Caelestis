@@ -1,4 +1,5 @@
 import { encodeIndexedPng } from '@caelestis/shared'
+import './event-layout.js'
 import './open-menu.js'
 import './overlay-menu.js'
 import './rail-scroll.js'

@@ -7,6 +7,7 @@ import {
   type StageLayout,
 } from '@caelestis/shared'
 import type { FeatureId } from '../features.js'
+import { EVENT_CONTROLS, eventRoot } from '../wplace-event.js'
 import { LEVEL_CALCULATOR_ID } from './level-calculator.js'
 import { panelToggle, panelToggleId } from './rail.js'
 import type { RailControl } from './rail-button.js'
@@ -32,6 +33,13 @@ export interface LayoutItem {
   readonly size: ItemSize
   /** Selects the element the layout positions. */
   readonly box: string
+  /** The shadow root `box` is looked up in, or null while it's not there. Without it, the page. */
+  readonly within?: () => ShadowRoot | null
+  /**
+   * Part of a Wplace event, so it's often not on the page. The hidden tray offers it only while
+   * Wplace shows it.
+   */
+  readonly passing?: true
   /** Selects the child that scales, where scaling the whole box would scale its popup too. */
   readonly scales?: string
   /**
@@ -101,6 +109,37 @@ const wplace = (
   ...more,
 })
 
+/**
+ * A button of the Christmas event, matched by structure as its labels follow Wplace's language. The
+ * default layout places none of them: until the painter does, each stays where Wplace draws it,
+ * which on a phone is wider than the bottom dock. They stay off the panel's rail: raising one above
+ * the panel would raise the event's whole layer, its snow and effects included.
+ */
+const event = (id: string, label: string, size: ItemSize, box: string): LayoutItem => ({
+  id,
+  label,
+  owner: 'wplace',
+  kind: 'control',
+  sizes: ITEM_SIZES,
+  size,
+  box,
+  within: eventRoot,
+  passing: true,
+  hideable: true,
+  fitsRail: false,
+})
+
+const EVENT_ITEMS: readonly LayoutItem[] = [
+  event('w-event-album', m.layout_event_album(), 'l', EVENT_CONTROLS.album),
+  event('w-event-packs', m.layout_event_packs(), 'l', EVENT_CONTROLS.packs),
+  event('w-event-challenges', m.layout_event_challenges(), 'l', EVENT_CONTROLS.challenges),
+  event('w-event-help', m.layout_event_help(), 'm', EVENT_CONTROLS.help),
+  event('w-event-village', m.layout_event_village(), 'l', EVENT_CONTROLS.village),
+]
+
+/** The event's button in the top-left dock: the only one there with a pixel-art icon. */
+const EVENT_ICON = 'button > svg[viewBox="0 0 16 16"]'
+
 const toggle = (
   id: string,
   label: string,
@@ -123,6 +162,14 @@ export const LAYOUT_ITEMS: readonly LayoutItem[] = [
   wplace('w-info', 'Info', 's'),
   wplace('w-zoom-in', 'Zoom in', 's'),
   wplace('w-zoom-out', 'Zoom out', 's'),
+  wplace(
+    'w-event',
+    m.layout_event(),
+    's',
+    `${STAGE} > .left-safe-2 > button:has(> svg[viewBox="0 0 16 16"])`,
+    { passing: true, lift: dockHolding(EVENT_ICON) },
+  ),
+  ...EVENT_ITEMS,
   // Signed out only. It has no label, so it matches by place: the top-right dock's first button.
   wplace('w-login', 'Log in', 'm', `${STAGE} > .right-safe-2 > .flex-col > button.btn-primary`, {
     sizes: ['m'],
@@ -218,7 +265,7 @@ const sizesOf = (ids: readonly string[]): StageLayout['sizes'] =>
   )
 
 const OWNER_DOCKS = {
-  tl: [['w-info', 'w-zoom-in', 'w-zoom-out']],
+  tl: [['w-info', 'w-zoom-in', 'w-zoom-out', 'w-event']],
   tr: [
     [
       'w-login',
@@ -249,7 +296,7 @@ export const OWNER_PLACEMENT: StageLayout = {
 }
 
 const MAP_DOCKS = {
-  tl: [['w-info', 'w-zoom-in', 'w-zoom-out']],
+  tl: [['w-info', 'w-zoom-in', 'w-zoom-out', 'w-event']],
   tr: [['w-profile', 'w-login', 'w-store', 'w-leaderboard', 'w-search', 'w-alliance']],
   r: [['c-measure', 'c-claims', 'c-painters', 'c-friends', 'c-finish-calendar']],
   l: [['c-colour', 'c-markers', 'c-target', 'c-overflow']],

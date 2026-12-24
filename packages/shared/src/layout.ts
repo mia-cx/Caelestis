@@ -107,6 +107,11 @@ export interface Stage {
     /** Where the owner draws an item now, or null when that can't be read. */
     readonly drawn: (id: string) => LayoutRect | null
   }
+  /**
+   * The strip across the bottom of the stage that controls outside the layout cover, as distances
+   * from the bottom edge. The bottom dock's rows stack past it instead of under those controls.
+   */
+  readonly taken?: { readonly near: number; readonly far: number } | null
 }
 
 export type DropTarget =
@@ -118,6 +123,8 @@ export type DropTarget =
     }
   | { readonly kind: 'float'; readonly x: number; readonly y: number }
   | { readonly kind: 'hidden' }
+  /** Back where its owner draws it, for an item the default layout leaves there: no place at all. */
+  | { readonly kind: 'owner' }
 
 /** The size of a dock's overflow button: a medium button. */
 export const OVERFLOW_BUTTON = ITEM_SIZE_PX.m
@@ -213,7 +220,7 @@ export const placeItem = (
       dx: left ? target.x : stage.width - target.x - w,
       dy: top ? target.y : stage.height - target.y - h,
     }
-  } else {
+  } else if (target.kind === 'dock') {
     const rows = next.docks[target.dock]
     const row = rows[target.row]
     if (row === undefined) rows.push([id])
@@ -420,6 +427,13 @@ export const layoutGeometry = (layout: StageLayout, stage: Stage): StageGeometry
     /** A cross-axis distance in from the dock's edge, as a coordinate for something `cross` thick. */
     const crossAt = (distance: number, cross: number) =>
       inward === 1 ? edge + distance : crossSpan - edge - distance - cross
+    /** How far in a row `cross` thick starts, stacked at `distance` but clear of the taken strip. */
+    const clearAt = (distance: number, cross: number) => {
+      if (dock !== 'b' || stage.taken == null) return distance
+      const near = stage.taken.near - edge
+      const far = stage.taken.far - edge
+      return distance < far && distance + cross > near ? far + gap : distance
+    }
     for (const all of layout.docks[dock]) {
       const row = all.filter(present)
       if (row.length === 0) continue
@@ -454,7 +468,10 @@ export const layoutGeometry = (layout: StageLayout, stage: Stage): StageGeometry
         needsButton ? OVERFLOW_BUTTON : 0,
         ...fitted.map((id) => crossLen(id, axis)),
       )
-      const near = pinCross.length > 0 ? Math.min(...pinCross.map((pin) => pin.near)) : crossOffset
+      const near =
+        pinCross.length > 0
+          ? Math.min(...pinCross.map((pin) => pin.near))
+          : clearAt(crossOffset, thickness)
       const far =
         pinCross.length > 0 ? Math.max(...pinCross.map((pin) => pin.far)) : near + thickness
       const centre = (near + far) / 2
@@ -506,7 +523,7 @@ export const layoutGeometry = (layout: StageLayout, stage: Stage): StageGeometry
         : from === 'end'
           ? hi - zoneMain
           : Math.min(Math.max(span / 2 - zoneMain / 2, lo), hi - zoneMain)
-    const zoneCross = crossOffset + OVERFLOW_BUTTON
+    const zoneCross = clearAt(crossOffset, OVERFLOW_BUTTON) + OVERFLOW_BUTTON
     const zoneCrossAt = crossAt(0, zoneCross)
     const zone =
       axis === 'y'

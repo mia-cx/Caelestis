@@ -270,6 +270,16 @@ export const renderChargeForecast = (): void => {
   button.title = m.charges_count({ count: Math.floor(forecast.count), max: forecast.max })
 }
 
+/** The top of what Wplace draws just above Paint, which the countdown sits above; null for nothing. */
+let above: number | null = null
+
+/** Keep the countdown above `top`, a y on screen, as well as above Paint; null for Paint alone. */
+export const keepChargeForecastAbove = (top: number | null): void => {
+  if (above === top) return
+  above = top
+  positionChargeForecast()
+}
+
 /**
  * Follow Wplace's Paint button; called with the rail whenever their layout may have moved. Centred
  * by its own width rather than a transform, so a layout rule can place it like any other item.
@@ -284,7 +294,8 @@ export const positionChargeForecast = (): void => {
     return
   }
   const left = `${anchor.left + anchor.width / 2 - el.offsetWidth / 2}px`
-  const bottom = `${window.innerHeight - anchor.top + GAP / 2}px`
+  const top = Math.min(anchor.top, above ?? anchor.top)
+  const bottom = `${window.innerHeight - top + GAP / 2}px`
   el.style.visibility = ''
   if (el.style.left !== left) el.style.left = left
   if (el.style.bottom !== bottom) el.style.bottom = bottom
