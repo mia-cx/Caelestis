@@ -93,10 +93,10 @@ function when(view: CardView): string {
 }
 
 /** The view a link shows on its card, taken as it stands, or `undefined` for one without a
- * moment (it shows the newest). */
+ * moment (it shows the newest). Only a span has changes to flash. */
 export function linkView(link: Permalink): CardView | undefined {
-  const { place, street, theme, span, t } = link
-  if (span) return { place, street, theme, span }
+  const { place, street, theme, flash, span, t } = link
+  if (span) return { place, street, theme, flash, span }
   return t === undefined ? undefined : { place, street, theme, t }
 }
 
@@ -109,12 +109,12 @@ export function linkView(link: Permalink): CardView | undefined {
  */
 export function resolve(link: Permalink, endMs: number): { view: CardView; pinned: boolean } {
   const newest = Math.floor(endMs / SECOND_MS) * SECOND_MS
-  const { place, street, theme } = link
+  const { place, street, theme, flash } = link
   if (link.span) {
     const end = Math.min(link.span.end, newest)
     if (end <= link.span.start) return { view: { place, street, theme, t: end }, pinned: true }
     return {
-      view: { place, street, theme, span: { ...link.span, end } },
+      view: { place, street, theme, flash, span: { ...link.span, end } },
       pinned: end !== link.span.end,
     }
   }
@@ -146,7 +146,8 @@ export function cardKey(view: CardView): string {
       : `t=${view.span.start}&end=${view.span.end}&speed=${Math.round(view.span.speed)}`
   const street = view.street === false ? '&street=false' : ''
   const theme = view.theme === 'day' ? '&theme=day' : ''
-  return `/card.webp?v=${CARD_VERSION}&${place}${when}${street}${theme}`
+  const flash = view.flash ? '&flash=true' : ''
+  return `/card.webp?v=${CARD_VERSION}&${place}${when}${street}${theme}${flash}`
 }
 
 /**

@@ -170,6 +170,8 @@
     if (t !== undefined) loaded.seek(t)
     if (link.compare !== undefined) loaded.compare(link.compare, split / 100, true)
     if (speed !== undefined) loaded.setSpeed(speed)
+    // The other layers start as the player's own do.
+    if (link.flash && !still()) loaded.setLayers(undefined, 'week', 1, false, 1, true)
     loaded.setArchives(archives)
     loaded.onView(onView)
     player = loaded
@@ -301,8 +303,8 @@
   /** The span the link opened with, and the view it opened on: the address keeps the span
    * until the viewer plays, seeks, changes the speed or moves the view. */
   let opened = $state.raw<{ span: Span; at?: View }>()
-  /** Links carry the street map choice and the theme shown, for their previews. */
-  const linkLook = $derived({ street: basemapOn, theme })
+  /** Links carry the street map choice, the theme shown, for their previews, and the flashes. */
+  const linkLook = $derived({ street: basemapOn, theme, flash: view?.layers.flash })
   // The Wplace link follows every frame. Only writes to browser history are throttled.
   const query = $derived.by(() => {
     if (!view) return ''
@@ -352,7 +354,7 @@
   }
 
   function setLayers(layers: Layers) {
-    player?.setLayers(layers.heat ?? undefined, layers.window, layers.opacity, layers.grid, layers.art)
+    player?.setLayers(layers.heat ?? undefined, layers.window, layers.opacity, layers.grid, layers.art, layers.flash)
   }
 
   function pickArt(layers: Layers, art: number) {
@@ -627,6 +629,11 @@
         onRegionOpacity={(opacity) => (regionOpacity = opacity)}
         {events}
         onEvents={pickEvents}
+        flash={layers.flash}
+        onFlash={(flash) => {
+          setLayers({ ...layers, flash })
+          followAddress()
+        }}
         overlays={[
           ...(basemap
             ? [

@@ -82,6 +82,11 @@ impl Animation {
         }
     }
 
+    /// Bytes written so far.
+    pub fn len(&self) -> usize {
+        self.file.len()
+    }
+
     /// A frame starting at `start` milliseconds, the first in full, each later one
     /// where it differs from the canvas. The caller skips unchanged frames.
     /// Returns false if the frame would take the file over budget.

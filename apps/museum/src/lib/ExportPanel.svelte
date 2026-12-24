@@ -128,7 +128,8 @@
   /** The upscale picked; until then, the format's own. */
   let scale = $state<number>()
   let timestamp = $state(false)
-  let flash = $state(false)
+  /** Shares and downloads both take it, and start from what the player does. */
+  let flash = $state(shown.layers.flash)
   let loops = $state(true)
   let tight = $state(false)
   let codecPicked = $state<Codec>()
@@ -228,7 +229,7 @@
   const overlaySummary = $derived(
     on([
       [mode === 'download' && timestamp, m.export_timestamp()],
-      [mode === 'download' && kind === 'timelapse' && flash, m.export_flash()],
+      [kind === 'timelapse' && flash, m.export_flash()],
       [streetMap && (mode === 'share' || !!streetCredit), m.export_street_map()],
     ]).join(' · ') || m.export_no_overlays(),
   )
@@ -255,13 +256,14 @@
   /** The link to the selection: its span, or the image's moment. */
   const linkQuery = $derived.by(() => {
     const place = framingRect(rect, CARD_SIZE)
-    const drawn = { street: streetMap, theme }
+    const drawn = { street: streetMap, theme, flash: !!span && flash }
     return span ? formatSpan(place, span, drawn) : formatMoment(place, 'at' in time ? time.at : time.from, drawn)
   })
   /** The embed of the selection: its span, or the day up to the image's moment. */
   const embedQuery = $derived(
     formatSpan(framingRect(rect, EMBED_MAP), span ?? dayBefore('at' in time ? time.at : time.from), {
       street: streetMap,
+      flash: !!span && flash,
     }),
   )
   let copied = $state<'link' | 'iframe'>()
@@ -543,12 +545,12 @@
             <span>{m.export_timestamp()}</span>
             <Switch bind:checked={timestamp} />
           </label>
-          {#if kind === 'timelapse'}
-            <label class="switch">
-              <span>{m.export_flash()}</span>
-              <Switch bind:checked={flash} />
-            </label>
-          {/if}
+        {/if}
+        {#if kind === 'timelapse'}
+          <label class="switch">
+            <span>{m.export_flash()}</span>
+            <Switch bind:checked={flash} />
+          </label>
         {/if}
         {@render streetSwitch()}
       </fieldset>

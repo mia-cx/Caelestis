@@ -28,6 +28,9 @@
     /** Whether the areas of Wplace events are marked while they ran, and where a change goes. */
     events: boolean
     onEvents: (shown: boolean) => void
+    /** Whether pixels flash as playback changes them, and where a change goes. */
+    flash: boolean
+    onFlash: (flash: boolean) => void
     /** Whether the street map is drawn in greys rather than colour, and where a change goes. */
     greyscale: boolean
     onGreyscale: ((greyscale: boolean) => void) | undefined
@@ -55,6 +58,8 @@
     onRegionOpacity,
     events,
     onEvents,
+    flash,
+    onFlash,
     greyscale,
     onGreyscale,
     archives,
@@ -149,6 +154,10 @@
       <label class="row" title={m.layers_events_title()}>
         <span class="name">{m.layers_events()}</span>
         <Switch checked={events} onchange={(event) => onEvents(event.currentTarget.checked)} />
+      </label>
+      <label class="row" title={m.layers_flash_title()}>
+        <span class="name">{m.export_flash()}</span>
+        <Switch checked={flash} onchange={(event) => onFlash(event.currentTarget.checked)} />
       </label>
       {#if onGreyscale}
         <label class="row" title={m.layers_greyscale_title()}>

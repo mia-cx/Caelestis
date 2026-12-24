@@ -226,6 +226,24 @@ fn a_span_loops_its_moments() {
     assert!(frames.last().unwrap().0 == end[0].0, "the last frame is the end's still");
 }
 
+/// Flashing, a change turns white, then fades to its colour, and the animation still ends on the
+/// span's last moment.
+#[test]
+fn a_change_flashes_in_the_animation() {
+    let root = tempfile::tempdir().unwrap();
+    let manifest = live(root.path());
+    let shown = Shown::Span { start: 1_000, end: 2_000, speed: 1_000.0 };
+    let mut card = Card::new(&[&manifest], Some(marked_place()), shown).unwrap().with_flash(true);
+    let frames = decode(render(root.path(), &["live"], &mut card));
+    let colours: Vec<[u8; 3]> = frames.iter().map(|(rgb, _)| pixel(rgb, MIDDLE)).collect();
+    assert_eq!(colours[..2], [GREEN, [255; 3]]);
+    assert_eq!(colours.last(), Some(&BLUE));
+    // Blue has no red of its own: the white leaving it.
+    assert!(colours[1..].windows(2).all(|pair| pair[0][0] > pair[1][0]), "{colours:?}");
+    let end = decode(draw(root.path(), &["live"], &[&manifest], Some(marked_place()), Shown::At(Some(2_000))));
+    assert!(frames.last().unwrap().0 == end[0].0, "the last frame is the end's still");
+}
+
 /// Criterion: a frame costs what changed in it, not the area its changes span. Two samples at
 /// opposite corners of a detailed view change at once; the animation's frame of them adds a
 /// small part of a still's bytes, and still shows the view exactly as at that moment.

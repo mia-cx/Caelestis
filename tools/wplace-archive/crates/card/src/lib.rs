@@ -37,9 +37,10 @@ use wpa_pyramid::{PAGE_SAMPLES, PageId, TILE, sample_bytes};
 use wpa_view::Place;
 use wpa_view::camera::Camera;
 use wpa_view::chain;
+use wpa_view::flash;
 use wpa_view::frame::Frame;
 
-use draw::{Art, Blocks, Look};
+use draw::{Art, Blocks, Flash, Flashes, Look};
 
 /// Draw the shared zoom in a full HD player viewport.
 pub const SIZE: [u32; 2] = [1920, 1080];
@@ -54,6 +55,9 @@ pub const FPS: f64 = 12.0;
 pub const MAX_FRAMES: usize = 360;
 /// Bound the encoded file to an eighth of the Worker's 128 MiB. X gets a separate still.
 pub const MAX_BYTES: usize = 16 << 20;
+/// Flashing everything can take twice the bytes, and past [`MAX_BYTES`] the animation is lost.
+/// From here on what changes no longer flashes, leaving the rest of the span room.
+const MAX_FLASHED: usize = MAX_BYTES / 2;
 /// The `background` of each [`Theme`] (apps/museum/DESIGN.md), behind the art and through
 /// unpainted canvas.
 const BACKGROUND: Themed<[u8; 3]> = Themed { day: [0xe6, 0xe7, 0xea], night: [0x14, 0x15, 0x18] };
@@ -129,6 +133,8 @@ pub struct Card {
     manifests: Vec<Manifest>,
     frame: Frame,
     theme: Theme,
+    /// Whether an animation flashes what changes.
+    flash: bool,
     street: Option<street::Street>,
     /// Each frame's moment, and how long each lasts in milliseconds (an animation's).
     times: Vec<u64>,
@@ -195,12 +201,17 @@ impl Card {
                 });
             }
         }
-        Ok(Self { manifests: parsed, frame, theme: Theme::default(), street: None, times, frame_ms, pages })
+        Ok(Self { manifests: parsed, frame, theme: Theme::default(), flash: false, street: None, times, frame_ms, pages })
     }
 
     /// The card in `theme` rather than at night. Call it before adding street tiles.
     pub fn with_theme(self, theme: Theme) -> Self {
         Self { theme, ..self }
+    }
+
+    /// The card with what changes in its animation flashing white, as the player flashes it.
+    pub fn with_flash(self, flash: bool) -> Self {
+        Self { flash, ..self }
     }
 
     /// The first frame's moment, Unix milliseconds: a still's only one.
@@ -321,8 +332,12 @@ impl Card {
             return self.end_still(&looks, &mut playing, &mut art);
         }
         let mut changed = false;
-        for k in 1..frames {
-            let runs = self.advance(&mut playing, self.times[k])?;
+        // Flashing, it runs on until the last flash has faded, so it ends on the art itself.
+        let fade = if self.flash { (flash::FADE * 1000.0 / self.frame_ms).ceil() as usize } else { 0 };
+        for k in 1..frames + fade {
+            playing.now = k as f64 * self.frame_ms;
+            playing.flashing = self.flash && animation.len() < MAX_FLASHED;
+            let runs = self.advance(&mut playing, self.times[k.min(frames - 1)])?;
             if !self.paint(&looks, &playing, runs.as_deref(), &mut art) || art == animation.canvas {
                 continue;
             }
@@ -338,7 +353,7 @@ impl Card {
             drop(playing);
             return webp::still(&art, size);
         }
-        Ok(animation.finish((frames as f64 * self.frame_ms).round() as u32))
+        Ok(animation.finish(((frames + fade) as f64 * self.frame_ms).round() as u32))
     }
 
     /// Move every page to `t`, in the timelapse the chain plays then: a segment's decoder seeks
@@ -350,17 +365,33 @@ impl Card {
         let source = chain::playing(&self.chain(), t);
         let switched = playing.source != Some(source);
         if switched {
-            *playing = Playing { source: Some(source), decoders: BTreeMap::new() };
+            *playing = Playing { source: Some(source), now: playing.now, flashing: playing.flashing, ..Default::default() };
         }
         let palette = &self.manifests[source].palette;
         let mut runs = Vec::new();
+        // Every flash is repainted as it fades, and once more when it has.
+        for (&id, flashes) in &mut playing.flashes {
+            flashes.retain(|&i, flash| {
+                runs.push((id, i..i + 1));
+                flash.cover = flash::cover((playing.now - flash.at) / 1000.0);
+                flash.cover > 0.0
+            });
+        }
         for (&(_, id), page) in self.pages.range_mut((source, PageId::new(0, 0, 0))..).take_while(|((s, _), _)| *s == source) {
             let Page::History(index, segments) = page else { continue };
             let Some(n) = index.segment_at(t) else { continue };
             match playing.decoders.get_mut(&id) {
                 Some((current, decoder)) if *current == n => {
                     let bytes = sample_bytes(id.level) as u32;
-                    runs.extend(decoder.seek(t).into_iter().map(|r| (id, r.start / bytes..r.end / bytes)));
+                    let ranges = if playing.flashing {
+                        let (ranges, samples) = flash::seek(decoder, t);
+                        let flashed = samples.into_iter().map(|i| (i, Flash { at: playing.now, cover: 1.0 }));
+                        playing.flashes.entry(id).or_default().extend(flashed);
+                        ranges
+                    } else {
+                        decoder.seek(t)
+                    };
+                    runs.extend(ranges.into_iter().map(|r| (id, r.start / bytes..r.end / bytes)));
                 }
                 _ => {
                     // Moments only move on, so a page never returns to a segment it left.
@@ -381,7 +412,7 @@ impl Card {
     /// Returns whether anything was repainted.
     fn paint(&self, looks: &[Look], playing: &Playing, runs: Option<&[(PageId, Range<u32>)]>, art: &mut [u8]) -> bool {
         let look = &looks[playing.source.unwrap_or(0)];
-        let frame_art = Art::new(look, &self.frame, self.street.as_ref(), |id| playing.decoders.get(&id).map(|(_, decoder)| decoder.state()));
+        let frame_art = Art::new(look, &self.frame, self.street.as_ref(), &playing.flashes, |id| playing.decoders.get(&id).map(|(_, decoder)| decoder.state()));
         let mut blocks = Blocks::new(SIZE, runs.is_none());
         for (id, samples) in runs.unwrap_or_default() {
             frame_art.touch(*id, samples.clone(), &mut blocks);
@@ -396,6 +427,7 @@ impl Card {
     /// A still of the span's last moment.
     fn end_still(&mut self, looks: &[Look], playing: &mut Playing, art: &mut [u8]) -> anyhow::Result<Vec<u8>> {
         self.advance(playing, self.times[self.times.len() - 1])?;
+        playing.flashes.clear();
         self.paint(looks, playing, None, art);
         webp::still(art, IMAGE_SIZE)
     }
@@ -410,6 +442,11 @@ type Runs = Vec<(PageId, Range<u32>)>;
 struct Playing {
     source: Option<usize>,
     decoders: BTreeMap<PageId, (usize, Decoder)>,
+    /// How far into the animation it is, in milliseconds, and what still flashes then.
+    now: f64,
+    flashes: Flashes,
+    /// Whether what changes next flashes.
+    flashing: bool,
 }
 
 /// What `page` waits for once its chunk is in: the segments holding the frames' `times`, or

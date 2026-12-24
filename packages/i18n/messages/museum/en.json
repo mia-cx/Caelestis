@@ -114,6 +114,7 @@
   "layers_pixel_title": "Wplace's pixel controls",
   "layers_classic": "Classic",
   "layers_classic_title": "Rounded controls",
+  "layers_flash_title": "Flash pixels white as they change during playback",
   "layers_hide_street_map": "Hide the street map ({key})",
   "layers_show_street_map": "Show the street map ({key})",
   "layers_hide_tile_grid": "Hide the tile grid ({key})",

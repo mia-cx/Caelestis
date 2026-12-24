@@ -4,7 +4,8 @@
 //!
 //! from `https://cdn.caelest.is` (or `$CDN`), and its older history at `eralyon/` for moments
 //! before it starts, as the Worker reads them. Times are Unix milliseconds, and `SPEED` archive
-//! milliseconds a second. Without a place it fits the whole timelapse.
+//! milliseconds a second. Without a place it fits the whole timelapse. With `$FLASH` set, what
+//! changes flashes.
 
 use std::time::{Duration, Instant};
 
@@ -49,7 +50,7 @@ fn main() -> anyhow::Result<()> {
     fetching += started.elapsed();
     let clock = Instant::now();
     let manifests: Vec<&[u8]> = manifests.iter().map(Vec::as_slice).collect();
-    let mut card = Card::new(&manifests, place, shown)?;
+    let mut card = Card::new(&manifests, place, shown)?.with_flash(std::env::var_os("FLASH").is_some());
     cpu += clock.elapsed();
     loop {
         let wants = card.wants();

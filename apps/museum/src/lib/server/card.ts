@@ -33,6 +33,7 @@ type Exports = {
     end: number,
     speed: number,
     day: number,
+    flash: number,
   ): number
   card_wants(card: number): number
   card_feed(
@@ -122,6 +123,7 @@ async function draw(chain: [Timelapse] | [Timelapse, Timelapse], view: CardView)
       span?.end ?? 0,
       span?.speed ?? 0,
       view.theme === 'day' ? 1 : 0,
+      span && view.flash ? 1 : 0,
     ),
   )
   if (handle === 0) throw failure()

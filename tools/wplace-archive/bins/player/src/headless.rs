@@ -201,7 +201,9 @@ pub fn frame(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::flash::Flashes;
     use crate::gpu::{Overlay, entry, uploads};
+    use crate::pages::Flashed;
     use crate::theme::{DAY, NIGHT};
     use crate::view::Grid;
     use wpa_codec::{Decoder, PAGE_SAMPLES, SegmentWriter};
@@ -289,6 +291,41 @@ mod tests {
             gpu.write(page, SLOT, rows, bytes);
         }
         assert_pixels(&headless.render(&gpu, SIZE), |x, y| colour(&later, x, y));
+    }
+
+    /// A changed sample is white the moment it changes, partly so while it fades, even as the
+    /// stamps' clock comes round, and its own colour after. Its neighbours never flash, and
+    /// neither does a slot given to another page.
+    #[test]
+    fn a_change_flashes_white_and_fades() {
+        let Some((_turn, headless, gpu)) = gpu() else { return };
+        let page = PageId::new(0, 1036, 703);
+        gpu.write(page, SLOT, 0..PAGE, &vec![1; PAGE_SAMPLES]);
+        let mut flashes = Flashes::default();
+        // The clock comes round every 5.1 s.
+        let start = 5.0;
+        let changed = |sample| Flashed { refilled: Vec::new(), changed: vec![((0, SLOT), vec![sample])] };
+        let mut at = |now: f64, flashed: Flashed| {
+            flashes.update(flashed, now, &gpu);
+            let overlay = Overlay { flash: Flashes::now(now), ..Default::default() };
+            frame_with(&gpu, page.origin(), 1.0, page, entry(SLOT, 0), overlay);
+            headless.render(&gpu, SIZE).chunks(4).take(2).map(|p| p[1]).collect::<Vec<u8>>()
+        };
+        // Green, which the page's red has none of: how white each of the first two samples is.
+        assert_eq!(at(start, changed(0)), [255, 0]);
+        let fading: Vec<u8> = [0.1, 0.2, 0.3].iter().map(|s| at(start + s, Flashed::default())[0]).collect();
+        assert!(255 > fading[0] && fading[0] > fading[1] && fading[1] > fading[2] && fading[2] > 0, "{fading:?}");
+        assert_eq!(at(start + 0.6, Flashed::default()), [0, 0]);
+        // Long after, its stamp would match the clock again.
+        assert_eq!(at(start + 5.1, Flashed::default()), [0, 0]);
+        // Painting that never stops keeps its page's stamps, but not the old ones.
+        for tenth in 60..130 {
+            let now = f64::from(tenth) / 10.0;
+            let whites = at(now, changed(if tenth == 60 { 0 } else { 1 }));
+            assert_eq!(whites[1], if tenth == 60 { 0 } else { 255 }, "at {now}");
+            assert_eq!(whites[0] > 0, tenth < 65, "at {now}");
+        }
+        assert_eq!(at(13.0, Flashed { refilled: vec![(0, SLOT)], changed: Vec::new() }), [0, 0]);
     }
 
     /// Five adjacent pages exercise all four lanes of a page-table vector and the first

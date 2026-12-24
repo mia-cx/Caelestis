@@ -24,6 +24,7 @@ use crate::export::{Job, Source};
 use crate::fly::Flight;
 use crate::inertia::Inertia;
 use crate::gpu::{Map, MapGpu, Slots};
+use crate::flash::Flashes;
 use crate::heat::{DAY_MS, Heat, Layers, Legend};
 use crate::heatmap::Heatmap;
 use crate::loader::{Fetched, Loader};
@@ -177,6 +178,7 @@ pub struct PlayerApp {
     playback: Option<Playback>,
     /// What is drawn over the timelapse: the page sets it, keys change it.
     layers: Layers,
+    flashes: Flashes,
     /// How to read the heatmap on screen, if one is.
     legend: Option<Legend>,
     /// The control bar's timeline: what stretch of the archive it shows.
@@ -234,6 +236,7 @@ impl PlayerApp {
             inertia: Inertia::default(),
             playback: None,
             layers: Layers::default(),
+            flashes: Flashes::default(),
             legend: None,
             timeline: Timeline::default(),
             export: None,
@@ -546,6 +549,7 @@ impl PlayerApp {
             }
         }
         let t = playback.t as u64;
+        let jumped = playback.take_jump();
         let now = chain::playing(&chain, t);
         let shown = chain::shown(&chain, playback.t);
         if let Some((flight, began)) = &self.flight {
@@ -671,9 +675,20 @@ impl PlayerApp {
         let tiles = manifest.tiles;
         let gpu = &*self.gpu;
         let mut write = |page, slot, rows, bytes: &[u8]| gpu.write(page, slot, rows, bytes);
+        pages.flash(self.layers.flash, jumped);
         let table = pages.table(&frame, landing.as_ref(), &beyond, tiles, draw_t, lead, loader, &mut write);
         self.drawn_at = table.iter().any(|&entry| entry != 0).then_some(draw_t);
-        let (overlay, legend) = heatmap.update(&self.layers, &frame, draw_t, pages, loader, gpu);
+        let flashed = pages.take_flashed();
+        let (mut overlay, legend) = heatmap.update(&self.layers, &frame, draw_t, pages, loader, gpu);
+        if self.layers.flash {
+            self.flashes.update(flashed, now_s, gpu);
+            if self.flashes.any() {
+                overlay.flash = Flashes::now(now_s);
+                ui.ctx().request_repaint();
+            }
+        } else {
+            self.flashes.stop(gpu);
+        }
         self.legend = legend;
         gpu.set_frame(&frame, &table, overlay);
         paint_map(ui, gpu, active);

@@ -122,6 +122,37 @@ impl Screen {
     }
 }
 
+/// Playing over a change flashes it. Jumping over it, or scrubbing, doesn't, and neither does
+/// a page that comes back into view.
+#[test]
+fn only_what_plays_flashes() {
+    let dir = tempfile::tempdir().unwrap();
+    let (page, away) = (PageId::new(0, 5, 5), PageId::new(0, 900, 900));
+    write_page(dir.path(), TOP_PAGE, 1_000);
+    write_page(dir.path(), page, 1_000);
+    write_manifest(dir.path(), 1_000);
+    let mut loader = Loader::new(dir.path().to_str().unwrap(), || {});
+    loader.manifest();
+    let (mut pages, mut screen) = (pages_for(SCREEN), Screen::default());
+    let playing = Lead::Ahead(Direction::Forward, 1);
+    // The page changes at 1,500.
+    screen.settle(&mut pages, &mut loader, &view_of(page), 1_100);
+    let first = vec![(0, vec![0])];
+    let mut flashed = |view: PageId, t: u64, lead: Lead, jumped: bool| {
+        pages.flash(true, jumped);
+        pages.table(&view_of(view), None, &Beyond::default(), TILES, t, lead, &mut loader, &mut |_, _, _, _| {});
+        pages.take_flashed().changed.into_iter().map(|((pool, _), samples)| (pool, samples)).collect::<Vec<_>>()
+    };
+    assert_eq!(flashed(page, 1_200, playing, false), []);
+    assert_eq!(flashed(page, 1_600, playing, false), first);
+    assert_eq!(flashed(page, 1_200, playing, true), [], "a loop starting over");
+    assert_eq!(flashed(page, 1_600, playing, false), first);
+    assert_eq!(flashed(page, 1_200, Lead::Still, false), [], "scrubbing");
+    assert_eq!(flashed(away, 1_300, playing, false), []);
+    assert_eq!(flashed(away, 1_600, playing, false), []);
+    assert_eq!(flashed(page, 1_700, playing, false), [], "coming back into view");
+}
+
 /// Criterion: the pyramid's top page loads whatever the view, and a page in view whose own
 /// level hasn't loaded yet draws from it rather than nothing, until its own arrives.
 #[test]

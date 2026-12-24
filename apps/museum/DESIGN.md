@@ -145,6 +145,10 @@ from the edges.
   Under 64 px wide, the area is its icon alone. In a comparison each side shows its own
   moment's events. The clean view, selecting an area, shared previews, embeds and downloads
   omit them. `src/lib/events.ts` lists the events, with areas and times from Wplace's client.
+  Flash changes turns pixels white as playback changes them, fading to their new colour over
+  half a second, as a download does. Only playing flashes: not scrubbing, a jump, a span
+  starting over or a page that comes into view. It is off unless a link turns it on, and the
+  address carries it (`flash=true`).
   Greyscale map switches the street map to greys, remembered in this browser and used by
   exports too. Under that, "Other archives" shows older snapshots by default.
   Switching it off starts the timeline at the museum's first recording. The browser
@@ -278,7 +282,8 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
   picked, beside its close button. Both modes keep the selection, time and Street map choice, so
   switching loses nothing. Its groups are divided by rules.
 - **Share** asks only what a link needs: Image or Timelapse, then the time, or From, To and
-  the pace (Timing as Length in seconds or Speed as times real time), and Street map. It names
+  the pace (Timing as Length in seconds or Speed as times real time), Flash changes for a timelapse, and
+  Street map. It names
   and arranges them as Download does, in its Time and Overlays sections, and says how long a
   timelapse plays. Copy link (the main
   action) and Copy iframe give the selection framed whole, and the timelapse's range and pace
@@ -299,8 +304,8 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
     Loop, on by default, and a WebP High compression, which takes about four times as long. An MP4
     has Codec, when the browser encodes more than one of H.264, H.265 and AV1, and Quality, from
     Low to Highest, its default.
-  - **Overlays**: Timestamp and, for a timelapse, Flash changes, both off by default, and Street
-    map.
+  - **Overlays**: Timestamp, off by default, and, as Share, Flash changes for a timelapse and
+    Street map, both starting from what the player shows.
   The footer shows how long a timelapse plays with its pauses, its frame count, the output's size
   and a rough file size, then "Download PNG" (the format named); while it runs, a progress bar,
   "Frame n of m" and Cancel, and Share is unavailable until it ends. The choices on top and the
@@ -375,7 +380,9 @@ the night theme, or in the day theme with `theme=day`, without labels, icons or 
 The address and copied links follow the theme on screen, and opening one never changes the
 viewer's own theme. A 48 px strip below the view credits wplace.live and
 the street map providers, bringing the file to 1920×1128. Turning Street map off adds
-`street=false` and leaves only the canvas credit. If tiles fail to load,
+`street=false` and leaves only the canvas credit. Flash changes adds `flash=true`: the page,
+the embed and the animated preview flash what plays, except on a page whose viewer prefers
+reduced motion. Links to a moment leave it out. If tiles fail to load,
 the Worker returns the artwork without caching it so the next request can retry.
 Copy link fits a selection to that preview, independent of the sender's screen.
 Copy iframe fits it to the map above the player's controls. Both round the centre
@@ -385,7 +392,8 @@ Ordinary map links retain the map's zoom.
 Animated WebP previews hold the first distinct frame for at least one second and
 the last for at least five seconds. The frames in between keep the shared pace.
 Discord and Open Graph get the full HD animation up to 16 MiB. Larger files
-fall back to the last frame. X always gets that frame as a separate still.
+fall back to the last frame. Flashes can double a preview's size, so they stop once it
+reaches half of that, and the rest of the span plays without them. X always gets that frame as a separate still.
 Discord shows the archive name above the place and time, then the image and the
 link button. When any frame predates live recording, a line below the image credits
 Wplace Daily Archives by Hugi-R. The snapshot credit stays out of the image and downloads.

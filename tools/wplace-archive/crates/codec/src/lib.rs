@@ -391,18 +391,31 @@ impl Decoder {
     /// Each event's time and the samples it changed, oldest first: sample indices whose
     /// bytes differ from what they held before, whatever the decoder's position.
     pub fn changes(&self) -> impl Iterator<Item = (u64, impl Iterator<Item = u32> + '_)> + '_ {
+        (0..self.events.len()).map(|n| (self.events[n].at_ms, self.changed_in(n)))
+    }
+
+    /// The samples event `n` changed.
+    fn changed_in(&self, n: usize) -> impl Iterator<Item = u32> + '_ {
         let sample = self.sample;
-        (0..self.events.len()).map(move |n| {
-            let samples = self.runs[self.span(n)].iter().flat_map(move |run| {
-                let deltas = self.delta[run.delta_bytes()].chunks_exact(sample);
-                let first = run.start / sample as u32;
-                (first..)
-                    .zip(deltas)
-                    .filter(|(_, delta)| delta.iter().any(|&byte| byte != 0))
-                    .map(|(i, _)| i)
-            });
-            (self.events[n].at_ms, samples)
+        self.runs[self.span(n)].iter().flat_map(move |run| {
+            let deltas = self.delta[run.delta_bytes()].chunks_exact(sample);
+            let first = run.start / sample as u32;
+            (first..)
+                .zip(deltas)
+                .filter(|(_, delta)| delta.iter().any(|&byte| byte != 0))
+                .map(|(i, _)| i)
         })
+    }
+
+    /// The samples [`Decoder::seek`] to `at_ms` would write to, sorted: every one an event in
+    /// between changes, though a later one may change it back.
+    pub fn pending(&self, at_ms: u64) -> Vec<u32> {
+        let target = self.events.partition_point(|e| e.at_ms <= at_ms);
+        let events = self.applied.min(target)..self.applied.max(target);
+        let mut samples: Vec<u32> = events.flat_map(|n| self.changed_in(n)).collect();
+        samples.sort_unstable();
+        samples.dedup();
+        samples
     }
 
     /// Move the page to how it was after its first `count` events (0 is the keyframe), which

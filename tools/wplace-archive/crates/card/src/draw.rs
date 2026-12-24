@@ -8,6 +8,7 @@
 //! Each pixel depends only on the samples under it, so an animation repaints only the
 //! [`Blocks`] whose samples changed.
 
+use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 
 use wpa_pyramid::{PAGE, PageId};
@@ -88,6 +89,17 @@ impl Look {
     }
 }
 
+/// A sample that changed.
+pub struct Flash {
+    /// When, in the animation's milliseconds.
+    pub at: f64,
+    /// How strongly white covers it in the frame being drawn ([`wpa_view::flash::cover`]).
+    pub cover: f32,
+}
+
+/// The samples flashing in each page, by index.
+pub type Flashes = BTreeMap<PageId, HashMap<u32, Flash>>;
+
 /// One level's pages in view, as the shader's `Grid` and its page table name them.
 struct Table<'a> {
     level: u8,
@@ -96,6 +108,8 @@ struct Table<'a> {
     offset: [f32; 2],
     /// Each cell's page and its samples, row by row; `None` for a page with nothing to draw.
     cells: Vec<(PageId, Option<&'a [u8]>)>,
+    /// Each cell's flashes, if any.
+    flashes: Vec<Option<&'a HashMap<u32, Flash>>>,
 }
 
 /// One frame's art at one moment: the frame's uniforms and the samples it reads.
@@ -108,8 +122,14 @@ pub struct Art<'a> {
 
 impl<'a> Art<'a> {
     /// `frame` with each page's samples at the moment from `samples`, `None` for a page with
-    /// nothing to draw.
-    pub fn new(look: &'a Look, frame: &'a Frame, street: Option<&'a Street>, samples: impl Fn(PageId) -> Option<&'a [u8]>) -> Self {
+    /// nothing to draw, and its `flashes` over them.
+    pub fn new(
+        look: &'a Look,
+        frame: &'a Frame,
+        street: Option<&'a Street>,
+        flashes: &'a Flashes,
+        samples: impl Fn(PageId) -> Option<&'a [u8]>,
+    ) -> Self {
         let tables = frame
             .grids
             .iter()
@@ -121,6 +141,7 @@ impl<'a> Art<'a> {
                     size: [grid.columns.len() as u32, grid.rows.len() as u32],
                     offset: [0, 1].map(|i| (frame.reference[i] / stride - f64::from(first[i]) * f64::from(PAGE)) as f32),
                     cells: grid.pages().map(|page| (page, samples(page))).collect(),
+                    flashes: grid.pages().map(|page| flashes.get(&page)).collect(),
                 }
             })
             .collect();
@@ -137,16 +158,22 @@ impl<'a> Art<'a> {
         if cell[0] >= table.size[0] || cell[1] >= table.size[1] {
             return CLEAR;
         }
-        let (_, Some(samples)) = table.cells[(cell[1] * table.size[0] + cell[0]) as usize] else {
+        let cell_at = (cell[1] * table.size[0] + cell[0]) as usize;
+        let (_, Some(samples)) = table.cells[cell_at] else {
             return CLEAR;
         };
         let i = ((y - cell[1] * PAGE) * PAGE + x - cell[0] * PAGE) as usize;
-        if table.level == 0 {
-            return self.look.palette[usize::from(samples[i])];
+        let colour = if table.level == 0 {
+            self.look.palette[usize::from(samples[i])]
+        } else {
+            let s = &samples[4 * i..4 * i + 4];
+            let lut = &self.look.lut;
+            [lut[usize::from(s[0])], lut[usize::from(s[1])], lut[usize::from(s[2])], f32::from(s[3]) / 255.0]
+        };
+        match table.flashes[cell_at].and_then(|flashes| flashes.get(&(i as u32))) {
+            Some(flash) => mix(colour, [1.0; 4], flash.cover),
+            None => colour,
         }
-        let s = &samples[4 * i..4 * i + 4];
-        let lut = &self.look.lut;
-        [lut[usize::from(s[0])], lut[usize::from(s[1])], lut[usize::from(s[2])], f32::from(s[3]) / 255.0]
     }
 
     /// The shader's `filtered`: `table` filtered at `s` (samples, edges on integers).
