@@ -38,3 +38,6 @@ jobs:
 
       - name: Lint and check formatting
         run: pnpm exec biome ci .
+
+      - name: Check the message catalogs
+        run: pnpm --filter @caelestis/i18n test

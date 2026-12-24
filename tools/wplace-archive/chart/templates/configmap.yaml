@@ -32,6 +32,14 @@ data:
     [baseline]
     refetch_404_every = {{ .Values.archive.refetch404Every | quote }}
 
+    {{- range .Values.archive.watch }}
+
+    [[watch]]
+    region = { x = {{ toJson .columns }}, y = {{ toJson .rows }} }
+    every  = {{ .every | quote }}
+    until  = {{ .until | quote }}
+    {{- end }}
+
     [storage]
     path      = "/data/store"
     # The encoder writes it; the shard frees the captures it has encoded.

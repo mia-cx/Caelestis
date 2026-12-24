@@ -261,14 +261,15 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
   of the view selected; "Share or download this area…" enters it with the tile under the
   pointer selected.
   The button again, the panel's close button, or Escape leaves it, cancelling an export
-  under way. A drag on the map draws a new rectangle, snapped to canvas pixels; dragging
-  inside it moves it and its eight handles resize it; its size in pixels sits above its top
-  left. The wheel still zooms the map and the middle button still pans it. Focused, arrow
+  under way. Dragging the selection moves it, snapped to canvas pixels, and its eight handles
+  resize it; its size in pixels sits above its top left. Dragging outside it pans the map, and
+  the wheel zooms the map over the selection too. The middle button centres the selection on
+  the pointer, and holding it keeps it there as the pointer moves. Focused, arrow
   keys move it a screen pixel's worth (Shift: ten) and Ctrl or ⌘ with them moves its right
   or bottom edge. Outside it the map dims towards `background`.
 - **The panel** is one surface beside the selection: to its right, else its left, else at
-  the window's right edge; on a phone a sheet along the bottom. Taller than the map leaves
-  room for, it scrolls. It heads with Share or Download as a segmented control, Share
+  the window's right edge, and never past the window when the selection is; on a phone a
+  sheet along the bottom. Taller than the map leaves room for, it scrolls. It heads with Share or Download as a segmented control, Share
   picked, beside its close button. Both modes keep the selection, time and Street map choice, so
   switching loses nothing. Its groups are divided by rules.
 - **Share** asks only what a link needs: Moment or Replay, then the time, or From, To and
@@ -278,7 +279,7 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
   confirms in place ("Link copied"). Copying a link also asks for its preview image, so
   it's rendered before a site fetches it. Share shows no file settings and never plans a
   file.
-- **Download** makes a file: Image or Animation, then PNG or WebP, APNG or GIF; the same
+- **Download** makes a file: Image or Animation, then PNG or WebP, or APNG, GIF, animated WebP or MP4; the same
   time and pace, and Frame rate; how large (Resolution as `1:2ⁿ` with each level's size,
   Scale 1–8×) and an optional Timestamp, off by default. The footer shows
   the output's size, its frame count, and a rough file size, then "Download PNG" (the
@@ -299,8 +300,13 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
 - **Choices left open by #1292:** the frame rates are 10, 15, 24, 30 and 50 fps, each a
   GIF frame of at least 2 hundredths, the shortest browsers play as written. The timing
   modes are #1292's ("this long" or "this many times faster"); a count of frames is the
-  length times the frame rate. Animations always loop. GIFs use up to 256 colours per
-  frame. The filename includes the selection's centre and the moment or range, as in
+  length times the frame rate. Animations always loop, holding the first distinct frame for at
+  least one second and the last for at least five, as link previews do. The holds add to the
+  chosen length. GIFs use up to 256 colours per frame; animated WebPs keep every colour. The
+  browser encodes MP4s, so the format shows only where it can. They stop at 4096 × 2304 and
+  start at 2×, because video keeps one colour per 2 × 2 pixels and dithering blurs at 1×.
+  Unpainted canvas takes the theme's `background`, as video has no transparency. The
+  filename includes the selection's centre and the moment or range, as in
   `wplace-48.8566N-2.3522E-2026-12-10T1430Z.png`.
 - **Still images without streets** have no credit banner. With Timestamp off, the whole
   selection is available as an overlay.
@@ -334,8 +340,10 @@ The archive homepage shares a 1200×630 PNG of the Wplace canvas in Kyoto on 28 
 2025 at 23:00 UTC. A soft blur lets the city's colours show through while keeping the
 pixel moon and left-aligned headline distinct. The preview of a place, moment or replay
 renders a 1920×1080 map at the link's zoom. By default (`street=true`), OpenFreeMap
-tiles show through unpainted areas. The preview draws streets in the night theme
-without labels, icons or relief. A 48 px strip below the view credits wplace.live and
+tiles show through unpainted areas. The preview draws its streets, background and credits in
+the night theme, or in the day theme with `theme=day`, without labels, icons or relief.
+The address and copied links follow the theme on screen, and opening one never changes the
+viewer's own theme. A 48 px strip below the view credits wplace.live and
 the street map providers, bringing the file to 1920×1128. Turning Street map off adds
 `street=false` and leaves only the canvas credit. If tiles fail to load,
 the Worker returns the artwork without caching it so the next request can retry.
@@ -394,8 +402,8 @@ rectangle starting at (1795932, 810860). The map credits sit below the frame.
 The comparison link opens the streets in the visitor's preferred player theme.
 The divider works across the whole picture. In the player,
 only its handle and line take the drag, so a drag anywhere else pans both sides.
-The page ships both pictures and their credits in the initial HTML. The fox and pagoda
-introduce what the museum preserves and what can happen between captures. GitHub and
+The page ships both pictures and their credits in the initial HTML. The About page
+uses the first person singular for the person who runs and pays for the museum. GitHub and
 the pink Sponsor button follow the annual domain fee and a dated estimate of storage
 at R2 Standard rates. The footer describes
 the museum's own recording and links to each archive in the collection. The player

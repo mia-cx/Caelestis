@@ -1,6 +1,6 @@
 {
   "name": "@caelestis/wplace-museum",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -29,6 +29,7 @@
     "happy-dom": "^21.0.4",
     "http_ece": "1.2.1",
     "maplibre-gl": "6.22.0",
+    "mediabunny": "1.66.8",
     "svelte": "^5.61.0",
     "svelte-check": "^4.8.0",
     "typescript": "~6.0.3",

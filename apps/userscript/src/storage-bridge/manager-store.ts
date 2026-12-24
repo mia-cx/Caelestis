@@ -1,4 +1,5 @@
 import { managerValues, watchManagerValue } from '../stored-values.js'
+import { readAsDataUrl } from './data-url.js'
 import type { StringStore } from './serve.js'
 
 const manager = globalThis as typeof globalThis & {
@@ -16,14 +17,7 @@ export const readsManagerResources = (): boolean => manager.GM_getResourceURL !=
 export const managerResource = async (name: string): Promise<string> => {
   if (manager.GM_getResourceURL === undefined) throw new Error('no userscript resources here')
   const url = manager.GM_getResourceURL(name, false)
-  if (url.startsWith('data:')) return url
-  const blob = await (await fetch(url)).blob()
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result))
-    reader.onerror = () => reject(reader.error)
-    reader.readAsDataURL(blob)
-  })
+  return url.startsWith('data:') ? url : readAsDataUrl(url)
 }
 
 /**

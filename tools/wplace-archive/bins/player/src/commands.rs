@@ -9,7 +9,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use eframe::egui;
-use crate::export::Overlay;
+use crate::export::{Overlay, Video};
 use crate::export::plan::Settings;
 use wpa_codec::manifest::Provenance;
 
@@ -61,6 +61,8 @@ pub struct Export {
     pub basemap: Option<Vec<u8>>,
     /// The street map's credit, laid at the bottom right after upscaling.
     pub credit: Option<Overlay>,
+    /// The page's encoder, for a video.
+    pub video: Option<Video>,
     /// Called with the frame times written and how many there are, as they are written.
     pub progress: Box<dyn Fn(u64, u64)>,
     /// Called once with the file, or why there is none.

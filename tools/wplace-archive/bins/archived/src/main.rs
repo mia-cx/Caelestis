@@ -50,7 +50,7 @@ use wpa_fetch::HttpFetcher;
 use wpa_lanes::{AddressPool, RoundRobinLanePool};
 use wpa_metrics::{Metrics, Snapshot};
 use wpa_pyramid::shard_of;
-use wpa_schedule::{AdaptiveScheduler, SchedulerConfig};
+use wpa_schedule::{AdaptiveScheduler, SchedulerConfig, Watch};
 use wpa_store::BlobStore;
 use wpa_temporal::TemporalModel;
 
@@ -361,6 +361,12 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
             (temporal, AdaptiveScheduler::new(prior, scheduler_config, seeds))
         }
     };
+    let watches = config.watch.iter().map(|watch| Watch {
+        tiles: watch.region.tiles().collect(),
+        every: watch.every,
+        until_unix: watch.until.duration_since(UNIX_EPOCH).map_or(0, |until| until.as_secs()),
+    });
+    scheduler.watch(watches.collect(), Instant::now());
     let only_capture = config.runtime.stop_after == Some(StopAfter::Capture);
     if let Some(timelapse) = &config.storage.timelapse {
         spawn_freeing(store.clone(), timelapse.clone())?;

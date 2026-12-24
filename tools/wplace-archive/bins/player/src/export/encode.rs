@@ -2,8 +2,9 @@
 //! however long the animation runs.
 //!
 //! Frames arrive one per frame time. A frame identical to the one before lengthens it instead,
-//! so quiet stretches add next to nothing: a frame per the longest its 16-bit delay holds. Each frame after the first is written cropped to what
-//! changed since the last one shown:
+//! so quiet stretches add next to nothing: a frame per the longest its 16-bit delay holds. The
+//! first and last frames written hold for at least [`FIRST_HOLD`] and [`LAST_HOLD`]. Each frame
+//! after the first is written cropped to what changed since the last one shown:
 //!
 //! - **APNG** replaces that rectangle outright (`blend_op` source), so pixels may turn
 //!   transparent. Indexed frames keep the palette's exact colours and per-entry alpha.
@@ -12,6 +13,9 @@
 //!   written whole and cleared after it shows (disposal "background"), and the next is drawn
 //!   onto the cleared canvas. RGBA frames are quantized to 256 colours each, which is lossy;
 //!   indexed frames are exact.
+//! - **WebP** is lossless in every colour. It draws only the changed pixels like a GIF, or
+//!   replaces the rectangle like an APNG when one of them isn't opaque.
+//! - **MP4** frames go to the page whole, which encodes them with the browser's own encoder.
 //!
 //! An APNG's frame count goes in its header, before the frames: the header names the most it
 //! could be, and the count is corrected once the frames are written.
@@ -22,7 +26,8 @@ use std::rc::Rc;
 
 use anyhow::Context;
 
-use super::plan::{Format, Rect, gif_delay};
+use super::awebp;
+use super::plan::{FIRST_HOLD, Format, LAST_HOLD, Rect, gif_delay, webp_delay};
 
 /// The frames' pixels: a byte per pixel indexing this palette (straight RGBA, entry 0
 /// transparent), or straight RGBA.
@@ -45,6 +50,17 @@ impl Pixels {
         match self {
             Self::Indexed(palette) => palette[usize::from(pixel[0])][3] >= HALF,
             Self::Rgba => pixel[3] >= HALF,
+        }
+    }
+
+    /// `frame` as straight RGBA.
+    fn rgba(&self, frame: &[u8]) -> Vec<u8> {
+        match self {
+            Self::Indexed(palette) => frame
+                .iter()
+                .flat_map(|&i| palette[usize::from(i)])
+                .collect(),
+            Self::Rgba => frame.to_vec(),
         }
     }
 }
@@ -74,7 +90,14 @@ enum Writer {
     Still,
     Apng(png::Writer<Sink>),
     Gif(gif::Encoder<Sink>),
+    Awebp,
+    /// The page encodes the frames ([`Encoder::emit`]), so there is no file.
+    Video,
 }
+
+/// Takes a video's next distinct frame: its pixels as RGBA, and the milliseconds it starts at
+/// and lasts.
+pub type Emit = Box<dyn Fn(Vec<u8>, u64, u32)>;
 
 /// Writes frames of one size and kind of [`Pixels`] into a file of a [`Format`].
 pub struct Encoder {
@@ -92,9 +115,17 @@ pub struct Encoder {
     /// Frame times and frames written.
     elapsed: u64,
     written: u32,
+    /// Where a video's frames go, and where the next one starts, in milliseconds.
+    emit: Option<Emit>,
+    starts: u64,
 }
 
 impl Encoder {
+    /// Send a video's frames to `emit`.
+    pub fn emit(&mut self, emit: Emit) {
+        self.emit = Some(emit);
+    }
+
     /// An encoder for frames `size` pixels of `pixels`, in `format`; an animation plays at
     /// `fps` and has at most `frames` frames.
     pub fn new(
@@ -125,6 +156,11 @@ impl Encoder {
                 encoder.set_repeat(gif::Repeat::Infinite)?;
                 Writer::Gif(encoder)
             }
+            Format::Awebp => {
+                *sink.0.borrow_mut() = awebp::header(size);
+                Writer::Awebp
+            }
+            Format::Mp4 => Writer::Video,
         };
         let blank = vec![0; size[0] as usize * size[1] as usize * pixels.bytes()];
         Ok(Self {
@@ -139,6 +175,8 @@ impl Encoder {
             shown: blank,
             elapsed: 0,
             written: 0,
+            emit: None,
+            starts: 0,
         })
     }
 
@@ -162,22 +200,26 @@ impl Encoder {
             self.write_pending(None)?;
         }
         match self.writer {
-            Writer::Still => {}
+            Writer::Still | Writer::Awebp | Writer::Video => {}
             Writer::Apng(writer) => writer.finish()?,
             Writer::Gif(encoder) => drop(encoder.into_inner()?),
         }
         let mut file = self.sink.0.take();
-        if self.format == Format::Apng {
-            set_frame_count(&mut file, self.written);
+        match self.format {
+            Format::Apng => set_frame_count(&mut file, self.written),
+            Format::Awebp => awebp::finish(&mut file),
+            Format::Png | Format::Webp | Format::Gif | Format::Mp4 => {}
         }
         Ok(file)
     }
 
     /// The most frame times one frame written can last: its delay is 16 bits, of frame times
-    /// in an APNG and of hundredths of a second in a GIF, where each end rounds.
+    /// in an APNG and of hundredths of a second in a GIF, or 24 bits of milliseconds in a
+    /// WebP. The last two round each end.
     fn longest(&self) -> u64 {
         match self.format {
             Format::Gif => (u64::from(u16::MAX) - 1) * u64::from(self.fps) / 100,
+            Format::Awebp => u64::from(awebp::MAX_DELAY - 1) * u64::from(self.fps) / 1000,
             _ => u16::MAX.into(),
         }
     }
@@ -195,6 +237,12 @@ impl Encoder {
             y: [0, 1],
         });
         let (from, to) = (self.elapsed, self.elapsed + self.lasts);
+        // The least seconds this frame shows. The frames between keep their pace.
+        let hold = match next {
+            None => LAST_HOLD,
+            Some(_) if self.written == 0 => FIRST_HOLD,
+            Some(_) => 0,
+        };
         match &mut self.writer {
             Writer::Still => {
                 *self.sink.0.borrow_mut() =
@@ -206,7 +254,8 @@ impl Encoder {
                 writer.reset_frame_position()?;
                 writer.set_frame_dimension(rect.width(), rect.height())?;
                 writer.set_frame_position(rect.x[0], rect.y[0])?;
-                writer.set_frame_delay(self.lasts as u16, self.fps as u16)?;
+                let fps = self.fps as u16;
+                writer.set_frame_delay((self.lasts as u16).max(hold * fps), fps)?;
                 writer.set_blend_op(png::BlendOp::Source)?;
                 writer.set_dispose_op(png::DisposeOp::None)?;
                 writer.write_image_data(&crop(&self.pending, width, bytes, rect))?;
@@ -256,7 +305,7 @@ impl Encoder {
                 frame.top = rect.y[0] as u16;
                 frame.width = rect.width() as u16;
                 frame.height = rect.height() as u16;
-                frame.delay = gif_delay(from, to, self.fps);
+                frame.delay = gif_delay(from, to, self.fps).max(hold * 100);
                 frame.dispose = if uncovers {
                     gif::DisposalMethod::Background
                 } else {
@@ -268,6 +317,39 @@ impl Encoder {
                 } else {
                     self.shown.copy_from_slice(&self.pending);
                 }
+            }
+            Writer::Awebp => {
+                let rect = if self.written == 0 {
+                    whole
+                } else {
+                    // A frame's corner lies on even coordinates.
+                    Rect {
+                        x: [changed.x[0] & !1, changed.x[1]],
+                        y: [changed.y[0] & !1, changed.y[1]],
+                    }
+                };
+                let mut rgba = self.pixels.rgba(&crop(&self.pending, width, bytes, rect));
+                let before = self.pixels.rgba(&crop(&self.shown, width, bytes, rect));
+                let same = |(now, old): (&[u8], &[u8])| now == old;
+                let pairs = || rgba.chunks_exact(4).zip(before.chunks_exact(4));
+                // Blending an opaque pixel sets it, and a clear one leaves what shows.
+                let over = pairs().all(|pair| same(pair) || pair.0[3] == u8::MAX);
+                if over {
+                    for (now, old) in rgba.chunks_exact_mut(4).zip(before.chunks_exact(4)) {
+                        if now == old {
+                            now.fill(0);
+                        }
+                    }
+                }
+                let delay = webp_delay(from, to, self.fps).max(u32::from(hold) * 1000);
+                awebp::frame(&mut self.sink.0.borrow_mut(), rect, rgba, delay, over)?;
+                self.shown.copy_from_slice(&self.pending);
+            }
+            Writer::Video => {
+                let emit = self.emit.as_ref().context("a video needs the page to encode it")?;
+                let lasts = webp_delay(from, to, self.fps).max(u32::from(hold) * 1000);
+                emit(self.pixels.rgba(&self.pending), self.starts, lasts);
+                self.starts += u64::from(lasts);
             }
         }
         self.elapsed = to;
@@ -307,15 +389,8 @@ fn still(format: Format, size: [u32; 2], pixels: &Pixels, frame: &[u8]) -> anyho
     let sink = Sink::default();
     match format {
         Format::Webp => {
-            let rgba = match pixels {
-                Pixels::Indexed(palette) => frame
-                    .iter()
-                    .flat_map(|&i| palette[usize::from(i)])
-                    .collect(),
-                Pixels::Rgba => frame.to_vec(),
-            };
             image_webp::WebPEncoder::new(sink.clone()).encode(
-                &rgba,
+                &pixels.rgba(frame),
                 size[0],
                 size[1],
                 image_webp::ColorType::Rgba8,
@@ -483,9 +558,23 @@ mod tests {
         out
     }
 
+    /// Every animated WebP frame as a viewer composes it, with its delay in milliseconds.
+    fn play_awebp(file: &[u8]) -> Vec<(Vec<u8>, u32)> {
+        let mut decoder = image_webp::WebPDecoder::new(std::io::Cursor::new(file)).unwrap();
+        assert_eq!(decoder.dimensions(), (4, 3));
+        assert_eq!(decoder.loop_count(), image_webp::LoopCount::Forever);
+        (0..decoder.num_frames())
+            .map(|_| {
+                let mut canvas = vec![0; decoder.output_buffer_size().unwrap()];
+                let delay = decoder.read_frame(&mut canvas).unwrap();
+                (canvas, delay)
+            })
+            .collect()
+    }
+
     /// Five frame times: a pixel painted, held for two more, a second pixel added, then the
     /// first erased. The held frames merge into one three times as long; the erased pixel
-    /// turns transparent again; every colour is the palette's own.
+    /// turns transparent again; every colour is the palette's own. The first and last hold.
     fn frames() -> Vec<Vec<u8>> {
         let a = frame(&[(5, 1)]);
         let b = frame(&[(5, 1), (10, 3)]);
@@ -506,7 +595,7 @@ mod tests {
             assert_eq!(canvas, &rgba(expected));
         }
         let delays: Vec<f64> = played.iter().map(|(_, s)| *s).collect();
-        assert_eq!(delays, [3.0 / 30.0, 1.0 / 30.0, 1.0 / 30.0]);
+        assert_eq!(delays, [1.0, 1.0 / 30.0, 5.0]);
     }
 
     #[test]
@@ -521,11 +610,35 @@ mod tests {
         for ((canvas, _), expected) in played.iter().zip(distinct) {
             assert_eq!(canvas, &rgba(expected));
         }
-        // 3, then 1 + 1 frame times at 30 fps, rounded where each ends: 10, 3, 4 hundredths.
         assert_eq!(
             played.iter().map(|(_, d)| *d).collect::<Vec<_>>(),
-            [10, 3, 4]
+            [100, 3, 500]
         );
+    }
+
+    /// A WebP draws an added pixel over the last frame, replaces the rectangle where one turned
+    /// transparent, and keeps a half-transparent colour exact rather than blending it twice.
+    #[test]
+    fn an_animated_webp_merges_held_frames_and_keeps_exact_colours() {
+        let played = play_awebp(&encode(
+            Format::Awebp,
+            Pixels::Indexed(PALETTE.to_vec()),
+            &frames(),
+        ));
+        let distinct = [&frames()[0], &frames()[3], &frames()[4]].map(|f| rgba(f));
+        assert_eq!(
+            played,
+            [
+                (distinct[0].clone(), 1000),
+                (distinct[1].clone(), 33),
+                (distinct[2].clone(), 5000)
+            ]
+        );
+        let mut half = distinct[0].clone();
+        half[4 * 5..4 * 6].copy_from_slice(&[10, 200, 90, 128]);
+        let frames = [distinct[0].clone(), half];
+        let played = play_awebp(&encode(Format::Awebp, Pixels::Rgba, &frames));
+        assert_eq!(played.into_iter().map(|(c, _)| c).collect::<Vec<_>>(), frames);
     }
 
     /// A still stretch longer than one frame's 16-bit delay holds runs over several frames,

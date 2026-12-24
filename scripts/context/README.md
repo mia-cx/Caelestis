@@ -9,9 +9,20 @@ pnpm context:capture out userscript web # only these apps, into out/
 pnpm context:upload .scratch/context http://localhost:5173
 ```
 
+The museum needs its Wasm player built first: `pnpm --filter @caelestis/wplace-museum player`, with
+rustup's `wasm32-unknown-unknown` target and `wasm-bindgen-cli` installed.
+
 The capture prints how many catalog messages appear in at least one screenshot and lists the rest
 in `uncovered.txt`. The `Translation context` workflow runs it on `main` and uploads when the
 `GLOSSA_URL` repository variable is set, signed with the workflow's GitHub OIDC token.
+
+## One Glossa project per app
+
+Each app's catalog, `packages/i18n/messages/<app>/`, is its own Glossa project: `caelestis-userscript`,
+`caelestis-dashboard`, `caelestis-website` and `caelestis-museum`. One capture covers them all, and
+the upload sends each project the screenshots that show at least one of its messages, with only its
+messages outlined (`split.mjs`). When one project's upload fails, the others are still sent and the
+command exits with an error.
 
 ## How it finds messages
 
@@ -47,7 +58,9 @@ Each app owns its surfaces in `apps/<app>/context/`:
 - The userscript runs for real on a stand-in `https://wplace.live/`, connected to the seeded
   backend in `backend.mjs`. `surfaces.ts` opens panels, menus and dialogs and calls `snap`. Find
   controls by the message they show: `click('panel_settings')`.
-- The SvelteKit apps run their Vite dev servers (`vite-app.mjs`); list a route with `page(name, path)`.
+- Wplace Museum runs its real player on a stand-in archive (`archive.mjs`): one Wplace tile from the
+  codec's test fixtures, served by the dev server in place of the CDN. Nothing leaves the machine.
+- The other SvelteKit apps run their Vite dev servers (`vite-app.mjs`); list a route with `page(name, path)`.
 
 A surface's name is the path to it: the app, then the key of each control opened on the way, such
 as `userscript/settings/settings_page_keyboard`.

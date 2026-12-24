@@ -103,7 +103,7 @@ function embedQuery(link: URL, zoomBy: number): string {
     return query.toString()
   }
   const played = embedSpan(parsed)
-  if (played) return formatSpan(fitted, played, parsed.street !== false)
+  if (played) return formatSpan(fitted, played, { street: parsed.street })
   // The last day published, at the link's pace and with its street map choice if it names them.
   const query = new URLSearchParams(fitted ? placeQuery(fitted) : '')
   for (const key of ['speed', 'duration', 'street']) {

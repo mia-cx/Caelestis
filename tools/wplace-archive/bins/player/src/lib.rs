@@ -8,7 +8,7 @@
 //!
 //! The map wraps east to west like a web map. Over it the player can draw the [`heat::Layers`]
 //! the app sets: an activity or contested heatmap from the trend dataset, and the tile grid.
-//! It also [exports](export) a selection of the map as a PNG, WebP, APNG or GIF.
+//! It also [exports](export) a selection of the map as a PNG, WebP (still or animated), APNG or GIF.
 
 pub mod app;
 pub use wpa_view::camera;

@@ -37,6 +37,8 @@
 		0D1D881330C0B80600B48623 /* bridge.js in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D880730C0B80600B48623 /* bridge.js */; };
 		0D1D881430C0B80600B48623 /* popup.html in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D880830C0B80600B48623 /* popup.html */; };
 		0D1D881530C0B80600B48623 /* icons in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D880930C0B80600B48623 /* icons */; };
+		0D1D884C30C0B80600B48623 /* wasm in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D884B30C0B80600B48623 /* wasm */; };
+		0D1D884D30C0B80600B48623 /* wasm in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D884B30C0B80600B48623 /* wasm */; };
 		0D1D881630C0B80600B48623 /* manifest.json in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D880A30C0B80600B48623 /* manifest.json */; };
 		0D1D881730C0B80600B48623 /* caelestis.js in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D880B30C0B80600B48623 /* caelestis.js */; };
 		0D1D884130C0B80600B48623 /* background.js in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D884030C0B80600B48623 /* background.js */; };
@@ -114,6 +116,7 @@
 		0D1D880730C0B80600B48623 /* bridge.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = bridge.js; path = ../../../userscript/dist/extension/bridge.js; sourceTree = "<group>"; };
 		0D1D880830C0B80600B48623 /* popup.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; name = popup.html; path = ../../../userscript/dist/extension/popup.html; sourceTree = "<group>"; };
 		0D1D880930C0B80600B48623 /* icons */ = {isa = PBXFileReference; lastKnownFileType = folder; name = icons; path = ../../../userscript/dist/extension/icons; sourceTree = "<group>"; };
+		0D1D884B30C0B80600B48623 /* wasm */ = {isa = PBXFileReference; lastKnownFileType = folder; name = wasm; path = ../../../userscript/dist/extension/wasm; sourceTree = "<group>"; };
 		0D1D880A30C0B80600B48623 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = manifest.json; path = ../../../userscript/dist/extension/safari/manifest.json; sourceTree = "<group>"; };
 		0D1D884030C0B80600B48623 /* background.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = background.js; path = ../../../userscript/dist/extension/background.js; sourceTree = "<group>"; };
 		0D1D884330C0B80600B48623 /* Notifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Notifications.swift; sourceTree = "<group>"; };
@@ -253,6 +256,7 @@
 				0D1D880730C0B80600B48623 /* bridge.js */,
 				0D1D880830C0B80600B48623 /* popup.html */,
 				0D1D880930C0B80600B48623 /* icons */,
+				0D1D884B30C0B80600B48623 /* wasm */,
 				0D1D880A30C0B80600B48623 /* manifest.json */,
 				0D1D880B30C0B80600B48623 /* caelestis.js */,
 				0D1D884030C0B80600B48623 /* background.js */,
@@ -404,6 +408,7 @@
 			files = (
 				0D1D881230C0B80600B48623 /* popup.js in Resources */,
 				0D1D881530C0B80600B48623 /* icons in Resources */,
+				0D1D884C30C0B80600B48623 /* wasm in Resources */,
 				0D1D881630C0B80600B48623 /* manifest.json in Resources */,
 				0D1D881430C0B80600B48623 /* popup.html in Resources */,
 				0D1D881730C0B80600B48623 /* caelestis.js in Resources */,
@@ -416,6 +421,7 @@
 			files = (
 				0D1D880C30C0B80600B48623 /* popup.js in Resources */,
 				0D1D880F30C0B80600B48623 /* icons in Resources */,
+				0D1D884D30C0B80600B48623 /* wasm in Resources */,
 				0D1D881030C0B80600B48623 /* manifest.json in Resources */,
 				0D1D880E30C0B80600B48623 /* popup.html in Resources */,
 				0D1D881130C0B80600B48623 /* caelestis.js in Resources */,

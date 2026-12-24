@@ -60,6 +60,10 @@ pod_prefix() {
     $(((16#${groups[3]} & mask) | subnet))
 }
 
+# As the container's first process, bash ignores a stop it has no trap for, and would hold the
+# pod until its grace period ends.
+trap 'exit 0' TERM INT
+
 current=
 while true; do
   lan=$(lan_prefix)
@@ -76,5 +80,7 @@ while true; do
       current=$wanted
     fi
   fi
-  sleep "$EVERY"
+  # In the background, so a stop doesn't wait for it.
+  sleep "$EVERY" &
+  wait $!
 done

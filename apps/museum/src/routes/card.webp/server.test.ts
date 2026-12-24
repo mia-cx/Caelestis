@@ -78,6 +78,19 @@ describe('a link to a span', () => {
     expect(pinned.headers.get('location')).toContain('street=false')
   })
 
+  it('keeps day and night previews separate through redirects and cache hits', async () => {
+    const query = 'lat=49&lng=2&zoom=10&t=2026-12-11T00:09:09Z&span=1h'
+    await card(ogImage(query))
+    await card(`/card.webp?${query}&theme=night`)
+    const day = ogImage(`${query}&theme=day`)
+    expect(day).toContain('theme=day')
+    await card(day)
+    await card(`/card.webp?${query}&theme=day`)
+    expect(drawn.map((view) => view.theme === 'day')).toEqual([false, true])
+    const pinned = await card('/card.webp?lat=49&lng=2&zoom=10&theme=day')
+    expect(pinned.headers.get('location')).toContain('theme=day')
+  })
+
   it.each([
     ['t and span', 'lat=48.8566&lng=2.3522&zoom=14&t=2026-12-10T14:30Z&span=24h'],
     ['t and end', 'lat=48.8566&lng=2.3522&zoom=14&t=2026-12-10T14:30Z&end=2026-12-11T14:30Z'],

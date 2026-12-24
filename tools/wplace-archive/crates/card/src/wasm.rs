@@ -11,7 +11,7 @@ use std::cell::RefCell;
 
 use wpa_view::Place;
 
-use crate::{Card, Shown};
+use crate::{Card, Shown, Theme};
 
 const OK: i32 = 0;
 const FAILED: i32 = -1;
@@ -73,7 +73,7 @@ pub extern "C" fn output_len() -> usize {
 /// [`Card::new`] from the manifests' bytes, the older history's (`older_len` 0 for none) and
 /// the archive's: a place when `has_place` is 1; a span from
 /// `start` to `end` at `speed` when `speed` is positive, else the moment `t`, or the newest
-/// when `t` is negative. Null on failure.
+/// when `t` is negative; in the day theme when `day` is 1, else at night. Null on failure.
 ///
 /// # Safety
 /// `older` and `manifest` are `older_len` and `manifest_len` bytes from [`alloc`].
@@ -92,6 +92,7 @@ pub unsafe extern "C" fn card_new(
     start: f64,
     end: f64,
     speed: f64,
+    day: u32,
 ) -> *mut Card {
     std::panic::set_hook(Box::new(|info| output(info.to_string().into_bytes())));
     let place = (has_place == 1).then_some(Place { lat, lng, zoom });
@@ -103,8 +104,9 @@ pub unsafe extern "C" fn card_new(
     // SAFETY: as the caller promises.
     let (older, manifest) = unsafe { (bytes(older, older_len), bytes(manifest, manifest_len)) };
     let manifests: &[&[u8]] = if older.is_empty() { &[manifest] } else { &[older, manifest] };
+    let theme = if day == 1 { Theme::Day } else { Theme::Night };
     match Card::new(manifests, place, shown) {
-        Ok(card) => Box::into_raw(Box::new(card)),
+        Ok(card) => Box::into_raw(Box::new(card.with_theme(theme))),
         Err(error) => {
             output(format!("{error:#}").into_bytes());
             std::ptr::null_mut()

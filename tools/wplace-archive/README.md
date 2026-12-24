@@ -55,7 +55,10 @@ over, with the empty tiles on the frontier at their re-probe cadence.
 The adaptive loop polls a tile once per its expected gap between changes, from the tile's own
 change rate or the activity forecast. New paint sets that gap to at most its age at the poll:
 a tile painted 30 seconds before a poll is asked again about 30 seconds later, so a burst of
-painting is followed every few seconds, and each quiet poll after it doubles the wait. The
+painting is followed every few seconds, and each quiet poll after it doubles the wait. A
+change also hastens the eight tiles around it, down to a minute after the poll, so growing
+art is followed into tiles that were empty or long quiet. `[[watch]]` in the config checks a
+whole area at least that often until a set time, for an event known in advance. The
 loop sends only those polls, however much more the lanes allow. Every 10 seconds the status
 line shows how many answered requests each captured change cost over that interval:
 

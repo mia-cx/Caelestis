@@ -33,6 +33,13 @@ user_agent        = "wplace-archive/0.1"
 [baseline]
 refetch_404_every = "6h"         # re-probe empty tiles to catch new paint (frontier)
 
+# Check every tile in an area often until a set time, empty ones included, such as where an
+# event is painted. Repeat the section for more areas.
+# [[watch]]
+# region = { x = [400, 535], y = [0, 100] }
+# every  = "2m"
+# until  = "2027-01-01T00:00:00Z"
+
 [storage]
 path = "./archive"               # tiles, revision journal and learned state
 # The timelapse directory wpa-encoder writes from this store (encoder.example.toml). With it,

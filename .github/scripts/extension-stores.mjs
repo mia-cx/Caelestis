@@ -7,6 +7,10 @@
  *   node .github/scripts/extension-stores.mjs firefox <extension.zip> <source.zip>
  *   node .github/scripts/extension-stores.mjs testflight <extension.zip> <build-number>
  *
+ * Or checks one without submitting it, on every pull request:
+ *
+ *   node .github/scripts/extension-stores.mjs lint <extension.zip>
+ *
  * Chrome: CHROME_SERVICE_ACCOUNT_KEY, CHROME_PUBLISHER_ID, CHROME_ITEM_ID. A version the store
  * already has is skipped. A submission of an older version still in review is cancelled in favour
  * of this one.
@@ -17,6 +21,7 @@
  * TestFlight: APP_STORE_CONNECT_KEY, APP_STORE_CONNECT_KEY_ID, APP_STORE_CONNECT_ISSUER_ID. Takes each
  * build that safari-upload.sh uploaded once App Store Connect has processed it, adds the release
  * notes as What to Test, puts it in the group with a public link, and sends it to Beta App Review.
+ * Lint: fails on anything addons.mozilla.org would refuse, such as a script of 5 MiB or more.
  *
  * Each store publishes the version once its review approves it.
  */
@@ -311,6 +316,15 @@ const firefox = async (zip, source) => {
   throw new Error(`web-ext sign exited with ${signed.status ?? signed.signal}`)
 }
 
+/** Run the linter that addons.mozilla.org runs on submission. Warnings pass there, so they do here. */
+const lint = (zip) => {
+  const linted = spawnSync('npx', ['--yes', WEB_EXT, 'lint', '--boring', `--source-dir=${zip}`], {
+    stdio: 'inherit',
+  })
+  if (linted.status !== 0)
+    throw new Error(`web-ext lint exited with ${linted.status ?? linted.signal}`)
+}
+
 const testflight = async (zip, build) => {
   const found = credentials('App Store Connect', [
     'APP_STORE_CONNECT_KEY',
@@ -399,12 +413,12 @@ const testflight = async (zip, build) => {
   if (failures.length > 0) throw new Error(failures.join('\n'))
 }
 
-const stores = { chrome, edge, firefox, testflight }
-const [store, ...files] = process.argv.slice(2)
-const submit = stores[store]
-if (submit === undefined || files.length === 0) {
+const commands = { chrome, edge, firefox, testflight, lint }
+const [command, ...files] = process.argv.slice(2)
+const run = commands[command]
+if (run === undefined || files.length === 0) {
   throw new Error(
-    'Usage: extension-stores.mjs chrome|edge <zip> | firefox <zip> <source.zip> | testflight <zip> <build-number>',
+    'Usage: extension-stores.mjs chrome|edge <zip> | firefox <zip> <source.zip> | testflight <zip> <build-number> | lint <zip>',
   )
 }
-await submit(...files)
+await run(...files)

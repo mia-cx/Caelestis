@@ -7,6 +7,7 @@
 //! timelapse's exact colours, and the stamp adds its band and text as palette entries of their
 //! own. Coarser levels average colours, and the street map has any, so those frames are RGBA.
 
+mod awebp;
 pub mod encode;
 pub mod plan;
 mod read;
@@ -36,6 +37,14 @@ pub struct Source {
 pub struct Overlay {
     pub size: [u32; 2],
     pub rgba: Vec<u8>,
+}
+
+/// The page's encoder, for the formats it encodes itself.
+pub struct Video {
+    pub frame: encode::Emit,
+    /// Whether it has room for another frame. The export waits until it does, so frames don't
+    /// pile up in memory.
+    pub ready: Box<dyn Fn() -> bool>,
 }
 
 /// What became of a [`Exporter::step`].
@@ -69,6 +78,8 @@ pub struct Exporter {
     base: Vec<u8>,
     out: Vec<u8>,
     encoder: Option<Encoder>,
+    /// Whether the page's encoder has room for another frame.
+    ready: Box<dyn Fn() -> bool>,
     wake: Arc<dyn Fn() + Send + Sync>,
     straight: Straight,
 }
@@ -151,9 +162,18 @@ impl Exporter {
             frames,
             next: 0,
             encoder: Some(encoder),
+            ready: Box::new(|| true),
             wake: Arc::new(wake),
             straight: Straight::new(),
         })
+    }
+
+    /// Hand the frames to the page's encoder. The export then finishes with an empty file.
+    pub fn with_video(mut self, video: Video) -> Self {
+        if let Some(encoder) = &mut self.encoder {
+            encoder.emit(video.frame);
+        }
+        Self { ready: video.ready, ..self }
     }
 
     /// Make frames for up to `budget` (at least one, once its pages are in), then say where
@@ -161,6 +181,9 @@ impl Exporter {
     pub fn step(&mut self, budget: Duration) -> Step {
         let began = Instant::now();
         while self.next < self.frames {
+            if !(self.ready)() {
+                return self.working();
+            }
             let t = self.settings.time.at(self.next);
             let manifests: Vec<&Manifest> =
                 self.sources.iter().map(|source| &source.manifest).collect();
@@ -284,12 +307,16 @@ impl Job {
             settings,
             basemap,
             credit,
+            video,
             progress,
             done,
         } = export;
         match Exporter::new(settings, sources, basemap, credit, wake) {
             Ok(exporter) => Some(Self {
-                exporter,
+                exporter: match video {
+                    Some(video) => exporter.with_video(video),
+                    None => exporter,
+                },
                 progress,
                 done,
             }),

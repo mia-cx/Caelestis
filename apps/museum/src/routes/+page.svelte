@@ -215,6 +215,7 @@
     if (fade) fadePage(fade)
     player?.setTheme(theme, fade)
     basemap?.setLook({ theme, greyscale: untrack(() => greyscale) }, fade)
+    followAddress()
   })
 
   // Greyscale on or off fades the street map as a new theme does.
@@ -279,17 +280,19 @@
   /** The span the link opened with, and the view it opened on: the address keeps the span
    * until the viewer plays, seeks, changes the speed or moves the view. */
   let opened = $state.raw<{ span: Span; at?: View }>()
+  /** Links carry the street map choice and the theme shown, for their previews. */
+  const linkLook = $derived({ street: basemapOn, theme })
   // The Wplace link follows every frame. Only writes to browser history are throttled.
   const query = $derived.by(() => {
     if (!view) return ''
-    return opened ? formatSpan(view, opened.span, basemapOn) : placeQuery(view)
+    return opened ? formatSpan(view, opened.span, linkLook) : placeQuery(view)
   })
 
   /** The address and the context menu share the same dates, even at a different spot. */
   function placeQuery(shown: View) {
     return left !== undefined && right !== undefined
-      ? formatComparison(shown, left, right, basemapOn)
-      : formatPermalink(shown, basemapOn)
+      ? formatComparison(shown, left, right, linkLook)
+      : formatPermalink(shown, linkLook)
   }
 
   function onView(next: View) {
@@ -312,7 +315,7 @@
     followAddress()
   }
 
-  /** The address bar follows the view and the street map choice without adding history;
+  /** The address bar follows the view, the street map choice and the theme without adding history;
    * copying it shares them. */
   function followAddress() {
     urlTimer ??= setTimeout(() => {
@@ -391,8 +394,7 @@
     if (event.isPrimary) touches.clear()
     touches.add(event.pointerId)
     endPress()
-    // While selecting, a press on the map draws.
-    if (touches.size > 1 || selection || !onMap(event.target, event.clientY)) return
+    if (touches.size > 1 || !onMap(event.target, event.clientY)) return
     const { pointerId: id, clientX: x, clientY: y } = event
     press = { id, x, y, timer: setTimeout(() => openMenu(x, y), LONG_PRESS_MS) }
   }
@@ -488,14 +490,15 @@
     player?.compare(comparison.at, value / 100, comparison.pinnedLeft)
   }
 
-  function zoomAtDivider(event: WheelEvent & { currentTarget: HTMLInputElement }) {
+  /** Zooms the map at the pointer from a control lying over it. */
+  function zoomThrough(event: WheelEvent & { currentTarget: HTMLElement }) {
     event.preventDefault()
     // eframe anchors wheel zoom at the last mousemove over the map. Let its
     // elementFromPoint check see the map while we supply that position.
-    const input = event.currentTarget
-    input.style.pointerEvents = 'none'
+    const control = event.currentTarget
+    control.style.pointerEvents = 'none'
     canvas.dispatchEvent(new MouseEvent('mousemove', event))
-    input.style.pointerEvents = ''
+    control.style.pointerEvents = ''
     canvas.dispatchEvent(new WheelEvent('wheel', event))
   }
 
@@ -550,7 +553,7 @@
 {#if view && layers}
   {#if comparison && !view.popup && left !== undefined && right !== undefined}
     <div class="comparison">
-      <Divider {split} label={m.museum_compare_moments()} onChange={moveDivider} onwheel={zoomAtDivider} />
+      <Divider {split} label={m.museum_compare_moments()} onChange={moveDivider} onwheel={zoomThrough} />
       {#if !clean}
         <div class="moments" role="group" aria-label={m.museum_choose_side()}>
           {#each [left, right] as time, i}
@@ -570,12 +573,13 @@
     </div>
   {/if}
   {#if selection && player}
-    <Selection place={view} size={mapSize} rect={selection} onChange={(rect) => (selection = rect)} isMap={onMap} />
+    <Selection place={view} size={mapSize} rect={selection} onChange={(rect) => (selection = rect)} onwheel={zoomThrough} isMap={onMap} />
     <ExportPanel
       {player}
       {view}
       look={basemap && { theme, greyscale }}
       street={basemapOn}
+      {theme}
       rect={selection}
       anchor={screenRect(view, selection, mapSize)}
       size={mapSize}

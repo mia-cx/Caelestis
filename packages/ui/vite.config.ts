@@ -6,7 +6,9 @@ import { defineConfig } from 'vite'
 // shadow root instead of emitting a stylesheet. The message catalog stays external, so the
 // userscript's one Paraglide runtime decides the locale for these elements too.
 export default defineConfig({
-  test: { environment: 'happy-dom' },
+  // Source only: svelte-package copies the tests beside src into .svelte-kit and dist, and a
+  // build running at the same time deletes those copies while Vitest loads them.
+  test: { environment: 'happy-dom', include: ['{src,tests}/**/*.test.ts'] },
   resolve: {
     conditions: process.env.VITEST === 'true' ? ['browser'] : undefined,
   },

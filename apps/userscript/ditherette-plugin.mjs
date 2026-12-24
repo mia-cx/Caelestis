@@ -12,8 +12,9 @@ const wasmPath = (variant) =>
   fileURLToPath(new URL(`./wasm/${variant}/ditherette_wasm_bg.wasm`, entry))
 
 /**
- * The userscript's `@resource` entries for Ditherette's binaries: the installed package's own files
- * on jsDelivr, pinned to its version and hash, so the lockfile decides what users download.
+ * Ditherette's binaries from the installed package: each one's `path` on disk, which the extension
+ * ships, and its `url` on jsDelivr for the userscript's `@resource`, pinned to its version and hash
+ * so the lockfile decides what users download.
  * `src/templates/ditherette-resources.ts` reads them back by name.
  */
 export const ditheretteResources = () => {
@@ -26,6 +27,7 @@ export const ditheretteResources = () => {
     const file = relative(root, path).split('\\').join('/')
     return {
       variant,
+      path,
       name: `ditherette-${variant}`,
       sha256,
       url: `https://cdn.jsdelivr.net/npm/ditherette@${version}/${file}#sha256=${sha256}`,
@@ -51,9 +53,10 @@ const ditheretteAssets = (plugin) => {
  * a binary by variant, and a separately bundled worker as `ditherette:worker`; the userscript hands
  * the binaries to Ditherette itself.
  *
- * `wasm: 'inline'` bundles the binaries. `wasm: 'resource'` reads them from the userscript's
- * `@resource`s (see `ditheretteResources`), which keeps the release userscript small enough for
- * Greasy Fork. The extension inlines them: MV3 allows no remotely hosted code.
+ * `wasm: 'inline'` bundles the binaries, for development builds that run without a manager.
+ * `wasm: 'resource'` loads them by name when they are first needed: from the userscript's
+ * `@resource`s, or from the files the extension ships (see `ditheretteResources`). Inlined, they add
+ * 2.9 MB to a script that every page load parses and that addons.mozilla.org caps at 5 MB.
  */
 export const ditherettePlugin = ({ minify, wasm = 'inline' }) => ({
   name: 'ditherette',
@@ -72,7 +75,9 @@ export default async (variant) => (variant === 'gpu' ? gpu : scalar)`,
           loader: 'js',
         }
       // The managers that ignore the URL's hash still get their bytes checked against it.
-      const pins = Object.fromEntries(ditheretteResources().map((each) => [each.variant, each]))
+      const pins = Object.fromEntries(
+        ditheretteResources().map(({ variant, name, sha256 }) => [variant, { name, sha256 }]),
+      )
       return {
         contents: `import load from ${JSON.stringify(resolve(here, 'src/templates/ditherette-resources.ts'))}
 const pins = ${JSON.stringify(pins)}

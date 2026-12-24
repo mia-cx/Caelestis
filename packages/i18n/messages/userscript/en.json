@@ -1,0 +1,2616 @@
+{
+  "$schema": "https://inlang.com/schema/inlang-message-format",
+  "appearance_unit_screen": "Screen pixels",
+  "appearance_unit_art": "Art pixels",
+  "appearance_unit_art_hint": "Grows as the map zooms in.",
+  "appearance_unit_screen_hint": "The same size at any zoom.",
+  "appearance_shape_polygon": "Polygon",
+  "appearance_shape_star": "Star",
+  "appearance_shape_cross": "Cross",
+  "appearance_shape_sprite": "Sprite",
+  "appearance_summary_sparkle": "Sparkle · {size} px",
+  "appearance_summary_image": "Image · {size} px",
+  "appearance_summary_polygon": "{sides} sides · {size} px",
+  "appearance_summary_star": "{points} points · {outer} / {inner} px",
+  "appearance_summary_cross": "{arms} arms · {length} × {thickness} px",
+  "appearance_summary_fill": "{colour} · {opacity}%",
+  "appearance_summary_fill_outlined": "{colour} · {opacity}% · outlined",
+  "appearance_template_colours": "Template colours",
+  "appearance_template_colour_note": "Each pixel's template colour",
+  "appearance_sprite_hint": "PNG or SVG, recoloured to the marker colour.",
+  "appearance_sprite_choose": "Choose…",
+  "appearance_marker_colour_label": "{kind} marker colour",
+  "appearance_fill_and_outline": "Fill and outline",
+  "appearance_position": "Position",
+  "appearance_marker_shape": "Shape",
+  "appearance_marker_unit": "Measured in",
+  "appearance_marker_sides": "Sides",
+  "appearance_marker_split_size": "Separate width and height",
+  "appearance_marker_size": "Size",
+  "appearance_marker_width": "Width",
+  "appearance_marker_height": "Height",
+  "appearance_marker_points": "Points",
+  "appearance_marker_outer_radius": "Outer radius",
+  "appearance_marker_inner_radius": "Inner radius",
+  "appearance_marker_arms": "Arms",
+  "appearance_marker_length": "Length",
+  "appearance_marker_thickness": "Thickness",
+  "appearance_marker_outer_rounding": "Outer corners",
+  "appearance_marker_inner_rounding": "Inner corners",
+  "appearance_marker_corners": "Corners",
+  "appearance_marker_sprite": "Image",
+  "appearance_marker_rotation": "Rotation",
+  "appearance_marker_offset_x": "Offset X",
+  "appearance_marker_offset_y": "Offset Y",
+  "appearance_marker_opacity": "Opacity",
+  "appearance_marker_outline": "Contrast outline",
+  "appearance_marker_outline_unit": "Outline measured in",
+  "appearance_marker_outline_thickness": "Outline thickness",
+  "appearance_marker_colour": "Colour",
+  "appearance_preset_small": "Small pixel",
+  "appearance_preset_full": "Full pixel",
+  "appearance_preset_corner": "Corner",
+  "appearance_preset_diamond": "Diamond",
+  "appearance_unpainted_limit": "Only under",
+  "appearance_other_opacity": "Faded to",
+  "appearance_colours_all": "All",
+  "appearance_colours_free": "Free",
+  "appearance_colours_premium": "Premium",
+  "appearance_colours_owned": "Owned",
+  "appearance_template_markers": "Template markers",
+  "appearance_mismatch_markers": "Mismatch markers",
+  "appearance_mismatch_switch": "Mark mismatched pixels",
+  "appearance_mismatch_note": "Pixels that differ from the template.",
+  "appearance_target_markers": "Target markers",
+  "appearance_target_switch": "Mark target pixels",
+  "appearance_target_note": "Pixels that still need the colour selected in Wplace.",
+  "appearance_overflow_markers": "Overflow markers",
+  "appearance_overflow_switch": "Mark overflow",
+  "appearance_overflow_note": "Drafts outside every template, or on a correct pixel. Shows while painting.",
+  "appearance_use_default_group": "Use default {group}",
+  "appearance_use_defaults": "Use defaults",
+  "appearance_marking": "Marking",
+  "appearance_marking_unpainted": "Unpainted",
+  "appearance_marking_wrong_colours": "Wrong colours",
+  "appearance_marking_others_dimmed": "{marked} · others dimmed",
+  "appearance_include_unpainted": "Include unpainted pixels",
+  "appearance_dim_others": "Dim other colours",
+  "appearance_dim_others_hint": "While following the selected colour",
+  "appearance_other_colour": "Marked in",
+  "appearance_other_colour_label": "Colour for other colours",
+  "appearance_other_colour_same": "Same",
+  "appearance_colour_presets": "Colour presets",
+  "appearance_only_selected": "Highlight the selected colour",
+  "appearance_only_selected_closed": "Open Wplace’s paint drawer to pick a colour",
+  "appearance_visible_colours": "Visible colours",
+  "appearance_presets": "Presets",
+  "appearance_reset_group": "all {group} settings",
+  "appearance_colours": "Colours",
+  "appearance_preview_zoomed_out": "Zoomed out",
+  "appearance_preview_zoomed_in": "Zoomed in",
+  "appearance_preview_label": "{title}, {zoom}",
+  "appearance_marker_setting": "{kind} marker {setting}",
+  "colour_picker_saturation_brightness": "Saturation and brightness",
+  "colour_picker_saturation_brightness_value": "saturation {saturation}%, brightness {brightness}%",
+  "colour_picker_hue": "Hue",
+  "colour_picker_hex": "Hex value",
+  "common_close": "Close",
+  "common_cancel": "Cancel",
+  "calendar_previous_month": "Previous month",
+  "calendar_next_month": "Next month",
+  "backfill_title_template": "Backfill template tiles and progress data",
+  "backfill_title_folder": "Backfill folder tiles and progress data",
+  "backfill_close": "Close backfill",
+  "backfill_artwork_alt": "Selected template artwork",
+  "backfill_loading": "Loading available snapshots…",
+  "backfill_from": "Backfill from",
+  "backfill_pick_day": "Pick a day with a snapshot",
+  "backfill_legend": "Days with an Eralyon snapshot",
+  "backfill_templates": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local countText = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{countText} template",
+        "countPlural=*": "{countText} templates"
+      }
+    }
+  ],
+  "backfill_snapshots": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local countText = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{countText} available snapshot",
+        "countPlural=*": "{countText} available snapshots"
+      }
+    }
+  ],
+  "backfill_tiles_per_snapshot": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} tile per snapshot",
+        "countPlural=*": "{count} tiles per snapshot"
+      }
+    }
+  ],
+  "backfill_through": "Through {date}",
+  "backfill_gaps": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} gap longer than 36 hours in the archive.",
+        "countPlural=*": "{count} gaps longer than 36 hours in the archive."
+      }
+    }
+  ],
+  "backfill_coverage_note": "Tile coverage is checked during import. Existing observations are preserved.",
+  "backfill_no_snapshots_template": "No snapshots are available before this template's history cutoff.",
+  "backfill_no_snapshots_folder": "No snapshots are available before these templates' history cutoff.",
+  "backfill_note": "Compares Eralyon snapshots with the current artwork and position. Pace shows net progress between snapshots, without painter data.",
+  "backfill_running": "Backfilling…",
+  "backfill_cancelled": "Backfill cancelled",
+  "backfill_failed": "Backfill finished with errors",
+  "backfill_complete": "Backfill complete",
+  "backfill_tiles_processed": "Tiles processed",
+  "backfill_processed": "{completed} / {total} tile observations processed",
+  "backfill_results": "{imported} imported · {skipped} skipped · {failed} failed",
+  "backfill_running_note": "Continues if you close this form. Cancel stops remaining work.",
+  "backfill_cancelled_note": "Already imported observations are kept.",
+  "backfill_reload": "Reload",
+  "backfill_retry": "Retry backfill",
+  "backfill_start": "Backfill",
+  "capture_legs_even": "Even",
+  "capture_legs_reserve": "Reserve",
+  "capture_plan_max": "Max capture",
+  "capture_plan_max_hint": "Encloses the most ground.",
+  "capture_plan_balanced": "Balanced",
+  "capture_plan_balanced_hint": "Less ground, harder to win back.",
+  "capture_plan_safe": "Safe",
+  "capture_plan_safe_hint": "Pillars, so one cut costs one section.",
+  "capture_painters": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} painter",
+        "countPlural=*": "{count} painters"
+      }
+    }
+  ],
+  "capture_needs_painters": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Needs {count} more painter",
+        "countPlural=*": "Needs {count} more painters"
+      }
+    }
+  ],
+  "capture_too_long": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local countText = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Too long: {countText} pixel over",
+        "countPlural=*": "Too long: {countText} pixels over"
+      }
+    }
+  ],
+  "capture_refused_pixels": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local countText = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{countText} pixel won't touch your territory",
+        "countPlural=*": "{countText} pixels won't touch your territory"
+      }
+    }
+  ],
+  "capture_role_host": "Host",
+  "capture_role_left": "Left",
+  "capture_role_waiting": "Waiting",
+  "capture_role_closes": "Closes wall",
+  "capture_role_reserve": "Reserve",
+  "capture_role_no_ready_button": "No Ready button",
+  "capture_ready": "Ready",
+  "capture_switch_with": "Switch with {name}",
+  "capture_switch_with_choose": "Switch with…",
+  "capture_switch_name_with": "Switch {name} with",
+  "capture_give_closing_leg": "Give closing leg",
+  "capture_make_host": "Make host",
+  "capture_move_to_watching": "Move to watching",
+  "capture_kick": "Kick",
+  "capture_wall_locked": "Wall locked in",
+  "capture_in_lobby": "In capture lobby",
+  "capture_paint_now": "Paint now",
+  "capture_painting": "Painting",
+  "capture_countdown_started": "Countdown started",
+  "capture_paint_in": "Paint in",
+  "capture_first_painter_in": "First painter in",
+  "capture_paint_in_seconds": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Paint in {count} second",
+        "countPlural=*": "Paint in {count} seconds"
+      }
+    }
+  ],
+  "capture_first_painter_in_seconds": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "First painter in {count} second",
+        "countPlural=*": "First painter in {count} seconds"
+      }
+    }
+  ],
+  "capture_finished": "Capture finished",
+  "capture_checking_map": "Checking the map…",
+  "capture_wall_not_closed": "Wall not closed",
+  "capture_wall_missing": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local countText = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{countText} pixel of the wall aren't yours",
+        "countPlural=*": "{countText} pixels of the wall aren't yours"
+      }
+    }
+  ],
+  "capture_wall_closed": "Wall closed",
+  "capture_wall_leaks": "Your border has a gap between its ends",
+  "capture_centre_unfilled": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local countText = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Centre not filled yet: {countText} pixel",
+        "countPlural=*": "Centre not filled yet: {countText} pixels"
+      }
+    }
+  ],
+  "capture_captured": "Captured",
+  "capture_outcome_detail": "{title}: {detail}",
+  "capture_none_open": "None open",
+  "capture_open_count": "{count} open",
+  "capture_summary_gains": [
+    {
+      "declarations": ["input count", "local countText = count: number"],
+      "selectors": [],
+      "match": {
+        "": "gains {countText}"
+      }
+    }
+  ],
+  "capture_summary_drafted": "{drafted} of {legs} drafted",
+  "capture_summary_ready": "{ready} of {awaited} ready",
+  "capture_guards": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} guard",
+        "countPlural=*": "{count} guards"
+      }
+    }
+  ],
+  "capture_summary_inset": "{inset} px inset",
+  "capture_wait_for_ready": "Wait for Ready",
+  "capture_actions": "Actions",
+  "capture_actions_for": "Actions for {name}",
+  "capture_lobbies": "Capture lobbies",
+  "capture_lobby": "Capture lobby",
+  "capture_anchor_guard": "Anchor guard",
+  "capture_anchor_guard_mark": "G",
+  "capture_anchor_cut": "Anchor cut",
+  "capture_anchor_holding": "Anchor holding",
+  "capture_repaint_line": "Repaint your line.",
+  "capture_turn_of": [
+    {
+      "declarations": [
+        "input turn",
+        "input turns",
+        "local turnOrdinal = turn: plural type=ordinal"
+      ],
+      "selectors": ["turnOrdinal"],
+      "match": {
+        "turnOrdinal=one": "{turn}st of {turns}",
+        "turnOrdinal=two": "{turn}nd of {turns}",
+        "turnOrdinal=few": "{turn}rd of {turns}",
+        "turnOrdinal=*": "{turn}th of {turns}"
+      }
+    }
+  ],
+  "capture_open_lobbies": "Open lobbies",
+  "capture_open_lobbies_on": "Open lobbies on {server}",
+  "capture_started": "Started",
+  "capture_watch": "Watch",
+  "capture_join": "Join",
+  "capture_watch_lobby": "{watch} {lobby}",
+  "capture_join_lobby": "{join} {lobby}",
+  "capture_new_lobby": "New lobby",
+  "capture_new_private_lobby": "New private lobby",
+  "capture_new_lobby_on": "{lobby} on {server}",
+  "capture_code": "Code",
+  "capture_private_code": "Private lobby code",
+  "capture_private_code_on": "Private lobby code on {server}",
+  "capture_join_private_lobby": "{join} private lobby",
+  "capture_private_lobby": "Private lobby",
+  "capture_copy_code": "Copy code",
+  "capture_copy": "Copy",
+  "capture_copy_the_code": "{copy} code",
+  "capture_new_code": "New code",
+  "capture_settings": "Settings",
+  "capture_plan": "Plan",
+  "capture_painters_label": "Painters",
+  "capture_fewer_painters": "Fewer painters",
+  "capture_more_painters": "More painters",
+  "capture_anchor_guards": "Anchor guards",
+  "capture_fewer_guards": "Fewer guards",
+  "capture_more_guards": "More guards",
+  "capture_legs": "Legs",
+  "capture_stagger": "Stagger",
+  "capture_shorter_stagger": "Shorter stagger",
+  "capture_longer_stagger": "Longer stagger",
+  "capture_countdown": "Countdown",
+  "capture_shorter_countdown": "Shorter countdown",
+  "capture_longer_countdown": "Longer countdown",
+  "capture_anchor_inset": "Anchor inset",
+  "capture_shallower_inset": "Shallower inset",
+  "capture_deeper_inset": "Deeper inset",
+  "capture_paint_order": "Paint order",
+  "capture_you": "· You",
+  "capture_pixels_painted": "{painted} of {length} pixels painted",
+  "capture_pixels_drafted": "{drafted} of {length} pixels drafted",
+  "capture_show_my_line": "Show my line",
+  "capture_move_up": "Move {name} up",
+  "capture_move_down": "Move {name} down",
+  "capture_order_by_latency": "Order by latency",
+  "capture_watching": "Watching ({count})",
+  "capture_steps": "What to do",
+  "capture_step_reach_leg": "Make your way over to your leg by drawing like a caterpillar",
+  "capture_step_wait": "Wait for the countdown",
+  "capture_step_paint": "Click Paint when your timer hits 0",
+  "capture_step_guard": "Watch and repair your anchor point",
+  "capture_cancel_shape": "Cancel proposed shape",
+  "capture_proposals": "Proposals",
+  "capture_planning": "Planning…",
+  "capture_proposal_stats": [
+    {
+      "declarations": [
+        "input gained",
+        "input pixels",
+        "local gainedText = gained: number",
+        "local pixelsText = pixels: number"
+      ],
+      "selectors": [],
+      "match": {
+        "": "Gains {gainedText} · paints {pixelsText}"
+      }
+    }
+  ],
+  "capture_detached": "Doesn't touch your territory",
+  "capture_too_spread": "Too spread out: draw it in a smaller area",
+  "capture_remove_wall": "Remove wall",
+  "capture_redraw": "Redraw",
+  "capture_lock_in": "Lock in",
+  "capture_draw_wall": "Draw a wall",
+  "capture_start_without_shape": "Start without a shape",
+  "capture_leave": "Leave",
+  "capture_take_host": "Take host",
+  "capture_close_lobby": "Close lobby",
+  "capture_cancel_countdown": "Cancel countdown",
+  "capture_start_countdown": "Start countdown",
+  "capture_plan_next_shape": "Plan next shape",
+  "claim_tool_select": "Selection",
+  "claim_tool_select_hint": "Shift-click adds to the selection. Drag empty canvas to select several.",
+  "claim_tool_direct": "Direct selection",
+  "claim_tool_lasso": "Lasso",
+  "claim_tool_lasso_hint": "Shift adds to the selection.",
+  "claim_tool_pen": "Pen",
+  "claim_tool_pen_hint": "Click the first anchor to close. Enter finishes an open path.",
+  "claim_tool_add_anchor": "Add anchor",
+  "claim_tool_delete_anchor": "Delete anchor",
+  "claim_tool_anchor": "Anchor point",
+  "claim_tool_anchor_hint": "Drag out of a corner for handles. Click a smooth anchor for a corner.",
+  "claim_tool_pencil": "Pencil",
+  "claim_tool_pencil_hint": "Strokes join the selected drawing.",
+  "claim_tool_brush": "Paintbrush",
+  "claim_tool_eraser": "Eraser",
+  "claim_tool_eraser_hint": "Cuts vector shapes into separate pieces.",
+  "claim_tool_rectangle": "Rectangle",
+  "claim_tool_ellipse": "Ellipse",
+  "claim_tool_polygon": "Polygon",
+  "claim_tool_star": "Star",
+  "claim_tool_hand": "Hand",
+  "claim_tool_hand_hint": "Hold Space for the hand from any tool.",
+  "claim_group_selection": "Selection tools",
+  "claim_group_pen": "Pen tools",
+  "claim_group_drawing": "Drawing tools",
+  "claim_group_shape": "Shape tools",
+  "claim_group_navigation": "Navigation tools",
+  "claim_hint_capture": "Draw around the art to capture. Enter adds it as a template.",
+  "claim_hint_snapshot": "Draw around the art to snapshot. Enter exports it to PNG.",
+  "claim_hint_update": "Draw around the parts to take from the canvas. Enter updates the template.",
+  "claim_hint_wall": "Draw a wall out from your territory. Enter uses it.",
+  "claim_delete_shapes": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=*": "Delete {count} shapes"
+      }
+    }
+  ],
+  "claim_delete_shape": "Delete shape",
+  "claim_tool_with_key": "{tool} ({key})",
+  "claim_tool_more": "{tool} · hold or right-click for more",
+  "claim_mode_wall": "Wall mode",
+  "claim_mode_capture": "Capture mode",
+  "claim_mode_claim": "Claim mode",
+  "claim_tools_wall": "Wall tools",
+  "claim_tools_claim": "Claim tools",
+  "claim_bar_wall": "Wall",
+  "claim_bar_capture": "Capture",
+  "claim_bar_claims": "Claims",
+  "claim_status_selection": "Selection",
+  "claim_tool": "Tool",
+  "claim_option_corners": "Corners",
+  "claim_option_points": "Points",
+  "claim_option_inner": "Inner %",
+  "claim_option_width": "Width",
+  "claim_subtract": "Subtract",
+  "claim_shapes": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} shape",
+        "countPlural=*": "{count} shapes"
+      }
+    }
+  ],
+  "claim_use_wall": "Use wall",
+  "claim_update_template": "Update template",
+  "claim_export_png": "Export to PNG",
+  "claim_download_png": "Download PNG",
+  "claim_add_as_template": "Add as template",
+  "claim_unsaved": "Unsaved",
+  "claim_save": "Save claims",
+  "common_reset": "Reset",
+  "common_done": "Done",
+  "calendar_today": "Today",
+  "extension_version": "Extension {version}",
+  "finish_calendar_finishing": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} template finishes",
+        "countPlural=*": "{count} templates finish"
+      }
+    }
+  ],
+  "finish_calendar_label": "Finish calendar",
+  "finish_calendar_day_label": "{day}, {finishing}",
+  "finish_calendar_go_to": "Go to {name}",
+  "finish_calendar_finished_at": "Finished {time}",
+  "finish_calendar_loading": "Reading progress history…",
+  "finish_calendar_empty": "Nothing finishes this day.",
+  "reset_setting": "Reset {setting}",
+  "slider_reset_hint": "Double-click or middle-click to reset",
+  "friends_problem_id": "Enter their Wplace ID: the number after # in their pixel card.",
+  "friends_problem_name": "Enter their name.",
+  "friends_title": "Friends",
+  "friends_import": "Import Friends book CSV",
+  "friends_export": "Export Friends book CSV",
+  "friends_add": "Add friend",
+  "friends_empty": "No friends yet. Click a pixel to add whoever painted it.",
+  "friends_search": "Search friends",
+  "friends_no_match": "No friends match “{query}”.",
+  "friends_not_synced": "Not synced",
+  "friends_fly_to": "Fly to {name}'s last pixel",
+  "friends_fly_to_title": "Fly to last pixel",
+  "friends_edit_name": "Edit {name}",
+  "friends_edit_title": "Edit",
+  "friends_show_tagged": "Show friends tagged {tag}",
+  "friends_back": "Back to friends",
+  "friends_edit": "Edit friend",
+  "friends_field_id": "Wplace ID",
+  "friends_field_name": "Name",
+  "friends_field_note": "Note",
+  "friends_field_tags": "Tags",
+  "friends_field_tags_placeholder": "crew, griefer",
+  "friends_remove_confirm": "Remove {name} from your friends?",
+  "friends_remove_friend": "Remove friend",
+  "friends_save_changes": "Save changes",
+  "friends_remove": "Remove",
+  "layout_more": "More",
+  "layout_edit": "Edit layout",
+  "layout_title": "Layout",
+  "layout_new": "New layout",
+  "layout_duplicate": "Duplicate layout",
+  "layout_delete": "Delete layout",
+  "layout_name": "Name",
+  "layout_hidden": "Hidden",
+  "layout_drag_to_hide": "Drag here to hide",
+  "layout_open_archive": "Open the archive",
+  "layout_art_outside": "Art outside templates",
+  "layout_size": "Size",
+  "layout_size_small": "Small",
+  "layout_size_medium": "Medium",
+  "layout_size_large": "Large",
+  "layout_hide": "Hide",
+  "common_retry": "Retry",
+  "notifications_dismiss_error": "Dismiss error",
+  "notifications_dismiss": "Dismiss notification",
+  "notifications_more": "+{count} more",
+  "notifications_count": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=*": "{count} notifications"
+      }
+    }
+  ],
+  "notifications_show_less": "Show less",
+  "secret_token_copied": "Copied token",
+  "secret_token_select": "Select token",
+  "secret_token_copy": "Copy token",
+  "secret_link_copied": "Copied link",
+  "secret_link_select": "Select link",
+  "secret_link_copy": "Copy invite link",
+  "secret_title": "Access token created",
+  "secret_for": "For {label}.",
+  "secret_note": "Copy the token or invite link before closing.",
+  "secret_token": "Access token",
+  "secret_invite_link": "Invite link",
+  "overlay_display_options": "{name} display options",
+  "overlay_use_canvas_artwork": "Use canvas artwork",
+  "overlay_updating": "Updating…",
+  "painter_ban_event": "Ban from event",
+  "painter_ban_server": "Ban from server",
+  "painter_fly_to": "Fly to",
+  "favourites_drawer": "Favourites drawer",
+  "favourites_show_everyone": "Show everyone's favourites",
+  "favourites_empty": "No favourites yet. Right-click a template and choose Favourite to keep it here.",
+  "favourites_title": "Favourites",
+  "presence_drawer": "Painters drawer",
+  "presence_claim_region": "Claim a region",
+  "presence_claim_region_hint": "Draw a rectangle, ellipse, polygon, or star on the map{shortcut}",
+  "presence_empty": "Nobody else is nearby. Painters show up here as you pan towards them.",
+  "presence_nearby": "Painters nearby",
+  "presence_fly_to": "Fly to {name}",
+  "presence_ban": "Ban",
+  "presence_ban_name": [
+    {
+      "declarations": ["input name", "input scope"],
+      "selectors": ["scope"],
+      "match": {
+        "scope=event": "Ban {name} from event",
+        "scope=server": "Ban {name} from server",
+        "scope=*": "Ban {name} from {scope}"
+      }
+    }
+  ],
+  "presence_from_scope": [
+    {
+      "declarations": ["input scope"],
+      "selectors": ["scope"],
+      "match": {
+        "scope=event": "from event",
+        "scope=server": "from server",
+        "scope=*": "from {scope}"
+      }
+    }
+  ],
+  "presence_banned": "Banned",
+  "presence_unban": "Unban",
+  "presence_unban_name": [
+    {
+      "declarations": ["input name", "input scope"],
+      "selectors": ["scope"],
+      "match": {
+        "scope=event": "Unban {name} from event",
+        "scope=server": "Unban {name} from server",
+        "scope=*": "Unban {name} from {scope}"
+      }
+    }
+  ],
+  "presence_name_from_scope": [
+    {
+      "declarations": ["input name", "input scope"],
+      "selectors": ["scope"],
+      "match": {
+        "scope=event": "{name} from event",
+        "scope=server": "{name} from server",
+        "scope=*": "{name} from {scope}"
+      }
+    }
+  ],
+  "presence_claims_empty": "No claims yet. Claim a region to reserve part of the canvas.",
+  "presence_clear_claim": "Clear claim",
+  "presence_fly_to_your_claim": "Fly to your claim",
+  "presence_fly_to_claim": "Fly to {name}'s claim",
+  "presence_your_claims": "Your claims",
+  "presence_other_claims": "Others' claims",
+  "presence_title": "Painters",
+  "presence_online": "{count} nearby",
+  "presence_offline": "offline",
+  "panel_settings": "Settings",
+  "panel_appearance": "Appearance",
+  "panel_resize": "Resize panel",
+  "panel_reload_tiles": "Reload tiles",
+  "panel_return_to_sidebar": "Return to sidebar",
+  "panel_pop_out": "Pop out menu",
+  "panel_controls": "Caelestis controls",
+  "panel_close_view": "Close {view}",
+  "panel_back_to": "Back to {view}",
+  "panel_menu": "Caelestis menu",
+  "common_save": "Save",
+  "common_saving": "Saving…",
+  "appearance_colour_label": [
+    {
+      "declarations": ["input name", "input kind"],
+      "selectors": ["kind"],
+      "match": {
+        "kind=free": "{name}, free",
+        "kind=premium": "{name}, premium",
+        "kind=*": "{name}, {kind}"
+      }
+    }
+  ],
+  "appearance_colour_title": [
+    {
+      "declarations": ["input name", "input kind"],
+      "selectors": ["kind"],
+      "match": {
+        "kind=free": "{name} · free",
+        "kind=premium": "{name} · premium",
+        "kind=*": "{name} · {kind}"
+      }
+    }
+  ],
+  "colour_name_kind": [
+    {
+      "declarations": ["input name", "input kind"],
+      "selectors": ["kind"],
+      "match": {
+        "kind=free": "{name} (free)",
+        "kind=premium": "{name} (premium)",
+        "kind=*": "{name} ({kind})"
+      }
+    }
+  ],
+  "colour_progress_summary": "{colour}: {completed} of {total} complete",
+  "colour_sort_index": "palette index",
+  "colour_sort_name": "name",
+  "colour_sort_progress": "highest %",
+  "colour_sort_progress_asc": "lowest %",
+  "colour_sort_remaining": "most left",
+  "colour_sort_remaining_asc": "least left",
+  "colour_sort_mismatched": "most mismatched",
+  "colour_sort_unpainted": "most unpainted",
+  "colour_sort_total": "biggest",
+  "colour_sort_free": "free first",
+  "colour_sort_premium": "premium first",
+  "progress_not_observed": "not observed",
+  "progress_correct": "{count} correct",
+  "progress_complete": "Complete",
+  "progress_estimate_unavailable": "Completion estimate unavailable",
+  "progress_estimate": "Estimated completion in {eta}",
+  "progress_pace_window": "Pace window",
+  "progress_pace_window_hint": "Average the pace and estimate over this window",
+  "progress_pace_option": "{window} pace",
+  "progress_history_failed": "Progress history could not load.",
+  "progress_history_loading": "Loading progress history",
+  "progress_history_empty": "No progress history yet.",
+  "progress_chart_label": "Progress from {from} to now, with the {window} pace",
+  "progress_now": "now",
+  "progress_correct_of": "{completed} correct of {total}",
+  "progress_one_server": "A progress graph reads from one server.",
+  "progress_dates_title": "Progress dates",
+  "progress_dates_close": "Close progress dates",
+  "progress_dates_start": "Start",
+  "progress_dates_end": "End",
+  "progress_dates_clear_start": "Clear start date",
+  "progress_dates_clear_end": "Clear end date",
+  "progress_dates_none": "None",
+  "progress_dates_note": "Progress counts only between these dates, in UTC, through the whole end date.",
+  "progress_dates_note_folder": "Templates in this folder use them unless they set their own.",
+  "progress_dates_note_template": "Leave a date empty to use the folder’s.",
+  "rail_new_alarms": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=*": "{count} new alarms"
+      }
+    }
+  ],
+  "server_details_name_required": "A server needs a name.",
+  "server_details_discord_invalid": "Use a Discord invite link such as https://discord.gg/yourcode.",
+  "server_details_logo_text_invalid": "Logo text must be 1 to {max} characters.",
+  "server_details_logo_image": "Logo image",
+  "server_details_logo_alt": "Current logo",
+  "server_details_logo_empty": "No logo image. The header shows the logo text.",
+  "server_details_logo_hint": "PNG, JPEG, WebP or GIF.",
+  "server_details_logo_upload": "Upload logo",
+  "server_details_logo_replace": "Replace logo",
+  "server_details_logo_remove": "Remove logo",
+  "server_details_preview_image": "Link preview image",
+  "server_details_preview_alt": "Current link preview",
+  "server_details_preview_empty": "No preview image. Links use the Caelestis artwork.",
+  "server_details_preview_hint": "Used by Discord and other link previews for the home page. 1200 × 630 works best.",
+  "server_details_preview_upload": "Upload preview",
+  "server_details_preview_replace": "Replace preview",
+  "server_details_preview_remove": "Remove preview",
+  "server_details_image_too_large": [
+    {
+      "declarations": ["input kind", "input limit"],
+      "selectors": ["kind"],
+      "match": {
+        "kind=logo": "The logo image must be at most {limit}.",
+        "kind=preview": "The preview image must be at most {limit}.",
+        "kind=*": "The {kind} image must be at most {limit}."
+      }
+    }
+  ],
+  "server_details_image_type": "Upload a PNG, JPEG, WebP or GIF image.",
+  "server_details_title": "Edit server details",
+  "server_details_close": "Close server details",
+  "server_details_name": "Name",
+  "server_details_description": "Description",
+  "server_details_description_hint": "Shown in link previews. Leave empty for the Caelestis default.",
+  "server_details_discord": "Discord invite",
+  "server_details_discord_hint": "Adds a join button to the site header.",
+  "server_details_home_copy": "Home page copy",
+  "server_details_home_copy_hint": "Shown above the template list. Blank lines start paragraphs; ## headings, - bullets, **bold**, *italic* and [links](https://…) work.",
+  "server_details_logo_text": "Logo text",
+  "server_details_name_placeholder": "Server name",
+  "server_details_logo_text_hint": "Header text when no logo image is set. Leave empty to use the name.",
+  "server_details_asset_hint": "{hint} At most {limit}.",
+  "server_details_save": "Save details",
+  "settings_notifications": "Notifications",
+  "settings_notifications_note": "Toast messages inside Wplace only.",
+  "settings_regressions": "Template regressions",
+  "settings_regressions_hint": "When a template loses progress.",
+  "settings_griefing": "Sustained griefing",
+  "settings_griefing_hint": "When damage to a template continues.",
+  "settings_updates": "Userscript updates",
+  "settings_updates_hint": "When a new Caelestis version is available.",
+  "settings_activity": "Action feedback",
+  "settings_activity_hint": "Progress and success messages. Errors and action warnings always appear.",
+  "settings_contribution": "Contribution",
+  "settings_report_paints": "Report my activity",
+  "settings_report_paints_hint": "Shares your paints on map tiles that hold server templates, only with the servers providing those templates. A tile is larger than most templates, so this can include pixels outside them.",
+  "settings_share_tiles": "Share tiles",
+  "settings_share_tiles_hint": "Shares whole fetched map tiles that hold server templates, only with the servers providing those templates.",
+  "settings_painters": "Painters",
+  "settings_share_presence": "Share where I am",
+  "settings_share_presence_hint": "Other painters on the same server see the area you are looking at and the pixels you have drafted, while this tab is open. Nothing is stored.",
+  "settings_show_presence": "Show other painters",
+  "settings_show_presence_hint_rail": "The painters button on the rail and Q switch this too.",
+  "settings_show_presence_hint": "The painters button and Q switch this too.",
+  "settings_show_viewports": "Show painters' viewports",
+  "settings_show_viewports_hint": "Where they are looking and what they have drafted.",
+  "settings_fill_viewports": "Fill painters' viewports",
+  "settings_fill_viewports_hint": "Off shows only their edges.",
+  "settings_show_claims": "Show region claims",
+  "settings_show_claims_hint": "Yours and theirs. Your own claim's fill steps aside while the pointer is inside it.",
+  "settings_claims_while_painting": "Claims only while painting",
+  "settings_claims_while_painting_hint": "Hide claims until Wplace's paint drawer is open.",
+  "settings_map": "Map",
+  "settings_tile_borders": "Tile borders",
+  "settings_tile_borders_hint": "Where each 1,000 × 1,000 pixel tile ends. The tile borders button switches this too.",
+  "settings_wplace_performance": "Wplace performance",
+  "settings_wplace_performance_note": "Caelestis fixes waste in Wplace's own client. Turn a fix off if Wplace looks or behaves wrong.",
+  "settings_diagnostics": "Diagnostics",
+  "settings_debug_logging": "Debug logging",
+  "settings_debug_logging_hint": "Verbose console output for bug reports",
+  "settings_profiling": "Performance profiling",
+  "settings_profiling_hint": "Measures Caelestis CPU, GPU and known buffers. Profiling adds a small overhead.",
+  "settings_accessibility": "Accessibility",
+  "settings_falsetype": "FalseType font",
+  "settings_cursors": "Caelestis cursors",
+  "settings_dangerous": "Dangerous settings",
+  "settings_dangerous_note": "These quality-of-life patches don't technically break Wplace's rules, but they use functionality that trips flags in Pawtect, Wplace's anticheat, which are sent with every paint. These flags don't get you banned automatically, especially on a high-trust account with no other evidence of rule-breaking, but Caelestis can't guarantee they won't, so these settings are off by default. With them off, Caelestis trips no Pawtect flags.",
+  "settings_dangerous_alliance_note": "Alliance canvases (HQ, avatar and banner) don't check for simulated input, so these features always work there.",
+  "settings_key_not_set": "not set",
+  "settings_trips": "Trips:",
+  "settings_untrusted_unflagged": "Untrusted, but no flag records it yet",
+  "common_loading": "Loading…",
+  "shortcuts_and": " and ",
+  "shortcuts_taken_from": "{key} was taken from {actions}.",
+  "shortcuts_now_no_key": [
+    {
+      "declarations": ["input count", "input actions", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{actions} now has no key.",
+        "countPlural=*": "{actions} now have no key."
+      }
+    }
+  ],
+  "shortcuts_still_has": "{action} still has {key}.",
+  "shortcuts_press_new_key": "Press the new key. Esc keeps the current one.",
+  "shortcuts_press_key_for": "Press a new key for {action}",
+  "shortcuts_change_key": "Change key for {action}, now {key}",
+  "shortcuts_keyboard_note": "Select a key, then press the new one. A key already in use moves to the action you chose.",
+  "shortcuts_reset_all": "Reset all shortcuts to their defaults",
+  "shortcuts_category_painting": "Painting",
+  "shortcuts_category_overlay": "Overlay",
+  "shortcuts_category_label": "{category} shortcuts",
+  "shortcuts_press_a_key": "Press a key…",
+  "shortcuts_not_set": "Not set",
+  "shortcuts_or": "or",
+  "shortcuts_remove_key": "Remove the key for {action}",
+  "settings_page_servers": "Servers",
+  "settings_page_features": "Features",
+  "settings_page_painters": "Other painters",
+  "settings_page_privacy": "Privacy and sharing",
+  "settings_page_painting": "Painting",
+  "settings_page_danger": "Danger zone",
+  "settings_page_keyboard": "Keyboard",
+  "settings_page_performance": "Performance",
+  "settings_page_about": "About",
+  "settings_page_server": "Server",
+  "settings_all_on": "All on",
+  "settings_some_of_on": "{on} of {total} on",
+  "settings_all_off": "All off",
+  "settings_some_on": "{on} on",
+  "settings_server_needs_token": "This server needs an access token from whoever runs it.",
+  "settings_server_unreachable": "Could not be reached.",
+  "settings_server_token_rejected": "Your saved token was not accepted. Connected without it.",
+  "settings_server_token_admin": "Your token can change this server.",
+  "settings_server_token_read": "Your token can read this server.",
+  "settings_date_unknown": "unknown",
+  "settings_servers_count": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} server",
+        "countPlural=*": "{count} servers"
+      }
+    }
+  ],
+  "settings_on": "On",
+  "settings_off": "Off",
+  "settings_customised": "Customised",
+  "settings_fixes_on": "{on} of {total} fixes",
+  "settings_server_address": "Server address",
+  "settings_add": "Add",
+  "settings_server_backend": "Backend {version}",
+  "settings_server_badge_token": "token",
+  "settings_server_badge_offline": "offline",
+  "settings_server_outdated": "Older than this userscript expects ({expected})",
+  "settings_server_token_label": "Your access token for this server",
+  "settings_update": "Update",
+  "settings_connect": "Connect",
+  "settings_access_tokens": "Access tokens",
+  "settings_tokens_error": "Could not read the tokens on this server.",
+  "settings_tokens_empty_page": "No tokens on this page.",
+  "settings_tokens_empty": "No tokens yet. Anyone with the address can read this server.",
+  "settings_token_bootstrap": "admin · set in the server's environment",
+  "settings_token_meta": [
+    {
+      "declarations": ["input scope", "input date"],
+      "selectors": ["scope"],
+      "match": {
+        "scope=read": "read · {date}",
+        "scope=report": "report · {date}",
+        "scope=admin": "admin · {date}",
+        "scope=*": "{scope} · {date}"
+      }
+    }
+  ],
+  "settings_token_delete": "Delete {label}",
+  "settings_load_more": "Load more",
+  "settings_token_label_placeholder": "Who is it for?",
+  "settings_token_label": "New token label",
+  "settings_token_scope": "New token scope",
+  "settings_scope_read": "Read",
+  "settings_scope_report": "Report",
+  "settings_scope_admin": "Admin",
+  "settings_create": "Create",
+  "settings_disconnect": "Disconnect",
+  "settings_dark_theme": "Dark theme",
+  "settings_dark_theme_hint": "Wplace's own theme, which Caelestis follows.",
+  "settings_marker_budget": "Visible marker limit",
+  "settings_marker_budget_hint": "Approximate GPU target per marker kind across the viewport",
+  "settings_build_extension": "Extension",
+  "settings_build_userscript": "Userscript",
+  "settings_other_build_note": [
+    {
+      "declarations": ["input build"],
+      "selectors": ["build"],
+      "match": {
+        "build=userscript": "The userscript is installed too. Move your servers and settings between the two.",
+        "build=extension": "The extension is installed too. Move your servers and settings between the two.",
+        "build=*": "The {build} is installed too. Move your servers and settings between the two."
+      }
+    }
+  ],
+  "settings_import_from_build": [
+    {
+      "declarations": ["input build"],
+      "selectors": ["build"],
+      "match": {
+        "build=userscript": "Import from userscript",
+        "build=extension": "Import from extension",
+        "build=*": "Import from {build}"
+      }
+    }
+  ],
+  "settings_send_to_build": [
+    {
+      "declarations": ["input build"],
+      "selectors": ["build"],
+      "match": {
+        "build=userscript": "Send to userscript",
+        "build=extension": "Send to extension",
+        "build=*": "Send to {build}"
+      }
+    }
+  ],
+  "settings_profile": "Performance profile",
+  "settings_copy_report": "Copy report",
+  "settings_colour_order": "Middle-click colour order",
+  "settings_colour_order_hint": "Visits remaining pixels only inside the template intersecting the viewport centre; nearest is used only in empty space.",
+  "settings_colour_order_unpainted": "Unpainted, then mismatched",
+  "settings_colour_order_mismatched": "Mismatched, then unpainted",
+  "shortcut_help_title": "Keyboard shortcuts",
+  "shortcut_help_keyboard": "QWERTY keyboard",
+  "shortcut_help_callout_hint": "Hover, focus or tap a highlighted key.",
+  "shortcut_help_note": "Shortcuts pause while you are typing in a field. Change any key under Settings › Keyboard shortcuts.",
+  "shortcut_help_cycle": "Cycle unfinished colours",
+  "shortcut_help_cycle_previous_off": "{key} selects the previous unfinished colour, once switched on under {where}.",
+  "shortcut_help_cycle_next_off": "{key} selects the next unfinished colour, once switched on under {where}.",
+  "shortcut_help_cycle_previous": "{key} selects the previous unfinished colour.",
+  "shortcut_help_cycle_next": "{key} selects the next unfinished colour.",
+  "shortcut_help_paint": "Open, commit, or cancel a paint draft",
+  "shortcut_help_paint_cancel": "{key} cancels and discards the open draft.",
+  "shortcut_help_paint_off": "{key} opens Wplace’s paint drawer. Committing its draft with {key} is off under {where}.",
+  "shortcut_help_paint_on": "{key} opens Wplace’s paint drawer, then commits its draft.",
+  "shortcut_help_shade_swap": "Swap shades in the territory event",
+  "shortcut_help_shade_swap_off": "{key} opens Wplace’s Swap shade. Committing the swap with {key} is off under {where}.",
+  "shortcut_help_shade_swap_on": "{key} opens Wplace’s Swap shade, then commits the swap.",
+  "shortcut_help_fly": "Jump to the selected colour",
+  "shortcut_help_fly_sentence": "{key} flies to the nearest unfinished pixel of the currently selected colour.",
+  "shortcut_help_peek": "Peek at the map",
+  "shortcut_help_peek_sentence": "Hold {key} to hide the overlays temporarily. Releasing it restores them.",
+  "shortcut_help_history": "Move through draft history",
+  "shortcut_help_history_undo": "Hold {key} to undo drafted pixels in recency order.",
+  "shortcut_help_history_redo": "Hold {key} to redo them.",
+  "shortcut_help_panel": "Open the Caelestis panel",
+  "shortcut_help_panel_sentence": "{key} toggles the main template and settings panel.",
+  "shortcut_help_theme": "Toggle Wplace theme",
+  "shortcut_help_theme_sentence": "{key} switches Wplace between its native light and dark themes.",
+  "shortcut_help_claim": "Claim mode",
+  "shortcut_help_claim_sentence": "{key} enters claim mode with the rectangle tool. Inside, the keys follow Illustrator: V selection (drag empty canvas for a marquee; rotate from the grip or just outside a corner), A direct selection (anchors on every shape), Q lasso, P pen (on a selected path: click an end to continue, a segment to add an anchor, an anchor to delete it), + and − add or delete anchors, Shift+C the anchor-point tool, N pencil (pixels), B paintbrush, E eraser, M rectangle, L ellipse, H hand or hold Space to pan; scroll pans, Alt/Option or Ctrl/Cmd+scroll zooms; Enter saves your claims, Delete removes the selection, Escape leaves. Hold or right-click a drawer button for its other tools.",
+  "shortcut_help_presence": "Show or hide other painters",
+  "shortcut_help_presence_sentence": "{key} hides other painters’ viewports and every claimed region, and shows them again.",
+  "shortcut_help_rings": "Toggle contrast rings",
+  "shortcut_help_rings_sentence": "{key} toggles pixel-scaled contrast rings for the focused template or the defaults.",
+  "shortcut_help_selected_colour": "Show only the selected colour",
+  "shortcut_help_selected_colour_sentence": "{key} filters the overlay and its contrast rings to the selected palette colour.",
+  "shortcut_help_template_menu": "Open template display controls",
+  "shortcut_help_template_menu_sentence": "{key} opens the display menu for the template nearest the map centre.",
+  "shortcut_help_visibility": "Toggle template visibility",
+  "shortcut_help_visibility_sentence": "{key} shows or hides the focused template.",
+  "shortcut_help_mismatch_markers": "Toggle mismatch markers",
+  "shortcut_help_mismatch_markers_sentence": "{key} shows or hides markers on pixels whose painted colour is not the desired one.",
+  "shortcut_help_selected_markers": "Toggle selected-colour markers",
+  "shortcut_help_selected_markers_sentence": "{key} marks unfinished pixels belonging to the selected palette colour.",
+  "shortcut_help_opacity": "Set overlay opacity",
+  "shortcut_help_opacity_sentence": "{key} sets {opacity} opacity on the focused template if it keeps its own pixel settings, otherwise on the defaults.",
+  "shortcut_help_help": "Open keyboard shortcuts",
+  "shortcut_help_help_sentence": "Press {key} to open or close this reference.",
+  "shortcut_help_pencil": "Switch pencil and eraser",
+  "shortcut_help_pencil_description": "E uses Wplace’s own pencil / eraser shortcut while the paint drawer is open.",
+  "shortcut_help_pencil_row": "Pencil / eraser (Wplace)",
+  "shortcut_help_opacity_digits": "1–5 set 20%, 40%, 60%, 80% or 100% opacity on the focused template if it keeps its own pixel settings, otherwise on the defaults.",
+  "shortcut_help_no_key": "No key is assigned. Choose one under Settings › Keyboard shortcuts.",
+  "shortcut_help_overlay_opacity": "Overlay opacity",
+  "tags_name_invalid": "Use 1–64 characters without control characters.",
+  "tags_name_taken": "A tag with that name already exists.",
+  "tags_manage": "Manage tags",
+  "tags_for": "Tags for {name}",
+  "tags_close": "Close tags",
+  "tags_loading": "Loading tags…",
+  "tags_reload": "Reload tags",
+  "tags_empty": "No tags yet.",
+  "tags_title": "Tags",
+  "tags_rename_name": "Rename {name}",
+  "tags_cancel_rename": "Cancel rename",
+  "tags_delete_confirm": "Remove “{name}” from every template and folder?",
+  "tags_delete": "Delete tag",
+  "tags_rename": "Rename tag",
+  "tags_delete_name": "Delete {name}",
+  "tags_new_name": "New tag name",
+  "tags_new": "New tag",
+  "tags_create": "Create tag",
+  "alarm_sustained_griefing": "Sustained griefing",
+  "alarm_regression": "Regression",
+  "alarm_grief_detected": "Grief detected",
+  "alarm_contains_griefed": "Contains griefed templates",
+  "alarm_contains_regression": "Contains templates with regression",
+  "alarm_pixels_lost": "{title} · {lost} lost",
+  "alarm_label": "Template alarm: {label}",
+  "template_finished": "Finished",
+  "template_frozen": "Timelapse frozen",
+  "template_state": "Template state",
+  "studio_resize_nearest": "Nearest",
+  "studio_resize_bilinear": "Bilinear",
+  "studio_resize_trilinear": "Trilinear",
+  "studio_resize_bicubic": "Bicubic",
+  "studio_resize_bicubic_aa": "Bicubic AA (slow)",
+  "studio_resize_lanczos2": "Lanczos2",
+  "studio_resize_lanczos2_aa": "Lanczos2 AA (slow)",
+  "studio_resize_lanczos3": "Lanczos3",
+  "studio_resize_lanczos3_aa": "Lanczos3 AA (slow)",
+  "studio_resize_area": "Area / Box",
+  "studio_anchor_top_left": "Top left",
+  "studio_anchor_top": "Top",
+  "studio_anchor_top_right": "Top right",
+  "studio_anchor_left": "Left",
+  "studio_anchor_center": "Centre",
+  "studio_anchor_right": "Right",
+  "studio_anchor_bottom_left": "Bottom left",
+  "studio_anchor_bottom": "Bottom",
+  "studio_anchor_bottom_right": "Bottom right",
+  "studio_alpha_preserve": "Preserve transparency",
+  "studio_alpha_premultiplied": "Premultiplied",
+  "studio_alpha_matte": "Matte",
+  "studio_space_oklab": "OKLab",
+  "studio_space_oklab_description": "Picks the palette colour that looks closest, balancing brightness, colourfulness, and hue. The best place to start.",
+  "studio_space_srgb": "sRGB",
+  "studio_space_srgb_description": "Compares raw screen values. Results tend to be duller than with OKLab, and shadows drift in brightness.",
+  "studio_space_linear_rgb": "Linear RGB",
+  "studio_space_linear_rgb_description": "Compares amounts of light. Dark colours measure as nearly the same, so shadows lose the most detail of any mode.",
+  "studio_space_weighted_rgb": "Weighted RGB",
+  "studio_space_weighted_rgb_description": "A quick fix for sRGB that weighs green most, and red or blue more depending on how red the colour is. A little closer to what you see than sRGB.",
+  "studio_space_weighted_rgb_601": "Weighted RGB · Rec.601",
+  "studio_space_weighted_rgb_601_description": "Weighs green most and blue least, as TV brightness does. Shading holds up better than in sRGB, but blues can fade to grey.",
+  "studio_space_weighted_rgb_709": "Weighted RGB · Rec.709",
+  "studio_space_weighted_rgb_709_description": "Like Rec.601, with even more weight on green. The best shading of the RGB modes, and the most blues fading to grey.",
+  "studio_space_oklch": "OKLCH",
+  "studio_space_oklch_description": "OKLab described by lightness, chroma, and hue angle instead of two colour axes. Hue counts only as much as the duller of two colours is colourful, so vivid areas keep their hue and stay more colourful than with OKLab.",
+  "studio_space_oklch_circular": "OKLCH · circular hue",
+  "studio_space_oklch_circular_description": "Measures the same distance as OKLab, so it picks exactly the same colours. It only differs with Dither in selected space: error then spreads as lightness, chroma, and hue, which leaves dithered areas duller.",
+  "studio_space_oklch_euclidean": "OKLCH · Euclidean",
+  "studio_space_oklch_euclidean_description": "Compares hue angle as a plain number, which outweighs lightness and chroma. Hue stays closest of any mode, but greys pick up colour, brightness drifts, and reds either side of 0° count as opposites.",
+  "studio_space_cielab": "CIELAB ΔE76",
+  "studio_space_cielab_description": "The classic perceptual space, older than OKLab. It holds hue more closely than OKLab, but brightness drifts more.",
+  "studio_space_ciede2000": "CIELAB ΔE2000",
+  "studio_space_ciede2000_description": "CIE's 2000 correction to CIELAB for blues, greys, and vivid colours. It keeps more colour than OKLab at some cost in brightness, and it's the slowest mode.",
+  "studio_space_cielch": "CIELCh",
+  "studio_space_cielch_description": "CIELAB described by lightness, chroma, and hue angle. As in OKLCH, hue counts only as much as the duller of two colours is colourful.",
+  "studio_space_cielch_circular": "CIELCh · circular hue",
+  "studio_space_cielch_circular_description": "Measures the same distance as CIELAB ΔE76, so it picks exactly the same colours. It only differs with Dither in selected space, where error spreads as lightness, chroma, and hue.",
+  "studio_space_cielch_euclidean": "CIELCh · Euclidean",
+  "studio_space_cielch_euclidean_description": "Compares hue angle as a plain number, but CIELCh's angle is tiny next to its lightness and chroma, so hue barely counts, except across 0°, where reds either side count as far apart. Otherwise it matches brightness and colourfulness and lets hue change freely.",
+  "studio_space_ycbcr": "YCbCr",
+  "studio_space_ycbcr_description": "Splits brightness from colour, as video does, and weighs them equally. Results land close to the weighted RGB modes.",
+  "studio_dither_none": "None",
+  "studio_dither_none_description": "Maps every pixel directly to its nearest palette colour. No texture is added, so edges stay clean, but smooth gradients can collapse into harsh flat bands.",
+  "studio_dither_bayer_2": "Bayer 2×2",
+  "studio_dither_bayer_2_description": "Tiny ordered matrix with a loud checker texture. Good for chunky retro structure and previewing threshold strength; repetition is very obvious.",
+  "studio_dither_bayer_4": "Bayer 4×4",
+  "studio_dither_bayer_4_description": "Balanced ordered matrix with visible but manageable texture. A practical default when you want crisp, deterministic dithering without diffusion trails.",
+  "studio_dither_bayer_8": "Bayer 8×8",
+  "studio_dither_bayer_8_description": "Larger ordered matrix that spreads thresholds across more pixels. Gradients look smoother than 4×4, but the repeating tile is still part of the look.",
+  "studio_dither_bayer_16": "Bayer 16×16",
+  "studio_dither_bayer_16_description": "Fine ordered matrix with the least chunky Bayer texture. Best when you want deterministic dithering that reads smoother at normal viewing distance.",
+  "studio_dither_ordered_3x1": "Ordered 3×1",
+  "studio_dither_ordered_3x1_description": "A three-pixel tile, one row tall, so every row repeats the same thresholds. Texture forms vertical lines with only three levels: coarse and deliberately stripy.",
+  "studio_dither_ordered_4x1": "Ordered 4×1",
+  "studio_dither_ordered_4x1_description": "A four-pixel tile, one row tall. The same vertical-line texture as 3×1, with one more step between tones.",
+  "studio_dither_ordered_4x2": "Ordered 4×2",
+  "studio_dither_ordered_4x2_description": "Eight threshold levels in a tile twice as wide as it is tall. The texture sits between the 4×1 lines and a square Bayer 4×4.",
+  "studio_dither_ordered_5x3": "Ordered 5×3",
+  "studio_dither_ordered_5x3_description": "Fifteen threshold levels in a hand-designed tile by Joel Yliluoma. Its odd size avoids the power-of-two grid look of Bayer matrices.",
+  "studio_dither_floyd_steinberg": "Floyd–Steinberg",
+  "studio_dither_floyd_steinberg_description": "Classic error diffusion that pushes quantisation error into four nearby future pixels. Gradients look organic, but texture can form worms and directional streaks.",
+  "studio_dither_sierra": "Sierra",
+  "studio_dither_sierra_description": "Spreads error across a wider three-row neighbourhood. Softer and less speckled than Floyd–Steinberg, at the cost of a slightly blurrier texture.",
+  "studio_dither_sierra_lite": "Sierra Lite",
+  "studio_dither_sierra_lite_description": "Small diffusion kernel with strong directionality. Fast and punchy, useful when Floyd–Steinberg feels too busy but direct quantisation is too banded.",
+  "studio_dither_atkinson": "Atkinson",
+  "studio_dither_atkinson_description": "The classic Macintosh kernel. It passes on only three quarters of the error, so highlights and shadows settle into flat colour while midtones keep a crisp, high-contrast texture.",
+  "studio_dither_jarvis": "Jarvis–Judice–Ninke",
+  "studio_dither_jarvis_description": "Spreads error over twelve pixels across three rows. Gradients come out very smooth with few worms, but fine detail softens.",
+  "studio_dither_stucki": "Stucki",
+  "studio_dither_stucki_description": "The same twelve-pixel reach as Jarvis–Judice–Ninke, with more weight on the nearest pixels. Just as smooth, with crisper edges.",
+  "studio_dither_burkes": "Burkes",
+  "studio_dither_burkes_description": "A two-row cut of Stucki that sends error to seven pixels. Close to the Stucki look while touching one row fewer.",
+  "studio_dither_two_row_sierra": "Two-row Sierra",
+  "studio_dither_two_row_sierra_description": "The two-row variant of Sierra, also called Sierra2. Seven pixels share the error, a middle ground between Sierra and Sierra Lite.",
+  "studio_dither_fan": "Fan",
+  "studio_dither_fan_description": "A four-pixel kernel by Zhigang Fan that reaches two pixels back on the next row. It breaks up the worms Floyd–Steinberg leaves in smooth areas.",
+  "studio_dither_shiau_fan": "Shiau–Fan",
+  "studio_dither_shiau_fan_description": "A four-pixel kernel weighted in eighths, designed to reduce worm artefacts in highlights and shadows.",
+  "studio_dither_shiau_fan_2": "Shiau–Fan 2",
+  "studio_dither_shiau_fan_2_description": "The five-pixel Shiau–Fan kernel, reaching three pixels back on the next row. Worms break up further for a more even texture.",
+  "studio_dither_simple_2d": "Simple 2D",
+  "studio_dither_simple_2d_description": "Sends half the error right and half straight down. The simplest kernel: fast, with a cruder texture than Floyd–Steinberg.",
+  "studio_dither_random": "Random",
+  "studio_dither_random_description": "Adds deterministic white-noise thresholding before palette matching. It avoids visible tiles, but the result is grainier and less structured than ordered matrices.",
+  "studio_dither_blue_noise": "Blue noise",
+  "studio_dither_blue_noise_description": "Thresholds against a 32×32 void-and-cluster tile. The grain is fine and evenly spread, so gradients read smoother than white noise without the crosshatch of a Bayer matrix.",
+  "studio_dither_yliluoma_2": "Yliluoma 2×2",
+  "studio_dither_yliluoma_2_description": "Coarse two-colour mixing with a visible 2×2 pattern. Flat areas become exact palette blends at a few mixing ratios.",
+  "studio_dither_yliluoma_4": "Yliluoma 4×4",
+  "studio_dither_yliluoma_4_description": "Two-colour mixing over a 4×4 pattern. A good balance between smooth blends and a readable, retro texture.",
+  "studio_dither_yliluoma_8": "Yliluoma 8×8",
+  "studio_dither_yliluoma_8_description": "Two-colour mixing over an 8×8 pattern. More mixing ratios make gradients smoother, at a slower search.",
+  "studio_dither_yliluoma_16": "Yliluoma 16×16",
+  "studio_dither_yliluoma_16_description": "Two-colour mixing over a 16×16 pattern. The finest blends and the slowest search; best for small outputs.",
+  "studio_placement_everywhere": "Everywhere",
+  "studio_placement_adaptive": "Adaptive",
+  "studio_channel_red": "Red",
+  "studio_channel_green": "Green",
+  "studio_channel_blue": "Blue",
+  "studio_channel_lightness": "Lightness",
+  "studio_channel_chroma": "Chroma",
+  "studio_channel_hue": "Hue",
+  "studio_channel_saturation": "Saturation",
+  "studio_channel_value": "Value",
+  "studio_channel_luma": "Luma",
+  "studio_channel_cyan": "Cyan",
+  "studio_channel_magenta": "Magenta",
+  "studio_channel_yellow": "Yellow",
+  "studio_window_size": "Size",
+  "studio_window_dither": "Dither",
+  "studio_window_palette": "Palette",
+  "studio_window_colour": "Colour",
+  "studio_window_effects": "Effects",
+  "studio_window_scopes": "Scopes",
+  "studio_effect_levels": "Levels",
+  "studio_effect_curves": "Curves",
+  "studio_effect_brightness_contrast": "Brightness and contrast",
+  "studio_effect_exposure": "Exposure",
+  "studio_effect_white_balance": "White balance",
+  "studio_effect_hue_saturation": "Hue and saturation",
+  "studio_effect_palette_fit": "Palette fit",
+  "studio_effect_recolour": "Palette fit (legacy)",
+  "studio_field_brightness": "Brightness",
+  "studio_field_contrast": "Contrast",
+  "studio_field_temperature": "Temperature",
+  "studio_field_tint": "Tint",
+  "studio_field_strength": "Strength",
+  "studio_mask_reds": "Reds",
+  "studio_mask_oranges": "Oranges",
+  "studio_mask_yellows": "Yellows",
+  "studio_mask_greens": "Greens",
+  "studio_mask_aquas": "Aquas",
+  "studio_mask_blues": "Blues",
+  "studio_mask_purples": "Purples",
+  "studio_mask_magentas": "Magentas",
+  "studio_mask_tones": "Tones",
+  "studio_mask_shadows": "Shadows",
+  "studio_mask_midtones": "Midtones",
+  "studio_mask_highlights": "Highlights",
+  "studio_mask_colours": "Colours",
+  "studio_mask_muted": "Muted",
+  "studio_mask_vivid": "Vivid",
+  "studio_scope_histogram": "Histogram",
+  "studio_scope_waveform": "Waveform",
+  "studio_scope_parade": "Parade",
+  "studio_scope_vectorscope": "Vectorscope",
+  "studio_scope_chromaticity": "CIE chromaticity",
+  "studio_stage_source": "Source",
+  "studio_stage_output": "Output",
+  "studio_processing": "Processing…",
+  "studio_processing_progress": "Processing… {percent}%",
+  "studio_ready": [
+    {
+      "declarations": [
+        "input width",
+        "input height",
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{width} × {height} · {count} colour",
+        "countPlural=*": "{width} × {height} · {count} colours"
+      }
+    }
+  ],
+  "studio_status_detail": [
+    {
+      "declarations": ["input count", "input engine", "local countText = count: number"],
+      "selectors": [],
+      "match": {
+        "": "{countText} pixels to paint · processed on the {engine}"
+      }
+    }
+  ],
+  "studio_label": "Template studio",
+  "studio_replace_template": "Replace template",
+  "studio_new_template": "New template",
+  "studio_template_name": "Template name",
+  "studio_replace_image": "Replace image",
+  "studio_crop": "Crop",
+  "studio_opacity": "Opacity",
+  "studio_undo": "Undo",
+  "studio_redo": "Redo",
+  "studio_panels": "Panels",
+  "studio_image": "Image",
+  "studio_loading_image": "Loading image…",
+  "studio_start_with_image": "Start with an image.",
+  "studio_start_with_image_hint": "Drop one anywhere, paste it, or load it here.",
+  "studio_crop_apply": "Apply",
+  "studio_crop_content": "Content",
+  "studio_crop_content_none": "Nothing transparent around the image to crop away",
+  "studio_crop_content_hint": "Crop to the opaque pixels",
+  "studio_crop_reset_hint": "The whole image",
+  "studio_drop_image": "Drop to use this image",
+  "studio_windows": "Windows",
+  "studio_crop_x": "X",
+  "studio_crop_y": "Y",
+  "studio_crop_width": "W",
+  "studio_crop_height": "H",
+  "studio_expand_panel": "Expand {title}",
+  "studio_collapse_panel": "Collapse {title}",
+  "studio_expand": "Expand",
+  "studio_collapse": "Collapse",
+  "studio_fewer_options": "Fewer options",
+  "studio_more_options": "More options",
+  "studio_choose_file": "Choose file",
+  "studio_paste": "Paste",
+  "studio_image_address": "Image address",
+  "studio_load": "Load",
+  "studio_matching": "Matching",
+  "studio_transparency": "Transparency",
+  "studio_alpha": "Alpha",
+  "studio_threshold": "Threshold",
+  "studio_scale": "Scale",
+  "studio_keep_proportions": "Keep proportions",
+  "studio_reset_aspect": "Reset aspect ratio",
+  "studio_reset_aspect_hint": "Back to the image’s own proportions",
+  "studio_resample": "Resample",
+  "studio_anchor": "Anchor",
+  "studio_centre_in_view": "Centre in view",
+  "studio_dither_family_ordered": "Ordered",
+  "studio_dither_family_diffusion": "Error diffusion",
+  "studio_dither_family_noise": "Noise",
+  "studio_dither_family_mixing": "Two-colour mixing",
+  "studio_algorithm": "Algorithm",
+  "studio_placement": "Placement",
+  "studio_sample_size": "Sample size",
+  "studio_tolerance": "Tolerance",
+  "studio_dither_in_space": "Dither in matching space",
+  "studio_dither_in_space_hint": "Spread error in the colour space Colours matches in, rather than in plain RGB.",
+  "studio_serpentine": "Serpentine scan",
+  "studio_serpentine_hint": "Reduces directional bias.",
+  "studio_seed": "Seed",
+  "studio_randomise": "Randomise",
+  "studio_add_effect": "Add effect",
+  "studio_add_effect_choose": "Add effect…",
+  "studio_effect_layers": "Effect layers",
+  "studio_turn_off_name": "Turn off {name}",
+  "studio_turn_on_name": "Turn on {name}",
+  "studio_turn_off": "Turn off",
+  "studio_turn_on": "Turn on",
+  "studio_move_up": "Move up",
+  "studio_move_down": "Move down",
+  "studio_remove_name": "Remove {name}",
+  "studio_effect_controls": "{name} controls",
+  "studio_effect_name": "Effect name",
+  "studio_owned_log_in": "Log in to Wplace to use your colours",
+  "studio_palette_colours": "Colours the template uses",
+  "studio_palette_unused": "unused",
+  "studio_palette_off": "off",
+  "studio_palette_colour_detail": "{colour}, {detail}",
+  "studio_palette_colour_title": "{colour} · {detail}",
+  "studio_palette_summary": "{selected} of {total} colours",
+  "studio_palette_summary_used": "{selected} of {total} colours, {used} in use",
+  "studio_scope": "Scope",
+  "studio_model": "Model",
+  "studio_show": "Show",
+  "studio_scopes_empty": "Open an image to see its scopes.",
+  "studio_clip_black": "Black {share}",
+  "studio_clip_white": "White {share}",
+  "studio_clipping": "{stage} clipping",
+  "studio_curve_input": "Input",
+  "studio_curve_output": "Output",
+  "studio_curve_point": "Point {index}: {x} {xValue}, {y} {yValue}",
+  "studio_curve_label": "Curve. Click to add a point, and drag points to reshape it.",
+  "studio_curve_remove_point": "Remove point",
+  "studio_curve_grid_label": "Curve grid: {across} across, {up} up",
+  "studio_curve_grid_cell": "{x} {xPosition}, {y} {yPosition}: {value} {amount}",
+  "studio_curve_remove_column": "Remove column",
+  "studio_add_curve": "Add curve",
+  "studio_curve_reads": "Reads",
+  "studio_curve_and": "And",
+  "studio_curve_nothing_else": "Nothing else",
+  "studio_curve_move_earlier": "Move curve earlier",
+  "studio_move_earlier": "Move earlier",
+  "studio_curve_move_later": "Move curve later",
+  "studio_move_later": "Move later",
+  "studio_curve_remove": "Remove curve",
+  "studio_curve_adjustment": "Adjustment",
+  "studio_curve_changes": "Changes",
+  "studio_curve_kind": "Kind",
+  "studio_curve_remap": "Remap",
+  "studio_curve_adjust": "Adjust",
+  "studio_curve_versus": "{inputs} vs {output}",
+  "studio_levels_response": "Levels response",
+  "studio_brightness_contrast_response": "Brightness and contrast response",
+  "studio_exposure_response": "Exposure response",
+  "studio_levels_all_channels": "All channels",
+  "studio_levels_red_short": "R",
+  "studio_levels_green_short": "G",
+  "studio_levels_blue_short": "B",
+  "studio_levels_channel": "Channel",
+  "studio_levels_input_black": "Input black",
+  "studio_levels_input_white": "Input white",
+  "studio_levels_output_black": "Output black",
+  "studio_levels_output_white": "Output white",
+  "studio_mask": "Mask",
+  "studio_mask_view": "Mask view",
+  "studio_mask_curves": "Mask curves",
+  "studio_add_mask_curve": "Add mask curve",
+  "studio_fit_natural": "Natural",
+  "studio_fit_fitted": "Fitted",
+  "studio_fit_look": "Look",
+  "studio_fit_look_label": "Palette fit look",
+  "studio_fit_space": "Space",
+  "studio_fit_reset_curves": "Reset curves",
+  "studio_fit_analysing": "Analysing…",
+  "studio_fit_edit_curves": "Edit curves",
+  "studio_fit_edited_hint": "Edited. Reset to change the look or space; the fit then follows the image again.",
+  "studio_histogram_label": "{channel} histogram",
+  "studio_vectorscope_label": "Vectorscope, {plane}",
+  "studio_vectorscope_magnify": "Magnify 2×",
+  "studio_waveform_label": "{channels} waveform",
+  "favourites_claims_for": "Claims for {name}",
+  "favourites_assign": "Assign someone",
+  "favourites_no_claims": "No claims",
+  "favourites_claims": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} claim",
+        "countPlural=*": "{count} claims"
+      }
+    }
+  ],
+  "favourites_remove_claim": "Remove {name}'s claim",
+  "favourites_nobody": "Nobody has claimed this yet.",
+  "favourites_unfavourite": "Unfavourite",
+  "favourites_favourite": "Favourite",
+  "favourites_assign_choose": "Assign someone…",
+  "favourites_username": "Wplace username",
+  "favourites_user_id": "Wplace #ID",
+  "favourites_assign_submit": "Assign",
+  "tree_sort_custom": "Custom order",
+  "tree_sort_recent": "Recent",
+  "tree_sort_name": "Name",
+  "tree_sort_progress": "Progress",
+  "tree_sort_size": "Size",
+  "tree_sort_mismatched": "Most mismatched",
+  "tree_sort_ascending": "{field}, ascending",
+  "tree_sort_descending": "{field}, descending",
+  "tree_sort_label": "Sort templates: {sort}",
+  "tree_sort_templates": "Sort templates",
+  "tree_sort_reverse_hint": "Click again to reverse order",
+  "tree_filter_source": "Source",
+  "tree_filter_visibility": "Visibility",
+  "tree_filter_lifecycle": "Lifecycle",
+  "tree_filter_alarms": "Alarms",
+  "tree_filter_local": "Local",
+  "tree_filter_server": "Server",
+  "tree_filter_visible": "Visible",
+  "tree_filter_mine": "My claims",
+  "tree_filter_claimed": "Claimed",
+  "tree_filter_unclaimed": "Unclaimed",
+  "tree_filter_active": "Active",
+  "tree_filter_no_alarm": "No active alarm",
+  "tree_filter_templates": "Filter templates",
+  "tree_filter_templates_selected": "Filter templates: {count} selected",
+  "tree_filters": "Filters",
+  "tree_filters_clear": "Clear filters",
+  "tree_filters_clear_short": "Clear",
+  "tree_progress_for": "Progress for {name}",
+  "tree_progress_total": "{total} total",
+  "tree_progress_close": "Close progress",
+  "tree_progress_mismatched": "Mismatched",
+  "tree_progress_unscanned": "Not scanned",
+  "tree_progress_sort_colours": "Sort colours",
+  "tree_tag_unavailable": "Unavailable tag",
+  "tree_tag_remove_unavailable": "Remove unavailable tag",
+  "tree_tag_remove": "Remove {name}",
+  "tree_tag_search": "Search tags",
+  "tree_tag_search_placeholder": "Search tags...",
+  "tree_tag_none": "No tags yet",
+  "tree_tag_no_match": "No matching tags",
+  "tree_preview_label": "{name} template art",
+  "tree_preview_unavailable": "Preview unavailable",
+  "tree_search": "Search templates",
+  "tree_display": "Template display",
+  "tree_view_tree": "Tree view",
+  "tree_view_grid": "Preview grid view",
+  "tree_templates": "Templates",
+  "tree_view_progress": "View progress for {name}",
+  "tree_expand_progress": "Expand progress",
+  "tree_collapse_progress": "Collapse progress",
+  "tree_hide_name": "Hide {name}",
+  "tree_show_name": "Show {name}",
+  "tree_scanned": "{percent}% scanned",
+  "tree_hide_colour_progress": "Hide colour progress",
+  "tree_show_colour_progress": "Show colour progress",
+  "tree_pixels_completed": "{pixels} completed",
+  "tree_pixels_mismatched": "{pixels} mismatched",
+  "tree_pixels_unpainted": "{pixels} unpainted",
+  "archive_server_not_loaded": "this server’s templates have not loaded yet",
+  "archive_template_not_loaded": "“{name}” has not loaded yet",
+  "archive_not_written": "“{name}” could not be written: {error}",
+  "backup_too_many_entries": [
+    {
+      "declarations": ["input max", "local maxText = max: number"],
+      "selectors": [],
+      "match": {
+        "": "a backup holds up to {maxText} folders and templates"
+      }
+    }
+  ],
+  "backup_too_many_pixels": [
+    {
+      "declarations": [
+        "input max",
+        "input area",
+        "local maxText = max: number",
+        "local areaText = area: number"
+      ],
+      "selectors": [],
+      "match": {
+        "": "a backup holds up to {maxText} template pixels, and this holds {areaText}"
+      }
+    }
+  ],
+  "backup_changed": "“{name}” changed while it was backed up",
+  "backup_too_large_to_restore": "“{name}” is too large to restore",
+  "backup_others_failed": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "and {count} other template cannot be backed up",
+        "countPlural=*": "and {count} other templates cannot be backed up"
+      }
+    }
+  ],
+  "backup_too_large": "a backup holds up to {megabytes} MB, and this would be larger",
+  "export_not_loaded": "That template has not finished loading yet.",
+  "export_finish_placing": "Finish placing “{name}” before exporting it.",
+  "export_preparing": "Preparing “{name}”…",
+  "export_changed": "“{name}” changed while it was being exported. Try again.",
+  "export_done": "Exported “{name}”.",
+  "export_failed": "Could not export “{name}”.",
+  "export_others_failed": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "and {count} other template could not be exported",
+        "countPlural=*": "and {count} other templates could not be exported"
+      }
+    }
+  ],
+  "export_never_placed": "“{name}” was never placed",
+  "export_changed_named": "“{name}” changed while it was exported",
+  "export_folder_empty": "“{name}” has no templates to export.",
+  "export_folder_failed": "Could not export “{name}”: {reason}.",
+  "export_folder_done": [
+    {
+      "declarations": ["input count", "input name", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Exported {count} template from “{name}”.",
+        "countPlural=*": "Exported {count} templates from “{name}”."
+      }
+    }
+  ],
+  "export_folder_partial": "{exported} {left}.",
+  "menu_fly_to": "Fly to",
+  "menu_backfill_history": "Backfill history",
+  "menu_export_wplace": "Export .wplace",
+  "menu_export_png": "Export .png",
+  "menu_update_area": "Update an area",
+  "menu_rename": "Rename",
+  "menu_edit_tags": "Edit tags",
+  "menu_delete": "Delete",
+  "menu_show_only": "Show only this",
+  "menu_visibility_failed": "Could not change visibility for “{name}”.",
+  "menu_dismiss_grief": "Dismiss grief alert",
+  "menu_unpublish_folder": "Unpublish folder",
+  "menu_publish_folder": "Publish folder",
+  "menu_mark_as": "Mark as…",
+  "menu_frozen": "Frozen",
+  "menu_move_to_folder": "Move to folder",
+  "menu_unpublish": "Unpublish",
+  "menu_publish": "Publish",
+  "menu_replace_artwork": "Replace artwork",
+  "menu_replace_from_image": "Replace from image",
+  "menu_new_folder": "New folder",
+  "menu_import_template": "Import template",
+  "menu_create_from_image": "Create from image",
+  "menu_capture_from_canvas": "Capture from canvas",
+  "menu_snapshot_from_canvas": "Snapshot from canvas",
+  "menu_move": "Move",
+  "menu_move_busy": "Finish the placement already in progress, then move this one.",
+  "menu_copy_to_server": "Copy to a server",
+  "menu_back_up": "Back up",
+  "menu_restore_backup": "Restore backup",
+  "feature_hide_painted_art": "Hide art outside templates",
+  "feature_hide_painted_art_hint": "A switch that hides Wplace's art around your templates while you draw.",
+  "feature_capture_lobby_hint": "The lobby card for territory event captures.",
+  "feature_measure": "Measure",
+  "feature_measure_hint": "Drag across the map to measure a distance.",
+  "feature_friends_hint": "Your friends list, and their notes in Wplace's pixel card.",
+  "feature_finish_calendar_hint": "A month calendar of when each server template finishes at its pace.",
+  "feature_selected_colour": "Selected colour",
+  "feature_colour_picker": "Pick from templates",
+  "feature_colour_picker_hint": "Wplace's colour picker and a middle click read the template's colour.",
+  "feature_shift_paint": "Shift paint",
+  "feature_shift_paint_hint": "Hold Shift to paint only pixels a template still needs.",
+  "feature_palette_progress": "Palette progress",
+  "feature_palette_progress_hint": "Pixels left in each colour, on Wplace's palette.",
+  "feature_event_erase": "Event Erase button",
+  "feature_charge_countdown": "Charge countdown",
+  "feature_level_calculator": "Level calculator",
+  "feature_group_markers": "Markers",
+  "feature_group_charges": "Charges",
+  "profile_unavailable": "Unavailable",
+  "profile_note": "CPU and GPU cover measured Caelestis work. Frame timing, long tasks and heap cover the whole tab.",
+  "profile_measured_cpu": "Measured CPU",
+  "profile_worker_cpu": "Worker CPU",
+  "profile_overlay_gpu": "Overlay GPU",
+  "profile_waiting_for_frame": "Waiting for a frame",
+  "profile_known_buffers": "Known buffers",
+  "profile_page_heap": "Page JS heap",
+  "profile_frame_p95": "Frame p95",
+  "profile_long_tasks": "Page long tasks",
+  "profile_unsupported": "Unsupported",
+  "profile_observer_unavailable": "Observer unavailable",
+  "profile_reset": "Reset",
+  "profile_clipboard_unavailable": "Clipboard unavailable",
+  "profile_copied": "Copied",
+  "server_limit": "Already connected to {max} servers. Disconnect one first.",
+  "server_connecting": "Connecting…",
+  "server_already_connected": "{url} is already connected.",
+  "server_still_disconnecting_url": "Still disconnecting {url}. Try again in a moment.",
+  "server_still_connecting_url": "Still connecting to {url}. Try again in a moment.",
+  "server_unreachable_add": "Could not reach {url}. Check the address and that the server allows this origin.",
+  "server_checking": "Checking…",
+  "server_still_disconnecting": "Still disconnecting. Try again in a moment.",
+  "server_still_connecting": "Still connecting. Try again in a moment.",
+  "server_token_refused": "That token was not accepted. Ask whoever runs the server for a current one.",
+  "server_unreachable": "Could not reach the server.",
+  "server_unreachable_error": "Could not reach the server. {error}",
+  "invite_invalid": "That invite link isn't valid.",
+  "invite_busy": "Still connecting to {url}. Open the invite again in a moment.",
+  "invite_already": "Already connected to {server}.",
+  "invite_connected": "Connected to {server}.",
+  "invite_refused": "{url} didn't accept the invite's token.",
+  "invite_unreachable": "Could not reach {url}.",
+  "invite_superseded": "The invite was cancelled because the server was disconnected.",
+  "build_import_title": [
+    {
+      "declarations": ["input build"],
+      "selectors": ["build"],
+      "match": {
+        "build=userscript": "Import from the userscript?",
+        "build=extension": "Import from the extension?",
+        "build=*": "Import from the {build}?"
+      }
+    }
+  ],
+  "build_send_title": [
+    {
+      "declarations": ["input build"],
+      "selectors": ["build"],
+      "match": {
+        "build=userscript": "Send to the userscript?",
+        "build=extension": "Send to the extension?",
+        "build=*": "Send to the {build}?"
+      }
+    }
+  ],
+  "build_import_body": [
+    {
+      "declarations": ["input build"],
+      "selectors": ["build"],
+      "match": {
+        "build=userscript": "Your servers and settings here are replaced with the userscript's. Wplace then reloads.",
+        "build=extension": "Your servers and settings here are replaced with the extension's. Wplace then reloads.",
+        "build=*": "Your servers and settings here are replaced with the {build}'s. Wplace then reloads."
+      }
+    }
+  ],
+  "build_send_body": [
+    {
+      "declarations": ["input build"],
+      "selectors": ["build"],
+      "match": {
+        "build=userscript": "The userscript's servers and settings are replaced with the ones here.",
+        "build=extension": "The extension's servers and settings are replaced with the ones here.",
+        "build=*": "The {build}'s servers and settings are replaced with the ones here."
+      }
+    }
+  ],
+  "build_move_note": "Templates stay as they are; both share them.",
+  "build_import": "Import",
+  "build_send": "Send",
+  "build_sent": [
+    {
+      "declarations": ["input build"],
+      "selectors": ["build"],
+      "match": {
+        "build=userscript": "Sent to the userscript.",
+        "build=extension": "Sent to the extension.",
+        "build=*": "Sent to the {build}."
+      }
+    }
+  ],
+  "build_import_failed": [
+    {
+      "declarations": ["input build"],
+      "selectors": ["build"],
+      "match": {
+        "build=userscript": "Could not import from the userscript.",
+        "build=extension": "Could not import from the extension.",
+        "build=*": "Could not import from the {build}."
+      }
+    }
+  ],
+  "import_name_too_long": "template name is too long",
+  "import_image_too_large": "image is too large to import safely",
+  "import_png_only": "only PNG images can be imported",
+  "import_decoded_too_large": "decoded image is too large to import safely",
+  "import_artwork_damaged": "the artwork in this file is damaged",
+  "import_artwork_damaged_source": "the artwork in this file is damaged, and its source does not reproduce it",
+  "import_default_name": "Imported template",
+  "import_wplace_image_invalid": ".wplace image must be an embedded PNG data URL",
+  "import_marble_encoding": "Marble tile does not use the expected 3x stamped encoding",
+  "import_marble_too_many": "Marble file contains too many templates",
+  "import_marble_budget": "Marble file exceeds the cumulative image decode budget",
+  "import_tiles_too_large": "decoded tiles are too large",
+  "import_already_running": "another template import is already in progress",
+  "import_file_too_large": "file is too large to import safely",
+  "import_backup_too_large": "the backup is too large to restore",
+  "import_archive_too_large": "the archive is too large to import",
+  "import_skip_not_template": "not a template",
+  "import_skip_path": "its path leaves the archive",
+  "import_entry_too_large": "the file is too large to import safely",
+  "import_default_entry_name": "Template",
+  "import_not_wplace": "the file is not a .wplace template",
+  "import_skip_no_place": "it has no place on the canvas",
+  "import_skip_no_pixels": "it has no painted pixels",
+  "import_skip_too_many_pixels": "the archive holds more pixels than one import can take",
+  "overlay_no_admin_server": "Admin access to this server is no longer available.",
+  "overlay_unpublish_before_moving": "Unpublish this template before moving it.",
+  "overlay_unpublish_before_deleting": "Unpublish this template before deleting it here.",
+  "overlay_no_admin_template": "Admin access to this template is no longer available.",
+  "overlay_reopen_before_thawing": "Reopen the template before thawing.",
+  "overlay_update_failed": "Could not update this template. Try again.",
+  "overlay_saved_unconfirmed": "Change saved, but its current state could not be confirmed. Refresh the server before trying again.",
+  "overlay_changed_while_preparing": "This template changed while it was being prepared. Try again.",
+  "overlay_another_placement": "Finish the placement already in progress first.",
+  "overlay_show_to_move_failed": "Could not show “{name}” to move it.",
+  "overlay_ready_to_move": "“{name}” is ready to move — press Move again.",
+  "overlay_hidden_placement_stopped": "“{name}” was hidden, so its placement stopped.",
+  "overlay_hidden_placement_running": "“{name}” is hidden and its placement could not be stopped. Cancel it to undo.",
+  "overlay_finish_placing_before_delete": "Finish placing “{name}” before deleting it.",
+  "delete_published_title": "Delete published template?",
+  "delete_template_title": "Delete template?",
+  "delete_body": "{name} will be permanently removed.",
+  "delete_note_server": "Everyone connected to this server will stop seeing it.",
+  "delete_note_local": "It is stored in this browser only.",
+  "delete_failed": "Could not delete “{name}”.",
+  "delete_failed_this": "Could not delete this template.",
+  "delete_restore_placement_failed": "Could not restore placement for “{name}”.",
+  "delete_folder_title": "Delete “{name}”?",
+  "delete_local_folder_body": "The folder will be removed.",
+  "delete_local_folder_note": "Anything inside it moves up one level rather than being deleted.",
+  "delete_local_folder_kept": "Could not move everything out of “{name}”, so the folder was kept.",
+  "delete_local_folder_failed": "Everything was moved out, but “{name}” could not be deleted.",
+  "delete_server_folder_uncounted": "Could not count what is inside “{name}”, so the folder was kept.",
+  "delete_subfolder_count": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} subfolder",
+        "countPlural=*": "{count} subfolders"
+      }
+    }
+  ],
+  "delete_template_count": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} template",
+        "countPlural=*": "{count} templates"
+      }
+    }
+  ],
+  "delete_contents_both": "{folders} and {templates}",
+  "delete_server_folder_body": "{name} and everything in it — {contents} — will be permanently removed.",
+  "delete_server_folder_note": "Everyone connected to this server loses all of it, and it cannot be undone.",
+  "delete_revision_gone": "That template revision is no longer available. Refresh and try again.",
+  "delete_nothing_yet": "Nothing to delete here yet.",
+  "overlay_saving_completion": "Saving completion…",
+  "overlay_reopen_template": "Reopen template",
+  "overlay_mark_complete": "Mark as complete",
+  "overlay_saving_timelapse": "Saving timelapse state…",
+  "overlay_thaw_timelapse": "Thaw timelapse",
+  "overlay_freeze_timelapse": "Freeze timelapse",
+  "overlay_reopen_before_thawing_title": "Reopen the template before thawing",
+  "overlay_hide_this": "Hide this overlay",
+  "overlay_show_this": "Show this overlay",
+  "overlay_unpublish_to_move": "Unpublish before moving this overlay",
+  "overlay_move_this": "Move this overlay",
+  "overlay_unpublish_to_delete": "Unpublish before deleting this template",
+  "overlay_delete_this": "Delete this template",
+  "backup_backing_up": "Backing up {name}…",
+  "backup_backed_up": [
+    {
+      "declarations": ["input count", "input name", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Backed up {count} template from {name}.",
+        "countPlural=*": "Backed up {count} templates from {name}."
+      }
+    }
+  ],
+  "backup_failed": "Could not back up {name}: {reason}.",
+  "import_finish_current": "Finish the current placement or template, then try again.",
+  "import_reading": "Reading {file}…",
+  "import_archive_imported": [
+    {
+      "declarations": [
+        "input count",
+        "input file",
+        "local countPlural = count: plural",
+        "local countText = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Imported {countText} template from {file}.",
+        "countPlural=*": "Imported {countText} templates from {file}."
+      }
+    }
+  ],
+  "import_archive_kept_local": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local countText = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{countText} without a saved position went to Local, to place first.",
+        "countPlural=*": "{countText} without a saved position went to Local, to place first."
+      }
+    }
+  ],
+  "import_archive_unpublished": "Not published, so only admins see them: {names}.",
+  "import_not_imported": "Not imported: {reasons}.",
+  "import_nothing_importable": "Nothing importable in that file.",
+  "import_file_failed": "Could not import “{file}”: {reason}.",
+  "import_uploaded": [
+    {
+      "declarations": ["input count", "input server", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Imported template into {server}.",
+        "countPlural=*": "Imported {count} templates into {server}."
+      }
+    }
+  ],
+  "import_kept_in_local": "Kept in Local: {reasons}",
+  "import_not_saved": "Not saved: {reasons}",
+  "import_place_then_apply": "Place “{name}”, then Apply to upload it.",
+  "import_not_into_folder": "{name} was imported, but not into that folder",
+  "import_created": "Created {name} — {width}x{height}",
+  "import_imported": "Imported {name} — {width}x{height}",
+  "import_imported_quantised": [
+    {
+      "declarations": [
+        "input count",
+        "input name",
+        "input width",
+        "input height",
+        "local countPlural = count: plural",
+        "local countText = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Imported {name} — {width}x{height}, {countText} pixels quantised",
+        "countPlural=*": "Imported {name} — {width}x{height}, {countText} pixels quantised"
+      }
+    }
+  ],
+  "import_another_placement": "Another placement started. Finish it, then import this image again.",
+  "canvas_capture_world_only": "Capture works on the world canvas. Leave the alliance canvas first.",
+  "canvas_capture_finish_placement": "Finish the current placement, then try again.",
+  "canvas_capture_no_art": "There is no painted art in this selection.",
+  "canvas_capture_name": [
+    {
+      "declarations": ["input purpose", "input coordinates"],
+      "selectors": ["purpose"],
+      "match": {
+        "purpose=snapshot": "Snapshot {coordinates}",
+        "purpose=*": "Capture {coordinates}"
+      }
+    }
+  ],
+  "canvas_capture_downloaded": "Downloaded {file}.",
+  "canvas_capture_add_failed": "Could not add the template. Try again.",
+  "canvas_capture_leave_claim_mode": "Leave claim mode, then capture.",
+  "server_disconnected_or_replaced": "That server was disconnected or replaced.",
+  "template_busy_placing": [
+    {
+      "declarations": ["input name", "input action"],
+      "selectors": ["action"],
+      "match": {
+        "action=replace": "Finish placing “{name}” before replacing from it.",
+        "action=*": "Finish placing “{name}” before copying it."
+      }
+    }
+  ],
+  "tree_move_nowhere": "There is nowhere else to put it.",
+  "tree_move_to": "Move “{name}” to:",
+  "tree_destinations_truncated": "Showing the first {shown} of {total} folders.",
+  "tree_replace_needs_local": "Import the new artwork into Local first, and place it where it belongs.",
+  "tree_replace_with": "Replace “{name}” with:",
+  "tree_replace_note": "Its position travels with it — the server re-slices from where it sits now.",
+  "tree_replace": "Replace",
+  "tree_template_gone": "That template is no longer here.",
+  "tree_encoding": "Encoding…",
+  "tree_encode_failed": "Could not encode that template.",
+  "tree_changed_while_encoding": "“{name}” changed while it was being encoded — try again.",
+  "tree_uploading": "Uploading {kilobytes} KB…",
+  "tree_replaced_artwork": "Replaced the artwork for “{name}”.",
+  "tree_template_loading": "This template has not finished loading. Try again in a moment.",
+  "tree_publication_busy": "Another folder on that server is already changing publication state.",
+  "tree_publication_disconnected": "That server was disconnected before the folder could change.",
+  "tree_folder_unreadable": "Could not read what is inside “{name}”.",
+  "tree_folder_empty": "There are no templates in “{name}”.",
+  "tree_folder_already": [
+    {
+      "declarations": ["input name", "input published"],
+      "selectors": ["published"],
+      "match": {
+        "published=true": "Everything in “{name}” is already published.",
+        "published=*": "Everything in “{name}” is already unpublished."
+      }
+    }
+  ],
+  "tree_publishing": [
+    {
+      "declarations": ["input count", "input published", "local countPlural = count: plural"],
+      "selectors": ["published", "countPlural"],
+      "match": {
+        "published=true, countPlural=one": "Publishing {count} template…",
+        "published=true, countPlural=*": "Publishing {count} templates…",
+        "published=*, countPlural=one": "Unpublishing {count} template…",
+        "published=*, countPlural=*": "Unpublishing {count} templates…"
+      }
+    }
+  ],
+  "tree_published": [
+    {
+      "declarations": [
+        "input count",
+        "input name",
+        "input published",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["published", "countPlural"],
+      "match": {
+        "published=true, countPlural=one": "Published {count} template in “{name}”.",
+        "published=true, countPlural=*": "Published {count} templates in “{name}”.",
+        "published=*, countPlural=one": "Unpublished {count} template in “{name}”.",
+        "published=*, countPlural=*": "Unpublished {count} templates in “{name}”."
+      }
+    }
+  ],
+  "tree_publication_partial": [
+    {
+      "declarations": ["input succeeded", "input requested", "input failed", "input published"],
+      "selectors": ["published"],
+      "match": {
+        "published=true": "{succeeded} of {requested} templates changed; {failed} could not be published.",
+        "published=*": "{succeeded} of {requested} templates changed; {failed} could not be unpublished."
+      }
+    }
+  ],
+  "tree_copy_no_admin": "No server here accepts uploads — you need an admin code on one.",
+  "tree_copy_finding": "Finding destinations for “{name}”…",
+  "tree_copy_timed_out": "Finding server folders took too long. Try Copy again.",
+  "tree_copy_connection_changed": "Copy setup stopped because a server connection changed.",
+  "tree_copy_unreachable": "Could not ask any of those servers where their folders are.",
+  "tree_copy_not_admitted": "Cannot use those folders while connected server data exceeds the client safety limits.",
+  "tree_copy_no_destination": "No upload destination is available.",
+  "tree_copy_servers_unasked": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} server could not be asked.",
+        "countPlural=*": "{count} servers could not be asked."
+      }
+    }
+  ],
+  "tree_copy_to": "Copy “{name}” to:",
+  "tree_copy": "Copy",
+  "tree_copied": "Copied “{name}” to {server}.",
+  "transplant_source_unreachable": "Could not ask the source server for its current folders.",
+  "transplant_source_not_admitted": "Cannot use the source folders while connected server data exceeds the client safety limits.",
+  "transplant_still_loading": "Some templates in that folder have not finished loading yet — try again in a moment.",
+  "transplant_description_unsupported": "“{name}” has a server description that Local folders cannot preserve.",
+  "transplant_wraps": "“{name}” wraps across the world edge and cannot be moved into Local yet.",
+  "transplant_template_changed": "The source version of “{name}” changed, so the move stopped before the next write.",
+  "transplant_branch_changed": "The source branch “{name}” changed, so the move stopped before the next write.",
+  "transplant_connection_changed": "A server connection changed during the move, so it stopped before the next write.",
+  "transplant_too_many_folders": "That branch has more folders than Local can hold ({max}).",
+  "transplant_folder_not_kept": "The new Local folder “{name}” could not be kept for the move.",
+  "transplant_encode_failed": "Could not encode “{name}”.",
+  "transplant_changed_while_copying": "“{name}” changed while it was being copied.",
+  "transplant_publish_failed": "Copied “{name}” as a draft, but could not publish it at the destination.",
+  "transplant_local_copy_failed": "Could not copy “{name}” into Local: {reason}",
+  "transplant_local_copy_not_kept": "Copied “{name}”, but could not keep the new Local copy.",
+  "transplant_local_folder_failed": "Copied “{name}”, but could not put it in its Local folder.",
+  "transplant_destination_not_admitted": "Copied the branch, but its destination could not be admitted, so the source was kept.",
+  "transplant_source_template_kept": "Copied, but could not remove “{name}” from the source.",
+  "transplant_source_folder_kept": "Moved the templates, but could not remove source folder “{name}”: {reason}",
+  "transplant_local_folder_changed": "Copied, but Local source folder “{name}” changed and was kept.",
+  "transplant_local_template_changed": "Copied, but “{name}” changed at the source and was kept.",
+  "transplant_local_template_kept": "Copied, but could not remove “{name}” from Local.",
+  "transplant_local_folder_new_content": "Moved the original templates, but Local source folder “{name}” received new content and was kept.",
+  "transplant_local_folder_kept": "Moved the templates, but could not remove Local source folder “{name}”.",
+  "transplant_moved": [
+    {
+      "declarations": [
+        "input name",
+        "input folders",
+        "input templates",
+        "local foldersPlural = folders: plural",
+        "local templatesPlural = templates: plural"
+      ],
+      "selectors": ["foldersPlural", "templatesPlural"],
+      "match": {
+        "foldersPlural=one, templatesPlural=one": "Moved “{name}” — {folders} folder, {templates} template.",
+        "foldersPlural=one, templatesPlural=*": "Moved “{name}” — {folders} folder, {templates} templates.",
+        "foldersPlural=*, templatesPlural=one": "Moved “{name}” — {folders} folders, {templates} template.",
+        "foldersPlural=*, templatesPlural=*": "Moved “{name}” — {folders} folders, {templates} templates."
+      }
+    }
+  ],
+  "transplant_already_moving": "That folder is already being moved.",
+  "transplant_destination_gone": "The destination Local folder no longer exists.",
+  "rail_panel_button": "Caelestis — shared templates",
+  "rail_colour_on": "Showing only the selected colour",
+  "rail_colour_off": "Show only the selected colour",
+  "rail_colour_drawer_closed": "{label} — open wplace's paint drawer to pick one",
+  "rail_hide_global_mismatch": "Hide global mismatch markers",
+  "rail_show_global_mismatch": "Show global mismatch markers",
+  "rail_hide_canvas_mismatch": "Hide mismatch markers on this canvas",
+  "rail_show_canvas_mismatch": "Show mismatch markers on this canvas",
+  "rail_hide_global_target": "Hide global target markers",
+  "rail_show_global_target": "Show global target markers",
+  "rail_hide_canvas_target": "Hide target markers on this canvas",
+  "rail_show_canvas_target": "Show target markers on this canvas",
+  "rail_hide_global_overflow": "Hide global overflow markers",
+  "rail_show_global_overflow": "Show global overflow markers",
+  "rail_hide_presence": "Hide other painters and claims",
+  "rail_show_presence": "Show other painters and claims",
+  "rail_hide_tile_borders": "Hide tile borders",
+  "rail_show_tile_borders": "Show tile borders",
+  "rail_hide_painted_art": "Hide art outside templates",
+  "rail_show_painted_art": "Show art outside templates",
+  "rail_measure_capture_busy": "Finish or leave capture mode to measure.",
+  "rail_measure_claim_busy": "Save or leave claim mode to measure.",
+  "rail_measure_stop": "Stop measuring (Esc)",
+  "rail_measure": "Measure a distance",
+  "rail_measure_refused": "Measure a distance. {reason}",
+  "rail_capture_leave": "Leave capture mode (Esc)",
+  "rail_claim_leave": "Leave claim mode (Esc)",
+  "rail_claim": "Claim a region",
+  "rail_capture_leave_title": "Leave capture mode without capturing (Esc)",
+  "rail_claim_leave_title": "Leave claim mode without saving (Esc)",
+  "rail_claim_title": "Claim a region: draw shapes, paths, and strokes over the map",
+  "rail_claim_unavailable": "Claim a region. Needs a connected server with painter presence and a Wplace sign-in.",
+  "transfer_destination_disconnected": "That destination server was disconnected or replaced.",
+  "transfer_gone": "“{name}” is no longer here.",
+  "transfer_connection_changed_before": "That server connection changed before the move began.",
+  "transfer_version_loading": "That template has not finished loading its current version yet.",
+  "transfer_local_folder_failed": "Copied into Local, but could not put it in that folder.",
+  "transfer_local_not_kept": "Copied into Local, but could not keep the new copy for the move.",
+  "transfer_local_source_changed": "Copied into Local, but the source changed and was kept.",
+  "transfer_local_connection_changed": "Copied into Local, but the source connection changed and was kept.",
+  "transfer_local_remove_failed": "Copied into Local, but {reason}",
+  "transfer_moved_local": "Moved “{name}” into Local.",
+  "transfer_any_connection_changed_before": "A server connection changed before the move began.",
+  "transfer_loading": "That template has not finished loading yet — try again in a moment.",
+  "transfer_connection_kept": "Copied to {destination}, but a server connection changed and the source was kept.",
+  "transfer_changed_preparing": "That template changed while it was being prepared.",
+  "transfer_connection_changed_preparing": "A server connection changed while the template was being prepared.",
+  "transfer_draft_source_changed": "Copied to {destination} as a draft, but the source changed and was kept.",
+  "transfer_draft_publish_failed": "Copied to {destination} as a draft, but could not publish it; the source was kept.",
+  "transfer_not_admitted": "Copied to {destination}, but its destination could not be admitted; the source was kept.",
+  "transfer_source_changed": "Copied to {destination}, but the source changed and was kept.",
+  "transfer_remove_failed": "Copied to {destination}, but could not remove it from {source}.",
+  "transfer_moved": "Moved “{name}” to {destination}.",
+  "server_api_forbidden": "That code cannot change this server — it needs admin access.",
+  "server_api_status": "Server said {status}.",
+  "server_api_invalid_folder_list": "Server returned an invalid folder list.",
+  "server_api_refresh_before_editing": "Refresh this server before editing it.",
+  "server_api_invalid_folder": "Server returned an invalid folder.",
+  "server_api_forbidden_folders": "That code cannot create folders — it needs admin access.",
+  "server_api_connection_changed": "The server connection changed before upload.",
+  "server_api_upload_ambiguous": "A previous upload may have completed. Refresh this server before uploading again.",
+  "server_api_upload_running": "Another upload to this server is still running.",
+  "server_api_refresh_first": "Refresh this server first.",
+  "server_api_invalid_upload": "Server returned an invalid uploaded template.",
+  "server_api_forbidden_upload": "That code cannot upload templates — it needs admin access.",
+  "server_api_invalid_tags": "The server returned invalid tags.",
+  "server_api_needs_name": "A server needs a name.",
+  "server_api_rename_running": "A rename for this server is already in progress.",
+  "server_api_nothing_to_change": "Nothing to change.",
+  "server_api_file_empty": "That file is empty.",
+  "server_api_asset_too_large": [
+    {
+      "declarations": ["input kind", "input kibibytes"],
+      "selectors": ["kind"],
+      "match": {
+        "kind=logo": "The logo image must be at most {kibibytes} KiB.",
+        "kind=*": "The preview image must be at most {kibibytes} KiB."
+      }
+    }
+  ],
+  "server_api_upload_unconfirmed": "The server accepted the upload but did not say what it stored.",
+  "authoring_unreadable_recipe": "The server returned an unreadable recipe.",
+  "authoring_source_mismatch": "The server returned a source that does not match its recipe.",
+  "authoring_read_failed": "Could not read the source image of “{name}”: {reason}",
+  "studio_process_failed": "Could not process this image: {reason}.",
+  "studio_open_failed": "Could not open that image: {reason}.",
+  "studio_paste_blocked": "Paste the image with Ctrl+V or ⌘V instead.",
+  "studio_pasted_image": "Pasted image",
+  "studio_clipboard_empty": "There is no image on the clipboard.",
+  "studio_url_invalid": "Enter a web address that starts with https://.",
+  "studio_site_status": "the site answered {status}",
+  "studio_site_blocked": "That site does not let other pages load its images. Download it, then choose the file.",
+  "studio_load_failed": "Could not load that image: {reason}.",
+  "studio_fit_failed": "Could not analyse the palette fit: {reason}.",
+  "studio_replace_confirm_title": "Replace “{name}”?",
+  "studio_replace_confirm_body": "This image becomes its new version for everyone on {server}.",
+  "studio_replace_confirm_note": "Earlier versions stay in its history.",
+  "studio_not_replaced": "The template was not replaced.",
+  "studio_not_created": "The template was not created.",
+  "studio_save_failed": "Could not save: {reason}.",
+  "studio_ditherette_unavailable": "Ditherette cannot run in this browser, so images cannot be processed here.",
+  "tree_local_root": "Local",
+  "drop_move_folder_title": "Move this folder to {destination}?",
+  "drop_move_folder_body": "Everything inside it is copied to {destination} first, and only then removed from {source}.",
+  "drop_source_loses": "Everyone connected to {source} will stop seeing it.",
+  "drop_moving": "Moving…",
+  "drop_wrapped_to_local": "Wrapped server templates cannot be moved into Local yet.",
+  "drop_move_to_local_title": "Move “{name}” into Local?",
+  "drop_move_to_local_body": "It is copied into this browser first, and only then removed from {source}.",
+  "drop_uploaded": "Uploaded “{name}” to {server}.",
+  "drop_move_template_title": "Move “{name}” to {destination}?",
+  "drop_move_template_body": "It will be uploaded to {destination} and removed from {source}.",
+  "tree_tags_open_failed": "Could not open tags: {reason}",
+  "tree_rename_failed": "Could not save that name. The old one is still there.",
+  "tree_folder_rename_failed": "Could not save that folder name. Use between 1 and 256 characters.",
+  "tree_nothing_to_rename": "There is nothing to rename here.",
+  "tree_visibility_failed": "Could not change visibility for “{name}”.",
+  "tree_visibility_error": "Could not change visibility for “{name}”. {reason}",
+  "tree_empty": "Empty.",
+  "tree_server_unreachable": "Could not be reached. {reason}",
+  "tree_server_needs_token": "Needs an access token — add it in settings.",
+  "tree_loading_folders": "Loading folders…",
+  "tree_loading_templates": "Loading templates…",
+  "tree_server_load_failed": "Could not load this server.",
+  "tree_no_matches": "No matches.",
+  "tree_server_empty": "No templates published yet.",
+  "tree_ownership_server": "Server · {server}",
+  "tree_local_move_failed": "Could not move that template into the folder.",
+  "tree_local_folder_move_failed": "Could not save that folder move.",
+  "tree_local_empty": "No local templates yet.",
+  "tree_import_a_template": "Import a template",
+  "tree_import_hint_world": "A .wplace file, a Blue Marble export, or an image",
+  "tree_import_hint_image": "An image",
+  "tree_copy_to_local": "Copy to Local",
+  "tree_events_root": "Events",
+  "tree_no_filter_matches": "No templates match your search and filters.",
+  "tree_rows_truncated": [
+    {
+      "declarations": ["input count", "local countText = count: number"],
+      "selectors": [],
+      "match": {
+        "": "Showing the first {countText} rows. Refine the search to see others."
+      }
+    }
+  ],
+  "tree_add_server": "Add a server",
+  "tree_add_another_server": "Add another server",
+  "tree_order_moved_too_many": "The row was moved, but this level has too many rows to save a custom order safely.",
+  "tree_order_too_many": "This level has too many rows to save a custom order safely.",
+  "tree_row_move_failed": "Could not move that row. {reason}",
+  "tree_default_folder_name": "New folder",
+  "tree_folder_limit": [
+    {
+      "declarations": ["input max", "local maxText = max: number"],
+      "selectors": [],
+      "match": {
+        "": "Could not save that folder. Local supports up to {maxText}."
+      }
+    }
+  ],
+  "tree_folder_nowhere": "Nothing to create a folder in here.",
+  "tree_view_save_failed": "Could not save the template view.",
+  "tree_pace_save_failed": "Could not save the pace window.",
+  "tree_target_hidden": "“{name}” is hidden. Show it first.",
+  "tree_target_in_hidden_folder": "“{name}” is in a hidden folder. Show the folder first.",
+  "tree_progress_window_order": "Set the start on or before the end.",
+  "tree_progress_window_connection": "The server connection changed. Close and reopen progress dates.",
+  "tree_not_placed": "“{name}” has not been placed yet.",
+  "patch_hover_canvas": "Stop idle redraws",
+  "patch_hover_canvas_hint": "Wplace redraws the whole map every frame for its hover crosshair, even when nothing moves. The crosshair still follows the pointer.",
+  "patch_highlight_order": "Settle event outlines",
+  "patch_highlight_order_hint": "Stops Wplace re-sorting the event outline's layers on every map update, which also kept the map redrawing.",
+  "patch_tile_refresh": "Download changed tiles only",
+  "patch_tile_refresh_hint": "Every few seconds, checks each visible tile and downloads only the ones that changed. Every tile is still downloaded again about once a minute.",
+  "patch_draft_refresh": "Reload drafted tiles only",
+  "patch_draft_refresh_hint": "Placing or erasing a draft pixel reloads only the tiles whose drafts changed, not every visible tile.",
+  "patch_pick_tile": "Pick from loaded tiles",
+  "patch_pick_tile_hint": "Wplace's colour picker reads the tile already on screen instead of downloading it again.",
+  "patch_capture_dedupe": "Skip identical tile reads",
+  "patch_capture_dedupe_hint": "Caelestis skips re-reading a tile's pixels when Wplace downloads an identical copy.",
+  "patch_marker_animations": "Pause hidden marker animations",
+  "patch_marker_animations_hint": "Stops the event marker's animations while it is hidden, zoomed in.",
+  "artwork_update_title": "Use canvas artwork for “{name}”?",
+  "artwork_update_body": [
+    {
+      "declarations": ["input shared"],
+      "selectors": ["shared"],
+      "match": {
+        "shared=true": "Merge committed canvas artwork with the current template. Current mismatches will be treated as correct in the new canonical version. This changes the target for everyone using this server template. You cannot currently revert to a previous version.",
+        "shared=*": "Merge committed canvas artwork with the current template. Current mismatches will be treated as correct in the new canonical version. You cannot currently revert to a previous version."
+      }
+    }
+  ],
+  "artwork_update_confirm": "Use canvas artwork",
+  "artwork_update_changed": "That template changed while confirmation was open. Try again.",
+  "artwork_update_saved": "Saved a new template version from the committed artwork.",
+  "artwork_area_world_only": "Area updates work on the world canvas. Leave the alliance canvas first.",
+  "artwork_area_unchanged": "No canvas art in this selection differs from the template.",
+  "artwork_area_title": [
+    {
+      "declarations": [
+        "input count",
+        "input name",
+        "local countPlural = count: plural",
+        "local countText = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Update {countText} pixel of “{name}”?",
+        "countPlural=*": "Update {countText} pixels of “{name}”?"
+      }
+    }
+  ],
+  "artwork_area_body": [
+    {
+      "declarations": ["input shared"],
+      "selectors": ["shared"],
+      "match": {
+        "shared=true": "Committed canvas artwork replaces the template inside your selection. This changes the target for everyone using this server template. You cannot currently revert to a previous version.",
+        "shared=*": "Committed canvas artwork replaces the template inside your selection. You cannot currently revert to a previous version."
+      }
+    }
+  ],
+  "artwork_area_confirm": "Update template",
+  "artwork_area_leave_claim_mode": "Leave claim mode, then update the template.",
+  "artwork_area_template_unchanged": "Template unchanged.",
+  "artwork_area_updated": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local countText = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Updated {countText} pixel from the canvas.",
+        "countPlural=*": "Updated {countText} pixels from the canvas."
+      }
+    }
+  ],
+  "overlay_display_options_title": "{name} — display options",
+  "overlay_apply_position": "Apply template position",
+  "overlay_cancel_move": "Cancel template move",
+  "capture_names": "{first} and {last}",
+  "capture_drafts_unseen": "Can't see the drafts of {names}. Centre the map on them to start.",
+  "capture_drafts_too_wide": "Can't read the drafts of {names}: they spread too wide.",
+  "capture_editor_open": "Finish or cancel the open editor first.",
+  "capture_planning_failed": "Planning failed. It tries again shortly.",
+  "capture_no_wall_fits": "No wall fits here. Centre the map just outside your border, or draw one.",
+  "capture_centre_on_arena": "Centre the map on the arena where you want a wall.",
+  "capture_lobby_fallback": "Lobby",
+  "capture_join_event_first": "Join the event in Wplace's event panel first.",
+  "capture_team_unknown": "Caelestis hasn't read your event team yet. Paint one pixel in the arena, then try again.",
+  "capture_team_read_failed": "Couldn't read your event team from Wplace. Try again.",
+  "capture_not_connected": "Not connected to that server yet. Try again in a moment.",
+  "capture_code_refused": "Couldn't join with that code. Check it with the host: a lobby counting down takes no one new.",
+  "panel_close_paint_drawer": "Close the paint drawer to edit the layout.",
+  "panel_tags_load_failed": "Could not load local tags. Reload the page to try again.",
+  "layout_save_failed": "Could not save the layouts.",
+  "claim_sign_in": "Sign in to Wplace to claim regions.",
+  "claim_unavailable": "That claim is no longer available.",
+  "claim_same_season": "Connect servers for the same season, then retry.",
+  "claim_save_failed": "Could not save claims: {reason}",
+  "claim_delete_failed": "Could not save deletion: {reason}",
+  "claim_templates_loading": "Server templates are still loading. The claim will retry.",
+  "claim_no_server": "No compatible server is connected. The claim will retry.",
+  "presence_quick_claim_tag": "Quick claim · Ctrl+click to remove",
+  "presence_painting_here": "{name} · painting here",
+  "presence_painter": "Painter",
+  "import_local_refused": "{name}: {reason}. Local refused it too: {error}",
+  "import_upload_placement_open": "{name}: placement is still open",
+  "import_upload_encode_failed": "{name}: could not encode the template",
+  "import_upload_changed": "{name}: changed while it was being encoded",
+  "import_upload_copy_kept": "{name}: uploaded, but its temporary Local copy could not be removed",
+  "import_named_failure": "{name}: {reason}",
+  "import_needs_admin": "This server needs an admin code before it can accept templates.",
+  "import_placement_started": "Another placement started. Import the image again when it is finished.",
+  "native_template_changed": "The Wplace template changed. Try again.",
+  "charges_offer_calendar": "{countdown}, add to calendar",
+  "charges_offer_notification": "{countdown}, you'll be notified",
+  "charges_full_event": "Wplace charges full",
+  "charges_full": "Charges full",
+  "charges_full_in": "Full in {countdown}",
+  "charges_count": "{count} of {max} charges",
+  "presence_ban_event": "Ban {painter} from the event on {server}? They and their browser can't join it again until you unban them.",
+  "presence_ban_server": "Ban {painter} from {server}? They and their browser can't join it again, on any canvas or season, until you unban them.",
+  "presence_you": "You",
+  "presence_clear_claim_failed": "Could not clear the claim. Retry.",
+  "presence_painter_gone": "That painter is no longer here.",
+  "presence_claim_gone": "That claim is no longer here.",
+  "tokens_refresh_failed": "Could not refresh the token list — showing the last result.",
+  "tokens_load_more_failed": "Could not load more tokens — try again.",
+  "tokens_delete_title": "Delete this token?",
+  "tokens_delete_body": "{label} will stop working immediately.",
+  "tokens_delete_note": "Anyone using it will lose access to this server. This cannot be undone.",
+  "claim_world_only": "Claims live on the world canvas. Leave the alliance artboard to claim.",
+  "claim_needs_presence": "Connect to a server that supports painter presence to claim regions.",
+  "claim_needs_token": "Add your access token for {server} to claim regions.",
+  "claim_saved": "Saved your regions: {names}.",
+  "work_identity_unavailable": "Wplace identity unavailable. Sign in, then retry.",
+  "work_sign_in": "Sign in to Wplace before claiming a template.",
+  "work_local_claim_failed": "Could not save the local claim.",
+  "work_needs_report_token": "A report or admin token is required to claim templates on this server.",
+  "work_needs_admin_token": "An admin token is required to assign claims.",
+  "panel_title_headquarters": "Headquarters overlays",
+  "panel_title_picture": "Picture overlays",
+  "panel_title_banner": "Banner overlays",
+  "level_ready_now": "Ready now",
+  "level_duration_minutes": "{minutes} min",
+  "level_duration_hours": "{hours} h {minutes} min",
+  "level_duration_days": "{days} d {hours} h",
+  "level_at_charge_rate": "{duration} at your charge rate",
+  "level_pixels": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local countText = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{countText} pixel",
+        "countPlural=*": "{countText} pixels"
+      }
+    }
+  ],
+  "level_sign_in": "Sign in to see your level",
+  "level_current": "Level {level}",
+  "level_goal": "Goal",
+  "update_available": "Caelestis v{version} is available.",
+  "update_userscript": "Update userscript",
+  "palette_colour_fallback": "Colour {number}",
+  "palette_swatch_label": [
+    {
+      "declarations": ["input label", "input pixels", "input key", "input order", "input keyed"],
+      "selectors": ["order", "keyed"],
+      "match": {
+        "order=mismatched, keyed=true": "{label}. {pixels} left in the focused template. Middle-click, or select it and press {key}, to go to its nearest mismatched, then unpainted pixel.",
+        "order=mismatched, keyed=*": "{label}. {pixels} left in the focused template. Middle-click to go to its nearest mismatched, then unpainted pixel.",
+        "order=*, keyed=true": "{label}. {pixels} left in the focused template. Middle-click, or select it and press {key}, to go to its nearest unpainted, then mismatched pixel.",
+        "order=*, keyed=*": "{label}. {pixels} left in the focused template. Middle-click to go to its nearest unpainted, then mismatched pixel."
+      }
+    }
+  ],
+  "palette_pixels_left": "{pixels} left in the focused template",
+  "palette_title": "{title}. {left}",
+  "capture_team": [
+    {
+      "declarations": ["input team"],
+      "selectors": ["team"],
+      "match": {
+        "team=blue": "blue",
+        "team=orange": "orange",
+        "team=green": "green",
+        "team=purple": "purple",
+        "team=*": "open ground"
+      }
+    }
+  ],
+  "capture_proposal": [
+    {
+      "declarations": ["input own", "input target", "input edge"],
+      "selectors": ["own", "edge"],
+      "match": {
+        "own=true, edge=true": "Your wall into {target}, on the canvas edge",
+        "own=true, edge=*": "Your wall into {target}",
+        "own=*, edge=true": "Into {target}, on the canvas edge",
+        "own=*, edge=*": "Into {target}"
+      }
+    }
+  ],
+  "claim_path_full": "A path holds at most {max} anchors.",
+  "claim_drawing_too_large": "That is too large for one drawing.",
+  "claim_raster_too_large": "That drawing is too large for one raster; draw it in parts.",
+  "claim_capture_draw_first": "Draw around the art to capture first.",
+  "quick_claims_limit": "You can hold {max} quick claims while painting.",
+  "quick_claim_too_large": "That quick claim is too large. Draw a smaller one.",
+  "server_checking_connection": "Checking connection…",
+  "network_offline": [
+    {
+      "declarations": ["input retry"],
+      "selectors": ["retry"],
+      "match": {
+        "retry=tags": "You are offline. Reconnect and reload tags.",
+        "retry=*": "You are offline. Reconnect and try again."
+      }
+    }
+  ],
+  "network_unreachable": [
+    {
+      "declarations": ["input retry"],
+      "selectors": ["retry"],
+      "match": {
+        "retry=tags": "Could not reach the server. Check your connection and reload tags.",
+        "retry=*": "Could not reach the server. Check your connection and try again."
+      }
+    }
+  ],
+  "alarm_notice_griefed": [
+    {
+      "declarations": ["input name", "input pixels", "local pixelsText = pixels: number"],
+      "selectors": [],
+      "match": {
+        "": "{name} is still being griefed · {pixelsText} px lost"
+      }
+    }
+  ],
+  "alarm_notice_regressed": [
+    {
+      "declarations": ["input name", "input pixels", "local pixelsText = pixels: number"],
+      "selectors": [],
+      "match": {
+        "": "{name} regressed · {pixelsText} px lost"
+      }
+    }
+  ],
+  "overlay_change_failed": "Could not change {setting} for “{name}”.",
+  "overlay_colour_filter": "the {colour} colour filter",
+  "overlay_selected_colour_filter": "the selected colour filter",
+  "appearance_marker_settings": "{kind} marker settings",
+  "appearance_pixel_style_setting": "pixel style",
+  "appearance_colour_preset_setting": "colour preset",
+  "server_details_unchanged": "Nothing changed.",
+  "server_details_saved": "Saved.",
+  "server_details_uploaded": [
+    {
+      "declarations": ["input kind"],
+      "selectors": ["kind"],
+      "match": {
+        "kind=logo": "Logo uploaded.",
+        "kind=*": "Preview uploaded."
+      }
+    }
+  ],
+  "server_details_removed": [
+    {
+      "declarations": ["input kind"],
+      "selectors": ["kind"],
+      "match": {
+        "kind=logo": "Logo removed.",
+        "kind=*": "Preview removed."
+      }
+    }
+  ],
+  "confirm_cannot_undo": "This action cannot be undone.",
+  "tags_owner_local": "Local · This browser",
+  "tags_owner_server": "{server} · Server",
+  "backfill_request_failed": "Backfill request failed (HTTP {status}).",
+  "backfill_reload_job": "{reason} Reload to check the job.",
+  "backfill_reload_request": "{reason} Reload to check whether the request completed.",
+  "backfill_preview_unavailable": "Artwork preview unavailable: {reason}",
+  "edits_history_full": "Local version history is full. Remove an unused local template to free its history, then try again.",
+  "edits_other_tab": "Another tab changed this template. Reload before trying again.",
+  "edits_version_save_failed": "Could not save the new version in this browser. Check available storage and try again.",
+  "artwork_unavailable_at": "Committed artwork is unavailable at {x}, {y}. Load that area and try again.",
+  "artwork_tile_failed": "Could not load committed Wplace tile {x}/{y}. Load that area and try again.",
+  "official_overlay_name": "Official overlay {number}",
+  "wplace_setting_falsetype": "FalseType font",
+  "wplace_setting_cursors": "Caelestis cursors",
+  "history_invalid": "The server returned invalid progress history.",
+  "server_api_status_route": "Server said {status} to {route}.",
+  "import_local_folder_limit": "Local holds up to {max} folders",
+  "import_folder_hide_failed": "could not hide the folder",
+  "import_archive_folder_failed": "{folder}: imported, but not into that folder",
+  "update_artwork_busy": "This template is already being updated.",
+  "update_artwork_changed": "That template changed during the update. Try again.",
+  "update_artwork_placing": "Finish placing this template before updating it.",
+  "update_artwork_needs_admin": "Admin access to this server is required.",
+  "update_artwork_gone": "The server template is no longer available.",
+  "update_artwork_version_loading": "The current template version has not finished loading. Try again in a moment.",
+  "friends_csv_invalid": "This isn't a Friends book CSV. Its first line should be {header}.",
+  "tags_connection_changed": "The server connection changed. Close and reopen tags.",
+  "tags_alliance_refresh_failed": "The alliance template list could not refresh. Reload tags to retry.",
+  "tags_refresh_failed": "The template list could not refresh. Reload tags to retry.",
+  "tags_select_target": "Select a template or folder to assign tags.",
+  "server_details_connection_changed": "The server connection changed. Close and reopen server details.",
+  "backfill_connection_changed": "Server connection changed. Close and reopen backfill.",
+  "tags_limit": "The {max}-tag limit was reached.",
+  "native_tags_other_tab": "Wplace tags changed in another tab. Reload Wplace before editing.",
+  "native_templates_other_tab": "Wplace templates changed in another tab. Reload Wplace before editing.",
+  "native_template_gone": "The Wplace template is no longer available",
+  "restore_read_failed": "Could not read this template from browser storage. Try again.",
+  "restore_changed": "That template changed while it was loading. Try again.",
+  "copies_load_failed": "Could not load this server template. Try again.",
+  "edits_local_placing": "Finish placing this local template before updating it.",
+  "artwork_open_alliance_canvas": "Open this template’s alliance canvas before updating it.",
+  "artwork_alliance_changed": "The alliance canvas changed. Try again.",
+  "artwork_select_part": "Select part of the template to update.",
+  "artwork_selection_outside": "Keep the capture selection inside the world canvas.",
+  "tags_stored_unreadable": "Stored tags could not be read.",
+  "tags_load_failed": "Could not load local tags.",
+  "tags_folder_gone": "Folder no longer exists.",
+  "tags_tag_gone": "Tag no longer exists. Reload and try again.",
+  "tags_template_gone": "Template no longer exists.",
+  "tags_save_failed": "Could not save local tags.",
+  "tags_mirror_unreadable": "Stored tag mirror could not be read.",
+  "tags_mirror_failed": "Could not mirror local tags.",
+  "tree_server_folders_unreachable": "Could not ask that server for its current folders.",
+  "region_season_unknown": "Server season unknown.",
+  "region_sign_in": "Sign in to this server to claim regions.",
+  "region_status": "Server answered {status}.",
+  "region_failed": "Region request failed.",
+  "manifest_too_many_nodes": [
+    {
+      "declarations": ["input max", "local maxText = max: number"],
+      "selectors": [],
+      "match": {
+        "": "Connected server folders exceed the {maxText}-node client limit."
+      }
+    }
+  ],
+  "manifest_too_large": "Connected server templates exceed the client manifest memory budget.",
+  "server_root": "Server root",
+  "refresh_connection_changed_before": "The server connection changed before refresh.",
+  "refresh_connection_changed_during": "The server connection changed during refresh.",
+  "refresh_superseded": "A newer refresh replaced this one.",
+  "refresh_failed": "Could not refresh this server.",
+  "server_status_token_expired": "authorization expired",
+  "server_status_admin_required": "admin access required",
+  "server_status_rejected": "rejected",
+  "friends_imported": [
+    {
+      "declarations": [
+        "input count",
+        "input added",
+        "input updated",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Imported {count} friend: {added} new, {updated} updated.",
+        "countPlural=*": "Imported {count} friends: {added} new, {updated} updated."
+      }
+    }
+  ],
+  "official_seal": "Seal {numeral}",
+  "official_fragment_in_seal": "{seal} · Fragment {number}",
+  "official_fragment": "Fragment {number}",
+  "claim_shape_kind": [
+    {
+      "declarations": ["input kind"],
+      "selectors": ["kind"],
+      "match": {
+        "kind=rectangle": "rectangle",
+        "kind=ellipse": "ellipse",
+        "kind=polygon": "polygon",
+        "kind=path": "path",
+        "kind=*": "shape"
+      }
+    }
+  ],
+  "claim_document_name": [
+    {
+      "declarations": ["input shapes", "input pixels", "local pixelsText = pixels: number"],
+      "selectors": [],
+      "match": {
+        "": "{shapes} · {pixelsText} px"
+      }
+    }
+  ],
+  "residency_load_failed": "Could not load this template. Try again.",
+  "overlay_this_template": "this template",
+  "manifest_superseded": "A newer manifest replaced this one.",
+  "site_about": "About",
+  "archive_visit": "Visit the museum",
+  "archive_layers": "Layers",
+  "archive_share_or_download": "Share or download",
+  "archive_download": "Download",
+  "archive_animation": "Animation",
+  "archive_length": "Length",
+  "archive_about_museum": "About Wplace Museum",
+  "build_send_failed": [
+    {
+      "declarations": ["input build"],
+      "selectors": ["build"],
+      "match": {
+        "build=userscript": "Could not send to the userscript.",
+        "build=extension": "Could not send to the extension.",
+        "build=*": "Could not send to the {build}."
+      }
+    }
+  ]
+}

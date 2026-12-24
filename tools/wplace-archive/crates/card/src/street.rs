@@ -1,8 +1,9 @@
 //! The street map under a card's art: OpenFreeMap's OpenMapTiles vector tiles
 //! (<https://tiles.openfreemap.org/planet>) drawn on the CPU as the player's street map draws
-//! them at night: OpenFreeMap's Liberty style as `darken` (apps/museum/src/lib/night.ts)
-//! turns it. It draws the land, water, landcover, parks, airports, roads, railways, buildings
-//! and borders at Liberty's widths for the card's zoom, without labels, icons, relief or 3D.
+//! them: OpenFreeMap's Liberty style by day, and at night as `darken`
+//! (apps/museum/src/lib/night.ts) turns it. It draws the land, water, landcover, parks,
+//! airports, roads, railways, buildings and borders at Liberty's widths for the card's zoom,
+//! without labels, icons, relief or 3D.
 //!
 //! The caller places each tile with [`Street::tile`] and reads the map back under the art
 //! with [`Street::rgb`].
@@ -12,11 +13,18 @@ mod mvt;
 use anyhow::Context;
 use tiny_skia::{Color, FillRule, LineCap, LineJoin, Paint, Pixmap, Stroke, StrokeDash, Transform};
 
-use crate::SIZE;
+use crate::{SIZE, Theme, Themed};
 use mvt::{Feature, Kind, Value};
 
-/// Liberty's `background` at night: where no tile draws, the land.
-const LAND: [u8; 3] = [24, 21, 19];
+/// Liberty's `background`: where no tile draws, the land.
+const LAND: Themed<[u8; 3]> = Themed { day: [248, 244, 240], night: [24, 21, 19] };
+
+/// A layer's colour, straight RGBA.
+type Colour = Themed<[u8; 4]>;
+
+const fn colour(day: [u8; 4], night: [u8; 4]) -> Colour {
+    Themed { day, night }
+}
 
 /// A line width by zoom, as a MapLibre `interpolate` with `base` (1 is linear) between
 /// `(zoom, pixels)` stops, held beyond them.
@@ -53,24 +61,24 @@ enum Ink {
     Line { width: Width, dash: Option<[f32; 2]> },
 }
 
-/// One of Liberty's layers: the features of source layer `layer` it `keep`s, in `colour`
-/// (straight RGBA), from zoom `zooms[0]` until `zooms[1]`.
+/// One of Liberty's layers: the features of source layer `layer` it `keep`s, in `colour`,
+/// from zoom `zooms[0]` until `zooms[1]`.
 #[derive(Clone, Copy)]
 struct Step {
     layer: &'static str,
     keep: fn(&Feature) -> bool,
-    colour: [u8; 4],
+    colour: Colour,
     ink: Ink,
     zooms: [f32; 2],
 }
 
 const ALL_ZOOMS: [f32; 2] = [0.0, f32::INFINITY];
 
-const fn fill(layer: &'static str, keep: fn(&Feature) -> bool, colour: [u8; 4]) -> Step {
+const fn fill(layer: &'static str, keep: fn(&Feature) -> bool, colour: Colour) -> Step {
     Step { layer, keep, colour, ink: Ink::Fill, zooms: ALL_ZOOMS }
 }
 
-const fn line(layer: &'static str, keep: fn(&Feature) -> bool, colour: [u8; 4], base: f32, stops: &'static [(f32, f32)]) -> Step {
+const fn line(layer: &'static str, keep: fn(&Feature) -> bool, colour: Colour, base: f32, stops: &'static [(f32, f32)]) -> Step {
     Step { layer, keep, colour, ink: Ink::Line { width: Width { base, stops }, dash: None }, zooms: ALL_ZOOMS }
 }
 
@@ -141,14 +149,14 @@ fn motorway(f: &Feature) -> bool {
     class(f) == "motorway" && !flag(f, "ramp")
 }
 
-const CASING: [u8; 4] = [95, 54, 9, 255];
-const MINOR_CASING: [u8; 4] = [72, 71, 68, 255];
-const ROAD: [u8; 4] = [95, 79, 2, 255];
-const MINOR_ROAD: [u8; 4] = [85, 85, 85, 255];
-const MOTORWAY: [u8; 4] = [100, 65, 5, 255];
-const RIVER: [u8; 4] = [35, 71, 104, 255];
-const RUNWAY: [u8; 4] = [82, 80, 76, 255];
-const RAIL: [u8; 4] = [66, 66, 66, 255];
+const CASING: Colour = colour([233, 172, 119, 255], [95, 54, 9, 255]);
+const MINOR_CASING: Colour = colour([207, 205, 202, 255], [72, 71, 68, 255]);
+const ROAD: Colour = colour([255, 238, 170, 255], [95, 79, 2, 255]);
+const MINOR_ROAD: Colour = colour([255, 255, 255, 255], [85, 85, 85, 255]);
+const MOTORWAY: Colour = colour([255, 204, 136, 255], [100, 65, 5, 255]);
+const RIVER: Colour = colour([160, 200, 240, 255], [35, 71, 104, 255]);
+const RUNWAY: Colour = colour([240, 237, 233, 255], [82, 80, 76, 255]);
+const RAIL: Colour = colour([187, 187, 187, 255], [66, 66, 66, 255]);
 
 const LINK_CASING: &[(f32, f32)] = &[(12.0, 1.0), (13.0, 3.0), (14.0, 4.0), (20.0, 15.0)];
 const LINK_ROAD: &[(f32, f32)] = &[(12.5, 0.0), (13.0, 1.5), (14.0, 2.5), (20.0, 11.5)];
@@ -156,23 +164,23 @@ const MAJOR_CASING: &[(f32, f32)] = &[(5.0, 0.4), (6.0, 0.7), (7.0, 1.75), (20.0
 const MAJOR_ROAD: &[(f32, f32)] = &[(5.0, 0.0), (7.0, 1.0), (20.0, 18.0)];
 
 /// Liberty's layers that draw shapes, in its order: its filters, zooms and `interpolate`d
-/// widths, each colour as `darken` turns it at night with the layer's opacity folded into
-/// alpha. Tunnels and bridges draw as roads.
+/// widths, each colour by day and as `darken` turns it at night, with the layer's opacity
+/// folded into alpha. Tunnels and bridges draw as roads.
 const STEPS: &[Step] = &[
-    fill("park", |_| true, [9, 17, 1, 179]),
-    fill("landuse", |f| class(f) == "residential", [23, 14, 2, 125]).until(12.0),
-    fill("landcover", |f| class(f) == "wood", [3, 11, 0, 71]),
-    fill("landcover", |f| class(f) == "grass", [2, 7, 0, 77]),
-    fill("landcover", |f| class(f) == "ice", [11, 19, 19, 204]),
-    fill("landuse", |f| matches!(class(f), "pitch" | "track"), [13, 15, 2, 255]),
-    fill("landuse", |f| class(f) == "cemetery", [10, 14, 0, 255]),
-    fill("landuse", |f| class(f) == "hospital", [30, 8, 21, 255]),
-    fill("landuse", |f| class(f) == "school", [19, 19, 0, 255]),
+    fill("park", |_| true, colour([216, 232, 200, 179], [9, 17, 1, 179])),
+    fill("landuse", |f| class(f) == "residential", colour([242, 227, 207, 125], [23, 14, 2, 125])).until(12.0),
+    fill("landcover", |f| class(f) == "wood", colour([172, 227, 140, 71], [3, 11, 0, 71])),
+    fill("landcover", |f| class(f) == "grass", colour([176, 213, 154, 77], [2, 7, 0, 77])),
+    fill("landcover", |f| class(f) == "ice", colour([224, 236, 236, 204], [11, 19, 19, 204])),
+    fill("landuse", |f| matches!(class(f), "pitch" | "track"), colour([222, 227, 205, 255], [13, 15, 2, 255])),
+    fill("landuse", |f| class(f) == "cemetery", colour([216, 224, 189, 255], [10, 14, 0, 255])),
+    fill("landuse", |f| class(f) == "hospital", colour([255, 221, 238, 255], [30, 8, 21, 255])),
+    fill("landuse", |f| class(f) == "school", colour([236, 238, 204, 255], [19, 19, 0, 255])),
     line("waterway", |f| class(f) == "river" && !tunnel(f), RIVER, 1.2, &[(11.0, 0.5), (20.0, 6.0)]),
     line("waterway", |f| class(f) != "river" && !tunnel(f), RIVER, 1.3, &[(13.0, 0.5), (20.0, 6.0)]),
-    fill("water", |f| !tunnel(f), [0, 0, 25, 255]),
-    fill("landcover", |f| class(f) == "sand", [23, 19, 0, 255]),
-    fill("aeroway", |_| true, [16, 15, 13, 179]).from(11.0),
+    fill("water", |f| !tunnel(f), colour([158, 189, 255, 255], [0, 0, 25, 255])),
+    fill("landcover", |f| class(f) == "sand", colour([247, 239, 195, 255], [23, 19, 0, 255])),
+    fill("aeroway", |_| true, colour([229, 228, 224, 179], [16, 15, 13, 179])).from(11.0),
     line("aeroway", |f| class(f) == "runway", RUNWAY, 1.2, &[(11.0, 3.0), (20.0, 16.0)]).from(11.0),
     line("aeroway", |f| class(f) == "taxiway", RUNWAY, 1.2, &[(11.0, 0.5), (20.0, 6.0)]).from(11.0),
     line("transportation", motorway_link, CASING, 1.2, LINK_CASING).from(12.0),
@@ -194,26 +202,27 @@ const STEPS: &[Step] = &[
     line("transportation", primary, ROAD, 1.2, MAJOR_ROAD),
     line("transportation", motorway, MOTORWAY, 1.2, MAJOR_ROAD).from(5.0),
     line("transportation", |f| matches!(class(f), "rail" | "transit"), RAIL, 1.4, &[(14.0, 0.4), (15.0, 0.75), (20.0, 2.0)]),
-    fill("building", |_| true, [13, 11, 9, 204]).from(13.0),
-    line("boundary", |f| border(f, 3.0..=6.0), [63, 63, 63, 255], 1.0, &[(7.0, 1.0), (11.0, 2.0)])
+    fill("building", |_| true, colour([220, 217, 214, 204], [13, 11, 9, 204])).from(13.0),
+    line("boundary", |f| border(f, 3.0..=6.0), colour([179, 179, 179, 255], [63, 63, 63, 255]), 1.0, &[(7.0, 1.0), (11.0, 2.0)])
         .from(5.0)
         .dashed([1.0, 1.0]),
-    line("boundary", |f| border(f, 2.0..=2.0), [41, 41, 43, 255], 1.0, &[(3.0, 1.0), (5.0, 1.2), (12.0, 3.0)]),
+    line("boundary", |f| border(f, 2.0..=2.0), colour([104, 104, 106, 255], [41, 41, 43, 255]), 1.0, &[(3.0, 1.0), (5.0, 1.2), (12.0, 3.0)]),
 ];
 
 /// The street map of a card, [`SIZE`] pixels.
 pub(crate) struct Street {
     /// The card's zoom, as MapLibre's: 512-pixel tiles at zoom 0 span the world.
     zoom: f32,
+    theme: Theme,
     /// Row-major RGB.
     rgb: Vec<u8>,
 }
 
 impl Street {
-    /// Bare land at `zoom` (the card's, as MapLibre's) until tiles draw on it.
-    pub(crate) fn new(zoom: f64) -> Self {
+    /// Bare land at `zoom` (the card's, as MapLibre's) in `theme` until tiles draw on it.
+    pub(crate) fn new(zoom: f64, theme: Theme) -> Self {
         let pixels = (SIZE[0] * SIZE[1]) as usize;
-        Self { zoom: zoom as f32, rgb: LAND.repeat(pixels) }
+        Self { zoom: zoom as f32, theme, rgb: LAND.of(theme).repeat(pixels) }
     }
 
     /// Draw the tile `data` (an uncompressed OpenMapTiles vector tile), its top left corner at
@@ -232,12 +241,13 @@ impl Street {
             .map(|layer| Ok((layer, layer.features().collect::<anyhow::Result<Vec<_>>>()?)))
             .collect::<anyhow::Result<Vec<_>>>()?;
         let mut pixmap = Pixmap::new(right - left, bottom - top).context("a tile's pixels")?;
-        pixmap.fill(Color::from_rgba8(LAND[0], LAND[1], LAND[2], 255));
+        let [r, g, b] = LAND.of(self.theme);
+        pixmap.fill(Color::from_rgba8(r, g, b, 255));
         let origin = [(x - f64::from(left)) as f32, (y - f64::from(top)) as f32];
         let zoom = self.zoom;
         for step in STEPS.iter().filter(|step| step.zooms[0] <= zoom && zoom < step.zooms[1]) {
             let mut paint = Paint::default();
-            let [r, g, b, a] = step.colour;
+            let [r, g, b, a] = step.colour.of(self.theme);
             paint.set_color_rgba8(r, g, b, a);
             let stroke = match step.ink {
                 Ink::Fill => None,
@@ -297,25 +307,31 @@ mod tests {
         street.rgb((y * SIZE[0] + x) as usize)
     }
 
-    /// A real tile draws its sea, land and roads inside its own square, and nothing outside it.
+    /// A real tile draws its sea, land and roads inside its own square, and nothing outside it,
+    /// in the theme's colours.
     #[test]
     fn a_tile_draws_its_features_within_its_square() {
-        let mut street = Street::new(14.0);
-        street.tile(TEXEL, 460.0, 40.0, 1000.0).unwrap();
-        for (x, y) in [(100, 500), (1700, 500), (900, 20), (459, 900), (1460, 900)] {
-            assert_eq!(at(&street, x, y), LAND, "outside the tile at {x}, {y}");
+        for (theme, land, sea, main_road, minor_road) in [
+            (Theme::Night, [24, 21, 19], SEA, [95, 79, 2], [85, 85, 85]),
+            (Theme::Day, [248, 244, 240], [158, 189, 255], [255, 238, 170], [255, 255, 255]),
+        ] {
+            let mut street = Street::new(14.0, theme);
+            street.tile(TEXEL, 460.0, 40.0, 1000.0).unwrap();
+            for (x, y) in [(100, 500), (1700, 500), (900, 20), (459, 900), (1460, 900)] {
+                assert_eq!(at(&street, x, y), land, "{theme:?} outside the tile at {x}, {y}");
+            }
+            assert_eq!(at(&street, 1300, 900), sea, "{theme:?} open sea");
+            let pixels = |colour: [u8; 3]| (40..1040).flat_map(|y| (460..1460).map(move |x| (x, y))).filter(|&(x, y)| at(&street, x, y) == colour).count();
+            // The main road's fill and the minor roads, solid at their centres.
+            assert!(pixels(main_road) > 100, "a {theme:?} main road");
+            assert!(pixels(minor_road) > 100, "{theme:?} minor roads");
         }
-        assert_eq!(at(&street, 1300, 900), SEA, "the open sea");
-        let pixels = |colour: [u8; 3]| (40..1040).flat_map(|y| (460..1460).map(move |x| (x, y))).filter(|&(x, y)| at(&street, x, y) == colour).count();
-        // The main road's fill and the minor roads, solid at their centres.
-        assert!(pixels([95, 79, 2]) > 100, "a main road");
-        assert!(pixels([85, 85, 85]) > 100, "minor roads");
     }
 
     /// Neighbouring tiles at fractional positions share an edge without a gap or overlap.
     #[test]
     fn tiles_abut_without_a_seam() {
-        let mut street = Street::new(12.0);
+        let mut street = Street::new(12.0, Theme::Night);
         let side = 300.3;
         street.tile(TEXEL, 100.4, 0.0, side).unwrap();
         street.tile(TEXEL, 100.4 + side, 0.0, side).unwrap();
@@ -329,7 +345,7 @@ mod tests {
     /// A truncated tile is an error, not a panic that would trap the Worker's instance.
     #[test]
     fn a_truncated_tile_fails() {
-        let mut street = Street::new(14.0);
+        let mut street = Street::new(14.0, Theme::Night);
         assert!(street.tile(&TEXEL[..TEXEL.len() / 2], 0.0, 0.0, 512.0).is_err());
     }
 

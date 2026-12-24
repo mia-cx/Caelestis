@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 
 use image_webp::WebPDecoder;
-use wpa_card::{Card, SIZE, Shown};
+use wpa_card::{Card, SIZE, Shown, Theme};
 use wpa_codec::manifest::{Activity, FORMAT, MANIFEST, Manifest, PageIndex, TileBounds, index_path, segment_path};
 use wpa_codec::{PAGE_SAMPLES, SegmentWriter};
 use wpa_publish::{Bucket, Uploader};
@@ -169,6 +169,25 @@ fn a_card_shows_the_view_at_the_moment() {
         assert_eq!(frames.len(), 1, "a still");
         assert_eq!(pixel(&frames[0].0, MIDDLE), marked, "at {t} ms");
         assert_eq!(pixel(&frames[0].0, BESIDE), RED, "at {t} ms");
+    }
+}
+
+/// Criterion: the theme recolours what isn't art: the background through unpainted canvas and
+/// the credits. Painted pixels stay as they were painted.
+#[test]
+fn a_theme_changes_everything_but_the_art() {
+    let root = tempfile::tempdir().unwrap();
+    // Red all around an unpainted sample.
+    let manifest = publish(root.path(), "live", [1_000, 1_500, 2_000], [&marked(1, 0), &marked(1, 3)]);
+    for (theme, background, surface) in [
+        (Theme::Night, [0x14, 0x15, 0x18], [0x1b, 0x1c, 0x20]),
+        (Theme::Day, [0xe6, 0xe7, 0xea], [0xfb, 0xfb, 0xfc]),
+    ] {
+        let mut card = Card::new(&[&manifest], Some(marked_place()), Shown::At(Some(1_200))).unwrap().with_theme(theme);
+        let frames = decode(render(root.path(), &["live"], &mut card));
+        assert_eq!(pixel(&frames[0].0, MIDDLE), background, "{theme:?} unpainted canvas");
+        assert_eq!(pixel(&frames[0].0, BESIDE), RED, "{theme:?} art");
+        assert_eq!(pixel(&frames[0].0, [0, SIZE[1]]), surface, "{theme:?} credits");
     }
 }
 

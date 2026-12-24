@@ -1,9 +1,14 @@
 {
   "$schema": "https://inlang.com/schema/project-settings",
   "baseLocale": "en",
-  "locales": ["en", "de", "es", "fr", "it", "ja", "pl", "pt", "ru", "uk", "vi", "zh"],
+  "locales": ["en", "de", "es", "fr", "it", "ja", "nl", "pl", "pt", "ru", "uk", "vi", "zh"],
   "modules": ["./node_modules/@inlang/plugin-message-format/dist/index.js"],
   "plugin.inlang.messageFormat": {
-    "pathPattern": "./messages/{locale}.json"
+    "pathPattern": [
+      "./messages/userscript/{locale}.json",
+      "./messages/dashboard/{locale}.json",
+      "./messages/website/{locale}.json",
+      "./messages/museum/{locale}.json"
+    ]
   }
 }

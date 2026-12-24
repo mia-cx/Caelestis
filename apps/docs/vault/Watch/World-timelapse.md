@@ -69,7 +69,7 @@ The controls use **Pixel** by default. Choose **Layers** → **Style** → **Cla
 ## Share or download an area
 
 1. Click **Share or download**, the download arrow at the top right. A selection appears in the middle of the view. Or right-click the map and choose **Share or download this area…** to select one whole tile.
-2. Drag the selection to move it, and drag its edges to resize it. The arrow keys move it, and `Ctrl` or `⌘` with the arrow keys resizes it.
+2. Drag the selection to move it, and drag its edges to resize it. Drag anywhere else to move the map, and scroll to zoom. Middle-click the map to center the selection there. The arrow keys move it, and `Ctrl` or `⌘` with the arrow keys resizes it.
 3. In **Share**, choose **Moment** for a single time or **Replay** for a range. For a replay, set **From (UTC)** and **To (UTC)**, then choose **Length** or **Speed**.
    In either **Share** or **Download**, move the timeline to the moment you want and click **Now** beside a date to copy that moment into just that field.
 4. **Street map** starts with the setting from **Layers**. Turn it off to share just the artwork.
@@ -79,10 +79,12 @@ The embedded player keeps the map fixed on your selection. Viewers can switch th
 
 To save a file, switch to **Download**. Your selection, times and **Street map** choice stay in place.
 
-1. Choose **Image** for a PNG or WebP, or **Animation** for an APNG or GIF. For an animation, choose the **Frame rate**.
+1. Choose **Image** for a PNG or WebP, or **Animation** for an APNG, GIF, WebP or MP4. **MP4** appears in browsers that can encode video. For an animation, choose the **Frame rate**.
 2. Choose the **Resolution** and **Scale**, and whether to add a **Timestamp** or the **Street map**.
    If the file is too small to fit the map credit, increase **Scale** to enable **Street map**.
 3. Check the dimensions and estimated file size, then click the download button for your format. **Cancel** stops an export partway.
+
+Animations pause for a second on the first frame and five seconds on the last before they loop, on top of the length you choose.
 
 The timestamp and credits sit below the artwork. The dimensions shown before download include those extra rows.
 

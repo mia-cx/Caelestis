@@ -6,8 +6,9 @@ import type { BridgeMessage, NotificationRequest, PageMessage } from './protocol
 let askForResource: ((name: string) => Promise<string>) | null = null
 
 /**
- * The userscript's `@resource` called `name` as a `data:` URL, read by the manager's world over
- * the storage bridge. Rejects without a bridge, or when the manager could not read it.
+ * The resource called `name` as a `data:` URL, read over the storage bridge: the userscript's
+ * `@resource` from the manager's world, or the extension's file from its isolated world. Rejects
+ * without a bridge, or when the storage world could not read it.
  */
 export const bridgedResource = (name: string): Promise<string> =>
   askForResource?.(name) ?? Promise.reject(new Error('no storage bridge to read resources over'))

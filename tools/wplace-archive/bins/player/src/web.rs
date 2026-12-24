@@ -11,7 +11,7 @@ use eframe::egui_wgpu::{WgpuSetup, WgpuSetupCreateNew, WgpuSetupExisting};
 use wasm_bindgen::prelude::*;
 
 use crate::commands::{self, Command, Export, Place, Placement, View};
-use crate::export::Overlay;
+use crate::export::{Overlay, Video};
 use crate::export::plan::{self, Settings};
 use crate::gpu::Slots;
 use crate::heat::{Heat, Layers, Window};
@@ -186,8 +186,8 @@ pub fn set_basemap(element: Option<web_sys::HtmlElement>) {
 }
 
 /// Export settings, as the page writes them: `{ area: { x: [from, to], y: [from, to] },
-/// format: "png" | "webp" | "apng" | "gif", level, scale, timestamp, time }`, the area in
-/// canvas pixels and `time` either `{ at }` or `{ from, to, fps, timing: { seconds } | {
+/// format: "png" | "webp" | "apng" | "gif" | "awebp" | "mp4", level, scale, timestamp, time }`,
+/// the area in canvas pixels and `time` either `{ at }` or `{ from, to, fps, timing: { seconds } | {
 /// speed } }` in Unix milliseconds ([`Settings`]).
 fn settings(value: &JsValue) -> Result<Settings, JsError> {
     let json = js_sys::JSON::stringify(value).map_err(|_| JsError::new("the settings aren't JSON"))?;
@@ -237,6 +237,10 @@ pub fn export_plan(settings: JsValue, credit_height: Option<u32>) -> Result<JsVa
 /// RGBA a pixel a sample at the level; `credit` an RGBA image `credit_width` pixels wide laid
 /// below the art and optional timestamp. `on_progress` hears the frame times written and how many there are.
 /// Starting another export cancels this one.
+///
+/// An MP4 resolves to no bytes: the page encodes it. `on_frame` hears each distinct frame as
+/// RGBA, when it starts and how long it lasts in milliseconds, and the export waits while
+/// `is_ready` returns false.
 #[wasm_bindgen(js_name = exportArea)]
 pub fn export_area(
     settings: JsValue,
@@ -244,8 +248,18 @@ pub fn export_area(
     credit: Option<Vec<u8>>,
     credit_width: u32,
     on_progress: js_sys::Function,
+    on_frame: Option<js_sys::Function>,
+    is_ready: Option<js_sys::Function>,
 ) -> Result<js_sys::Promise, JsError> {
     let settings = self::settings(&settings)?;
+    let mut video = on_frame.zip(is_ready).map(|(on_frame, is_ready)| Video {
+        frame: Box::new(move |rgba, starts, lasts| {
+            let rgba = js_sys::Uint8Array::from(rgba.as_slice());
+            let _ = on_frame.call3(&JsValue::NULL, &rgba, &(starts as f64).into(), &lasts.into());
+        }),
+        // A page whose encoder failed isn't waited for: it cancels the export.
+        ready: Box::new(move || is_ready.call0(&JsValue::NULL).is_ok_and(|ready| ready.is_truthy())),
+    });
     let mut basemap = basemap;
     let mut credit = credit.filter(|_| credit_width > 0).map(|rgba| Overlay {
         size: [credit_width, (rgba.len() / 4) as u32 / credit_width],
@@ -268,6 +282,7 @@ pub fn export_area(
             settings: settings.clone(),
             basemap: basemap.take(),
             credit: credit.take(),
+            video: video.take(),
             progress: Box::new(progress),
             done: Box::new(done),
         }));
