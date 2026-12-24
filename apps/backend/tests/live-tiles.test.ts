@@ -1,4 +1,5 @@
 import {
+  decodePng,
   encodeIndexedPng,
   LIVE_TILE_SECONDS,
   liveTilePath,
@@ -115,6 +116,19 @@ it('asks Wplace once per interval, however many viewers and versions ask', async
   const unchanged = await server.read(COVERED, undefined, { 'if-none-match': `"${version}"` })
   expect(unchanged.status).toBe(304)
   expect(wplace).toHaveBeenCalledTimes(2)
+})
+
+it('shows a tile nobody has painted as a transparent one', async () => {
+  const server = await open()
+  wplace.mockImplementation(async () => new Response('Not Found', { status: 404 }))
+  const response = await server.read(NEIGHBOUR)
+  expect(response.status).toBe(200)
+  expect(response.headers.get('cache-control')).toBe(`private, max-age=${LIVE_TILE_SECONDS}`)
+  const { width, height, pixels } = await decodePng(new Uint8Array(await response.arrayBuffer()))
+  expect([width, height]).toEqual([1000, 1000])
+  expect(pixels.every((_, at) => at % 4 !== 3 || pixels[at] === 0)).toBe(true)
+  await server.read(NEIGHBOUR)
+  expect(wplace).toHaveBeenCalledTimes(1)
 })
 
 it.each<[string, () => Promise<Response>]>([

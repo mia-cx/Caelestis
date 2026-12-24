@@ -1,16 +1,19 @@
 import {
+  encodeIndexedPng,
   LIVE_TILE_SECONDS,
   PngError,
   pngSize,
   sha256Hex,
   TILE_SIZE,
   type TileCoord,
+  TRANSPARENT_INDEX,
 } from '@caelestis/shared'
 import { BoundedCache, memoize } from '../runtime/bounded-cache.js'
 import { UpstreamError } from '../runtime/errors.js'
 import { downloadWplaceTile } from './wplace-tile.js'
 
-const DOWNLOAD_TIMEOUT_MS = 10_000
+/** Shorter than a picture is held, so nobody starts a second download while one still runs. */
+const DOWNLOAD_TIMEOUT_MS = (LIVE_TILE_SECONDS - 1) * 1_000
 const MAX_HELD_BYTES = 16 * 1024 * 1024
 const MAX_HELD_TILES = 512
 
@@ -28,13 +31,22 @@ export interface LiveTileHost {
   readonly edge?: { readonly cache: Cache; readonly origin: string }
 }
 
+/** What an unpainted tile looks like. */
+const blankTile = (): Promise<Uint8Array> =>
+  encodeIndexedPng(
+    TILE_SIZE,
+    TILE_SIZE,
+    new Uint8Array(TILE_SIZE * TILE_SIZE).fill(TRANSPARENT_INDEX),
+  )
+
 const download = async (season: number, tile: TileCoord): Promise<Uint8Array> => {
-  const bytes = await downloadWplaceTile(season, tile, {
+  const { status, bytes } = await downloadWplaceTile(season, tile, {
     fetchImpl: globalThis.fetch.bind(globalThis),
     signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
   }).catch((cause: unknown) => {
     throw new UpstreamError({ message: 'Wplace could not be reached.', cause })
   })
+  if (status === 404) return blankTile()
   if (bytes === null) throw new UpstreamError({ message: 'Wplace did not return this tile.' })
   try {
     const { width, height } = pngSize(bytes)

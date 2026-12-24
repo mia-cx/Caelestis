@@ -225,7 +225,7 @@ export const fetchCanvasTiles = async (
   try {
     for (const { tile, template, recordHistory, latest } of budgeted) {
       try {
-        const bytes = await downloadWplaceTile(season, tile, run)
+        const { bytes } = await downloadWplaceTile(season, tile, run)
         if (bytes === null) {
           failed++
           continue
@@ -360,7 +360,7 @@ export const fetchAlarmFollowUps = async (
         for (const { tile } of batch) {
           remaining--
           try {
-            const bytes = await downloadWplaceTile(probe.season, tile, run)
+            const { bytes } = await downloadWplaceTile(probe.season, tile, run)
             if (bytes === null) {
               complete = false
               break
