@@ -14,6 +14,7 @@
     type Format,
     fileName,
     formatBytes,
+    formatDuration,
     framingRect,
     fromUtcInput,
     type MapSize,
@@ -23,10 +24,11 @@
     toUtcInput,
   } from './export.ts'
   import { dayBefore, EMBED_MAP, embedCode } from './embed.ts'
-  import { createMp4, encodesMp4, type Mp4 } from './mp4.ts'
+  import { type Codec, createMp4, encodesMp4, type Mp4, videoCodecs, type VideoQuality } from './mp4.ts'
   import { displayedSecond, formatMoment, formatSpan, loopSpeed, type Span } from './permalink.ts'
   import { CARD_SIZE, warmPreview } from './preview.ts'
   import type { Player, View } from './player.ts'
+  import Section from './Section.svelte'
   import Segments from './Segments.svelte'
   import Switch from './Switch.svelte'
   import type { Theme } from './theme.ts'
@@ -52,33 +54,33 @@
 
   /** Share copies a link or an iframe of the selection; Download exports it as a file. */
   type Mode = 'share' | 'download'
-  type Kind = 'still' | 'animation'
+  type Kind = 'still' | 'timelapse'
 
-  /** Whether this browser can encode video at all, at a size any that can takes. */
-  let video = $state(false)
-  onMount(() => void encodesMp4(640, 360).then((can) => (video = can)))
+  /** The video codecs this browser encodes. */
+  let codecs = $state<Codec[]>([])
+  onMount(() => void videoCodecs().then((can) => (codecs = can)))
 
   const FORMATS: Record<Kind, { value: Format; name: string }[]> = $derived({
     still: [
       { value: 'png', name: 'PNG' },
       { value: 'webp', name: 'WebP' },
     ],
-    animation: [
+    timelapse: [
       { value: 'apng', name: 'APNG' },
       { value: 'gif', name: 'GIF' },
       { value: 'awebp', name: 'WebP' },
-      ...(video ? [{ value: 'mp4' as const, name: 'MP4' }] : []),
+      ...(codecs.length ? [{ value: 'mp4' as const, name: 'MP4' }] : []),
     ],
   })
   /** What a selection shows, named for sharing it or for the file it downloads as. */
   const KINDS: Record<Mode, { value: Kind; name: string }[]> = $derived({
     share: [
       { value: 'still', name: m.export_moment() },
-      { value: 'animation', name: m.export_replay() },
+      { value: 'timelapse', name: m.export_replay() },
     ],
     download: [
       { value: 'still', name: m.export_image() },
-      { value: 'animation', name: m.archive_animation() },
+      { value: 'timelapse', name: m.archive_timelapse() },
     ],
   })
   const MODES: { value: Mode; name: string }[] = $derived([
@@ -89,7 +91,17 @@
     { value: 'seconds', name: m.archive_length() },
     { value: 'speed', name: m.export_speed() },
   ])
-  /** The smallest length in seconds and speed in times real time an animation takes. */
+  const CODECS: Record<Codec, string> = { avc: 'H.264', hevc: 'H.265', av1: 'AV1' }
+  const QUALITIES: { value: VideoQuality; name: string }[] = $derived([
+    { value: 'low', name: m.export_quality_low() },
+    { value: 'medium', name: m.export_quality_medium() },
+    { value: 'high', name: m.export_quality_high() },
+    { value: 'very-high', name: m.export_quality_highest() },
+  ])
+  /** Roughly how large a quality's or codec's MP4 is beside the best H.264. */
+  const VIDEO_BYTES: Record<VideoQuality, number> = { low: 0.4, medium: 0.45, high: 0.9, 'very-high': 1 }
+  const CODEC_BYTES: Record<Codec, number> = { avc: 1, hevc: 0.85, av1: 0.85 }
+  /** The smallest length in seconds and speed in times real time a timelapse takes. */
   const MIN_AMOUNT = { seconds: 0.1, speed: 1 }
   const PANEL_WIDTH = 296
   const GAP = 12
@@ -98,6 +110,9 @@
   const NARROW = 640
   /** The panel keeps clear of the search field above it. */
   const TOP_CLEAR = 64
+  /** The height kept free under the panel's top, for it with a section or two open: opening one
+   * then never moves its heading from under the pointer. */
+  const PANEL_HEIGHT = 620
   /** How long a copy button says it copied. */
   const COPIED_MS = 1500
 
@@ -106,7 +121,7 @@
   const shown = untrack(() => view)
   let mode = $state<Mode>('share')
   let kind = $state<Kind>('still')
-  let formats = $state({ still: 'png' as Format, animation: 'apng' as Format })
+  let formats = $state({ still: 'png' as Format, timelapse: 'apng' as Format })
   let at = $state(displayedSecond(shown.t))
   let from = $state(displayedSecond(shown.window[0]))
   let to = $state(displayedSecond(shown.window[1]))
@@ -119,20 +134,41 @@
   let scale = $state<number>()
   let timestamp = $state(false)
   let flash = $state(false)
+  let loops = $state(true)
+  let tight = $state(false)
+  let codecPicked = $state<Codec>()
+  let quality = $state<VideoQuality>('very-high')
   /** Shares and downloads both take it; a download draws it only where it can. */
   let streetMap = $state(untrack(() => street))
+  /** The open sections of a download's settings. */
+  let opened = $state({ time: true, size: false, encoding: false, overlays: false })
   let progress = $state<{ frame: number; of: number }>()
   let error = $state<string>()
   let cancelling = false
-  let height = $state(0)
 
   const format = $derived(formats[kind])
+  const codec = $derived(codecPicked ?? codecs[0] ?? 'avc')
   const time = $derived<Time>(
     kind === 'still'
       ? { at }
       : { from, to, fps, timing: timing === 'seconds' ? { seconds } : { speed } },
   )
-  const base = $derived<ExportSettings>({ area: rect, format, level: 0, scale: 1, time, timestamp, flash })
+  /** The frame rates the format takes, and the nearest of them to the one picked. */
+  const rates = $derived(
+    player.exportPlan({ area: rect, format, level: 0, scale: 1, time: { at: 0 }, timestamp, flash, loops, tight }).fps,
+  )
+  const chosenFps = $derived(Math.min(fps, rates[rates.length - 1]))
+  const base = $derived<ExportSettings>({
+    area: rect,
+    format,
+    level: 0,
+    scale: 1,
+    time: 'at' in time ? time : { ...time, fps: chosenFps },
+    timestamp,
+    flash,
+    loops,
+    tight,
+  })
   // What's offered depends on the choices before it: the levels on the area and format, the
   // upscales on the level. A choice no longer offered falls back to the nearest that is.
   // Deriveds run when read, and only Download reads these, so Share never asks the wasm.
@@ -150,8 +186,10 @@
   const tooLarge = $derived(Math.max(sampleSize.width, sampleSize.height) > MAX_STREET_MAP)
   const width = $derived(sampleSize.width * chosenScale)
   const streetCredit = $derived(look && !tooLarge ? planCredit(width, true) : undefined)
-  const banner = $derived((streetMap && streetCredit) || (kind === 'animation' ? planCredit(width, false) : undefined))
+  const banner = $derived((streetMap && streetCredit) || (kind === 'timelapse' ? planCredit(width, false) : undefined))
   const plan = $derived(player.exportPlan(settings, banner?.height))
+  /** The player plans an MP4 as the best H.264. */
+  const bytes = $derived(plan.bytes * (format === 'mp4' ? VIDEO_BYTES[quality] * CODEC_BYTES[codec] : 1))
   const formatName = $derived(FORMATS[kind].find((f) => f.value === format)?.name ?? '')
 
   const placement = $derived.by(() => {
@@ -162,9 +200,35 @@
     const beside = right <= last || before < GAP ? right : before
     // The selection can be off the window, as the map moves under it; the panel stays.
     const left = Math.max(GAP, Math.min(beside, last))
-    const top = Math.max(TOP_CLEAR, Math.min(anchor.top, size.height - height - GAP))
-    // On a short window the panel scrolls rather than running past the map.
-    return { left, top, maxHeight: size.height - TOP_CLEAR - GAP }
+    const top = Math.max(TOP_CLEAR, Math.min(anchor.top, size.height - PANEL_HEIGHT - GAP))
+    // With more open, or on a short window, the settings scroll rather than run past the map.
+    return { left, top, maxHeight: size.height - top - GAP }
+  })
+
+  /** What each closed section holds. */
+  const summaries = $derived.by(() => {
+    const year = new Date(from).getUTCFullYear() === new Date(to).getUTCFullYear() ? undefined : 'numeric'
+    const day = (t: number) =>
+      new Date(t).toLocaleDateString('en', { month: 'short', day: 'numeric', year, timeZone: 'UTC' })
+    const days = day(from) === day(to) ? day(from) : `${day(from)} – ${day(to)}`
+    const pace = timing === 'seconds' ? formatDuration(seconds) : `${number(speed)}×`
+    const on = (options: [boolean, string][]) => options.filter(([shown]) => shown).map(([, name]) => name)
+    return {
+      time: kind === 'still' ? toUtcInput(at).replace('T', ' ') : `${days} · ${pace}`,
+      size: `1:${2 ** chosenLevel} · ${chosenScale}×`,
+      encoding: [
+        m.export_fps({ rate: chosenFps }),
+        ...(format === 'mp4'
+          ? [CODECS[codec], QUALITIES.find((q) => q.value === quality)?.name]
+          : on([[loops, m.export_loop()], [format === 'awebp' && tight, m.export_tight()]])),
+      ].join(' · '),
+      overlays:
+        on([
+          [timestamp, m.export_timestamp()],
+          [kind === 'timelapse' && flash, m.export_flash()],
+          [!!streetCredit && streetMap, m.export_street_map()],
+        ]).join(' · ') || m.export_no_overlays(),
+    }
   })
 
   /** Takes a length or speed typed in once it's a usable one; otherwise the field shows the
@@ -231,8 +295,8 @@
     try {
       const credit = banner?.draw()
       if (asked.format === 'mp4') {
-        if (!(await encodesMp4(width, height))) throw new Error(m.export_video_too_large())
-        mp4 = await createMp4(width, height, background, player.cancelExport)
+        if (!(await encodesMp4(codec, width, height))) throw new Error(m.export_video_too_large())
+        mp4 = await createMp4(width, height, background, { codec, quality }, player.cancelExport)
       }
       const basemap = streets && (await renderStreetMap(samples, asked.level, streets))
       // Cancelled while getting ready, before the player had an export to stop.
@@ -317,11 +381,54 @@
   </span>
 {/snippet}
 
+{#snippet timeSettings()}
+  <fieldset class="settings" disabled={!!progress}>
+    {#if kind === 'still'}
+      {@render timeField('export-at', m.export_time_utc(), at, (t) => (at = t))}
+    {:else}
+      {@render timeField('export-from', m.export_from_utc(), from, (t) => (from = t))}
+      {@render timeField('export-to', m.export_to_utc(), to, (t) => (to = t))}
+      <span class="label" id="export-timing">{m.export_timing()}</span>
+      <Segments options={TIMINGS} value={timing} labelledby="export-timing" onChange={(picked) => (timing = picked)} />
+      <label for="export-amount">{timing === 'seconds' ? m.archive_length() : m.export_speed()}</label>
+      <span class="amount">
+        <input
+          id="export-amount"
+          class="caelestis-field"
+          type="number"
+          min={MIN_AMOUNT[timing]}
+          step="any"
+          value={timing === 'seconds' ? seconds : speed}
+          onchange={(event) => commitAmount(event.currentTarget)}
+        />{timing === 'seconds' ? m.export_seconds() : m.export_real_time()}
+      </span>
+    {/if}
+  </fieldset>
+{/snippet}
+
+<!-- A link or iframe shows the street map wherever it opens; a download draws it only where this
+     browser can. -->
+{#snippet streetSwitch()}
+  {#if mode === 'share' || look}
+    {@const fits = mode === 'share' || !!streetCredit}
+    <label
+      class="switch"
+      title={fits ? undefined : tooLarge ? m.export_street_too_large() : m.export_street_too_small()}
+    >
+      <span>{m.export_street_map()}</span>
+      <Switch
+        checked={fits && streetMap}
+        disabled={!fits}
+        onchange={(event) => (streetMap = event.currentTarget.checked)}
+      />
+    </label>
+  {/if}
+{/snippet}
+
 <section
   class="panel caelestis-panel-surface"
   class:sheet={!placement}
   aria-label={m.archive_share_or_download()}
-  bind:clientHeight={height}
   style:left={placement && `${placement.left}px`}
   style:top={placement && `${placement.top}px`}
   style:max-height={placement && `${placement.maxHeight}px`}
@@ -358,80 +465,86 @@
     {/if}
   </fieldset>
 
-  <fieldset class="group settings" disabled={!!progress}>
-    {#if kind === 'still'}
-      {@render timeField('export-at', m.export_time_utc(), at, (t) => (at = t))}
+  <div class="scroll">
+    {#if mode === 'share'}
+      <div class="group">
+        {@render timeSettings()}
+        {@render streetSwitch()}
+      </div>
     {:else}
-      {@render timeField('export-from', m.export_from_utc(), from, (t) => (from = t))}
-      {@render timeField('export-to', m.export_to_utc(), to, (t) => (to = t))}
-      <span class="label" id="export-timing">{m.export_timing()}</span>
-      <Segments options={TIMINGS} value={timing} labelledby="export-timing" onChange={(picked) => (timing = picked)} />
-      <label for="export-amount">{timing === 'seconds' ? m.archive_length() : m.export_speed()}</label>
-      <span class="amount">
-        <input
-          id="export-amount"
-          class="caelestis-field"
-          type="number"
-          min={MIN_AMOUNT[timing]}
-          step="any"
-          value={timing === 'seconds' ? seconds : speed}
-          onchange={(event) => commitAmount(event.currentTarget)}
-        />{timing === 'seconds' ? m.export_seconds() : m.export_real_time()}
-      </span>
-      {#if mode === 'download'}
-        <label for="export-fps">{m.export_frame_rate()}</label>
-        <select id="export-fps" class="caelestis-field" bind:value={fps}>
-          {#each plan.fps as rate (rate)}<option value={rate}>{m.export_fps({ rate })}</option>{/each}
-        </select>
+      <Section title={m.export_time()} summary={summaries.time} bind:open={opened.time}>
+        <div class="body">{@render timeSettings()}</div>
+      </Section>
+      <Section title={m.export_size()} summary={summaries.size} bind:open={opened.size}>
+        <fieldset class="body settings" disabled={!!progress}>
+          <label for="export-level">{m.export_resolution()}</label>
+          <select id="export-level" class="caelestis-field" value={chosenLevel} onchange={(event) => (level = Number(event.currentTarget.value))}>
+            {#each offered.levels as option (option.level)}
+              <option value={option.level}>1:{2 ** option.level} · {number(option.width)} × {number(option.height)}</option>
+            {/each}
+          </select>
+          <label for="export-scale">{m.export_scale()}</label>
+          <select id="export-scale" class="caelestis-field" value={chosenScale} onchange={(event) => (scale = Number(event.currentTarget.value))}>
+            {#each atLevel.scales as option (option)}<option value={option}>{option}×</option>{/each}
+          </select>
+        </fieldset>
+      </Section>
+      {#if kind === 'timelapse'}
+        <Section title={m.export_encoding()} summary={summaries.encoding} bind:open={opened.encoding}>
+          <fieldset class="body" disabled={!!progress}>
+            <div class="settings">
+              <label for="export-fps">{m.export_frame_rate()}</label>
+              <select id="export-fps" class="caelestis-field" value={chosenFps} onchange={(event) => (fps = Number(event.currentTarget.value))}>
+                {#each rates as rate (rate)}<option value={rate}>{m.export_fps({ rate })}</option>{/each}
+              </select>
+              {#if format === 'mp4'}
+                {#if codecs.length > 1}
+                  <span class="label" id="export-codec">{m.export_codec()}</span>
+                  <Segments
+                    options={codecs.map((value) => ({ value, name: CODECS[value] }))}
+                    value={codec}
+                    labelledby="export-codec"
+                    onChange={(picked) => (codecPicked = picked)}
+                  />
+                {/if}
+                <label for="export-quality">{m.export_quality()}</label>
+                <select id="export-quality" class="caelestis-field" bind:value={quality}>
+                  {#each QUALITIES as option (option.value)}<option value={option.value}>{option.name}</option>{/each}
+                </select>
+              {/if}
+            </div>
+            {#if format !== 'mp4'}
+              <label class="switch">
+                <span>{m.export_loop()}</span>
+                <Switch bind:checked={loops} />
+              </label>
+            {/if}
+            {#if format === 'awebp'}
+              <label class="switch">
+                <span>{m.export_tight()}</span>
+                <Switch bind:checked={tight} />
+              </label>
+            {/if}
+          </fieldset>
+        </Section>
       {/if}
+      <Section title={m.export_overlays()} summary={summaries.overlays} bind:open={opened.overlays}>
+        <fieldset class="body" disabled={!!progress}>
+          <label class="switch">
+            <span>{m.export_timestamp()}</span>
+            <Switch bind:checked={timestamp} />
+          </label>
+          {#if kind === 'timelapse'}
+            <label class="switch">
+              <span>{m.export_flash()}</span>
+              <Switch bind:checked={flash} />
+            </label>
+          {/if}
+          {@render streetSwitch()}
+        </fieldset>
+      </Section>
     {/if}
-  </fieldset>
-
-  {#if mode === 'download'}
-    <fieldset class="group settings" disabled={!!progress}>
-      <label for="export-level">{m.export_resolution()}</label>
-      <select id="export-level" class="caelestis-field" value={chosenLevel} onchange={(event) => (level = Number(event.currentTarget.value))}>
-        {#each offered.levels as option (option.level)}
-          <option value={option.level}>1:{2 ** option.level} · {number(option.width)} × {number(option.height)}</option>
-        {/each}
-      </select>
-      <label for="export-scale">{m.export_scale()}</label>
-      <select id="export-scale" class="caelestis-field" value={chosenScale} onchange={(event) => (scale = Number(event.currentTarget.value))}>
-        {#each atLevel.scales as option (option)}<option value={option}>{option}×</option>{/each}
-      </select>
-    </fieldset>
-  {/if}
-
-  <fieldset class="group" disabled={!!progress}>
-    {#if mode === 'download'}
-      <label class="switch">
-        <span>{m.export_timestamp()}</span>
-        <Switch bind:checked={timestamp} />
-      </label>
-      {#if kind === 'animation'}
-        <label class="switch">
-          <span>{m.export_flash()}</span>
-          <Switch bind:checked={flash} />
-        </label>
-      {/if}
-    {/if}
-    <!-- A link or iframe shows the street map wherever it opens; a download draws it only
-         where this browser can. -->
-    {#if mode === 'share' || look}
-      {@const fits = mode === 'share' || !!streetCredit}
-      <label
-        class="switch"
-        title={fits ? undefined : tooLarge ? m.export_street_too_large() : m.export_street_too_small()}
-      >
-        <span>{m.export_street_map()}</span>
-        <Switch
-          checked={fits && streetMap}
-          disabled={!fits}
-          onchange={(event) => (streetMap = event.currentTarget.checked)}
-        />
-      </label>
-    {/if}
-  </fieldset>
+  </div>
 
   {#if mode === 'share'}
     <footer class="group">
@@ -459,9 +572,10 @@
         </div>
       {:else}
         <p class="label">
-          {number(plan.width)} × {number(plan.height)} px
-          {#if kind === 'animation'}· {m.export_frames({ count: number(plan.frames) })}{/if}
-          · {formatBytes(plan.bytes)}
+          {#if kind === 'timelapse'}
+            {m.export_plays({ duration: formatDuration(plan.seconds) })} · {m.export_frames({ count: number(plan.frames) })}<br />
+          {/if}
+          {number(plan.width)} × {number(plan.height)} px · {formatBytes(bytes)}
         </p>
         {#if error || plan.error}<p class="error" role="alert">{error ?? plan.error}</p>{/if}
         <button class="primary caelestis-bevel" disabled={!!plan.error} onclick={run}>{m.export_download({ format: formatName })}</button>
@@ -478,6 +592,17 @@
     width: 296px;
     color: var(--text);
     font: var(--size) / 1.4 var(--font);
+    display: flex;
+    flex-direction: column;
+  }
+  .panel > * {
+    flex: none;
+  }
+  /* The settings scroll between the panel's choices and its result, so what a setting changes,
+     and Download, stay in sight. */
+  .scroll {
+    flex: 0 1 auto;
+    min-height: 0;
     overflow-y: auto;
     scrollbar-width: thin;
   }
@@ -540,6 +665,19 @@
     border: 0;
     border-top: 1px solid var(--border);
     min-width: 0;
+  }
+  fieldset {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+  }
+  /* A section's settings, under its heading. */
+  .body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 4px 12px 12px;
   }
   .settings {
     display: grid;

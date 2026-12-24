@@ -99,13 +99,13 @@
       <h2 class="text-lg lg:text-xl">{m.archive_gif_title()}</h2>
       {#snippet share()}<strong>{m.archive_share_or_download()}</strong>{/snippet}
       {#snippet download()}<strong>{m.archive_download()}</strong>{/snippet}
-      {#snippet animation()}<strong>{m.archive_animation()}</strong>{/snippet}
+      {#snippet timelapse()}<strong>{m.archive_timelapse()}</strong>{/snippet}
       {#snippet gif()}<strong>GIF</strong>{/snippet}
       {#snippet length()}<strong>{m.archive_length()}</strong>{/snippet}
       {#snippet downloadGif()}<strong>{m.archive_download_gif()}</strong>{/snippet}
       <p>
         <Sentence text={m.archive_gif_box({ share: slot('share') })} elements={{ share }} />
-        <Sentence text={m.archive_gif_format({ download: slot('download'), animation: slot('animation'), gif: slot('gif') })} elements={{ download, animation, gif }} />
+        <Sentence text={m.archive_gif_format({ download: slot('download'), timelapse: slot('timelapse'), gif: slot('gif') })} elements={{ download, timelapse, gif }} />
         <Sentence text={m.archive_gif_length({ length: slot('length'), download: slot('download') })} elements={{ length, download: downloadGif }} />
       </p>
     </div>

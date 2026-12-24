@@ -118,6 +118,18 @@ impl Format {
         }
     }
 
+    /// The frame rates offered, slowest first. Browsers slow a GIF frame shorter than 2
+    /// hundredths of a second, or an APNG or WebP frame of at most 10 ms, to a tenth of a second.
+    pub fn rates(self) -> &'static [u32] {
+        const RATES: [u32; 12] = [5, 10, 12, 15, 20, 24, 25, 30, 48, 50, 60, 120];
+        let fastest = match self {
+            Self::Gif => 50,
+            Self::Mp4 => 120,
+            Self::Png | Self::Webp | Self::Apng | Self::Awebp => 60,
+        };
+        &RATES[..RATES.partition_point(|&rate| rate <= fastest)]
+    }
+
     pub fn extension(self) -> &'static str {
         match self {
             Self::Png | Self::Apng => "png",
@@ -199,6 +211,10 @@ pub struct Settings {
     pub timestamp: bool,
     /// Flash what changes in an animation white ([`super::flash`]).
     pub flash: bool,
+    /// Play an animated image over and over, rather than once.
+    pub loops: bool,
+    /// Pack an animated WebP tighter, at about four times the work.
+    pub tight: bool,
 }
 
 /// The levels `area` exports at in `format`: from the finest from which every level's output
@@ -243,6 +259,15 @@ impl Settings {
             _ => 0,
         };
         self.time.frames() + u64::from(fade)
+    }
+
+    /// About how many seconds an animation plays, its pauses on the first and last frame
+    /// included; less when nothing changes near its ends. A still plays none.
+    pub fn seconds(&self) -> f64 {
+        let Time::Range { fps, .. } = self.time else {
+            return 0.0;
+        };
+        (self.frames() - 2) as f64 / f64::from(fps) + f64::from(FIRST_HOLD + LAST_HOLD)
     }
 
     /// The moment frame `k` shows.
@@ -293,7 +318,7 @@ impl Settings {
             Time::Range { from, to, .. } if to <= from => {
                 Err("The range ends before it starts.".into())
             }
-            Time::Range { fps, .. } if !FPS.contains(&fps) => {
+            Time::Range { fps, .. } if !self.format.rates().contains(&fps) => {
                 Err(format!("{fps} fps isn't offered."))
             }
             Time::Range {
@@ -326,13 +351,15 @@ impl Settings {
         };
         // Each change shows in many frames, as it fades.
         let later = if self.flashes() { later * 2.0 } else { later };
-        (first + pixels * later * (self.frames() - 1) as f64) as u64
+        let later = if self.format == Format::Awebp && self.tight { later * 0.85 } else { later };
+        // Past 30 fps the same changes only spread over more frames.
+        let spread = match self.time {
+            Time::Range { fps, .. } => (30.0 / f64::from(fps)).min(1.0),
+            Time::Moment { .. } => 1.0,
+        };
+        (first + pixels * later * spread * (self.frames() - 1) as f64) as u64
     }
 }
-
-/// The frame rates offered. Each keeps a GIF frame at least 2 hundredths of a second, the
-/// shortest browsers play as written.
-pub const FPS: [u32; 5] = [10, 15, 24, 30, 50];
 
 /// The least seconds an animation shows its first and last frames, so a viewer can compare them
 /// as it loops. Link previews hold theirs as long (wpa-card's `webp`).
@@ -459,6 +486,22 @@ mod tests {
         assert_eq!(Time::Moment { at: 42 }.frames(), 1);
     }
 
+    /// No rate offered makes a frame so short that browsers slow it down.
+    #[test]
+    fn every_rate_plays_as_written() {
+        for (format, fastest, shortest) in [(Format::Gif, 50, 2), (Format::Awebp, 60, 11), (Format::Apng, 60, 11)] {
+            assert_eq!(format.rates().last(), Some(&fastest));
+            for &fps in format.rates() {
+                let delays = (0..u64::from(fps)).map(|k| match format {
+                    Format::Gif => u32::from(gif_delay(k, k + 1, fps)),
+                    _ => webp_delay(k, k + 1, fps),
+                });
+                assert!(delays.min().unwrap() >= shortest, "{format:?} at {fps}");
+            }
+        }
+        assert_eq!(Format::Mp4.rates().last(), Some(&120));
+    }
+
     /// At 30 fps a frame lasts 3⅓ hundredths: GIF delays run 3, 4, 3, … so ten frames take
     /// exactly a third of a second, and a merged run of frames rounds once.
     #[test]
@@ -482,6 +525,8 @@ mod tests {
             time: Time::Moment { at: 0 },
             timestamp: false,
             flash: false,
+            loops: true,
+            tight: false,
         };
         let backwards = Time::Range { from: 10_000, to: 0, fps: 30, timing: Timing::Speed(10.0) };
         let cases = [

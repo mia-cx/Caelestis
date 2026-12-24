@@ -24,7 +24,7 @@ use wpa_codec::manifest::Manifest;
 
 use crate::chain;
 use crate::commands::{CANCELLED, Export};
-use encode::{Encoder, Pixels};
+use encode::{Encoder, Options, Pixels};
 use flash::Flash;
 use plan::{Format, Rect, Settings, Time};
 use read::AreaReader;
@@ -167,6 +167,7 @@ impl Exporter {
             pixels.clone(),
             fps,
             frames,
+            Options { loops: settings.loops, tight: settings.tight },
         )
         .map_err(|e| format!("{e:#}"))?;
         Ok(Self {

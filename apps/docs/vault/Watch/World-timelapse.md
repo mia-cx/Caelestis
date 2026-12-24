@@ -3,7 +3,7 @@ title: World timelapse
 order: 2
 ---
 
-Watch any part of the Wplace map change over time, and save a picture or an animation of it. Open [Wplace Museum](https://wplace.museum/) in a browser. It needs no account, no extension and no server. To follow your group's own templates instead, use the [dashboard](Dashboard).
+Watch any part of the Wplace map change over time, and save a picture or a timelapse of it. Open [Wplace Museum](https://wplace.museum/) in a browser. It needs no account, no extension and no server. To follow your group's own templates instead, use the [dashboard](Dashboard).
 
 ## Find a place
 
@@ -80,20 +80,21 @@ The embedded player keeps the map fixed on your selection. Viewers can switch th
 
 To save a file, switch to **Download**. Your selection, times and **Street map** choice stay in place.
 
-1. Choose **Image** for a PNG or WebP, or **Animation** for an APNG, GIF, WebP or MP4. **MP4** appears in browsers that can encode video. For an animation, choose the **Frame rate**.
-2. Choose the **Resolution** and **Scale**, and whether to add a **Timestamp** or the **Street map**.
-   If the file is too small to fit the map credit, increase **Scale** to enable **Street map**.
-3. For an animation, turn on **Flash changes** to see where people paint: each changed pixel turns white, then fades to its new colour.
-4. Check the dimensions and estimated file size, then click the download button for your format. **Cancel** stops an export partway.
+1. Choose **Image** for a PNG or WebP, or **Timelapse** for an APNG, GIF, WebP or MP4. **MP4** appears in browsers that can encode video.
+2. Set the **Time**. For a timelapse, choose its **Length** or its **Speed**.
+3. Open **Size** for the **Resolution** and **Scale**.
+4. For a timelapse, open **Encoding** for the **Frame rate**: up to 50 fps for a GIF, 60 for an APNG or WebP, and 120 for an MP4. An MP4 also has a **Quality** and, in some browsers, a **Codec**. H.264 plays in the most places. Turn off **Loop** to play an APNG, GIF or WebP once.
+5. Open **Overlays** to add a **Timestamp** or the **Street map**. If the file is too small to fit the map credit, increase **Scale** to enable **Street map**. For a timelapse, **Flash changes** shows where people paint: each changed pixel turns white, then fades to its new colour.
+6. Check how long it plays, its dimensions and the estimated file size, then click the download button for your format. **Cancel** stops an export partway.
 
-Animations pause for a second on the first frame and five seconds on the last before they loop, on top of the length you choose.
+Timelapses pause for a second on the first frame and five seconds on the last, on top of the length you choose.
 
 The timestamp and credits sit below the artwork. The dimensions shown before download include those extra rows.
 
 For an overlay, choose **Image** and turn off **Street map** and **Timestamp**. The PNG or WebP contains just the artwork.
 
-Link previews and animations credit wplace.live for the canvas. Any preview or download that includes the street map credits wplace.live, OpenFreeMap, OpenMapTiles and OpenStreetMap.
+Link previews and timelapses credit wplace.live for the canvas. Any preview or download that includes the street map credits wplace.live, OpenFreeMap, OpenMapTiles and OpenStreetMap.
 
-![The Download panel beside a selection on the map, with Animation and APNG chosen and the estimated size above Download APNG.](images/timelapse/archive-export.png)
+![The Download panel beside a selection on the map, with Timelapse and APNG chosen and the estimated size above Download APNG.](images/timelapse/archive-export.png)
 
 Press `Esc` or close the panel to stop selecting.

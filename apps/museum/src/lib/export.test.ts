@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   canvasAt,
   fileName,
+  formatDuration,
   framingRect,
   fromUtcInput,
   screenRect,
@@ -82,6 +83,17 @@ it('names the file by where and when', () => {
     'wplace-48.8566N-2.3522E-2026-12-10T1430Z-2026-12-11T1430Z.png',
   )
   expect(fileName(rect, range, 'awebp')).toMatch(/T1430Z\.webp$/)
+})
+
+it.each([
+  [0.5, '0.5 s'],
+  [7.93, '7.9 s'],
+  [9.97, '10 s'],
+  [59.6, '1 min 0 s'],
+  [102, '1 min 42 s'],
+  [12_006, '3 h 20 min'],
+])('writes %d seconds as %s', (seconds, text) => {
+  expect(formatDuration(seconds)).toBe(text)
 })
 
 it('reads and writes time inputs in UTC', () => {

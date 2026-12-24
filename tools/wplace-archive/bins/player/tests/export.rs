@@ -228,6 +228,8 @@ fn a_png_at_level_0_holds_the_exact_colours_of_the_moment() {
         time: Time::Moment { at: t },
         timestamp: false,
         flash: false,
+        loops: true,
+        tight: false,
     };
     let file = export(settings);
     let mut decoder = png::Decoder::new(std::io::Cursor::new(&file));
@@ -259,6 +261,8 @@ fn an_animation_steps_through_the_range_merging_identical_frames() {
         time,
         timestamp: false,
         flash: false,
+        loops: true,
+        tight: false,
     };
     let mut moments = vec![expected(EDGE, 1, |_, _| [0; 4])];
     moments.extend([0, 1, 2].map(|v| expected(EDGE, 1, canvas(v))));
@@ -284,6 +288,41 @@ fn an_animation_steps_through_the_range_merging_identical_frames() {
     );
 }
 
+/// An animated image loops for ever, or plays once when asked to.
+#[test]
+fn an_animated_image_loops_or_plays_once() {
+    let file = |format, loops| {
+        export(Settings {
+            area: EDGE,
+            format,
+            level: 0,
+            scale: 1,
+            time: Time::Range { from: 0, to: 6_000, fps: 50, timing: Timing::Seconds(0.1) },
+            timestamp: false,
+            flash: false,
+            loops,
+            tight: true,
+        })
+    };
+    for loops in [true, false] {
+        let apng = file(Format::Apng, loops);
+        let reader = png::Decoder::new(std::io::Cursor::new(&apng)).read_info().unwrap();
+        assert_eq!(reader.info().animation_control().unwrap().num_plays, u32::from(!loops));
+
+        let gif = file(Format::Gif, loops);
+        assert_eq!(gif.windows(11).any(|w| w == b"NETSCAPE2.0"), loops);
+
+        let webp = file(Format::Awebp, loops);
+        let mut decoder = image_webp::WebPDecoder::new(std::io::Cursor::new(&webp)).unwrap();
+        assert_eq!(matches!(decoder.loop_count(), image_webp::LoopCount::Forever), loops);
+        let [mut shown, mut last] = [(); 2].map(|_| vec![0; decoder.output_buffer_size().unwrap()]);
+        while decoder.read_frame(&mut shown).is_ok() {
+            last.copy_from_slice(&shown);
+        }
+        assert_eq!(last, expected(EDGE, 1, canvas(2)));
+    }
+}
+
 /// Flashing changes, what is painted turns white first and the export ends on the exact art. The
 /// archive's own first capture isn't a change.
 #[test]
@@ -301,6 +340,8 @@ fn flashed_changes_start_white_and_end_exact() {
         },
         timestamp: false,
         flash: true,
+        loops: true,
+        tight: false,
     };
     let apng = play_apng(&export(settings(Format::Apng)));
     let gif = play_gif(&export(settings(Format::Gif)));
@@ -335,6 +376,8 @@ fn a_hand_over_between_timelapses_does_not_flash() {
         time: Time::Range { from: 2_000, to: 4_000, fps: 10, timing: Timing::Seconds(0.3) },
         timestamp: false,
         flash: true,
+        loops: true,
+        tight: false,
     };
     let frames = play_apng(&run(Exporter::new(settings, vec![older, newer], None, None, || {}).unwrap()));
     let shown: Vec<_> = frames.into_iter().map(|(frame, _)| frame).collect();
@@ -359,6 +402,8 @@ fn a_video_hands_its_frames_to_the_page_as_it_takes_them() {
         },
         timestamp: false,
         flash: false,
+        loops: true,
+        tight: false,
     };
     let taken = Rc::new(RefCell::new(Vec::new()));
     let room = Rc::new(RefCell::new(0));
@@ -416,6 +461,8 @@ fn a_webp_at_level_1_holds_each_blocks_colour() {
         time: Time::Moment { at: 6_000 },
         timestamp: false,
         flash: false,
+        loops: true,
+        tight: false,
     };
     let file = export(settings);
     let mut decoder = image_webp::WebPDecoder::new(std::io::Cursor::new(&file)).unwrap();
@@ -452,6 +499,8 @@ fn the_stamp_keeps_the_export_indexed() {
         time: Time::Moment { at: t },
         timestamp: true,
         flash: false,
+        loops: true,
+        tight: false,
     };
     let file = export(settings);
     let mut decoder = png::Decoder::new(std::io::Cursor::new(&file));
@@ -488,6 +537,8 @@ fn the_stamp_sits_above_the_credit() {
         },
         timestamp: true,
         flash: false,
+        loops: true,
+        tight: false,
     };
     let blue = [0, 0, 255, 255];
     let credit = Overlay {
@@ -528,6 +579,8 @@ fn a_cancelled_export_reports_it_and_stops() {
             time,
             timestamp: false,
             flash: false,
+            loops: true,
+            tight: false,
         },
         basemap: None,
         credit: None,

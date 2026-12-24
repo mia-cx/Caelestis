@@ -41,6 +41,10 @@ export type ExportSettings = {
   timestamp: boolean
   /** Flash what changes in an animation white, fading to its new colour. */
   flash: boolean
+  /** Play an animated image over and over, rather than once. */
+  loops: boolean
+  /** Pack an animated WebP tighter, at about four times the work. */
+  tight: boolean
 }
 
 /** What an export of some settings gives, as `exportPlan` works it out. */
@@ -49,11 +53,14 @@ export type ExportPlan = {
   samples: Rect
   levels: { level: number; width: number; height: number }[]
   scales: number[]
+  /** The frame rates the format takes, slowest first. */
   fps: number[]
   width: number
   height: number
   /** Frame times, before identical frames merge. */
   frames: number
+  /** About how long an animation plays, its pauses on the first and last frame included. */
+  seconds: number
   /** A rough file size. */
   bytes: number
   /** Why these settings can't be exported. */
@@ -137,6 +144,15 @@ export function fileName(rect: Rect, time: Time, format: Format): string {
   const minute = (ms: number) => `${new Date(ms).toISOString().slice(0, 16).replace(':', '')}Z`
   const when = 'at' in time ? minute(time.at) : `${minute(time.from)}-${minute(time.to)}`
   return `wplace-${place}-${when}.${FILES[format].extension}`
+}
+
+/** `seconds` for people: "8.5 s", "1 min 42 s", "2 h 5 min". */
+export function formatDuration(seconds: number): string {
+  if (seconds < 9.95) return `${Number(seconds.toFixed(1))} s`
+  const total = Math.round(seconds)
+  const [hours, minutes] = [Math.floor(total / 3600), Math.floor(total / 60) % 60]
+  if (hours > 0) return `${hours} h ${minutes} min`
+  return minutes > 0 ? `${minutes} min ${total % 60} s` : `${total} s`
 }
 
 /** `bytes` for people: "about 3.2 MB". */
