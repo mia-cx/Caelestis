@@ -7,6 +7,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./museum-embed": {
+      "types": "./dist/museum-embed.d.ts",
+      "default": "./dist/museum-embed.js"
     }
   },
   "main": "./dist/index.js",

@@ -18,6 +18,7 @@
   },
   "devDependencies": {
     "@caelestis/i18n": "workspace:*",
+    "@caelestis/shared": "workspace:*",
     "@caelestis/social": "workspace:*",
     "@caelestis/ui": "workspace:*",
     "@cloudflare/workers-types": "^5.20261210.1",

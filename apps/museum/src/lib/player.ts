@@ -130,6 +130,9 @@ export type Player = {
   /** Moves the view along MapLibre's flyTo curve, or at once without `animate`. */
   flyTo: (lat: number, lng: number, zoom: number, animate: boolean) => void
   seek: (t: number) => void
+  /** Goes back to a `clock` the playhead had: exactly there, even between two snapshots, where
+   * `seek` lands on the nearest. */
+  returnTo: (t: number) => void
   /** Pause and choose another available moment to show beside the playhead. */
   startComparison: () => void
   /** Pin a moment to one side of the divider (0 to 1), or clear it to leave Compare. */

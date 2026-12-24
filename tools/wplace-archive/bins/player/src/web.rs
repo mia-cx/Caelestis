@@ -41,6 +41,13 @@ pub fn seek(t: f64) {
     commands::send(Command::Seek(t));
 }
 
+/// Go back to `t`, a time the playhead had, in Unix milliseconds: exactly there, even between
+/// two snapshots, where [`seek`] lands on the nearest.
+#[wasm_bindgen(js_name = returnTo)]
+pub fn return_to(t: f64) {
+    commands::send(Command::ReturnTo(t));
+}
+
 /// Pause and compare the playhead with another available moment.
 #[wasm_bindgen(js_name = startComparison)]
 pub fn start_comparison() {
