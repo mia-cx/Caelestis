@@ -15,7 +15,7 @@ export interface StringStore {
    * the value it has now, or `null`.
    */
   watch?(key: string): string | null
-  /** The userscript's `@resource` called `name`, as a `data:` URL. The extension has none. */
+  /** The build's resource called `name`, as a `data:` URL: a userscript `@resource` or an extension file. */
   resource?(name: string): Promise<string>
   /**
    * Pass `request` to the app. Resolves whether a notification of that kind is pending. Only

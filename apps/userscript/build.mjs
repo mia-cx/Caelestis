@@ -127,6 +127,7 @@ const options = {
  * The browser extension, unpacked in `dist/extension/`. Its page-world script is the same program
  * without the metadata block; `bridge.js` is the isolated-world script that owns its storage. The
  * bridge is listed first so its handoff listener exists before the page-world script posts.
+ * `wasm/` holds Ditherette's binaries, which the bridge hands to the page on request.
  * `popup.html` is the toolbar popup with the settings that apply to every Wplace tab.
  * `background.js` runs only in Safari, whose manifest lists it.
  */
@@ -182,6 +183,8 @@ const manifest = {
       world: 'MAIN',
     },
   ],
+  // Content scripts fetch as the page does, so the bridge reads these only if the page may too.
+  web_accessible_resources: [{ resources: ['wasm/*'], matches: [WPLACE_MATCH] }],
 }
 
 /**
@@ -198,27 +201,46 @@ const safariManifest = {
   background: { scripts: ['background.js'], persistent: false },
 }
 
-const extensionPlugins = [
-  ditherettePlugin({ minify: !development, wasm: 'inline' }),
-  workerPlugin({ minify: !development }),
-]
+/**
+ * addons.mozilla.org refuses any script of 5 MiB or more, so the extension's binaries are files of
+ * their own and its text is UTF-8: escaped, Cyrillic, Chinese and Japanese take two to three times
+ * the space.
+ */
+const extensionScript = {
+  ...options,
+  charset: 'utf8',
+  plugins: [
+    ditherettePlugin({ minify: !development, wasm: 'resource' }),
+    workerPlugin({ minify: !development }),
+  ],
+  banner: undefined,
+  footer: undefined,
+}
+
+/**
+ * Write the Unicode noncharacters in the script at `path`, such as U+FFFF, as escapes. Chromium
+ * takes a content script that holds one for invalid UTF-8 and refuses the whole extension.
+ */
+const escapeNoncharacters = (path) =>
+  writeFileSync(
+    path,
+    readFileSync(path, 'utf8').replace(
+      /[\uFDD0-\uFDEF\uFFFE\uFFFF]/g,
+      (character) => `\\u${character.charCodeAt(0).toString(16)}`,
+    ),
+  )
 
 const extensionOptions = [
   {
-    ...options,
+    ...extensionScript,
     entryPoints: ['src/extension/page.ts'],
     outfile: `${extensionDir}/caelestis.js`,
-    plugins: extensionPlugins,
-    banner: undefined,
     footer: { js: oflNotice },
   },
   {
-    ...options,
+    ...extensionScript,
     entryPoints: ['src/extension/popup.ts'],
     outfile: `${extensionDir}/popup.js`,
-    plugins: extensionPlugins,
-    banner: undefined,
-    footer: undefined,
   },
   ...['bridge', 'background'].map((name) => ({
     entryPoints: [`src/extension/${name}.ts`],
@@ -236,8 +258,13 @@ if (process.argv.includes('--watch')) {
   await ctx.watch()
 } else {
   await Promise.all([options, ...extensionOptions].map((each) => build(each)))
+  for (const script of ['caelestis', 'popup']) escapeNoncharacters(`${extensionDir}/${script}.js`)
   copyFileSync('src/extension/popup.html', `${extensionDir}/popup.html`)
   cpSync('src/extension/icons', `${extensionDir}/icons`, { recursive: true })
+  mkdirSync(`${extensionDir}/wasm`, { recursive: true })
+  for (const { name, path } of ditheretteResources()) {
+    copyFileSync(path, `${extensionDir}/wasm/${name}.wasm`)
+  }
   writeFileSync(`${extensionDir}/manifest.json`, `${JSON.stringify(manifest, null, 2)}\n`)
   mkdirSync(`${extensionDir}/safari`, { recursive: true })
   writeFileSync(

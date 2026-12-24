@@ -89,7 +89,10 @@ export type PageMessage =
    * the key already has a value.
    */
   | { readonly type: 'watch'; readonly key: string }
-  /** A `@resource` of the userscript, which only the manager's world can read. Answered out of order. */
+  /**
+   * A userscript `@resource` or a file in the extension's `wasm/`, which only the storage world can
+   * read. Answered out of order.
+   */
   | { readonly type: 'resource'; readonly id: number; readonly name: string }
   /** For the app's notification. Only Safari's extension has an app to deliver it. Answered out of order. */
   | { readonly type: 'notify'; readonly id: number; readonly request: NotificationRequest }
