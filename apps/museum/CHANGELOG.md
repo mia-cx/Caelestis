@@ -1,5 +1,17 @@
 # @caelestis/wplace-museum
 
+## 0.5.0
+
+### Minor Changes
+
+- bfef870: Mark where Territory Weekend and the Christmas event took place while they ran.
+- 722ae39: Flash changed pixels white in downloaded animations, so you can see where people paint.
+- ee5e002: Catch drawings sooner as they spread into empty or quiet areas.
+
+### Patch Changes
+
+- d9575bb: Make APNG downloads much smaller at full resolution.
+
 ## 0.4.0
 
 ### Minor Changes
