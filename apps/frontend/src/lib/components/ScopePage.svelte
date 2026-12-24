@@ -4,10 +4,13 @@
   import { ProgressMeter } from '@caelestis/ui'
   import { type Snippet, untrack } from 'svelte'
   import ColourProgress from '#lib/components/ColourProgress.svelte'
+  import { ProgressReads } from '#lib/components/stats/progress-reads.svelte.js'
   import StatsPanel from '#lib/components/stats/StatsPanel.svelte'
+  import { StatsScope } from '#lib/components/stats/stats-scope.svelte.js'
   import TimelapsePanel from '#lib/components/TimelapsePanel.svelte'
   import { pageTitle } from '#lib/server-info.js'
   import { useApp } from '#lib/state/app.svelte.js'
+  import { museumRecords, scopePeriod } from '#lib/timelapse.js'
   import { resolve } from '$app/paths'
   import { TimelapsePlayer } from '#lib/timelapse-player.svelte.js'
 
@@ -54,11 +57,22 @@
       }),
     )
   })
+  const stats = new StatsScope(() => templates)
+  const reads = new ProgressReads(stats)
+  // The last second the scope's history covers: `progressTo` is exclusive.
+  const period = $derived(
+    reads.history === null || templates.length === 0
+      ? undefined
+      : scopePeriod(templates, reads.archiveSamples, stats.progressTo - 1),
+  )
+  const recorded = $derived(museumRecords(app.manifest, app.server))
   const player = new TimelapsePlayer({
     templates: () => templates,
-    season: () => app.manifest?.season,
-    canvas: () => app.canvas,
+    period: () => period,
+    running: () => stats.progressLive,
   })
+  /** The graph moves the timelapse once there is one to move. */
+  const linked = $derived(recorded && player.status === 'ready')
 </script>
 
 <svelte:head>
@@ -102,15 +116,15 @@
     {/if}
 
     {#if templates.length > 0 && app.manifest !== null}
-      <TimelapsePanel {player} label={scope.title} />
+      {#if recorded}<TimelapsePanel {player} label={scope.title} />{/if}
       <StatsPanel
-        {templates}
+        scope={stats}
+        {reads}
         {progress}
-        captureRange={player.captureRange}
-        captureFailed={player.archiveError !== null}
-        playhead={player.live ? null : player.playhead}
-        onSeek={player.timeline.length > 0 ? player.seekTo : undefined}
-        onScrubStart={player.beginScrub}
+        {period}
+        playhead={linked && !player.atEnd ? player.playhead : null}
+        onSeek={linked ? player.seekTo : undefined}
+        onScrub={linked ? player.scrub : undefined}
       />
     {/if}
 

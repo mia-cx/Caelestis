@@ -1,15 +1,109 @@
-import { HOUR_SECONDS } from '@caelestis/shared'
+import {
+  type BoundingBox,
+  boundsRect,
+  type CanvasRect,
+  DAY_SECONDS,
+  HOUR_SECONDS,
+  isEventServer,
+  type Manifest,
+  type ServerInfo,
+  type Template,
+  TILE_SIZE,
+  WORLD_PIXELS,
+} from '@caelestis/shared'
+import type { TimeWindow } from '@caelestis/ui/progress-history'
 
-/** Find the latest observation at a recorded time in an ascending timeline. */
-export const frameAt = (timeline: readonly number[], time: number): number => {
-  let low = 0
-  let high = timeline.length
-  while (low < high) {
-    const middle = (low + high) >>> 1
-    if ((timeline[middle] ?? Infinity) <= time) low = middle + 1
-    else high = middle
+/** The season of Wplace's main map, the only canvas Wplace Museum records. */
+const MUSEUM_SEASON = 0
+
+/** Whether the museum has a timelapse of this server's canvas: not an event's or another season's. */
+export const museumRecords = (
+  manifest: Pick<Manifest, 'season'> | null,
+  server: ServerInfo | null,
+): boolean => manifest?.season === MUSEUM_SEASON && !isEventServer(server)
+
+/**
+ * When a scope's history runs, in Unix seconds: from its first imported snapshot, or where its
+ * earliest template was created or started counting, up to `to`.
+ */
+export const scopePeriod = (
+  templates: readonly Pick<Template, 'createdAt' | 'progressWindow'>[],
+  imported: readonly { readonly at: number; readonly total: number }[],
+  to: number,
+): TimeWindow => {
+  // A snapshot outside every template's dates sums no pixels.
+  const firstImport = imported.find((sample) => sample.total > 0)?.at ?? Infinity
+  const starts = templates.map(({ createdAt, progressWindow }) =>
+    Math.max(progressWindow?.start ?? 0, Math.floor(createdAt / 1_000)),
+  )
+  return { from: Math.min(to, firstImport, ...starts), to }
+}
+
+/**
+ * Artwork further apart than this, in canvas pixels, is framed on its own. It is about 250 km in
+ * Europe; a frame much wider shows a template a few hundred pixels across as a speck.
+ */
+const GROUP_GAP = 20 * TILE_SIZE
+
+/** How far apart two rectangles lie along the axis they are furthest apart on. */
+const gapBetween = (a: CanvasRect, b: CanvasRect): number => {
+  // Longitude wraps, so the gap is the shorter way around.
+  const ahead = (((b.x - a.x) % WORLD_PIXELS) + WORLD_PIXELS) % WORLD_PIXELS
+  const across = Math.min(ahead - a.width, WORLD_PIXELS - ahead - b.width)
+  const down = Math.max(b.y - a.y - a.height, a.y - b.y - b.height)
+  return Math.max(0, across, down)
+}
+
+/**
+ * The neighbouring templates with the most pixels between them, for the timelapse to open on: a
+ * folder can hold artwork on several continents. `areas` holds where each template was when its
+ * history was imported; a former place counts only if it is near the group.
+ */
+export const largestGroup = (
+  templates: readonly Template[],
+  areas: ReadonlyMap<string, readonly BoundingBox[]> = new Map(),
+): {
+  readonly templates: readonly Template[]
+  readonly areas: ReadonlyMap<string, readonly BoundingBox[]>
+} => {
+  const places = [
+    ...templates.map((template) => ({ template, bbox: template.bbox, current: true })),
+    ...templates.flatMap((template) =>
+      (areas.get(template.id) ?? []).map((bbox) => ({ template, bbox, current: false })),
+    ),
+  ].map((place) => ({ ...place, rect: boundsRect(place.bbox) }))
+  const ungrouped = new Set(places)
+  let largest: typeof places = []
+  let most = 0
+  for (const place of places) {
+    if (!ungrouped.delete(place)) continue
+    const group = [place]
+    // The group grows while it is walked, so each newcomer brings in its own neighbours.
+    for (const member of group) {
+      for (const other of ungrouped) {
+        if (gapBetween(member.rect, other.rect) > GROUP_GAP) continue
+        ungrouped.delete(other)
+        group.push(other)
+      }
+    }
+    const pixels = group.reduce(
+      (sum, { template, current }) => sum + (current ? template.totalPixels : 0),
+      0,
+    )
+    if (pixels > most) [largest, most] = [group, pixels]
   }
-  return low - 1
+  const grouped = largest.filter((place) => place.current).map((place) => place.template)
+  return {
+    templates: grouped,
+    areas: new Map(
+      grouped.map(({ id }) => [
+        id,
+        largest
+          .filter((place) => !place.current && place.template.id === id)
+          .map((place) => place.bbox),
+      ]),
+    ),
+  }
 }
 
 /**
@@ -39,86 +133,25 @@ export const transportScale = (start: number, end: number): TransportScale => {
   }
 }
 
-// Preserve the original hourly playback pace while allowing arbitrary snapshot intervals.
-const RECORDED_SECONDS_PER_MS = HOUR_SECONDS / 350
-const PLAYHEAD_UPDATE_MS = 1_000 / 60
+/** Recorded seconds that pass in a second of viewing at 1×: an hour every 350 ms. */
+export const RECORDED_SECONDS_PER_SECOND = HOUR_SECONDS / 0.35
 
-/** The slowest playback speed; anything slower holds one snapshot for minutes. Faster is unbounded. */
+/** The slowest playback speed; anything slower holds one snapshot for minutes. */
 export const MIN_SPEED = 0.05
+/** The fastest the museum plays, a year a second, rounded down. */
+export const MAX_SPEED = Math.floor((365 * DAY_SECONDS) / RECORDED_SECONDS_PER_SECOND)
 
-/** A speed the player can keep: null for non-positive or non-finite input, otherwise at least MIN_SPEED. */
+/** A speed the player can keep: null for non-positive or non-finite input, otherwise within its limits. */
 export const playbackSpeed = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) && value > 0
-    ? Math.max(MIN_SPEED, value)
+    ? Math.min(MAX_SPEED, Math.max(MIN_SPEED, value))
     : null
 
 /**
  * The speed that plays `span` recorded seconds in about `ms`, rounded to two significant digits so
- * it reads as a preset. Null when that would be slower than MIN_SPEED, including an empty span.
+ * it reads as a preset. Null outside the speeds the player keeps, including for an empty span.
  */
 export const speedToFit = (span: number, ms: number): number | null => {
-  const speed = Number((span / (ms * RECORDED_SECONDS_PER_MS)).toPrecision(2))
-  return speed >= MIN_SPEED ? speed : null
-}
-
-/**
- * A recorded-time clock with variable frame deadlines. Late callbacks skip to the current frame
- * instead of slowing dense sections down. Pause and speed changes preserve time within a frame.
- */
-export class TimelapseClock {
-  private position: number
-  private stop: (() => void) | null = null
-
-  constructor(
-    private readonly timeline: readonly number[],
-    private readonly end: number,
-  ) {
-    this.position = timeline[0] ?? end
-  }
-
-  /** Seek to recorded time, including the gaps between observations. */
-  seek(time: number): void {
-    this.pause()
-    this.position = time
-  }
-
-  /** Pause without losing the elapsed portion of the current snapshot. */
-  pause(): void {
-    this.stop?.()
-    this.stop = null
-  }
-
-  /** Play at recorded hours per 350 ms, reporting timeline.length at the live stop. */
-  play(speed: number, onFrame: (index: number, time: number) => void): void {
-    this.pause()
-    const from = this.position
-    const started = performance.now()
-    // Speed has no upper cap, so an overflowing rate saturates and playback jumps to live.
-    const rate = Math.min(Number.MAX_VALUE, RECORDED_SECONDS_PER_MS * speed)
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const updatePosition = () => {
-      this.position = Math.min(this.end, from + (performance.now() - started) * rate)
-    }
-    this.stop = () => {
-      clearTimeout(timer)
-      updatePosition()
-    }
-    const tick = () => {
-      updatePosition()
-      if (this.position >= this.end) {
-        this.stop = null
-        onFrame(this.timeline.length, this.position)
-        return
-      }
-      const index = frameAt(this.timeline, this.position)
-      onFrame(index, this.position)
-      const next = this.timeline[index + 1] ?? this.end
-      // Keep the transport moving through sparse holds without changing the selected image.
-      timer = setTimeout(
-        tick,
-        Math.max(1, Math.min(PLAYHEAD_UPDATE_MS, (next - this.position) / rate)),
-      )
-    }
-    tick()
-  }
+  const speed = Number((span / ((ms / 1_000) * RECORDED_SECONDS_PER_SECOND)).toPrecision(2))
+  return speed >= MIN_SPEED && speed <= MAX_SPEED ? speed : null
 }

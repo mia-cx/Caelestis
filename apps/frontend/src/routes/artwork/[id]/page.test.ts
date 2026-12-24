@@ -1,25 +1,26 @@
 // @vitest-environment happy-dom
 import {
+  DAY_SECONDS,
   millis,
   readScopeHistory,
   type ScopeHistoryRange,
   type ScopeTemplate,
   seconds,
-  tileKey,
 } from '@caelestis/shared'
 import { flushSync, mount, unmount } from 'svelte'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { STORAGE_KEYS } from '#lib/deployment.js'
+import { STORAGE_KEYS, THEMES } from '#lib/deployment.js'
 import type { AppState } from '#lib/state/app.svelte.js'
-import { appState, template as artwork, manifest } from '../../../tests/fixtures'
+import { appState, template as artwork, manifest, server } from '../../../tests/fixtures'
+import { FakeMuseum } from '../../../tests/museum'
 
 // The timelapse and the pace chart both render for real, so their link runs both ways through the
 // stats panel.
 const fixture = vi.hoisted(() => ({
   app: null as unknown as AppState,
   api: {
-    getTileHistory: vi.fn(),
     getArchiveHistory: vi.fn(),
+    getChunk: vi.fn(),
     getContributions: vi.fn(),
     getHistory: vi.fn(),
     getTemplateProgressHistory: vi.fn(),
@@ -28,7 +29,6 @@ const fixture = vi.hoisted(() => ({
     getPainterHistory: vi.fn(),
     getPainterTotals: vi.fn(),
   },
-  viewer: null as null | { hashFor: (key: string) => string | undefined },
 }))
 vi.mock('$app/state', () => ({ page: { params: { id: 'dense' } } }))
 vi.mock('#lib/state/app.svelte.js', async (original) => ({
@@ -36,24 +36,19 @@ vi.mock('#lib/state/app.svelte.js', async (original) => ({
   useApp: () => fixture.app,
 }))
 vi.mock('#lib/api/client.js', () => fixture.api)
-// A Svelte 5 component is a function of its anchor and props; this one only keeps the props.
-vi.mock('#lib/components/TemplateViewer.svelte', () => ({
-  default: (_anchor: unknown, props: { hashFor: (key: string) => string | undefined }) => {
-    fixture.viewer = props
-  },
-}))
 
 import Page from './+page.svelte'
 
 let mounted: ReturnType<typeof mount> | null = null
+let museum: FakeMuseum
 const start = 1_800_000_000
 const template = artwork({
   id: 'dense',
   name: 'Dense history',
   version: 'v1',
-  bbox: { minX: 0, minY: 0, maxX: 1, maxY: 1 },
+  bbox: { minX: 1_037_000, minY: 704_000, maxX: 1_037_160, maxY: 704_090 },
   totalPixels: 1,
-  chunks: [],
+  chunks: [{ tile: '1037/704', hash: 'art' }],
   createdAt: millis(start * 1_000),
   updatedAt: millis(start * 1_000),
 })
@@ -64,7 +59,6 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime((start + 7_200) * 1_000)
   localStorage.clear()
-  localStorage.setItem(STORAGE_KEYS.timelapseSpeed, '0.05')
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(640)
   // Chart tweens become cuts, so the playhead maps through the settled window.
   vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: true } as MediaQueryList)
@@ -74,14 +68,9 @@ beforeEach(() => {
       { templateId: 'dense', correct: 1, wrong: 0, blank: 0, total: 1, observedAt: millis(0) },
     ],
   })
-  fixture.viewer = null
-  fixture.api.getTileHistory.mockReset().mockResolvedValue({
-    frames: [0, 60, 180, 3_600].map((offset) => ({
-      bucketStart: seconds(start + offset),
-      hash: String(offset),
-      reporters: 1,
-    })),
-  })
+  // The museum runs half an hour behind.
+  museum = new FakeMuseum([(start - DAY_SECONDS) * 1_000, (start + 5_400) * 1_000])
+  fixture.api.getChunk.mockReset().mockResolvedValue(new Blob(['png'], { type: 'image/png' }))
   fixture.api.getArchiveHistory
     .mockReset()
     .mockResolvedValue({ source: 'eralyon', basis: null, samples: [], frames: [] })
@@ -117,6 +106,7 @@ afterEach(async () => {
   mounted = null
   vi.useRealTimers()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   document.body.replaceChildren()
 })
 
@@ -134,6 +124,8 @@ const show = async () => {
     await vi.advanceTimersByTimeAsync(0)
     flushSync()
   }
+  // The museum's frame, its greeting and its first state each take a turn.
+  for (let turn = 0; turn < 3; turn += 1) await settle()
 }
 const click = (label: string) => {
   const button = document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
@@ -145,12 +137,19 @@ const position = () =>
   Number(
     document.querySelector('[aria-label="timelapse position"]')?.getAttribute('data-playhead'),
   ) - start
-const advance = async (ms: number) => {
-  vi.advanceTimersByTime(ms)
+/** Lets messages between the page and the museum arrive. */
+const settle = async () => {
+  await vi.advanceTimersByTimeAsync(1)
   flushSync()
 }
+/** Plays the museum on for `ms` of viewing. */
+const play = async (ms: number) => {
+  museum.play(ms)
+  await settle()
+}
 const paused = (): boolean => document.querySelector('[aria-label="play timelapse"]') !== null
-const shownHash = (): string | undefined => fixture.viewer?.hashFor('0/0')
+const shownTime = () =>
+  document.querySelector('[aria-label="timelapse position"]')?.getAttribute('aria-valuetext')
 /** The chart's full range, read from the window grips, maps time across the 544px plot. */
 const px = (t: number): number => {
   const from = Number(document.querySelector('[data-handle="head"]')?.getAttribute('aria-valuemin'))
@@ -169,77 +168,151 @@ const clickChart = (t: number) => {
   flushSync()
 }
 
-it('plays dense history at timestamp deadlines, preserves a pause, and replays', async () => {
+it('opens paused at the end, on the template’s own period and area', async () => {
   await show()
+  const frame = document.querySelector('iframe')
+  const { origin, pathname, searchParams } = new URL(frame?.src ?? '')
+  expect(origin + pathname).toBe('https://wplace.museum/embed')
+  // The address tells the museum's server when, never where: the artwork may be a draft.
+  expect(Object.fromEntries(searchParams)).toEqual({
+    interactive: 'true',
+    controls: 'false',
+    t: new Date(start * 1_000).toISOString(),
+    end: new Date((start + 7_200) * 1_000).toISOString(),
+  })
+  expect(museum.sent('span')).toEqual([{ type: 'span', start: start * 1_000 }])
+  expect(museum.sent('fit')).toEqual([
+    { type: 'fit', x: [1_037_000, 1_037_160], y: [704_000, 704_090], animate: false },
+  ])
   expect(position()).toBe(7_200)
+  expect(paused()).toBe(true)
+  expect(museum.embed.state.playing).toBe(false)
+})
+
+it('moves the map live while the graph’s playhead is dragged, and stays there', async () => {
+  await show()
+  clickChart(start + 200)
   click('play timelapse')
-  expect(position()).toBe(0)
-  await advance(118)
-  expect(position()).toBeCloseTo(60, -2)
-  const paused = position()
+  await settle()
+  await play(20)
+  const from = position()
+  expect(from).toBeGreaterThan(200)
+
+  chart()?.dispatchEvent(pointer('pointerdown', { clientX: px(start + from) }))
+  for (const at of [1_800, 3_600]) {
+    window.dispatchEvent(pointer('pointermove', { clientX: px(start + at) }))
+    flushSync()
+    expect(position()).toBe(at)
+    expect(museum.embed.state.time).toBe((start + at) * 1_000)
+    expect(playheadX()).toBeCloseTo(px(start + at), 5)
+  }
+  window.dispatchEvent(pointer('pointerup', { clientX: px(start + 3_600) }))
+  await settle()
+
+  expect(museum.embed.state).toMatchObject({
+    playing: false,
+    scrubbing: false,
+    time: (start + 3_600) * 1_000,
+  })
+  await play(1_000)
+  expect(position()).toBe(3_600)
+  expect(paused()).toBe(true)
+})
+
+it.each([false, true])(
+  'puts position and playback back when the browser cancels a drag, playing=%s',
+  async (wasPlaying) => {
+    await show()
+    clickChart(start + 200)
+    if (wasPlaying) click('play timelapse')
+    await settle()
+    const touch = { pointerType: 'touch', pointerId: 7 }
+    chart()?.dispatchEvent(pointer('pointerdown', { ...touch, clientX: px(start + 200) }))
+    window.dispatchEvent(pointer('pointermove', { ...touch, clientX: px(start + 3_600) }))
+    flushSync()
+    expect(position()).toBe(3_600)
+
+    window.dispatchEvent(pointer('pointercancel', touch))
+    await settle()
+    expect(position()).toBe(200)
+    expect(paused()).toBe(!wasPlaying)
+    expect(museum.embed.state).toMatchObject({
+      time: (start + 200) * 1_000,
+      playing: wasPlaying,
+      scrubbing: false,
+    })
+  },
+)
+
+it('seeks from a click on the graph, and ignores what the museum said before it heard', async () => {
+  await show()
+  click('play timelapse')
+  await settle()
+  await play(20)
+  // On its way when the viewer clicks.
+  museum.play(10)
+  clickChart(start + 3_000)
+  await settle()
+
+  expect(position()).toBe(3_000)
+  expect(paused()).toBe(true)
+  expect(museum.embed.state).toMatchObject({ time: (start + 3_000) * 1_000, playing: false })
+})
+
+it('moves the graph’s playhead while playing', async () => {
+  await show()
+  click('play timelapse')
+  await settle()
+  // 1× is an hour every 350 ms.
+  await play(175)
+  expect(position()).toBeCloseTo(1_800, -1)
+  expect(playheadX()).toBeCloseTo(px(start + position()), 5)
+
   click('pause timelapse')
-  await advance(1_000)
-  expect(position()).toBe(paused)
+  await settle()
+  await play(1_000)
+  expect(position()).toBeCloseTo(1_800, -1)
+})
+
+it('runs on to now past the museum’s newest picture, whose time it keeps showing', async () => {
+  await show()
+  const newest = shownTime()
   click('play timelapse')
-  await advance(234)
-  expect(position()).toBeCloseTo(180, -1)
-  await advance(6_650)
-  expect(position()).toBeCloseTo(3_600, -1)
-  await advance(7_000)
-  expect(position()).toBe(7_200)
+  await settle()
+  expect(shownTime()).not.toBe(newest)
+
+  await play(5_000)
+  // The museum would start over; it is held on its newest picture instead.
+  expect(museum.embed.state).toMatchObject({ playing: false, time: museum.range[1] })
+  expect(position()).toBeGreaterThanOrEqual(5_400)
+  expect(position()).toBeLessThan(7_200)
+  expect(shownTime()).toBe(newest)
+
+  await vi.advanceTimersByTimeAsync(1_000)
+  flushSync()
+  expect(position()).toBeGreaterThanOrEqual(7_200)
+  expect(paused()).toBe(true)
+  expect(shownTime()).toBe(newest)
+
   click('play timelapse')
+  await settle()
   expect(position()).toBe(0)
 })
 
-it('retimes the current hold when a speed preset changes and persists the choice', async () => {
+it('follows play and pause on the map itself', async () => {
   await show()
-  click('play timelapse')
-  await advance(50)
-  const preset = [...document.querySelectorAll('button')].find(
-    (button) => button.textContent?.trim() === '1×',
-  )
-  preset?.click()
-  flushSync()
-  await advance(4)
-  expect(position()).toBeCloseTo(66, -1)
-  expect(localStorage.getItem(STORAGE_KEYS.timelapseSpeed)).toBe('1')
+  clickChart(start + 200)
+  await settle()
+  museum.embed.state.playing = true
+  await play(35)
+  expect(paused()).toBe(false)
+  expect(position()).toBeCloseTo(560, -1)
+  museum.embed.state.playing = false
+  await play(0)
+  expect(paused()).toBe(true)
 })
 
-const transport = () =>
-  document.querySelector<HTMLInputElement>('input[aria-label="timelapse position"]')
-const moveTransport = (step: number) => {
-  const input = transport()
-  if (input === null) throw new Error('no transport slider')
-  input.value = String(step)
-  input.dispatchEvent(new Event('input', { bubbles: true }))
-  flushSync()
-}
-
-it('bounds the transport slider steps across a week of history and still seeks its ends', async () => {
-  vi.setSystemTime((start + 604_800) * 1_000)
-  await show()
-  expect(transport()?.max).toBe('1000')
-  expect(position()).toBe(604_800)
-  moveTransport(0)
-  expect(position()).toBe(0)
-  moveTransport(1)
-  expect(position()).toBe(605)
-  moveTransport(1_000)
-  expect(position()).toBe(604_800)
-  expect(document.body.textContent).toContain('live')
-})
-
-it('seeks from the slider and pauses active playback', async () => {
-  await show()
-  click('play timelapse')
-  moveTransport(Number(transport()?.max))
-  expect(position()).toBe(7_200)
-  expect(document.querySelector('[aria-label="play timelapse"]')).not.toBeNull()
-  await advance(1_000)
-  expect(position()).toBe(7_200)
-})
-
-it('bounds finished history and imported frames at the finish instant', async () => {
+it('ends a finished timelapse at its finish', async () => {
   fixture.app.manifest = manifest({
     season: 0,
     templates: [
@@ -251,277 +324,197 @@ it('bounds finished history and imported frames at the finish instant', async ()
       },
     ],
   })
-  fixture.api.getTileHistory.mockResolvedValue({ frames: [] })
-  fixture.api.getTemplateProgressHistory.mockResolvedValue({ samples: [] })
+  await show()
+  expect(museum.sent('span')).toEqual([
+    { type: 'span', start: start * 1_000, end: (start + 3_600) * 1_000 },
+  ])
+  click('play timelapse')
+  await settle()
+  await play(10_000)
+  expect(position()).toBe(3_600)
+  expect(paused()).toBe(true)
+})
+
+it('starts at the first imported snapshot', async () => {
   fixture.api.getArchiveHistory.mockResolvedValue({
     source: 'eralyon',
     basis: { versionId: template.version, total: 1 },
-    samples: [{ at: start, snapshotId: 1, correct: 0, mismatched: 0, total: 1 }],
-    frames: [
-      { at: start - 60, hash: null, snapshotId: 0 },
-      { at: start, hash: 'old', snapshotId: 1 },
-      { at: start + 3_601, hash: 'after-finish', snapshotId: 2 },
-    ],
+    samples: [{ at: start - 3_600, snapshotId: 1, correct: 0, mismatched: 0, total: 1 }],
+    frames: [],
   })
   await show()
-  expect(document.querySelector('[aria-label="time window"]')).toBeNull()
-  expect(fixture.api.getTileHistory).toHaveBeenCalledWith(0, 0, 0, start, start + 3_601)
-  expect(position()).toBe(3_600)
-  click('play timelapse')
-  await advance(7_200)
-  expect(position()).toBe(3_600)
-  expect(document.body.textContent).toContain('current')
+  expect(museum.sent('span')).toEqual([{ type: 'span', start: (start - 3_600) * 1_000 }])
+  expect(
+    Number(document.querySelector('[data-handle="head"]')?.getAttribute('aria-valuemin')),
+  ).toBe(start - 3_600)
 })
 
-it('moves the transport evenly through dense and sparse sections', async () => {
+it('opens on both places of a template that moved nearby', async () => {
+  fixture.api.getArchiveHistory.mockResolvedValue({
+    source: 'eralyon',
+    basis: null,
+    samples: [],
+    frames: [],
+    areas: [{ minX: 1_035_000, minY: 704_000, maxX: 1_035_160, maxY: 704_090 }],
+  })
   await show()
-  click('play timelapse')
-  await advance(1_750)
-  expect(position()).toBeCloseTo(900, -2)
-  await advance(1_750)
-  expect(position()).toBeCloseTo(1_800, -2)
-  await advance(3_500)
-  expect(position()).toBeCloseTo(3_600, -1)
+  expect(museum.sent('fit').at(-1)).toMatchObject({ x: [1_035_000, 1_037_160] })
 })
 
-it('plays a typed speed above 4×, keeps it across a reload, and ignores invalid entries', async () => {
+it('keeps a paused viewer’s place when the progress window ends', async () => {
+  fixture.app.manifest = manifest({
+    season: 0,
+    templates: [{ ...template, progressWindow: { start: null, end: seconds(start + 7_800) } }],
+  })
+  await show()
+  clickChart(start + 200)
+  await vi.advanceTimersByTimeAsync(660_000)
+  flushSync()
+  expect(museum.sent('span').at(-1)).toEqual({
+    type: 'span',
+    start: start * 1_000,
+    end: (start + 7_799) * 1_000,
+  })
+  expect(museum.embed.state).toMatchObject({ time: (start + 200) * 1_000, playing: false })
+  expect(position()).toBe(200)
+})
+
+const press = (label: string) => {
+  const found = [...document.querySelectorAll('button')].find(
+    (button) => button.textContent?.trim() === label,
+  )
+  if (found === undefined) throw new Error(`no ${label} button`)
+  found.click()
+  flushSync()
+}
+
+it('plays the whole history in ten seconds from its preset, and remembers the speed', async () => {
+  vi.setSystemTime((start + 604_800) * 1_000)
+  museum.range = [start * 1_000, (start + 604_800) * 1_000]
+  await show()
+  press('10 s')
+  expect(localStorage.getItem(STORAGE_KEYS.timelapseSpeed)).toBe('5.9')
+  click('play timelapse')
+  await settle()
+  await play(9_800)
+  expect(position()).toBeLessThan(604_800)
+  await play(200)
+  expect(paused()).toBe(true)
+})
+
+it('keeps a typed speed and ignores what is no speed', async () => {
   await show()
   const field = document.querySelector<HTMLInputElement>('input[aria-label="playback speed"]')
-  const enter = (value: string) => {
+  for (const value of ['40', '', '0', '-3']) {
     if (field === null) throw new Error('no speed field')
     field.value = value
     field.dispatchEvent(new Event('change', { bubbles: true }))
     flushSync()
   }
-  enter('40')
-  for (const invalid of ['', '0', '-3', '1e400']) enter(invalid)
   expect(field?.value).toBe('40')
-  expect(localStorage.getItem(STORAGE_KEYS.timelapseSpeed)).toBe('40')
-
-  // Two recorded hours take 175 ms at 4×; at 40× they are done well within 20 ms.
-  click('play timelapse')
-  await advance(20)
-  expect(position()).toBe(7_200)
-
-  if (mounted) await unmount(mounted)
-  await show()
-  expect(
-    document.querySelector('button[aria-label="playback speed, currently 40×"]'),
-  ).not.toBeNull()
+  // An hour every 350 ms, 40 times over, in milliseconds.
+  expect(museum.sent('speed').at(-1)?.speed).toBeCloseTo((40 * 3_600_000) / 0.35, 3)
 })
 
-it('plays the whole history in about ten seconds from its preset', async () => {
+it('seeks from the timeline’s slider, across the whole period', async () => {
   vi.setSystemTime((start + 604_800) * 1_000)
   await show()
-  const preset = [...document.querySelectorAll('button')].find(
-    (button) => button.textContent?.trim() === '10 s',
-  )
-  preset?.click()
-  flushSync()
-  expect(localStorage.getItem(STORAGE_KEYS.timelapseSpeed)).toBe('5.9')
-  click('play timelapse')
-  await advance(9_800)
-  expect(position()).toBeLessThan(604_800)
-  await advance(200)
+  const slider = document.querySelector<HTMLInputElement>('input[aria-label="timelapse position"]')
+  if (slider === null) throw new Error('no slider')
+  const move = (step: number) => {
+    slider.value = String(step)
+    slider.dispatchEvent(new Event('input', { bubbles: true }))
+    flushSync()
+  }
+  move(0)
+  expect(position()).toBe(0)
+  move(1)
+  expect(position()).toBe(605)
+  move(Number(slider.max))
   expect(position()).toBe(604_800)
 })
 
-it.each(['0', '"fast"'])('plays at 1× from a corrupt saved speed %s', async (saved) => {
-  localStorage.setItem(STORAGE_KEYS.timelapseSpeed, saved)
+it('lays the template over the map once the viewer asks for it', async () => {
   await show()
-  expect(document.querySelector('button[aria-label="playback speed, currently 1×"]')).not.toBeNull()
-  click('play timelapse')
-  await advance(350)
-  expect(position()).toBeCloseTo(3_600, -1)
-})
-
-it('draws the chart playhead at the transport time while playing, and hides it when live', async () => {
-  await show()
-  expect(position()).toBe(7_200)
-  expect(playheadX()).toBeNull()
-
-  click('play timelapse')
-  expect(position()).toBe(0)
-  expect(playheadX()).toBeCloseTo(px(start), 5)
-
-  await advance(118)
-  expect(position()).toBeCloseTo(60, -2)
-  expect(playheadX()).toBeCloseTo(px(start + position()), 5)
-
-  await advance(14_000)
-  expect(position()).toBe(7_200)
-  expect(playheadX()).toBeNull()
-})
-
-it('stops showing the live canvas once the progress window ends, without a reload', async () => {
-  fixture.app = appState({
-    manifest: manifest({
-      season: 0,
-      templates: [{ ...template, progressWindow: { start: null, end: seconds(start + 7_800) } }],
-    }),
-    canvas: [
-      { tile: tileKey({ x: 0, y: 0 }), hash: 'live', observedAt: millis((start + 7_200) * 1_000) },
-    ],
-  })
-  await show()
-  expect(shownHash()).toBe('live')
-
-  // A capture recorded after the page opened, just before the cutoff.
-  fixture.api.getTileHistory.mockResolvedValue({
-    frames: [0, 3_600, 7_500].map((offset) => ({
-      bucketStart: seconds(start + offset),
-      hash: String(offset),
-      reporters: 1,
-    })),
-  })
-  await advance(600_000)
-  await vi.advanceTimersByTimeAsync(0)
-  flushSync()
-  expect(fixture.api.getTileHistory).toHaveBeenLastCalledWith(0, 0, 0, start, start + 7_800)
-  expect(shownHash()).toBe('7500')
-  expect(position()).toBe(7_799)
-})
-
-it('keeps a paused viewer on their capture when the progress window ends', async () => {
-  fixture.app = appState({
-    manifest: manifest({
-      season: 0,
-      templates: [{ ...template, progressWindow: { start: null, end: seconds(start + 7_800) } }],
-    }),
-  })
-  await show()
-  clickChart(start + 200)
-  expect(position()).toBe(200)
-
-  await advance(600_000)
-  await vi.advanceTimersByTimeAsync(0)
-  flushSync()
-  expect(fixture.api.getTileHistory).toHaveBeenLastCalledWith(0, 0, 0, start, start + 7_800)
-  expect(position()).toBe(200)
-  expect(shownHash()).toBe('180')
-  expect(paused()).toBe(true)
-})
-
-it('seeks the timelapse from a chart click, pausing playback on the latest snapshot before it', async () => {
-  await show()
-  click('play timelapse')
-  await advance(100)
-  expect(paused()).toBe(false)
-
-  clickChart(start + 200)
-  expect(position()).toBe(200)
-  expect(paused()).toBe(true)
-  expect(shownHash()).toBe('180')
-  expect(playheadX()).toBeCloseTo(px(start + 200), 5)
-
-  await advance(1_000)
-  expect(position()).toBe(200)
-
-  // Play resumes from the seeked time.
-  click('play timelapse')
-  await advance(4)
-  expect(position()).toBeGreaterThanOrEqual(200)
-  expect(position()).toBeLessThan(260)
-})
-
-it('seeks to the first and last recorded captures at the chart edges', async () => {
-  await show()
-  const from = Number(document.querySelector('[data-handle="head"]')?.getAttribute('aria-valuemin'))
-  expect(from).toBe(start)
-
-  clickChart(from)
-  expect(position()).toBe(0)
-  expect(shownHash()).toBe('0')
-
-  const to = Number(document.querySelector('[data-handle="tail"]')?.getAttribute('aria-valuemax'))
-  expect(to).toBe(start + 3_600)
-  clickChart(to)
-  expect(position()).toBe(3_600)
-  expect(shownHash()).toBe('3600')
-  expect(playheadX()).toBeCloseTo(px(to), 5)
-})
-
-it('keeps imported frames from a capture area a newer version moved away from', async () => {
-  const imported = start - 3_600
-  // The import was scored on tile 5/0; the current version moved the artwork to tile 0/0.
-  fixture.api.getArchiveHistory.mockImplementation(
-    async (_id: string, _version: string, tile?: { x: number; y: number }) => ({
-      source: 'eralyon',
-      basis: null,
-      samples: [],
-      frames: tile?.x === 5 ? [{ at: imported, snapshotId: 1, hash: 'imported' }] : [],
-      areas: [{ minX: 5_000, minY: 0, maxX: 5_001, maxY: 1 }],
-    }),
+  expect(fixture.api.getChunk).not.toHaveBeenCalled()
+  const slider = document.querySelector<HTMLInputElement>(
+    'input[aria-label="template overlay opacity"]',
   )
+  if (slider === null) throw new Error('no overlay slider')
+  slider.value = '0.5'
+  slider.dispatchEvent(new Event('input', { bubbles: true }))
+  flushSync()
+  await settle()
+  expect(museum.sent('overlay-opacity').at(-1)).toMatchObject({ opacity: 0.5 })
+  expect(museum.sent('overlay').at(-1)?.images).toEqual([
+    { x: 1_037_000, y: 704_000, png: expect.any(Blob) },
+  ])
+})
+
+it('follows the dashboard’s theme', async () => {
   await show()
-
-  expect(
-    Number(document.querySelector('[data-handle="head"]')?.getAttribute('aria-valuemin')),
-  ).toBe(imported)
-  clickChart(imported)
-  expect(fixture.viewer?.hashFor(tileKey({ x: 5, y: 0 }))).toBe('archive:imported')
+  expect(museum.sent('theme')).toEqual([{ type: 'theme', theme: 'auto' }])
+  document.documentElement.dataset.theme = THEMES.dark
+  await settle()
+  expect(museum.sent('theme').at(-1)).toEqual({ type: 'theme', theme: 'night' })
+  delete document.documentElement.dataset.theme
 })
 
-it('does not draw a time axis when there are no tile captures', async () => {
-  fixture.api.getTileHistory.mockResolvedValue({ frames: [] })
-  mounted = mount(Page, { target: document.body })
-  flushSync()
-  await vi.advanceTimersByTimeAsync(0)
-  flushSync()
-  expect(document.body.textContent).toContain('No tile snapshots yet.')
-  expect(chart()).toBeNull()
-})
-
-it('includes the final folded capture and its counts at the same chart edge', async () => {
-  const last = start + 5_399
-  fixture.api.getTileHistory.mockResolvedValue({
-    frames: [
-      { bucketStart: start, hash: 'first', reporters: 1 },
-      { bucketStart: start + 1_800, at: last, hash: 'folded', reporters: 1 },
-    ],
-  })
-  fixture.api.getTemplateProgressHistory.mockResolvedValue({
-    samples: [
-      { at: start, correct: 0, mismatched: 0, total: 1 },
-      { at: last, correct: 1, mismatched: 0, total: 1 },
-    ],
-  })
+it('says when the museum can’t be reached, keeps the graph, and tries again', async () => {
+  museum.reachable = false
+  vi.spyOn(HTMLIFrameElement.prototype, 'getBoundingClientRect').mockReturnValue({
+    top: 0,
+    bottom: 400,
+  } as DOMRect)
   await show()
-  expect(
-    Number(document.querySelector('[data-handle="tail"]')?.getAttribute('aria-valuemax')),
-  ).toBe(last)
-  clickChart(last)
-  expect(position()).toBe(last - start)
-  expect(shownHash()).toBe('folded')
-  chart()?.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }))
+  await vi.advanceTimersByTimeAsync(20_000)
   flushSync()
-  expect(document.querySelector('[aria-live="polite"]')?.textContent).toContain('1 correct')
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain('Could not load')
+  expect(document.querySelector('iframe')).toBeNull()
+  expect(chart()).not.toBeNull()
+  // Nothing to seek, so a click does nothing.
+  clickChart(start + 200)
+  expect(playheadX()).toBeNull()
+
+  museum.reachable = true
+  press('Try again')
+  for (let turn = 0; turn < 3; turn += 1) await settle()
+  expect(document.querySelector('[role="alert"]')).toBeNull()
+  clickChart(start + 200)
+  expect(position()).toBe(200)
 })
 
-it.each([false, true])(
-  'restores a canceled moved touch scrub when playing=%s',
-  async (wasPlaying) => {
-    await show()
-    clickChart(start + 200)
-    if (wasPlaying) click('play timelapse')
-    const plot = chart()
-    const touch = { pointerType: 'touch', pointerId: 7 }
-    plot?.dispatchEvent(pointer('pointerdown', { ...touch, clientX: px(start + 200) }))
-    window.dispatchEvent(pointer('pointermove', { ...touch, clientX: px(start + 3_600) }))
-    flushSync()
-    expect(position()).toBe(3_600)
-    expect(paused()).toBe(true)
-    window.dispatchEvent(pointer('pointercancel', touch))
-    flushSync()
-    expect(position()).toBe(200)
-    expect(shownHash()).toBe('180')
-    expect(paused()).toBe(!wasPlaying)
-    await advance(100)
-    if (wasPlaying) {
-      expect(position()).toBeGreaterThan(200)
-      expect(position()).toBeLessThan(260)
-    } else {
-      expect(position()).toBe(200)
-    }
-  },
-)
+it('says so when the browser can’t draw the map', async () => {
+  await show()
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+  museum.embed.post({ type: 'error', code: 'player', message: 'no graphics' })
+  await settle()
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain('WebGL')
+  expect(document.querySelector('[role="alert"] button')).toBeNull()
+})
+
+it.each([
+  ['another season', { season: 1 }, server],
+  ['an event server', { season: 0 }, { ...server, capture: 1 as const }],
+])('shows the graph without a timelapse on %s', async (_name, season, info) => {
+  fixture.app = appState({ server: info, manifest: manifest({ ...season, templates: [template] }) })
+  await show()
+  expect(document.querySelector('iframe')).toBeNull()
+  expect(document.querySelector('[aria-label="play timelapse"]')).toBeNull()
+  clickChart(start + 200)
+  expect(playheadX()).toBeNull()
+})
+
+it('leaves nothing listening after the viewer goes to another page', async () => {
+  await show()
+  click('play timelapse')
+  await settle()
+  if (mounted) await unmount(mounted)
+  mounted = null
+  const { messages } = museum.embed
+  messages.length = 0
+  await play(100)
+  await vi.advanceTimersByTimeAsync(5_000)
+  expect(messages).toEqual([])
+  expect(vi.getTimerCount()).toBe(0)
+})

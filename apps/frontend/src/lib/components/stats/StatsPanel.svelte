@@ -1,7 +1,8 @@
 <script lang="ts">
   import * as m from '@caelestis/i18n/messages'
-  import { archiveContributionDays, bucketInProgressWindow, DAY_SECONDS, emptyProgress, type HistoryBucket, HOUR_SECONDS, inProgressWindow, mergeObservedProgress, type Progress, revisionKey, sumProgress, type Template } from '@caelestis/shared'
+  import { archiveContributionDays, bucketInProgressWindow, DAY_SECONDS, emptyProgress, type HistoryBucket, HOUR_SECONDS, inProgressWindow, mergeObservedProgress, type Progress, revisionKey, sumProgress } from '@caelestis/shared'
   import { completionPace, type TimeWindow } from '@caelestis/ui/progress-history'
+  import { untrack } from 'svelte'
   import Select from '#lib/components/Select.svelte'
   import { STORAGE_KEYS } from '#lib/deployment.js'
   import { Persisted } from '#lib/persisted.svelte.js'
@@ -12,50 +13,42 @@
   import Leaderboard from './Leaderboard.svelte'
   import { PaceSelection } from './pace-selection.svelte.js'
   import PainterFilter from './PainterFilter.svelte'
-  import { ProgressReads } from './progress-reads.svelte.js'
-  import ProgressPaceChart, { CHART_HEIGHT } from './ProgressPaceChart.svelte'
-  import { StatsScope } from './stats-scope.svelte.js'
+  import type { ProgressReads } from './progress-reads.svelte.js'
+  import ProgressPaceChart, { CHART_HEIGHT, type PlayheadDrag } from './ProgressPaceChart.svelte'
+  import type { StatsScope } from './stats-scope.svelte.js'
 
   let {
-    templates,
+    scope,
+    reads,
     progress,
-    captureRange,
-    captureFailed = false,
+    period,
     playhead = null,
     onSeek,
-    onScrubStart,
+    onScrub,
   }: {
-    /** Every new list reads history again, so pass a new one only when the scope changes. */
-    templates: readonly Template[]
+    scope: StatsScope
+    reads: ProgressReads
     /** The scope's current counts and the pixels still to paint. */
     progress: Progress
-    /** The timelapse's first and last captures, or null if it has none. */
-    captureRange: TimeWindow | null | undefined
-    /** Some capture history failed to load, so a null range is unknown rather than empty. */
-    captureFailed?: boolean
+    /** When the scope's history runs, for the chart's axis; undefined until it is known. */
+    period: TimeWindow | undefined
     /** The page's timelapse position, when it has one, for the chart to draw as a playhead. */
     playhead?: number | null
     /** Lets the chart seek that timelapse. Scopes without one leave it unset. */
     onSeek?: (t: number) => void
-    /** Supplies cancellation rollback for the linked timelapse's playhead drag. */
-    onScrubStart?: () => () => void
+    /** Lets the chart drag that timelapse's playhead. */
+    onScrub?: () => PlayheadDrag
   } = $props()
 
   /** The grid an empty history's axis uses; it draws no buckets. */
   const EMPTY_HISTORY_RESOLUTION = 900
 
   const app = useApp()
-  const scope = new StatsScope(() => templates)
-  /** The capture range, or the progress range when the captures could not be read. */
-  const chartRange = $derived(
-    captureRange === null && captureFailed
-      ? { from: scope.progressFrom, to: scope.progressTo }
-      : captureRange,
-  )
-  const reads = new ProgressReads(scope)
+  const templates = $derived(scope.templates)
   const selection = new PaceSelection(() => activity.painters)
-  const activity = new ActivityReads(scope, selection, () => chartRange)
-  const community = new Community(scope)
+  // The page keeps one scope for its life; the templates in it change.
+  const activity = new ActivityReads(untrack(() => scope), selection, () => period)
+  const community = new Community(untrack(() => scope))
   const progressWindows = $derived(new Map(templates.map(({ id, progressWindow }) => [id, progressWindow])))
   const inBucketWindow = (bucket: HistoryBucket) =>
     bucketInProgressWindow(bucket, progressWindows.get(bucket.templateId))
@@ -167,25 +160,21 @@
       <div class="flex items-center justify-center text-sm text-base-content/50" style:height="{CHART_HEIGHT}px">
         {m.stats_history_failed()}
       </div>
-    {:else if chartRange === undefined || activity.buckets === null || recordedObservations === null}
+    {:else if period === undefined || activity.buckets === null || recordedObservations === null}
       <div class="skeleton w-full" style:height="{CHART_HEIGHT}px"></div>
-    {:else if chartRange === null}
-      <div class="flex items-center justify-center text-sm text-base-content/50" style:height="{CHART_HEIGHT}px">
-        {m.stats_no_snapshots()}
-      </div>
     {:else}
       <ProgressPaceChart
         samples={recordedObservations}
         buckets={progressBuckets}
         resolution={activity.resolution ?? EMPTY_HISTORY_RESOLUTION}
-        from={chartRange.from}
-        to={chartRange.to}
+        from={period.from}
+        to={period.to}
         paces={selection}
         painters={activity.painters}
         {painterHistories}
         {playhead}
         {onSeek}
-        {onScrubStart}
+        {onScrub}
       />
     {/if}
     {#if reads.error}<p class="mt-2 text-sm text-error" role="alert">{reads.error}</p>{/if}

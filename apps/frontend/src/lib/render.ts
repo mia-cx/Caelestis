@@ -155,20 +155,16 @@ interface ChunkPlacement {
   readonly y: number
 }
 
-/** One captured canvas tile in world pixels, with every template whose capture covers it. */
+/** One captured canvas tile in world pixels. */
 interface TimelapseTile {
   readonly key: TileKey
   readonly x: number
   readonly y: number
-  /** Templates whose current capture covers the tile. */
-  readonly templates: readonly Template[]
-  /** Templates whose imported history covers the tile, but whose current capture does not. */
-  readonly archived: readonly Template[]
 }
 
 /** Several templates' timelapse captures arranged on one world canvas. */
 export interface TimelapseLayout {
-  /** The union of every capture rectangle: the viewer's pan limit and opening view. */
+  /** The union of every capture rectangle: a card's and the timelapse's opening view. */
   readonly bounds: CanvasRect
   /** The union of the artwork alone. */
   readonly art: CanvasRect
@@ -202,8 +198,8 @@ const unionRect = (rects: readonly CanvasRect[]): CanvasRect => {
  * Longitude wraps, so the layout starts after the widest empty span between captures. Templates on
  * both sides of the world seam then sit next to each other instead of a world apart.
  *
- * `imported` maps a template ID to the artwork bounds its imported history was scored against. Each
- * adds its capture's tiles, so a version that moved the artwork keeps the frames of its old area.
+ * `imported` maps a template ID to the artwork bounds its imported history was scored against, so
+ * `bounds` also shows where a template was before it moved.
  */
 export const timelapseLayout = (
   templates: readonly Template[],
@@ -234,21 +230,12 @@ export const timelapseLayout = (
   const current = placed.filter((capture) => capture.current)
 
   // Keyed by draw position: a tile cut by the layout's start also belongs at its far end.
-  const tiles = new Map<
-    string,
-    { key: TileKey; x: number; y: number; templates: Set<Template>; archived: Set<Template> }
-  >()
-  for (const { template, current, rect } of placed) {
-    for (const placement of tilesInRect(rect)) {
-      const x = rect.x + placement.drawX
-      const y = rect.y + placement.drawY
-      let tile = tiles.get(`${x}/${y}`)
-      if (tile === undefined) {
-        tile = { key: placement.key, x, y, templates: new Set(), archived: new Set() }
-        tiles.set(`${x}/${y}`, tile)
-      }
-      if (current) tile.templates.add(template)
-      else tile.archived.add(template)
+  const tiles = new Map<string, TimelapseTile>()
+  for (const { rect } of placed) {
+    for (const { key, drawX, drawY } of tilesInRect(rect)) {
+      const x = rect.x + drawX
+      const y = rect.y + drawY
+      tiles.set(`${x}/${y}`, { key, x, y })
     }
   }
 
@@ -260,11 +247,7 @@ export const timelapseLayout = (
         return { ...art, x: wrapInto(art.x, rect.x) }
       }),
     ),
-    tiles: [...tiles.values()].map(({ templates, archived, ...tile }) => ({
-      ...tile,
-      templates: [...templates],
-      archived: [...archived].filter((template) => !templates.has(template)),
-    })),
+    tiles: [...tiles.values()],
     chunks: current.flatMap(({ template, rect }) =>
       template.chunks.flatMap((chunk) => {
         const coord = parseTileKey(chunk.tile)

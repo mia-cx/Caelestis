@@ -1,29 +1,42 @@
 <script lang="ts">
   import * as m from '@caelestis/i18n/messages'
   import { Icon, TemplateState } from '@caelestis/ui'
-  import TemplateViewer from '#lib/components/TemplateViewer.svelte'
-  import { Persisted } from '#lib/persisted.svelte.js'
-  import { STORAGE_KEYS } from '#lib/deployment.js'
   import { formatTime } from '#lib/time-format.js'
-  import { MIN_SPEED, speedToFit } from '#lib/timelapse.js'
-  import type { TimelapsePlayer } from '#lib/timelapse-player.svelte.js'
+  import { MAX_SPEED, MIN_SPEED, speedToFit } from '#lib/timelapse.js'
+  import { MUSEUM, type TimelapsePlayer } from '#lib/timelapse-player.svelte.js'
+  import { untrack } from 'svelte'
 
   let {
     player,
     label,
   }: {
     player: TimelapsePlayer
-    /** Names the artwork for the viewer's accessible label. */
+    /** Names the artwork for the map's accessible label. */
     label: string
   } = $props()
   const uid = $props.id()
 
-  // The canvas as it is comes first; the template art is opt-in via the slider.
-  const storedOverlay = new Persisted<number>(STORAGE_KEYS.overlayAlpha, 0)
-  const overlayAlpha = $derived(Math.min(1, Math.max(0, storedOverlay.value)))
-
-  const finished = $derived(player.templates.every((template) => template.finished))
   const frozen = $derived(player.templates.every((template) => template.timelapseFrozen))
+  const ready = $derived(player.status === 'ready')
+  const failed = $derived(player.status === 'unreachable' || player.status === 'unsupported')
+
+  /** Web map levels a zoom button moves by: half as large again. */
+  const ZOOM_STEP = Math.log2(1.5)
+
+  let map = $state<HTMLDivElement | null>(null)
+  /** Set once the map first nears the viewport; the museum loads nothing before that. */
+  let seen = $state(false)
+  $effect(() => {
+    if (map === null || seen) return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) seen = true
+      },
+      { rootMargin: '200px' },
+    )
+    observer.observe(map)
+    return () => observer.disconnect()
+  })
 
   const SPEED_PRESETS = [0.25, 0.5, 0.75, 1, 1.5, 2, 4] as const
   /** Presets that play the whole recorded history in a fixed time, whatever its length. */
@@ -39,26 +52,49 @@
     }),
   )
 
-  // Compact notation stops at trillions, so enormous custom speeds switch to scientific.
   const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 2 })
-  const scientific = new Intl.NumberFormat(undefined, {
-    notation: 'scientific',
-    maximumFractionDigits: 1,
-  })
-  const formatSpeed = (speed: number): string =>
-    `${(speed < 1e15 ? compact : scientific).format(speed)}×`
+  const formatSpeed = (speed: number): string => `${compact.format(speed)}×`
 </script>
 
-{#if player.archiveError}<p class="text-sm text-error" role="alert">{player.archiveError}</p>{/if}
-
 <section class="overflow-hidden pixel-card bg-base-100">
-  <TemplateViewer
-    layout={player.layout}
-    {label}
-    hashFor={player.hashFor}
-    {overlayAlpha}
-    class="h-[28rem] w-full"
-  />
+  <div bind:this={map} class="relative h-[28rem] w-full bg-base-200">
+    {#if failed}
+      <div class="flex h-full flex-col items-center justify-center gap-3 px-4 text-center text-sm" role="alert">
+        {#if player.status === 'unsupported'}
+          <p>{m.timelapse_needs_graphics()}</p>
+        {:else}
+          <p>{m.timelapse_unreachable()}</p>
+          <button class="btn btn-sm" onclick={player.retry}>{m.timelapse_retry()}</button>
+        {/if}
+      </div>
+    {:else}
+      {#if seen && player.period !== undefined}
+        <!-- The address opens the frame; later changes reach it as messages. -->
+        <iframe
+          src={untrack(() => player.src)}
+          title={m.viewer_label({ label })}
+          class="absolute inset-0 h-full w-full"
+          {@attach player.connect}
+        ></iframe>
+      {/if}
+      {#if ready}
+        <div class="absolute end-2 top-2 flex flex-col gap-1">
+          <button class="btn btn-xs btn-circle border-base-300 bg-base-100/90" aria-label={m.viewer_zoom_in()} onclick={() => player.zoomBy(ZOOM_STEP)}>
+            <Icon name="add" class="size-4.5" />
+          </button>
+          <button class="btn btn-xs btn-circle border-base-300 bg-base-100/90" aria-label={m.viewer_zoom_out()} onclick={() => player.zoomBy(-ZOOM_STEP)}>
+            <Icon name="remove" class="size-4.5" />
+          </button>
+          <button class="btn btn-xs btn-circle border-base-300 bg-base-100/90" aria-label={m.viewer_fit()} onclick={() => player.fit()}>
+            <Icon name="fitScreen" class="size-4.5" />
+          </button>
+        </div>
+      {:else}
+        <!-- Covers the frame, which draws in its own theme until it hears of the dashboard's. -->
+        <div class="skeleton absolute inset-0"></div>
+      {/if}
+    {/if}
+  </div>
 
   <div class="flex flex-wrap items-center gap-x-4 gap-y-2 border-t-[1.5px] border-base-300 px-4 py-3">
     <span class="shrink-0 text-sm text-base-content/70">{m.timelapse_overlay()}</span>
@@ -67,24 +103,20 @@
       min={0}
       max={1}
       step={0.05}
-      value={overlayAlpha}
-      oninput={(event) => (storedOverlay.value = event.currentTarget.valueAsNumber)}
+      value={player.overlayAlpha}
+      oninput={(event) => player.setOverlayAlpha(event.currentTarget.valueAsNumber)}
       class="slider max-w-44 min-w-0 flex-1"
-      style:--fill="{overlayAlpha * 100}%"
+      style:--fill="{player.overlayAlpha * 100}%"
       aria-label={m.timelapse_overlay_opacity()}
     />
     <span class="w-9 text-end text-xs tabular-nums text-base-content/50">
-      {Math.round(overlayAlpha * 100)}%
+      {Math.round(player.overlayAlpha * 100)}%
     </span>
   </div>
 
   <div class="flex flex-wrap items-center gap-x-3 gap-y-2 border-t-[1.5px] border-base-300 px-4 py-3">
-    {#if player.frames === null}
+    {#if !ready}
       <div class="skeleton h-6 w-full"></div>
-    {:else if player.timeline.length === 0}
-      <span class="text-sm text-base-content/50">
-        {m.timelapse_no_snapshots()}
-      </span>
     {:else}
       <button
         class="btn btn-sm btn-circle btn-primary"
@@ -110,6 +142,7 @@
               type="number"
               inputmode="decimal"
               min={MIN_SPEED}
+              max={MAX_SPEED}
               step="any"
               value={player.speed}
               onchange={(event) => {
@@ -159,15 +192,11 @@
         class="slider min-w-40 flex-1"
         style:--fill="{(player.transport.toStep(player.playhead) / player.transport.steps) * 100}%"
         aria-label={m.timelapse_position()}
-        aria-valuetext={formatTime(player.playhead)}
+        aria-valuetext={formatTime(player.shownTime)}
         data-playhead={player.playhead}
       />
       <span class="w-32 shrink-0 text-end text-xs tabular-nums text-base-content/70">
-        {#if player.showsCurrent}
-          <span class="badge badge-success badge-xs align-middle">{finished ? m.timelapse_current() : m.timelapse_live()}</span>
-        {:else if player.scrubTime != null}
-          {formatTime(player.playhead)}
-        {/if}
+        {formatTime(player.shownTime)}
       </span>
     {/if}
   </div>

@@ -52,7 +52,9 @@ vi.mock('./ProgressPaceChart.svelte', () => ({
   CHART_HEIGHT: 240,
 }))
 
+import { ProgressReads } from './progress-reads.svelte.js'
 import StatsPanel from './StatsPanel.svelte'
+import { StatsScope } from './stats-scope.svelte.js'
 
 const start = 1_800_000_000
 const progress: Progress = { completed: 1, mismatched: 0, unpainted: 3, known: 4, total: 4 }
@@ -61,6 +63,8 @@ const live = (id: string): Template =>
 const subscribeDashboard = vi.fn<AppState['subscribeDashboard']>()
 
 let mounted: ReturnType<typeof mount> | null = null
+let page: { progress: Progress }
+let endPage: (() => void) | null = null
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -109,28 +113,33 @@ beforeEach(() => {
 afterEach(() => {
   if (mounted !== null) unmount(mounted)
   mounted = null
+  endPage?.()
+  endPage = null
   vi.useRealTimers()
 })
 
+/** Renders the panel for `templates` as the page does, which owns their scope and progress reads. */
 const render = (
   templates: readonly Template[],
-  captureRange: { from: number; to: number } | null = { from: start, to: start + 7_000 },
-  captureFailed = false,
+  period: { from: number; to: number } = { from: start, to: start + 7_000 },
 ) => {
-  const props = $state({ templates, progress, captureRange, captureFailed })
-  mounted = mount(StatsPanel, { target: document.body, props })
-  return props
+  endPage = $effect.root(() => {
+    const scope = new StatsScope(() => templates)
+    const props = $state({ scope, reads: new ProgressReads(scope), progress, period })
+    page = props
+    mounted = mount(StatsPanel, { target: document.body, props })
+  })
 }
 
 it('reads no history again when a live status changes the progress', async () => {
-  const props = render([live('a'), live('b')])
+  render([live('a'), live('b')])
   await vi.advanceTimersByTimeAsync(0)
   const reads = [client.getHistory, client.getScopeProgressHistory, client.getPainterTotals]
   const before = reads.map((read) => read.mock.calls.length)
   // Every history was read once already, so an unchanged count means none was read again.
   for (const count of before) expect(count).toBeGreaterThan(0)
 
-  props.progress = { ...progress, completed: 2 }
+  page.progress = { ...progress, completed: 2 }
   flushSync()
   await vi.advanceTimersByTimeAsync(0)
 
@@ -180,7 +189,7 @@ it('asks only for the newest buckets on each chart tick', async () => {
   expect(options).toEqual({ maxResolution: 60 })
 })
 
-it('caps imported and native observations while displaying the capture range', async () => {
+it('caps imported and native observations while displaying the period', async () => {
   const from = seconds(start + 1_000)
   const to = seconds(start + 5_000)
   const artwork = { ...live('a'), progressWindow: { start: from, end: to } }
@@ -190,13 +199,13 @@ it('caps imported and native observations while displaying the capture range', a
     samples: [start, from, to].map((at) => ({ ...sample(at), snapshotId: at })),
   })
   templateHistory.samples.mockResolvedValue([sample(start + 2_000)])
-  const captureRange = { from: start + 1_500, to: start + 3_000 }
-  render([artwork], captureRange)
+  const period = { from: start + 1_500, to: start + 3_000 }
+  render([artwork], period)
   await vi.advanceTimersByTimeAsync(0)
   flushSync()
 
   expect(templateHistory.samples).toHaveBeenCalledWith('a', from, to, from)
-  expect(fixture.chart).toMatchObject(captureRange)
+  expect(fixture.chart).toMatchObject(period)
   expect(fixture.chart?.samples.map(({ at, correct }) => [at, correct])).toEqual([
     [from, 1],
     [start + 2_000, 1],
@@ -273,22 +282,6 @@ it('chooses default painters from placements inside each template window', async
     windows: [{ id: 'a', start: null, end: cutoff }],
   })
   expect(client.getPainterHistory.mock.lastCall?.[1]).toEqual([6, 7])
-})
-
-it('draws recorded progress over its own range when the captures could not load', async () => {
-  templateHistory.samples.mockResolvedValue([
-    { at: seconds(start + 2_000), correct: 1, mismatched: 0, total: 4 },
-  ])
-  render([live('a')], null, true)
-  await vi.advanceTimersByTimeAsync(0)
-  flushSync()
-  expect(document.body.textContent).not.toContain('No tile snapshots yet.')
-  // The progress range: from the creation day to now.
-  expect(fixture.chart).toMatchObject({
-    from: Math.floor(start / DAY_SECONDS) * DAY_SECONDS,
-    to: start + 7_201,
-  })
-  expect(fixture.chart?.samples.map(({ at }) => at)).toEqual([start + 2_000])
 })
 
 it('reads a large folder’s progress in one request, again only when the history step ends', async () => {
