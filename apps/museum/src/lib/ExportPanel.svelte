@@ -28,6 +28,7 @@
   import { displayedSecond, formatMoment, formatSpan, loopSpeed, type Span } from './permalink.ts'
   import { CARD_SIZE, warmPreview } from './preview.ts'
   import type { Player, View } from './player.ts'
+  import HintedLabel from './HintedLabel.svelte'
   import Section from './Section.svelte'
   import Segments from './Segments.svelte'
   import Switch from './Switch.svelte'
@@ -72,17 +73,11 @@
       ...(codecs.length ? [{ value: 'mp4' as const, name: 'MP4' }] : []),
     ],
   })
-  /** What a selection shows, named for sharing it or for the file it downloads as. */
-  const KINDS: Record<Mode, { value: Kind; name: string }[]> = $derived({
-    share: [
-      { value: 'still', name: m.export_moment() },
-      { value: 'timelapse', name: m.export_replay() },
-    ],
-    download: [
-      { value: 'still', name: m.export_image() },
-      { value: 'timelapse', name: m.archive_timelapse() },
-    ],
-  })
+  /** What a selection is shared or downloaded as: one moment, or a range of time. */
+  const KINDS: { value: Kind; name: string }[] = $derived([
+    { value: 'still', name: m.export_image() },
+    { value: 'timelapse', name: m.archive_timelapse() },
+  ])
   const MODES: { value: Mode; name: string }[] = $derived([
     { value: 'share', name: m.export_share() },
     { value: 'download', name: m.archive_download() },
@@ -140,7 +135,7 @@
   let quality = $state<VideoQuality>('very-high')
   /** Shares and downloads both take it; a download draws it only where it can. */
   let streetMap = $state(untrack(() => street))
-  /** The open sections of a download's settings. */
+  /** The open sections; Share and Download keep the same ones open. */
   let opened = $state({ time: true, size: false, encoding: false, overlays: false })
   let progress = $state<{ frame: number; of: number }>()
   let error = $state<string>()
@@ -205,31 +200,38 @@
     return { left, top, maxHeight: size.height - top - GAP }
   })
 
-  /** What each closed section holds. */
-  const summaries = $derived.by(() => {
+  /** How much of the map's detail a level keeps, along each side. */
+  const detailName = (level: number) => (level === 0 ? m.export_detail_full() : `1/${2 ** level}`)
+
+  /** What each closed section holds. Share shows only the first and last, and never plans a file. */
+  const timeSummary = $derived.by(() => {
+    if (kind === 'still') return toUtcInput(at).replace('T', ' ')
     const year = new Date(from).getUTCFullYear() === new Date(to).getUTCFullYear() ? undefined : 'numeric'
     const day = (t: number) =>
       new Date(t).toLocaleDateString('en', { month: 'short', day: 'numeric', year, timeZone: 'UTC' })
     const days = day(from) === day(to) ? day(from) : `${day(from)} – ${day(to)}`
-    const pace = timing === 'seconds' ? formatDuration(seconds) : `${number(speed)}×`
-    const on = (options: [boolean, string][]) => options.filter(([shown]) => shown).map(([, name]) => name)
-    return {
-      time: kind === 'still' ? toUtcInput(at).replace('T', ' ') : `${days} · ${pace}`,
-      size: `1:${2 ** chosenLevel} · ${chosenScale}×`,
-      encoding: [
-        m.export_fps({ rate: chosenFps }),
-        ...(format === 'mp4'
-          ? [CODECS[codec], QUALITIES.find((q) => q.value === quality)?.name]
-          : on([[loops, m.export_loop()], [format === 'awebp' && tight, m.export_tight()]])),
-      ].join(' · '),
-      overlays:
-        on([
-          [timestamp, m.export_timestamp()],
-          [kind === 'timelapse' && flash, m.export_flash()],
-          [!!streetCredit && streetMap, m.export_street_map()],
-        ]).join(' · ') || m.export_no_overlays(),
-    }
+    return `${days} · ${timing === 'seconds' ? formatDuration(seconds) : `${number(speed)}×`}`
   })
+  const sizeSummary = $derived(
+    [detailName(chosenLevel), ...(chosenScale > 1 ? [`${chosenScale}×`] : [])].join(' · '),
+  )
+  /** The names of the options that are on. */
+  const on = (options: [boolean, string][]) => options.filter(([shown]) => shown).map(([, name]) => name)
+  const encodingSummary = $derived(
+    [
+      m.export_fps({ rate: chosenFps }),
+      ...(format === 'mp4'
+        ? [CODECS[codec], QUALITIES.find((q) => q.value === quality)?.name]
+        : on([[loops, m.export_loop()], [format === 'awebp' && tight, m.export_tight()]])),
+    ].join(' · '),
+  )
+  const overlaySummary = $derived(
+    on([
+      [mode === 'download' && timestamp, m.export_timestamp()],
+      [mode === 'download' && kind === 'timelapse' && flash, m.export_flash()],
+      [streetMap && (mode === 'share' || !!streetCredit), m.export_street_map()],
+    ]).join(' · ') || m.export_no_overlays(),
+  )
 
   /** Takes a length or speed typed in once it's a usable one; otherwise the field shows the
    * last usable one again, so a link or file never gets an empty or zero pace. */
@@ -455,9 +457,9 @@
 
   <fieldset class="group" disabled={!!progress}>
     <Segments
-      options={KINDS[mode]}
+      options={KINDS}
       value={kind}
-      label={mode === 'share' ? m.export_what_to_share() : m.export_kind()}
+      label={m.export_kind()}
       onChange={(picked) => (kind = picked)}
     />
     {#if mode === 'download'}
@@ -466,31 +468,36 @@
   </fieldset>
 
   <div class="scroll">
-    {#if mode === 'share'}
-      <div class="group">
-        {@render timeSettings()}
-        {@render streetSwitch()}
-      </div>
-    {:else}
-      <Section title={m.export_time()} summary={summaries.time} bind:open={opened.time}>
-        <div class="body">{@render timeSettings()}</div>
-      </Section>
-      <Section title={m.export_size()} summary={summaries.size} bind:open={opened.size}>
+    <Section title={m.export_time()} summary={timeSummary} bind:open={opened.time}>
+      <div class="body">{@render timeSettings()}</div>
+    </Section>
+    {#if mode === 'download'}
+      <Section title={m.export_size()} summary={sizeSummary} bind:open={opened.size}>
         <fieldset class="body settings" disabled={!!progress}>
-          <label for="export-level">{m.export_resolution()}</label>
-          <select id="export-level" class="caelestis-field" value={chosenLevel} onchange={(event) => (level = Number(event.currentTarget.value))}>
+          <HintedLabel
+            for="export-level"
+            label={m.export_detail()}
+            hint={chosenLevel === 0
+              ? m.export_detail_full_hint()
+              : m.export_detail_hint({ side: number(2 ** chosenLevel) })}
+          />
+          <select id="export-level" aria-describedby="export-level-hint" class="caelestis-field" value={chosenLevel} onchange={(event) => (level = Number(event.currentTarget.value))}>
             {#each offered.levels as option (option.level)}
-              <option value={option.level}>1:{2 ** option.level} · {number(option.width)} × {number(option.height)}</option>
+              <option value={option.level}>{detailName(option.level)} · {number(option.width)} × {number(option.height)}</option>
             {/each}
           </select>
-          <label for="export-scale">{m.export_scale()}</label>
-          <select id="export-scale" class="caelestis-field" value={chosenScale} onchange={(event) => (scale = Number(event.currentTarget.value))}>
-            {#each atLevel.scales as option (option)}<option value={option}>{option}×</option>{/each}
+          <HintedLabel for="export-scale" label={m.export_enlarge()} hint={m.export_enlarge_hint()} />
+          <select id="export-scale" aria-describedby="export-scale-hint" class="caelestis-field" value={chosenScale} onchange={(event) => (scale = Number(event.currentTarget.value))}>
+            {#each atLevel.scales as option (option)}
+              <option value={option}>
+                {option === 1 ? m.export_enlarge_none() : `${option}×`} · {number(sampleSize.width * option)} × {number(sampleSize.height * option)}
+              </option>
+            {/each}
           </select>
         </fieldset>
       </Section>
       {#if kind === 'timelapse'}
-        <Section title={m.export_encoding()} summary={summaries.encoding} bind:open={opened.encoding}>
+        <Section title={m.export_encoding()} summary={encodingSummary} bind:open={opened.encoding}>
           <fieldset class="body" disabled={!!progress}>
             <div class="settings">
               <label for="export-fps">{m.export_frame_rate()}</label>
@@ -528,8 +535,10 @@
           </fieldset>
         </Section>
       {/if}
-      <Section title={m.export_overlays()} summary={summaries.overlays} bind:open={opened.overlays}>
-        <fieldset class="body" disabled={!!progress}>
+    {/if}
+    <Section title={m.export_overlays()} summary={overlaySummary} bind:open={opened.overlays}>
+      <fieldset class="body" disabled={!!progress}>
+        {#if mode === 'download'}
           <label class="switch">
             <span>{m.export_timestamp()}</span>
             <Switch bind:checked={timestamp} />
@@ -540,14 +549,17 @@
               <Switch bind:checked={flash} />
             </label>
           {/if}
-          {@render streetSwitch()}
-        </fieldset>
-      </Section>
-    {/if}
+        {/if}
+        {@render streetSwitch()}
+      </fieldset>
+    </Section>
   </div>
 
   {#if mode === 'share'}
     <footer class="group">
+      {#if span}
+        <p class="label">{m.export_plays_for({ duration: formatDuration((span.end - span.start) / span.speed) })}</p>
+      {/if}
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="copies" aria-live="polite">
         <button class="primary caelestis-bevel" onclick={() => copy('link')}>

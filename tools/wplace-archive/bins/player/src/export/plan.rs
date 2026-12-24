@@ -306,7 +306,7 @@ impl Settings {
         }
         let [width, height] = self.size(credit_height);
         if height > self.format.max_side() || u64::from(width) * u64::from(height) > self.format.max_pixels() {
-            return Err("The footer makes this file too large. Choose a smaller scale or resolution.".into());
+            return Err("The footer makes this file too large. Choose less detail or enlarge it less.".into());
         }
         match self.time {
             Time::Moment { .. } if self.format.animated() => {
