@@ -141,12 +141,17 @@ const onKeyDown = (event: KeyboardEvent): void => {
   if (!inDialog) closeChallenges()
 }
 
-/** The larger part of the map that `covers` leaves free: beside it, or above it on a phone. */
-const uncovered = (covers: DOMRect): ScreenArea => {
-  const beside = { left: 0, top: 0, width: covers.left, height: window.innerHeight }
-  const above = { left: 0, top: 0, width: window.innerWidth, height: covers.top }
-  const narrowest = ({ width, height }: ScreenArea): number => Math.min(width, height)
-  return narrowest(beside) >= narrowest(above) ? beside : above
+/** The part of the map that `covers` leaves free on one side of it, where a village fits largest. */
+const uncovered = ({ left, top, right, bottom }: DOMRect): ScreenArea => {
+  const { innerWidth: width, innerHeight: height } = window
+  const sides: ScreenArea[] = [
+    { left: 0, top: 0, width: left, height },
+    { left: right, top: 0, width: width - right, height },
+    { left: 0, top: 0, width, height: top },
+    { left: 0, top: bottom, width, height: height - bottom },
+  ]
+  const narrowest = (side: ScreenArea): number => Math.min(side.width, side.height)
+  return sides.reduce((best, side) => (narrowest(side) > narrowest(best) ? side : best))
 }
 
 const refreshList = async (): Promise<void> => {

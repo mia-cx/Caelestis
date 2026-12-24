@@ -42,7 +42,7 @@ const open = (others: readonly ChallengeModel[]) => {
     flushSync()
     await tick()
   }
-  return { intents, redraw }
+  return { anchor, intents, redraw }
 }
 
 const focused = (): string | undefined =>
@@ -85,4 +85,18 @@ it('keeps keyboard focus in the list when a refresh takes the focused challenge 
   expect(focused()).toBe('Star')
   await redraw({ others: [] })
   expect(document.activeElement?.getAttribute('role')).toBe('dialog')
+})
+
+it('stays open when its button goes back into a closed overflow menu', async () => {
+  const { anchor, intents } = open([challenge('Moon')])
+  anchor.remove()
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  expect(intents).toEqual([])
+})
+
+it('closes from its own button, with focus back on what opened it', () => {
+  const { anchor, intents } = open([challenge('Moon')])
+  document.querySelector<HTMLButtonElement>('button[aria-label="Close"]')?.click()
+  expect(intents).toEqual([{ type: 'close' }])
+  expect(document.activeElement).toBe(anchor)
 })

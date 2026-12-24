@@ -35,5 +35,5 @@ export type ChallengesIntent =
   | { readonly type: 'go'; readonly key: string; readonly covers: DOMRect }
   /** Read every village again. */
   | { readonly type: 'refresh' }
-  /** Escape in the menu, or what it hangs from is gone. */
+  /** The close button, or Escape in the menu. */
   | { readonly type: 'close' }

@@ -11,7 +11,7 @@
    * The Christmas event's challenges: the stickers the painter's album misses first, then the
    * rest. Choosing one moves the map to its village. It hangs from whatever opened it, follows it,
    * and stays open through choices and presses on the map, so a painter can work down the list. It
-   * closes on Escape, or when what opened it leaves the screen.
+   * closes on its close button or Escape.
    */
   let { model, onIntent }: { model: ChallengesModel; onIntent: (intent: ChallengesIntent) => void } = $props()
 
@@ -51,18 +51,21 @@
       return
     }
     if (!menu.matches(':popover-open')) menu.showPopover()
-    let at = { left: 0, top: 0 }
-    const placement = anchorPopover(menu, { anchor: () => anchor.getBoundingClientRect(), side: 'beside', gap: 8 })
+    // Its button can sit in a dock's overflow menu, which closes on the press that opens this one;
+    // the menu then stays where the button was.
+    let at = anchor.getBoundingClientRect()
+    const lastShown = (): DOMRect => {
+      const rect = anchor.getBoundingClientRect()
+      if (rect.width > 0) at = rect
+      return at
+    }
+    const placement = anchorPopover(menu, { anchor: lastShown, side: 'beside', gap: 8 })
     menu.focus({ preventScroll: true })
-    // Opening the panel or editing the layout moves the anchor, and hiding it takes away the way
-    // to close the menu.
+    // Opening the panel or editing the layout moves the anchor.
     let frame = requestAnimationFrame(function follow() {
-      const { left, top, width } = anchor.getBoundingClientRect()
-      if (width === 0) return onIntent({ type: 'close' })
-      if (left !== at.left || top !== at.top) {
-        at = { left, top }
-        placement.place()
-      }
+      const { left, top } = at
+      const now = lastShown()
+      if (now.left !== left || now.top !== top) placement.place()
       frame = requestAnimationFrame(follow)
     })
     return () => {
@@ -75,13 +78,18 @@
     if (menu !== undefined) onIntent({ type: 'go', key, covers: menu.getBoundingClientRect() })
   }
 
+  /** Close and hand focus back to what opened the menu. */
+  const close = (): void => {
+    const opener = anchor
+    onIntent({ type: 'close' })
+    if (opener instanceof HTMLElement) opener.focus()
+  }
+
   const keydown = (event: KeyboardEvent): void => {
     if (event.key !== 'Escape') return
     event.preventDefault()
     event.stopPropagation()
-    const opener = anchor
-    onIntent({ type: 'close' })
-    if (opener instanceof HTMLElement) opener.focus()
+    close()
   }
 </script>
 
@@ -109,6 +117,8 @@
         onclick={() => onIntent({ type: 'refresh' })}
       ><Icon name="reset" /></Button>
     {/if}
+    <!-- On a narrow phone the menu covers what opened it. -->
+    <Button label={m.common_close()} size="small" kind="ghost" iconOnly onclick={close}><Icon name="close" /></Button>
   </header>
   {#if model.refresh === 'failed'}<p class="problem" role="alert">{m.event_challenges_refresh_failed()}</p>{/if}
   {#if !model.joined}

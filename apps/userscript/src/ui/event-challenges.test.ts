@@ -124,14 +124,21 @@ it("moves the map to the chosen challenge's village", async () => {
   await wplaceReads('/me', me([]))
   await wplaceReads('/map/-1/0', [village(4, -2, 4, [[1, 'star', 10]])])
   const key = menu().model.missing[0]?.key ?? ''
+  const goFrom = (covers: DOMRect): void => {
+    menu().dispatchEvent(
+      new CustomEvent('caelestis-challenges-intent', { detail: { type: 'go', key, covers } }),
+    )
+  }
   // The list along the right edge leaves the map's left side free.
-  const covers = new DOMRect(window.innerWidth - 336, 380, 320, 500)
-  menu().dispatchEvent(
-    new CustomEvent('caelestis-challenges-intent', { detail: { type: 'go', key, covers } }),
-  )
+  goFrom(new DOMRect(window.innerWidth - 336, 380, 320, 500))
   // Village -2, 4: 72 pixels to a village, from the corner of village 0, 0 at 466000, 35000.
-  expect(navigateTo).toHaveBeenCalledWith(expect.objectContaining({ x: 465_892, y: 35_324 }), {
+  expect(navigateTo).toHaveBeenLastCalledWith(expect.objectContaining({ x: 465_892, y: 35_324 }), {
     area: { left: 0, top: 0, width: window.innerWidth - 336, height: window.innerHeight },
+  })
+  // With its button moved to the top left, it leaves the right side.
+  goFrom(new DOMRect(56, 8, 320, 500))
+  expect(navigateTo).toHaveBeenLastCalledWith(expect.anything(), {
+    area: { left: 376, top: 0, width: window.innerWidth - 376, height: window.innerHeight },
   })
   // Ready for the next one.
   expect(menu().model.open).toBe(true)
