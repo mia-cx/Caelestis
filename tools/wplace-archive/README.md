@@ -27,6 +27,7 @@ prototypes against a local mock so no test traffic reaches production.
 | `crates/publish` | encode the timelapse, roll up the trends, upload what changed to R2 | opus-5.5 |
 | `bins/archived` | orchestrator (`wplace-archive`): captures, and frees captures once encoded | opus-5.5 |
 | `bins/encoder` | encodes and uploads every store's timelapse (`wpa-encoder`) | opus-5.5 |
+| `bins/leaderboards` | records Wplace's leaderboards over time (`wpa-leaderboards`) | opus-5.6 |
 | `bins/mock-server` | local tile server (`wpa-mock`), serves from memory | gpt-6.2-sol |
 | `bins/bench` | load-ramp driver (`wpa-bench`) | gpt-6.2-sol |
 | `bins/backfill` | timelapse from Wplace Daily Archives' weekly snapshots (`wpa-backfill`) | opus-5.5 |
@@ -184,6 +185,23 @@ shards and the encoder all run on the node holding the volumes (`nodeSelector`).
 The canvas from before the archive started comes from Wplace Daily Archives: `wpa-backfill`
 converts Hugi-R's weekly snapshots into a timelapse under `eralyon/` in the same bucket,
 which the player plays first and credits. See [docs/backfill-eralyon.md](docs/backfill-eralyon.md).
+
+## Record the leaderboards
+
+`wpa-leaderboards <leaderboards.toml>` records Wplace's worldwide top 50s every 15 minutes, and the
+boards of each painted region every hour and before each daily reset. It is a pod of its own in
+the chart, off by default (`leaderboards.enabled`), with its own /64, volume and image digest.
+[docs/leaderboards.md](docs/leaderboards.md) has the schedule, the file format and how to check on
+it. Without `[egress]`, all requests leave from this machine's own address:
+
+```toml
+base_url         = "https://backend.wplace.live"
+user_agent       = "Mozilla/5.0"
+path             = "leaderboards"
+per_address_rate = 4.5
+stores           = ["shard-0/store"]                    # which regions were painted
+watch            = [{ x = [464, 471], y = [32, 35] }]   # always recorded
+```
 
 ## Museum CDN
 

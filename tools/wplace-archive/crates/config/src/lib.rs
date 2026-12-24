@@ -219,6 +219,40 @@ pub struct EncodedStore {
     pub timelapse: PathBuf,
 }
 
+/// Settings for `wpa-leaderboards`, from a file of its own.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Leaderboards {
+    /// The API's origin, e.g. `https://backend.wplace.live`.
+    pub base_url: String,
+    /// Sent with every request: generic, naming neither this project nor a contact.
+    pub user_agent: String,
+    /// The directory the records go in.
+    pub path: PathBuf,
+    /// Requests per second each address may send. Wplace's API blocks an address for a minute
+    /// past 80 requests in 16 seconds.
+    pub per_address_rate: f64,
+    /// IPv6 addresses to send from. Without it, requests leave from this machine's own
+    /// address.
+    pub egress: Option<LeaderboardEgress>,
+    /// The archiver stores (each shard's `storage.path`) that tell which regions were painted.
+    /// Only read.
+    #[serde(default)]
+    pub stores: Vec<PathBuf>,
+    /// Areas, in tiles, whose regions are always recorded, painted or not.
+    #[serde(default)]
+    pub watch: Vec<Region>,
+}
+
+/// `wpa-leaderboards`' source addresses: the first `addresses` of `prefix`, which
+/// [`EGRESS_PREFIX`], when set, replaces.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LeaderboardEgress {
+    pub prefix: Ipv6Net,
+    pub addresses: usize,
+}
+
 /// Revisions one encode reads when `max_revisions` is absent.
 pub const DEFAULT_MAX_REVISIONS: usize = 250_000;
 
@@ -247,14 +281,7 @@ pub fn load_with_env(path: &Path, env: impl Fn(&str) -> Option<String>) -> Resul
     let mut config: Config = toml::from_str(&contents)
         .with_context(|| format!("could not parse config {}", path.display()))?;
 
-    let own_prefix: Option<Ipv6Net> = env(EGRESS_PREFIX)
-        .map(|prefix| {
-            ensure!(config.egress.is_some(), "{EGRESS_PREFIX} needs [egress]");
-            prefix
-                .parse()
-                .with_context(|| format!("{EGRESS_PREFIX} must be an IPv6 prefix, not {prefix:?}"))
-        })
-        .transpose()?;
+    let own_prefix = own_prefix(&env, config.egress.is_some())?;
     if let Some(shard) = &mut config.shard {
         let count = shard.count;
         ensure!(
@@ -324,19 +351,56 @@ pub fn load_with_env(path: &Path, env: impl Fn(&str) -> Option<String>) -> Resul
         "source.path_tmpl must contain both {{x}} and {{y}}"
     );
     let regions = config.source.region.iter().map(|region| ("source.region", region));
-    for (name, Region { x, y }) in regions.chain(config.watch.iter().map(|watch| ("watch.region", &watch.region))) {
-        for [first, last] in [x, y] {
-            ensure!(
-                first <= last && *last < CANVAS_TILES,
-                "{name} bounds must be [first, last] with first <= last < {CANVAS_TILES}"
-            );
-        }
+    for (name, region) in regions.chain(config.watch.iter().map(|watch| ("watch.region", &watch.region))) {
+        check_region(name, region)?;
     }
     for watch in &config.watch {
         ensure!(
             watch.every >= config.politeness.min_poll_interval,
             "watch.every must be at least politeness.min_poll_interval"
         );
+    }
+    Ok(config)
+}
+
+/// This process's own prefix from [`EGRESS_PREFIX`], if set, which needs an `[egress]` to go in.
+fn own_prefix(env: impl Fn(&str) -> Option<String>, has_egress: bool) -> Result<Option<Ipv6Net>> {
+    env(EGRESS_PREFIX)
+        .map(|prefix| {
+            ensure!(has_egress, "{EGRESS_PREFIX} needs [egress]");
+            prefix
+                .parse()
+                .with_context(|| format!("{EGRESS_PREFIX} must be an IPv6 prefix, not {prefix:?}"))
+        })
+        .transpose()
+}
+
+fn check_region(name: &str, Region { x, y }: &Region) -> Result<()> {
+    for [first, last] in [x, y] {
+        ensure!(
+            first <= last && *last < CANVAS_TILES,
+            "{name} bounds must be [first, last] with first <= last < {CANVAS_TILES}"
+        );
+    }
+    Ok(())
+}
+
+/// Read `wpa-leaderboards`' config file and [`EGRESS_PREFIX`], and reject invalid limits.
+pub fn load_leaderboards(path: &Path) -> Result<Leaderboards> {
+    let contents = fs::read_to_string(path)
+        .with_context(|| format!("could not read config {}", path.display()))?;
+    let mut config: Leaderboards = toml::from_str(&contents)
+        .with_context(|| format!("could not parse config {}", path.display()))?;
+    let own_prefix = own_prefix(|name| std::env::var(name).ok(), config.egress.is_some())?;
+    if let (Some(prefix), Some(egress)) = (own_prefix, &mut config.egress) {
+        egress.prefix = prefix;
+    }
+    ensure!(
+        config.per_address_rate.is_finite() && config.per_address_rate > 0.0,
+        "per_address_rate must be > 0"
+    );
+    for region in &config.watch {
+        check_region("watch", region)?;
     }
     Ok(config)
 }
