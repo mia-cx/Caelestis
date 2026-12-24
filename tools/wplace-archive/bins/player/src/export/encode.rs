@@ -6,15 +6,15 @@
 //! first and last frames written hold for at least [`FIRST_HOLD`] and [`LAST_HOLD`]. Each frame
 //! after the first is written cropped to what changed since the last one shown:
 //!
-//! - **APNG** replaces that rectangle outright (`blend_op` source), so pixels may turn
-//!   transparent. Indexed frames keep the palette's exact colours and per-entry alpha.
+//! - **APNG** draws only the changed pixels, the rest transparent, or replaces that rectangle
+//!   outright (`blend_op` source) when one of them isn't opaque. Indexed frames keep the
+//!   palette's exact colours and per-entry alpha.
 //! - **GIF** draws only the changed pixels over the last frame, the rest transparent. GIF can't
 //!   make a shown pixel transparent again, so a frame followed by one that uncovers pixels is
 //!   written whole and cleared after it shows (disposal "background"), and the next is drawn
 //!   onto the cleared canvas. RGBA frames are quantized to 256 colours each, which is lossy;
 //!   indexed frames are exact.
-//! - **WebP** is lossless in every colour. It draws only the changed pixels like a GIF, or
-//!   replaces the rectangle like an APNG when one of them isn't opaque.
+//! - **WebP** is lossless in every colour, and drawn like an APNG.
 //! - **MP4** frames go to the page whole, which encodes them with the browser's own encoder.
 //!
 //! An APNG's frame count goes in its header, before the frames: the header names the most it
@@ -45,12 +45,33 @@ impl Pixels {
         }
     }
 
+    fn alpha(&self, pixel: &[u8]) -> u8 {
+        match self {
+            Self::Indexed(palette) => palette[usize::from(pixel[0])][3],
+            Self::Rgba => pixel[3],
+        }
+    }
+
     /// Whether `pixel` shows in a GIF, which has no partial transparency.
     fn opaque(&self, pixel: &[u8]) -> bool {
-        match self {
-            Self::Indexed(palette) => palette[usize::from(pixel[0])][3] >= HALF,
-            Self::Rgba => pixel[3] >= HALF,
+        self.alpha(pixel) >= HALF
+    }
+
+    /// Clear the pixels of `now` that `before` already shows, to draw it over them, and say so;
+    /// or leave it to replace them, when one that changed isn't opaque.
+    fn only_changes(&self, now: &mut [u8], before: &[u8]) -> bool {
+        let bytes = self.bytes();
+        let mut pairs = now.chunks_exact(bytes).zip(before.chunks_exact(bytes));
+        // Blending an opaque pixel sets it, and a clear one leaves what shows.
+        let over = pairs.all(|(now, old)| now == old || self.alpha(now) == u8::MAX);
+        if over {
+            for (now, old) in now.chunks_exact_mut(bytes).zip(before.chunks_exact(bytes)) {
+                if now == old {
+                    now.fill(0);
+                }
+            }
         }
+        over
     }
 
     /// `frame` as straight RGBA.
@@ -256,9 +277,11 @@ impl Encoder {
                 writer.set_frame_position(rect.x[0], rect.y[0])?;
                 let fps = self.fps as u16;
                 writer.set_frame_delay((self.lasts as u16).max(hold * fps), fps)?;
-                writer.set_blend_op(png::BlendOp::Source)?;
+                let mut drawn = crop(&self.pending, width, bytes, rect);
+                let over = self.pixels.only_changes(&mut drawn, &crop(&self.shown, width, bytes, rect));
+                writer.set_blend_op(if over { png::BlendOp::Over } else { png::BlendOp::Source })?;
                 writer.set_dispose_op(png::DisposeOp::None)?;
-                writer.write_image_data(&crop(&self.pending, width, bytes, rect))?;
+                writer.write_image_data(&drawn)?;
                 self.shown.copy_from_slice(&self.pending);
             }
             Writer::Gif(encoder) => {
@@ -328,19 +351,9 @@ impl Encoder {
                         y: [changed.y[0] & !1, changed.y[1]],
                     }
                 };
-                let mut rgba = self.pixels.rgba(&crop(&self.pending, width, bytes, rect));
-                let before = self.pixels.rgba(&crop(&self.shown, width, bytes, rect));
-                let same = |(now, old): (&[u8], &[u8])| now == old;
-                let pairs = || rgba.chunks_exact(4).zip(before.chunks_exact(4));
-                // Blending an opaque pixel sets it, and a clear one leaves what shows.
-                let over = pairs().all(|pair| same(pair) || pair.0[3] == u8::MAX);
-                if over {
-                    for (now, old) in rgba.chunks_exact_mut(4).zip(before.chunks_exact(4)) {
-                        if now == old {
-                            now.fill(0);
-                        }
-                    }
-                }
+                let mut drawn = crop(&self.pending, width, bytes, rect);
+                let over = self.pixels.only_changes(&mut drawn, &crop(&self.shown, width, bytes, rect));
+                let rgba = self.pixels.rgba(&drawn);
                 let delay = webp_delay(from, to, self.fps).max(u32::from(hold) * 1000);
                 awebp::frame(&mut self.sink.0.borrow_mut(), rect, rgba, delay, over)?;
                 self.shown.copy_from_slice(&self.pending);
@@ -515,13 +528,14 @@ mod tests {
             let mut buffer = vec![0; reader.output_buffer_size().unwrap()];
             reader.next_frame(&mut buffer).unwrap();
             let control = *reader.info().frame_control().unwrap();
-            assert_eq!(control.blend_op, png::BlendOp::Source);
             for y in 0..control.height as usize {
                 for x in 0..control.width as usize {
                     let to =
                         ((y + control.y_offset as usize) * 4 + x + control.x_offset as usize) * 4;
                     let from = (y * control.width as usize + x) * 4;
-                    canvas[to..to + 4].copy_from_slice(&buffer[from..from + 4]);
+                    if control.blend_op == png::BlendOp::Source || buffer[from + 3] == 255 {
+                        canvas[to..to + 4].copy_from_slice(&buffer[from..from + 4]);
+                    }
                 }
             }
             out.push((
