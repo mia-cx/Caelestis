@@ -39,6 +39,9 @@ const embed = connectMuseumEmbed(iframe, {
 })
 ```
 
+Embed `https://wplace.museum`, without `www`, which redirects: the connection talks only to the origin
+in the iframe's `src`.
+
 [`embed-host.html`](embed-host.html) is a whole page doing this, with a slider for a playhead.
 
 Times are Unix milliseconds, speeds archive milliseconds per second of viewing, and positions
@@ -63,6 +66,10 @@ pixels on Wplace's canvas.
 A drag holds playback. `end` plays on if it was playing before the drag; send `pause` first to stay
 there. `cancel` returns to the moment and playback the drag began with. Send every move as it
 happens: the player draws the latest one each frame.
+
+The map never zooms out past the canvas filling the frame's height. In a frame taller than it is wide,
+`fit` therefore shows only the middle of an area wider than width ÷ height of the canvas, such as one
+that spans continents.
 
 An overlay holds up to 1024 images, 64 MB of PNG in all, each at most 4096 pixels a side. Send large
 templates cut into tiles. Images are decoded as they come into view.
