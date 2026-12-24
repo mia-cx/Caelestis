@@ -242,6 +242,7 @@ export class TimelapsePlayer {
       this.#dragging = false
       this.#endTail()
       this.#session = 0
+      this.#at = null
       this.playing = false
     }
   }

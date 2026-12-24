@@ -57,14 +57,14 @@
 </script>
 
 <section class="overflow-hidden pixel-card bg-base-100">
-  <div bind:this={map} class="relative h-[28rem] w-full bg-base-200">
+  <div bind:this={map} class={['relative h-[28rem] w-full', !failed && 'bg-base-200']}>
     {#if failed}
       <div class="flex h-full flex-col items-center justify-center gap-3 px-4 text-center text-sm" role="alert">
         {#if player.status === 'unsupported'}
           <p>{m.timelapse_needs_graphics()}</p>
         {:else}
           <p>{m.timelapse_unreachable()}</p>
-          <button class="btn btn-sm" onclick={player.retry}>{m.timelapse_retry()}</button>
+          <button class="btn btn-sm btn-outline" onclick={player.retry}>{m.timelapse_retry()}</button>
         {/if}
       </div>
     {:else}
@@ -96,110 +96,115 @@
     {/if}
   </div>
 
-  <div class="flex flex-wrap items-center gap-x-4 gap-y-2 border-t-[1.5px] border-base-300 px-4 py-3">
-    <span class="shrink-0 text-sm text-base-content/70">{m.timelapse_overlay()}</span>
-    <input
-      type="range"
-      min={0}
-      max={1}
-      step={0.05}
-      value={player.overlayAlpha}
-      oninput={(event) => player.setOverlayAlpha(event.currentTarget.valueAsNumber)}
-      class="slider max-w-44 min-w-0 flex-1"
-      style:--fill="{player.overlayAlpha * 100}%"
-      aria-label={m.timelapse_overlay_opacity()}
-    />
-    <span class="w-9 text-end text-xs tabular-nums text-base-content/50">
-      {Math.round(player.overlayAlpha * 100)}%
-    </span>
-  </div>
-
-  <div class="flex flex-wrap items-center gap-x-3 gap-y-2 border-t-[1.5px] border-base-300 px-4 py-3">
-    {#if !ready}
-      <div class="skeleton h-6 w-full"></div>
-    {:else}
-      <button
-        class="btn btn-sm btn-circle btn-primary"
-        onclick={() => player.toggle()}
-        aria-label={player.playing ? m.timelapse_pause() : m.timelapse_play()}
-      >
-        {#if player.playing}<Icon name="pause" class="size-4.5" />{:else}<Icon name="play" class="size-4.5" />{/if}
-      </button>
-      <div class="dropdown dropdown-top group">
-        <button
-          tabindex="0"
-          class="btn btn-sm btn-ghost min-w-14 tabular-nums"
-          aria-label={m.timelapse_speed_current({ speed: formatSpeed(player.speed) })}
-        >
-          {formatSpeed(player.speed)}
-        </button>
-        <div
-          class="caelestis-menu dropdown-content pointer-events-none z-20 mb-1 flex w-64 flex-col gap-3 group-focus-within:pointer-events-auto"
-        >
-          <label class="input input-sm w-full text-base tabular-nums sm:text-sm">
-            <!-- Commit on change, not input, so clearing the field to type a new value keeps playing. -->
-            <input
-              type="number"
-              inputmode="decimal"
-              min={MIN_SPEED}
-              max={MAX_SPEED}
-              step="any"
-              value={player.speed}
-              onchange={(event) => {
-                player.setSpeed(event.currentTarget.valueAsNumber)
-                event.currentTarget.value = String(player.speed)
-              }}
-              aria-label={m.timelapse_speed()}
-            />
-            <span class="text-base-content/70">×</span>
-          </label>
-          <div class="grid grid-cols-4 gap-1">
-            {#each SPEED_PRESETS as preset (preset)}
-              <button
-                class="btn btn-xs {player.speed === preset ? 'btn-primary' : 'btn-ghost'} tabular-nums"
-                onclick={() => player.setSpeed(preset)}
-              >
-                {formatSpeed(preset)}
-              </button>
-            {/each}
-          </div>
-          {#if fits.length > 0}
-            <div class="flex flex-col gap-1" role="group" aria-labelledby="{uid}-fits">
-              <span id="{uid}-fits" class="text-xs text-base-content/70">{m.timelapse_whole_history()}</span>
-              <div class="grid grid-cols-3 gap-1">
-                {#each fits as fit (fit.label)}
-                  <button
-                    class="btn btn-xs {player.speed === fit.speed ? 'btn-primary' : 'btn-ghost'}"
-                    title={formatSpeed(fit.speed)}
-                    onclick={() => player.setSpeed(fit.speed)}
-                  >
-                    {fit.label}
-                  </button>
-                {/each}
-              </div>
-            </div>
-          {/if}
-        </div>
-      </div>
+  {#if !failed}
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-2 border-t-[1.5px] border-base-300 px-4 py-3">
+      <span class="shrink-0 text-sm text-base-content/70">{m.timelapse_overlay()}</span>
       <input
         type="range"
         min={0}
-        max={player.transport.steps}
-        step={1}
-        value={player.transport.toStep(player.playhead)}
-        oninput={(event) =>
-          player.seekTo(player.transport.toTime(event.currentTarget.valueAsNumber))}
-        class="slider min-w-40 flex-1"
-        style:--fill="{(player.transport.toStep(player.playhead) / player.transport.steps) * 100}%"
-        aria-label={m.timelapse_position()}
-        aria-valuetext={formatTime(player.shownTime)}
-        data-playhead={player.playhead}
+        max={1}
+        step={0.05}
+        value={player.overlayAlpha}
+        oninput={(event) => player.setOverlayAlpha(event.currentTarget.valueAsNumber)}
+        class="slider max-w-44 min-w-24 flex-1"
+        style:--fill="{player.overlayAlpha * 100}%"
+        aria-label={m.timelapse_overlay_opacity()}
       />
-      <span class="w-32 shrink-0 text-end text-xs tabular-nums text-base-content/70">
-        {formatTime(player.shownTime)}
+      <span class="w-9 text-end text-xs tabular-nums text-base-content/50">
+        {Math.round(player.overlayAlpha * 100)}%
       </span>
-    {/if}
-  </div>
+      <a href={MUSEUM} target="_blank" rel="noreferrer" class="link ms-auto text-xs text-base-content/70 link-hover">
+        {m.timelapse_museum()}
+      </a>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-2 border-t-[1.5px] border-base-300 px-4 py-3">
+      {#if !ready}
+        <div class="skeleton h-6 w-full"></div>
+      {:else}
+        <button
+          class="btn btn-sm btn-circle btn-primary"
+          onclick={() => player.toggle()}
+          aria-label={player.playing ? m.timelapse_pause() : m.timelapse_play()}
+        >
+          {#if player.playing}<Icon name="pause" class="size-4.5" />{:else}<Icon name="play" class="size-4.5" />{/if}
+        </button>
+        <div class="dropdown dropdown-top group">
+          <button
+            tabindex="0"
+            class="btn btn-sm btn-ghost min-w-14 tabular-nums"
+            aria-label={m.timelapse_speed_current({ speed: formatSpeed(player.speed) })}
+          >
+            {formatSpeed(player.speed)}
+          </button>
+          <div
+            class="caelestis-menu dropdown-content pointer-events-none z-20 mb-1 flex w-64 flex-col gap-3 group-focus-within:pointer-events-auto"
+          >
+            <label class="input input-sm w-full text-base tabular-nums sm:text-sm">
+              <!-- Commit on change, not input, so clearing the field to type a new value keeps playing. -->
+              <input
+                type="number"
+                inputmode="decimal"
+                min={MIN_SPEED}
+                max={MAX_SPEED}
+                step="any"
+                value={player.speed}
+                onchange={(event) => {
+                  player.setSpeed(event.currentTarget.valueAsNumber)
+                  event.currentTarget.value = String(player.speed)
+                }}
+                aria-label={m.timelapse_speed()}
+              />
+              <span class="text-base-content/70">×</span>
+            </label>
+            <div class="grid grid-cols-4 gap-1">
+              {#each SPEED_PRESETS as preset (preset)}
+                <button
+                  class="btn btn-xs {player.speed === preset ? 'btn-primary' : 'btn-ghost'} tabular-nums"
+                  onclick={() => player.setSpeed(preset)}
+                >
+                  {formatSpeed(preset)}
+                </button>
+              {/each}
+            </div>
+            {#if fits.length > 0}
+              <div class="flex flex-col gap-1" role="group" aria-labelledby="{uid}-fits">
+                <span id="{uid}-fits" class="text-xs text-base-content/70">{m.timelapse_whole_history()}</span>
+                <div class="grid grid-cols-3 gap-1">
+                  {#each fits as fit (fit.label)}
+                    <button
+                      class="btn btn-xs {player.speed === fit.speed ? 'btn-primary' : 'btn-ghost'}"
+                      title={formatSpeed(fit.speed)}
+                      onclick={() => player.setSpeed(fit.speed)}
+                    >
+                      {fit.label}
+                    </button>
+                  {/each}
+                </div>
+              </div>
+            {/if}
+          </div>
+        </div>
+        <input
+          type="range"
+          min={0}
+          max={player.transport.steps}
+          step={1}
+          value={player.transport.toStep(player.playhead)}
+          oninput={(event) =>
+            player.seekTo(player.transport.toTime(event.currentTarget.valueAsNumber))}
+          class="slider min-w-40 flex-1"
+          style:--fill="{(player.transport.toStep(player.playhead) / player.transport.steps) * 100}%"
+          aria-label={m.timelapse_position()}
+          aria-valuetext={formatTime(player.shownTime)}
+          data-playhead={player.playhead}
+        />
+        <span class="w-32 shrink-0 text-end text-xs tabular-nums text-base-content/70">
+          {formatTime(player.shownTime)}
+        </span>
+      {/if}
+    </div>
+  {/if}
   {#if frozen}
     <div class="border-t-[1.5px] border-base-300 px-4 py-2">
       <TemplateState compact frozen />
