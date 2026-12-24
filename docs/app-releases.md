@@ -80,6 +80,12 @@ finished, and skipping any app the release left unchanged:
 5. The docs and the product site, also in Finish release, even when the Safari upload fails.
 
 A failed step never stops the later ones, except that a failed backend holds back the frontend.
+
+When GitHub has no macOS runner free, it drops the Safari job before it starts. The Retry Safari
+upload workflow checks every half hour and re-runs the newest release's job for up to a day after
+the release. After that, or when the upload fails for any other reason, the Finish release run stays
+failed until someone re-runs it.
+
 Each deploy runs the production checks and deploys the exact merge commit. Only after an app's
 deployment succeeds does the workflow publish its tag:
 

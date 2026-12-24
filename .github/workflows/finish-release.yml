@@ -1,9 +1,12 @@
 name: Finish release
+# retry-safari-upload.yml reads App release's run number, the Safari build number, from this title.
+run-name: 'Finish release for App release #${{ github.event.workflow_run.run_number }}'
 
 # Ships the last apps of a release once App release has finished: the iOS and macOS Safari apps,
 # then the docs and the product site. It runs as its own workflow, so the slow Safari archive never
 # holds up or fails the release. The docs and product site go last, once the apps they describe are
-# live, and deploy even when the Safari upload fails. To retry, re-run this workflow's run.
+# live, and deploy even when the Safari upload fails. When GitHub has no macOS runner for the Safari
+# job, retry-safari-upload.yml re-runs it. To retry any other failure, re-run this workflow's run.
 on:
   workflow_run:
     workflows: [App release]
@@ -117,13 +120,26 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      actions: read
       contents: read
     outputs:
-      docs: ${{ steps.newer.outputs.docs || needs.release.outputs.docs }}
-      web: ${{ steps.newer.outputs.web || needs.release.outputs.web }}
+      docs: ${{ steps.deployed.outputs.docs || steps.newer.outputs.docs || needs.release.outputs.docs }}
+      web: ${{ steps.deployed.outputs.web || steps.newer.outputs.web || needs.release.outputs.web }}
     env:
       RELEASE_SHA: ${{ needs.release.outputs.release_sha }}
     steps:
+      # Re-running the Safari job re-runs this one too. An automatic retry deploys only the sites no
+      # earlier attempt deployed; a person's re-run deploys them again.
+      - name: Skip sites an earlier attempt deployed
+        id: deployed
+        if: github.triggering_actor == 'github-actions[bot]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          deployed="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" --jq '.jobs[] | select(.conclusion == "success") | .name')"
+          if grep -q '^Deploy docs /' <<< "$deployed"; then echo "docs=false" >> "$GITHUB_OUTPUT"; fi
+          if grep -q '^Deploy product site /' <<< "$deployed"; then echo "web=false" >> "$GITHUB_OUTPUT"; fi
+
       - name: Check out main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

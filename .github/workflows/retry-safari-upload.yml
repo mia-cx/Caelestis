@@ -1,0 +1,39 @@
+name: Retry Safari upload
+
+# GitHub sometimes has no macOS runner free and drops Finish release's Safari job after about 15
+# minutes, before it starts. This checks every half hour and re-runs that job for up to a day after
+# the release. It leaves every other failure, and a job someone cancelled, for a person. To stop the
+# retries, cancel the waiting Safari job or disable this workflow.
+on:
+  schedule:
+    # Off the hour, when GitHub delays and drops the most scheduled runs.
+    - cron: '13,43 * * * *'
+
+permissions: {}
+
+concurrency:
+  group: retry-safari-upload
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    name: Retry an upload no runner took
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      # Re-runs the job. The re-run keeps its own permissions and store credentials.
+      actions: write
+      # Reads why the job ended.
+      checks: read
+      contents: read
+    steps:
+      - name: Check out the release scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Re-run the newest Safari upload if no runner took it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/retry-safari-upload.mjs "$GITHUB_REPOSITORY"
