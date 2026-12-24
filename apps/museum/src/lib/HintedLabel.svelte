@@ -19,10 +19,16 @@
     if (shown) return
     tip.showPopover()
     shown = true
+    place()
+  }
+
+  function place() {
+    if (!shown) return
     const at = anchor.getBoundingClientRect()
-    // Under the label, or above it where the window ends; never past the window's sides.
-    const under = at.bottom + GAP
-    const top = under + tip.offsetHeight + EDGE <= innerHeight ? under : at.top - GAP - tip.offsetHeight
+    // Above the label, clear of its field and of the settings a pointer moves down to, or below
+    // it where the window begins; never past the window's sides.
+    const above = at.top - GAP - tip.offsetHeight
+    const top = above >= EDGE ? above : at.bottom + GAP
     tip.style.top = `${top}px`
     tip.style.left = `${Math.max(EDGE, Math.min(at.left, innerWidth - tip.offsetWidth - EDGE))}px`
   }
@@ -34,10 +40,10 @@
   }
 </script>
 
-<!-- A panel that scrolls leaves the tooltip behind, so it goes; as it does on a tap elsewhere,
-     since Safari gives a tapped button no focus to lose. -->
+<!-- The tooltip follows its label as a panel scrolls. A tap elsewhere closes it, since Safari
+     gives a tapped button no focus to lose. -->
 <svelte:window
-  onscrollcapture={hide}
+  onscrollcapture={place}
   onkeydown={(event) => event.key === 'Escape' && hide()}
   onpointerdowncapture={(event) => !anchor.contains(event.target as Node) && hide()}
 />
@@ -50,7 +56,7 @@
   onpointerleave={(event) => event.pointerType === 'mouse' && hide()}
 >
   <label for={field}>{label}</label>
-  <button type="button" aria-label={m.export_about({ label })} onclick={show} onfocus={show} onblur={hide}>?</button>
+  <button type="button" aria-label={m.export_about({ label })} aria-describedby="{field}-hint" onclick={show} onfocus={show} onblur={hide}>?</button>
   <span class="tip caelestis-surface" id="{field}-hint" role="tooltip" popover="manual" bind:this={tip}>{hint}</span>
 </span>
 
@@ -104,7 +110,14 @@
     padding: 8px 10px;
     color: var(--text);
     font: var(--size-small) / 1.4 var(--font);
-    pointer-events: none;
+    overflow: visible;
+  }
+  /* Bridges the gap to the label, so a pointer can move onto the tooltip. */
+  .tip::before {
+    content: '';
+    position: absolute;
+    inset: -8px 0;
+    z-index: -1;
   }
   :global([data-caelestis-style='classic']) .tip {
     border: 1px solid var(--border);

@@ -277,9 +277,11 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
   sheet along the bottom. Taller than the map leaves room for, its settings scroll. It heads with Share or Download as a segmented control, Share
   picked, beside its close button. Both modes keep the selection, time and Street map choice, so
   switching loses nothing. Its groups are divided by rules.
-- **Share** asks only what a link needs: Moment or Replay, then the time, or From, To and
-  the pace (Timing as Length in seconds or Speed as times real time). Copy link (the main
-  action) and Copy iframe give the selection framed whole, and the replay's range and pace
+- **Share** asks only what a link needs: Image or Timelapse, then the time, or From, To and
+  the pace (Timing as Length in seconds or Speed as times real time), and Street map. It names
+  and arranges them as Download does, in its Time and Overlays sections, and says how long a
+  timelapse plays. Copy link (the main
+  action) and Copy iframe give the selection framed whole, and the timelapse's range and pace
   as a span ([Links](#links)), or the moment (the iframe loops the day up to it). Each
   confirms in place ("Link copied"). Copying a link also asks for its preview image, so
   it's rendered before a site fetches it. Share shows no file settings and never plans a
@@ -291,7 +293,7 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
   - **Time**: the same time and pace as Share.
   - **Size**: Detail, from Full down to `1/2ⁿ` of it along each side, and Enlarge, from None to 8×,
     each choice with the size it gives. A tooltip explains each: it shows while the pointer is
-    over the name, while the "?" beside it has focus, and on a tap.
+    over the name or the tooltip, while the "?" beside it has focus, and on a tap.
   - **Encoding**, for a timelapse: Frame rate, then what the format takes. An APNG, GIF or WebP has
     Loop, on by default, and a WebP High compression, which takes about four times as long. An MP4
     has Codec, when the browser encodes more than one of H.264, H.265 and AV1, and Quality, from
