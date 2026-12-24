@@ -286,7 +286,8 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
   file.
 - **Download** makes a file: Image or Animation, then PNG or WebP, or APNG, GIF, animated WebP or MP4; the same
   time and pace, and Frame rate; how large (Resolution as `1:2ⁿ` with each level's size,
-  Scale 1–8×) and an optional Timestamp, off by default. The footer shows
+  Scale 1–8×) and an optional Timestamp and, for an animation, Flash changes, both off by
+  default. The footer shows
   the output's size, its frame count, and a rough file size, then "Download PNG" (the
   format named); while it runs, a progress bar, "Frame n of m" and Cancel, and Share is
   unavailable until it ends.
@@ -313,6 +314,13 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
   Unpainted canvas takes the theme's `background`, as video has no transparency. The
   filename includes the selection's centre and the moment or range, as in
   `wplace-48.8566N-2.3522E-2026-12-10T1430Z.png`.
+- **Flash changes** turns each pixel white as it changes, then fades it to its new colour over
+  half a second, fast at first, at any frame rate. The first frame and the archive's own first
+  capture don't flash, and half a second is added at the end so the last frame is the art
+  itself. An erased pixel fades out over a street map or in an MP4; elsewhere it flashes and
+  goes, as translucent pixels make those files many times larger. A GIF fades in fewer steps
+  when its 256 colours run short, so the finished art stays exact. Zoomed out, only changes
+  that show flash (past 32 of 255 in a channel), which leaves out the archive's compression.
 - **Still images without streets** have no credit banner. With Timestamp off, the whole
   selection is available as an overlay.
 - **The footer** adds rows below the full selection after scaling. Download includes those

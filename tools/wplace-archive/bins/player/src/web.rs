@@ -225,7 +225,7 @@ pub fn export_plan(settings: JsValue, credit_height: Option<u32>) -> Result<JsVa
         ("fps", fps.into()),
         ("width", width.into()),
         ("height", height.into()),
-        ("frames", (settings.time.frames() as f64).into()),
+        ("frames", (settings.frames() as f64).into()),
         ("bytes", (settings.estimate(credit_height) as f64).into()),
         ("error", settings.check(credit_height).err().map_or(JsValue::NULL, JsValue::from)),
     ]))

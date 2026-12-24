@@ -57,6 +57,7 @@
   "export_resolution": "Resolution",
   "export_scale": "Scale",
   "export_timestamp": "Timestamp",
+  "export_flash": "Flash changes",
   "export_street_too_large": "Too large to draw the street map under",
   "export_street_too_small": "Too small to fit the street map credit",
   "export_video_too_large": "This browser can’t make a video this large. Choose a smaller scale or resolution.",

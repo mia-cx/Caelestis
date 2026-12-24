@@ -118,6 +118,7 @@
   /** The upscale picked; until then, the format's own. */
   let scale = $state<number>()
   let timestamp = $state(false)
+  let flash = $state(false)
   /** Shares and downloads both take it; a download draws it only where it can. */
   let streetMap = $state(untrack(() => street))
   let progress = $state<{ frame: number; of: number }>()
@@ -131,7 +132,7 @@
       ? { at }
       : { from, to, fps, timing: timing === 'seconds' ? { seconds } : { speed } },
   )
-  const base = $derived<ExportSettings>({ area: rect, format, level: 0, scale: 1, time, timestamp })
+  const base = $derived<ExportSettings>({ area: rect, format, level: 0, scale: 1, time, timestamp, flash })
   // What's offered depends on the choices before it: the levels on the area and format, the
   // upscales on the level. A choice no longer offered falls back to the nearest that is.
   // Deriveds run when read, and only Download reads these, so Share never asks the wasm.
@@ -407,6 +408,12 @@
         <span>{m.export_timestamp()}</span>
         <Switch bind:checked={timestamp} />
       </label>
+      {#if kind === 'animation'}
+        <label class="switch">
+          <span>{m.export_flash()}</span>
+          <Switch bind:checked={flash} />
+        </label>
+      {/if}
     {/if}
     <!-- A link or iframe shows the street map wherever it opens; a download draws it only
          where this browser can. -->

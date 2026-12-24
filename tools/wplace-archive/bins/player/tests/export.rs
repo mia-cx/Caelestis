@@ -155,7 +155,11 @@ fn play_apng(file: &[u8]) -> Vec<(Vec<u8>, f64)> {
         for y in 0..fc.height as usize {
             let to = ((y + fc.y_offset as usize) * width + fc.x_offset as usize) * 4;
             let row = &buffer[y * fc.width as usize * 4..(y + 1) * fc.width as usize * 4];
-            canvas[to..to + row.len()].copy_from_slice(row);
+            for (shown, pixel) in canvas[to..to + row.len()].chunks_exact_mut(4).zip(row.chunks_exact(4)) {
+                if fc.blend_op == png::BlendOp::Source || pixel[3] == 255 {
+                    shown.copy_from_slice(pixel);
+                }
+            }
         }
         frames.push((
             canvas.clone(),
@@ -220,6 +224,7 @@ fn a_png_at_level_0_holds_the_exact_colours_of_the_moment() {
         scale: 2,
         time: Time::Moment { at: t },
         timestamp: false,
+        flash: false,
     };
     let file = export(settings);
     let mut decoder = png::Decoder::new(std::io::Cursor::new(&file));
@@ -250,6 +255,7 @@ fn an_animation_steps_through_the_range_merging_identical_frames() {
         scale: 1,
         time,
         timestamp: false,
+        flash: false,
     };
     let mut moments = vec![expected(EDGE, 1, |_, _| [0; 4])];
     moments.extend([0, 1, 2].map(|v| expected(EDGE, 1, canvas(v))));
@@ -275,6 +281,38 @@ fn an_animation_steps_through_the_range_merging_identical_frames() {
     );
 }
 
+/// Flashing changes, what is painted turns white first and the export ends on the exact art. The
+/// archive's own first capture isn't a change.
+#[test]
+fn flashed_changes_start_white_and_end_exact() {
+    let settings = |format| Settings {
+        area: EDGE,
+        format,
+        level: 0,
+        scale: 1,
+        time: Time::Range {
+            from: 0,
+            to: 6_000,
+            fps: 10,
+            timing: Timing::Seconds(0.7),
+        },
+        timestamp: false,
+        flash: true,
+    };
+    let apng = play_apng(&export(settings(Format::Apng)));
+    let gif = play_gif(&export(settings(Format::Gif)));
+    let white = expected(EDGE, 1, |x, _| if x < 1000 { [255; 4] } else { [0; 4] });
+    for frames in [
+        apng.into_iter().map(|(frame, _)| frame).collect::<Vec<_>>(),
+        gif.into_iter().map(|(frame, _)| frame).collect(),
+    ] {
+        assert_eq!(frames[0], expected(EDGE, 1, |_, _| [0; 4]));
+        assert_eq!(frames[1], expected(EDGE, 1, canvas(0)));
+        assert_eq!(frames[2], white);
+        assert_eq!(frames[frames.len() - 1], expected(EDGE, 1, canvas(2)));
+    }
+}
+
 /// A video hands the page each distinct frame whole, its start moved back by the first frame's
 /// hold, and only while the page's encoder has room.
 #[test]
@@ -292,6 +330,7 @@ fn a_video_hands_its_frames_to_the_page_as_it_takes_them() {
             timing: Timing::Seconds(0.7),
         },
         timestamp: false,
+        flash: false,
     };
     let taken = Rc::new(RefCell::new(Vec::new()));
     let room = Rc::new(RefCell::new(0));
@@ -348,6 +387,7 @@ fn a_webp_at_level_1_holds_each_blocks_colour() {
         scale: 1,
         time: Time::Moment { at: 6_000 },
         timestamp: false,
+        flash: false,
     };
     let file = export(settings);
     let mut decoder = image_webp::WebPDecoder::new(std::io::Cursor::new(&file)).unwrap();
@@ -383,6 +423,7 @@ fn the_stamp_keeps_the_export_indexed() {
         scale: 1,
         time: Time::Moment { at: t },
         timestamp: true,
+        flash: false,
     };
     let file = export(settings);
     let mut decoder = png::Decoder::new(std::io::Cursor::new(&file));
@@ -418,6 +459,7 @@ fn the_stamp_sits_above_the_credit() {
             timing: Timing::Seconds(0.3),
         },
         timestamp: true,
+        flash: false,
     };
     let blue = [0, 0, 255, 255];
     let credit = Overlay {
@@ -457,6 +499,7 @@ fn a_cancelled_export_reports_it_and_stops() {
             scale: 1,
             time,
             timestamp: false,
+            flash: false,
         },
         basemap: None,
         credit: None,
