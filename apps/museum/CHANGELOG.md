@@ -1,5 +1,18 @@
 # @caelestis/wplace-museum
 
+## 0.6.0
+
+### Minor Changes
+
+- 4f5aa6b: Let a page that embeds the player control it: play, pause and drag its timeline, lay images over the map, frame an area, and let viewers move and zoom the map.
+- ea16d45: Flash changed pixels white during playback, and share links, previews and iframes that do.
+- 7b0b5bf: Choose the frame rate, looping, compression, and MP4 codec and quality of a timelapse you download, and see how long it will play.
+
+### Patch Changes
+
+- 47e027b: Share an area as an Image or a Timelapse, with the same names and layout as a download.
+- efb68ba: Choose the size of a download with clearer names, Detail and Enlarge, and tooltips that explain them.
+
 ## 0.5.0
 
 ### Minor Changes
