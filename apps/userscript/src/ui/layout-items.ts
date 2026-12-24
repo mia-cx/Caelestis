@@ -204,6 +204,8 @@ export const LAYOUT_ITEMS: readonly LayoutItem[] = [
   toggle('c-measure', m.feature_measure(), 'measure', 'measure'),
   toggle('c-friends', m.friends_title(), 'friends', 'friends'),
   toggle('c-finish-calendar', m.finish_calendar_label(), 'finishCalendar', 'finish-calendar'),
+  // Leaves the screen with its feature on 1 January 2027; saved layouts may keep it.
+  toggle('c-challenges', m.event_challenges_title(), 'challenges', 'event-challenges'),
 ]
 
 export const layoutItem = new Map(LAYOUT_ITEMS.map((item) => [item.id, item]))
@@ -251,7 +253,7 @@ export const OWNER_PLACEMENT: StageLayout = {
 const MAP_DOCKS = {
   tl: [['w-info', 'w-zoom-in', 'w-zoom-out']],
   tr: [['w-profile', 'w-login', 'w-store', 'w-leaderboard', 'w-search', 'w-alliance']],
-  r: [['c-measure', 'c-claims', 'c-painters', 'c-friends', 'c-finish-calendar']],
+  r: [['c-measure', 'c-claims', 'c-painters', 'c-friends', 'c-finish-calendar', 'c-challenges']],
   l: [['c-colour', 'c-markers', 'c-target', 'c-overflow']],
   bl: [['w-settings', 'c-archive']],
   br: [['c-menu', 'w-favourites']],
@@ -266,8 +268,9 @@ const MENU = [['c-level']]
 /**
  * The layout every painter starts with: Wplace's controls along the right edge, the Caelestis
  * button by Favourites, the marker toggles down the left edge and Measure, Claims, Other painters,
- * Friends and the finish calendar down the right, Tile borders and Art outside templates on the panel's rail, the
- * level calculator at the end of the profile menu, and Overlays hidden.
+ * Friends, the finish calendar and the Christmas challenges down the right, Tile borders and Art
+ * outside templates on the panel's rail, the level calculator at the end of the profile menu, and
+ * Overlays hidden.
  */
 export const DEFAULT_LAYOUT: Layout<StageName> = {
   map: {
@@ -287,6 +290,7 @@ export const DEFAULT_LAYOUT: Layout<StageName> = {
       'c-measure': 'm',
       'c-friends': 'm',
       'c-finish-calendar': 'm',
+      'c-challenges': 'm',
     },
   },
   panel: {

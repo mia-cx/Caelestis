@@ -8,6 +8,7 @@ import { installClaims } from './claims.js'
 import { installCursorRefresh } from './cursor-refresh.js'
 import { installDebugApi, loadDebugSetting, warn } from './debug.js'
 import { installDraftPixels } from './draft-pixels.js'
+import { observeAlbum } from './event-album.js'
 import { installTakenChallenges } from './event-taken.js'
 import { installEventTeam } from './event-team.js'
 import { observeVillages } from './event-villages.js'
@@ -97,6 +98,7 @@ export const installPageHooks = (): void => {
   step('account reads', observeAccountReads)
   step('event team', installEventTeam)
   step('event villages', observeVillages)
+  step('event album', observeAlbum)
 }
 
 /**

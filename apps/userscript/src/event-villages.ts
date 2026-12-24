@@ -28,6 +28,12 @@ export interface Village {
 }
 
 const MAP_PATH = /^\/album\/map\/-?\d+\/-?\d+$/
+/**
+ * Where village 0, 0 has its corner on the canvas, and how many pixels apart villages lie. Wplace
+ * fixes both in its event's code.
+ */
+const VILLAGE_ORIGIN = { x: 466_000, y: 35_000 }
+export const VILLAGE_SIZE = 72
 /** Villages along one side of a chunk. */
 const CHUNK_SIZE = 32
 const READ_TIMEOUT_MS = 5_000
@@ -61,6 +67,16 @@ export const onVillagesChange = (listener: () => void): Stop => {
   listeners.add(listener)
   return () => listeners.delete(listener)
 }
+
+/** Every village read in this tab, as last read. */
+export const villages = (): readonly Village[] =>
+  [...chunks.values()].flatMap((chunk) => chunk.villages)
+
+/** The canvas pixel in the middle of `village`. */
+export const villageCentre = ({ x, y }: Village): { readonly x: number; readonly y: number } => ({
+  x: VILLAGE_ORIGIN.x + (x + 0.5) * VILLAGE_SIZE,
+  y: VILLAGE_ORIGIN.y + (y + 0.5) * VILLAGE_SIZE,
+})
 
 /** The village at `x`, `y`, as last read. */
 export const villageAt = (x: number, y: number): Village | undefined =>

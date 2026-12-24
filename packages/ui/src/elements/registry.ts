@@ -1,6 +1,7 @@
 import type { AppearanceEditorIntent, AppearancePresetModel } from '../appearance/model.js'
 import type { BackfillIntent, BackfillModel } from '../backfill/model.js'
 import type { CaptureRunIntent, CaptureRunModel } from '../capture/model.js'
+import type { ChallengesIntent, ChallengesModel } from '../challenges/model.js'
 import type { ClaimModeIntent, ClaimModeModel } from '../claim/model.js'
 import type { FinishCalendarIntent, FinishCalendarModel } from '../finish-calendar/model.js'
 import type { FriendsMenuIntent, FriendsMenuModel } from '../friends/model.js'
@@ -26,6 +27,7 @@ import type { TagManagerIntent, TagManagerModel } from '../tags/model.js'
 export interface CaelestisElementTable {
   'caelestis-backfill': { props: { model: BackfillModel }; intent: BackfillIntent }
   'caelestis-capture-run': { props: { model: CaptureRunModel }; intent: CaptureRunIntent }
+  'caelestis-challenges': { props: { model: ChallengesModel }; intent: ChallengesIntent }
   'caelestis-claim-mode': { props: { model: ClaimModeModel }; intent: ClaimModeIntent }
   'caelestis-edit-layout': { props: { model: EditLayoutModel }; intent: EditLayoutIntent }
   'caelestis-extension-settings': {

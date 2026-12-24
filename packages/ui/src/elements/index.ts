@@ -1,5 +1,6 @@
 import BackfillElement from './Backfill.element.svelte'
 import CaptureRunElement from './CaptureRun.element.svelte'
+import ChallengesElement from './Challenges.element.svelte'
 import ClaimModeElement from './ClaimMode.element.svelte'
 import EditLayoutElement from './EditLayout.element.svelte'
 import ExtensionSettingsElement from './ExtensionSettings.element.svelte'
@@ -26,6 +27,7 @@ export * from '../appearance/sprite.js'
 export * from '../appearance/values.js'
 export type * from '../backfill/model.js'
 export type * from '../capture/model.js'
+export type * from '../challenges/model.js'
 export type * from '../claim/model.js'
 export {
   CLAIM_TOOL_GROUPS,
@@ -60,6 +62,7 @@ export type {
 const ELEMENTS: Readonly<Record<CaelestisTag, { readonly element?: typeof HTMLElement }>> = {
   'caelestis-backfill': BackfillElement,
   'caelestis-capture-run': CaptureRunElement,
+  'caelestis-challenges': ChallengesElement,
   'caelestis-claim-mode': ClaimModeElement,
   'caelestis-edit-layout': EditLayoutElement,
   'caelestis-extension-settings': ExtensionSettingsElement,

@@ -30,6 +30,7 @@ import { shortcutHint } from '../shortcuts.js'
 import { isPaintOpen, onPaintSelectionChange } from '../wplace-paint.js'
 import { toggleSurfaceAppearance } from './appearance.js'
 import { positionChargeForecast } from './charge-forecast.js'
+import { challengesOpen, onChallengesChange, toggleChallenges } from './event-challenges.js'
 import {
   finishCalendarOpen,
   onFinishCalendarChange,
@@ -80,6 +81,7 @@ const PAINTED_ART_ID = 'caelestis-painted-art-mode'
 const MEASURE_ID = 'caelestis-measure-mode'
 const FRIENDS_ID = 'caelestis-friends-mode'
 const FINISH_CALENDAR_ID = 'caelestis-finish-calendar-mode'
+const CHALLENGES_ID = 'caelestis-challenges-mode'
 const RAIL_ID = 'caelestis-rail'
 const ALLIANCE_BUTTON_ID = 'caelestis-alliance-rail-button'
 const ALLIANCE_COLOUR_MODE_ID = 'caelestis-alliance-colour-mode'
@@ -294,6 +296,19 @@ const finishCalendarModel = (): RailControlModel => {
   }
 }
 
+const syncChallenges = (): void => syncModel(CHALLENGES_ID, challengesModel())
+
+const challengesModel = (): RailControlModel => {
+  const open = challengesOpen()
+  return {
+    icon: 'flag',
+    label: m.event_challenges_title(),
+    pressed: open,
+    expanded: open,
+    popup: 'dialog',
+  }
+}
+
 /** Show the panel buttons' open state and the panel shortcut's current key. */
 export const syncPanelButtons = (): void => {
   syncModel(BUTTON_ID, panelButtonModel('world'))
@@ -444,12 +459,17 @@ const TOGGLES = {
     model: finishCalendarModel,
     activate: () => toggleFinishCalendar(panelToggle('finishCalendar')),
   },
+  challenges: {
+    id: CHALLENGES_ID,
+    model: challengesModel,
+    activate: () => toggleChallenges(panelToggle('challenges')),
+  },
 } as const
 
 /**
  * One of the buttons the layout places: the archive, colour mode, mismatch, target and overflow markers, other
- * painters, claims, tile borders, art outside templates, the measure tool, the friends menu and
- * the finish calendar.
+ * painters, claims, tile borders, art outside templates, the measure tool, the friends menu, the
+ * finish calendar and the Christmas event's challenges.
  * Always the same element, wherever the layout puts it, so it keeps its state.
  */
 export const panelToggleId = (name: keyof typeof TOGGLES): string => TOGGLES[name].id
@@ -646,6 +666,8 @@ export const installRail = (owner: RailPanel): void => {
   onFriendsMenuChange(syncFriends)
   syncFinishCalendar()
   onFinishCalendarChange(syncFinishCalendar)
+  syncChallenges()
+  onChallengesChange(syncChallenges)
   onClaimEditorChange(syncClaimTool)
   onClaimEditorChange(() => {
     if (isClaimModeActive()) stopMeasuring()

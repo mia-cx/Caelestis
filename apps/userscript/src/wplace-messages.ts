@@ -22,6 +22,10 @@ const ENGLISH = {
   territory_enemy_home: "That's another team's home zone. Only they can paint there.",
   territory_stay_in_arena: 'Event paint stays inside the arena.',
   no_more_charges: 'No more charges',
+  christmas_album_rules_tier_common: 'Common',
+  christmas_album_rules_tier_rare: 'Rare',
+  christmas_album_rules_tier_epic: 'Epic',
+  christmas_album_rules_tier_legendary: 'Legendary',
 } as const
 
 export type WplaceLabel = keyof typeof ENGLISH
@@ -30,11 +34,14 @@ export type Catalog = () => Readonly<Record<string, unknown>>
 
 let catalog: Catalog | null = null
 
-/** Wplace's text for `key` in the language it is currently showing. */
-export const wplaceLabel = (key: WplaceLabel): string => {
+/** Wplace's text for any `key` in the language it is currently showing, if it has one. */
+export const wplaceMessage = (key: string): string | undefined => {
   const translated = catalog?.()[key]
-  return typeof translated === 'string' ? translated : ENGLISH[key]
+  return typeof translated === 'string' ? translated : undefined
 }
+
+/** Wplace's text for `key`, or its English label while Wplace's language can't be read. */
+export const wplaceLabel = (key: WplaceLabel): string => wplaceMessage(key) ?? ENGLISH[key]
 
 /** Whether the element's `aria-label` or `title` is Wplace's `key` label. */
 export const hasWplaceLabel = (element: Element, key: WplaceLabel): boolean => {
