@@ -25,6 +25,9 @@
     onRegions: (shown: boolean) => void
     regionOpacity: number
     onRegionOpacity: (opacity: number) => void
+    /** Whether the areas of Wplace events are marked while they ran, and where a change goes. */
+    events: boolean
+    onEvents: (shown: boolean) => void
     /** Whether the street map is drawn in greys rather than colour, and where a change goes. */
     greyscale: boolean
     onGreyscale: ((greyscale: boolean) => void) | undefined
@@ -50,6 +53,8 @@
     onRegions,
     regionOpacity,
     onRegionOpacity,
+    events,
+    onEvents,
     greyscale,
     onGreyscale,
     archives,
@@ -141,6 +146,10 @@
       {#if regions}
         {@render opacity('layers-regions', m.layers_region_opacity(), regionOpacity, onRegionOpacity)}
       {/if}
+      <label class="row" title={m.layers_events_title()}>
+        <span class="name">{m.layers_events()}</span>
+        <Switch checked={events} onchange={(event) => onEvents(event.currentTarget.checked)} />
+      </label>
       {#if onGreyscale}
         <label class="row" title={m.layers_greyscale_title()}>
           <span class="name">{m.layers_greyscale()}</span>
