@@ -94,10 +94,19 @@ const credit = async ({ app }: Backend, templateId: string) => {
   return entries.map(({ placed, correct, repairs }) => ({ placed, correct, repairs }))
 }
 
+let jumps = 0
+/**
+ * Move past the few minutes the server keeps images and masks in memory. Tests share that memory, so
+ * each jump lands past the last one's too.
+ */
+const forgetMemory = () => {
+  const later = Date.now() + ++jumps * 10 * 60_000
+  vi.spyOn(Date, 'now').mockImplementation(() => later)
+}
+
 /** Remove what the server remembers of a tile's image, in memory and stored. */
 const forgetImages = async ({ blobs }: Backend) => {
-  const later = Date.now() + 10 * 60_000
-  vi.spyOn(Date, 'now').mockImplementation(() => later)
+  forgetMemory()
   const { keys } = await blobs.list('tiles', { limit: 10 })
   expect(keys.length).toBeGreaterThan(0)
   await blobs.delete('tiles', keys)
@@ -118,6 +127,29 @@ it.each(['with', 'without'])(
     expect(await credit(server, whole)).toEqual([{ placed: 12, correct: 6, repairs: 2 }])
     expect(await credit(server, overlapping)).toEqual([{ placed: 3, correct: 0, repairs: 0 }])
     expect(await credit(server, overlappingPaint)).toEqual([{ placed: 2, correct: 2, repairs: 1 }])
+  },
+)
+
+it.each([
+  { image: 'with', repairs: 1 },
+  { image: 'without', repairs: 0 },
+])(
+  'credits a paint $image a stored image when its mask cannot be read',
+  async ({ image, repairs }) => {
+    const server = await createTestBackend()
+    const templateId = await create(server, 0, [1, 1])
+    await reportTile(server, [2, _])
+    if (image === 'without') await forgetImages(server)
+    else forgetMemory()
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const get = server.blobs.get.bind(server.blobs)
+    vi.spyOn(server.blobs, 'get').mockImplementation(async (namespace, key) => {
+      if (namespace === 'derived') throw new Error('truncated object')
+      return get(namespace, key)
+    })
+    await paint(server, [1, 1])
+    expect(await credit(server, templateId)).toEqual([{ placed: 2, correct: 2, repairs }])
+    expect(logged).toHaveBeenCalled()
   },
 )
 

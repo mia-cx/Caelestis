@@ -324,7 +324,8 @@ export const readClassificationMask = async (
 ): Promise<Uint8Array | null> => {
   const key = classificationKey(target, canvasHash)
   // An observation's mask is stored after its reply, so a report right behind it finds it here.
-  const shared = await sharedClassifications.get(mismatchArtifactKey(key))
+  // A classification that failed belongs to that report; this one looks further.
+  const shared = await sharedClassifications.get(mismatchArtifactKey(key))?.catch(() => null)
   if (shared) return shared.mask
   const stored = await readMismatchArtifact(ports.blobs, key)
   if (stored !== null) return stored
