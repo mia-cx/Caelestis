@@ -1,6 +1,6 @@
 <script lang="ts">
   import * as m from '@caelestis/i18n/messages'
-  import { onMount, untrack } from 'svelte'
+  import { onMount, type Snippet, untrack } from 'svelte'
   import { Sentence, slot } from '@caelestis/ui/sentence'
   import { PixelStyles, pixelSwap, SliderStyles, swap } from '@caelestis/ui/styles'
   import { goto } from '$app/navigation'
@@ -27,6 +27,7 @@
   } from '../lib/geo.ts'
   import LayersMenu from '../lib/LayersMenu.svelte'
   import Legend from '../lib/Legend.svelte'
+  import type { MapTool } from '../lib/map-tool.ts'
   import MapMenu, { type MenuItem } from '../lib/MapMenu.svelte'
   import ModeSwitcher, { MODES } from '../lib/ModeSwitcher.svelte'
   import { formatComparison, formatPermalink, formatSpan, parsePermalink, type Span } from '../lib/permalink.ts'
@@ -49,6 +50,9 @@
     type UiStyle,
   } from '../lib/theme.ts'
   import Throbber from '../lib/Throbber.svelte'
+
+  /** A tool of a page of its own that shows this map, in place of Share or download. */
+  let { tool }: { tool?: Snippet<[MapTool]> } = $props()
 
   /** Where the viewer's choice to show the older snapshots is remembered in this browser. */
   const ARCHIVES_STORE = 'timelapse-archives'
@@ -474,30 +478,34 @@
 
   function menuItems(spot: Spot, shown: View): MenuItem[] {
     const coordinates = `${spot.lat.toFixed(5)}, ${spot.lng.toFixed(5)}`
-    const link = `${location.origin}${location.pathname}?${placeQuery({ ...shown, lat: spot.lat, lng: spot.lng })}`
+    const link = `${location.origin}/?${placeQuery({ ...shown, lat: spot.lat, lng: spot.lng })}`
     return [
       { label: m.museum_open_in_wplace(), href: wplaceLink({ ...spot, zoom: Math.max(shown.zoom, WPLACE_MIN_ZOOM) }) },
       { label: m.museum_copy_place_link(), run: () => navigator.clipboard.writeText(link), done: m.export_link_copied() },
       { label: m.museum_copy_coordinates(), run: () => navigator.clipboard.writeText(coordinates), done: m.museum_coordinates_copied() },
-      { label: m.museum_share_area(), run: () => selectTile(spot) },
+      ...(tool ? [] : [{ label: m.museum_share_area(), run: () => selectTile(spot) }]),
       { label: m.archive_about_museum(), href: '/about' },
     ]
   }
 
+  function select(area: Rect | undefined) {
+    if (!area) return stopSelecting()
+    if (comparison) toggleCompare()
+    selection = area
+  }
+
   /** Selects the Wplace tile under `spot` for export. */
   function selectTile(spot: Spot) {
-    if (comparison) toggleCompare()
     const { x, y } = tileAt(spot.lat, spot.lng)
-    selection = { x: [x * TILE_PIXELS, (x + 1) * TILE_PIXELS], y: [y * TILE_PIXELS, (y + 1) * TILE_PIXELS] }
+    select({ x: [x * TILE_PIXELS, (x + 1) * TILE_PIXELS], y: [y * TILE_PIXELS, (y + 1) * TILE_PIXELS] })
   }
 
   /** Starts selecting with the middle of the view selected, or stops. */
   function toggleSelecting() {
     if (selection) return stopSelecting()
     if (!view) return
-    if (comparison) toggleCompare()
     const { width, height } = mapSize
-    selection = spanning(canvasAt(view, width / 4, height / 4, mapSize), canvasAt(view, (3 * width) / 4, (3 * height) / 4, mapSize))
+    select(spanning(canvasAt(view, width / 4, height / 4, mapSize), canvasAt(view, (3 * width) / 4, (3 * height) / 4, mapSize)))
   }
 
   function stopSelecting() {
@@ -613,18 +621,20 @@
   {/if}
   {#if selection && player}
     <Selection place={view} size={mapSize} rect={selection} onChange={(rect) => (selection = rect)} onwheel={zoomThrough} isMap={onMap} />
-    <ExportPanel
-      {player}
-      {view}
-      look={basemap && { theme, greyscale }}
-      street={basemapOn}
-      flashes={flashing}
-      {theme}
-      rect={selection}
-      anchor={screenRect(view, selection, mapSize)}
-      size={mapSize}
-      onClose={stopSelecting}
-    />
+    {#if !tool}
+      <ExportPanel
+        {player}
+        {view}
+        look={basemap && { theme, greyscale }}
+        street={basemapOn}
+        flashes={flashing}
+        {theme}
+        rect={selection}
+        anchor={screenRect(view, selection, mapSize)}
+        size={mapSize}
+        onClose={stopSelecting}
+      />
+    {/if}
   {/if}
   <div class="hud" class:hidden={clean}>
     <div class="top-right">
@@ -676,19 +686,23 @@
         onStyle={pickStyle}
       />
     </div>
-    <!-- Third in the tools' column, beneath the clean view's toggle. -->
-    <button
-      class="export caelestis-bevel"
-      aria-label={m.archive_share_or_download()}
-      title={m.museum_share_title()}
-      aria-pressed={!!selection}
-      onclick={toggleSelecting}
-    >
-      <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
-        <path d="M10 3v9m-3.5-3.5L10 12l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-        <path d="M3.5 12.5v3a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-      </svg>
-    </button>
+    {#if tool}
+      {@render tool({ view, size: mapSize, selection, onSelect: select, flyTo })}
+    {:else}
+      <!-- Third in the tools' column, beneath the clean view's toggle. -->
+      <button
+        class="export caelestis-bevel"
+        aria-label={m.archive_share_or_download()}
+        title={m.museum_share_title()}
+        aria-pressed={!!selection}
+        onclick={toggleSelecting}
+      >
+        <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+          <path d="M10 3v9m-3.5-3.5L10 12l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M3.5 12.5v3a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+    {/if}
     <button
       class="compare-toggle caelestis-bevel"
       aria-label={m.museum_compare_two()}

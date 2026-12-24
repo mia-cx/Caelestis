@@ -1,5 +1,7 @@
 import player from './.svelte-kit/cloudflare/_worker.js'
 
+export { Watches } from './src/lib/server/watch-object.ts'
+
 // SvelteKit's adapter serves assets and prerendered pages before hooks.server.ts.
 export default {
   fetch(request, env, ctx) {
