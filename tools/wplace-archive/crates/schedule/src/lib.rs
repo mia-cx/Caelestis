@@ -18,6 +18,10 @@
 //! the tile starts at the fastest cadence instead. Each unchanged answer caps the rate at one
 //! change per quiet stretch so far, so a tile that has gone quiet, a finished burst included,
 //! waits longer after every quiet poll.
+//! A tile found changed also hastens its eight neighbours, which are then due as soon as it is,
+//! though no sooner than [`NEIGHBOUR_WAIT`]: art spreads into the tiles beside it, which may
+//! have been empty or quiet for months. [`AdaptiveScheduler::watch`] holds an area to a fast
+//! cadence until a set time, for an event known in advance.
 //! Tiles are kept ordered by due time in two queues, known-active tiles and the
 //! frontier, so a call costs about its budget, not the size of the working set, and a
 //! wave of due frontier probes cannot bury a due active tile. Implements [`Scheduler`].
@@ -37,7 +41,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use wpa_contracts::{Outcome, Scheduler, TileId};
+use wpa_contracts::{CANVAS_TILES, Outcome, Scheduler, TileId};
 
 /// The seam a learned activity model plugs into, as a prior for tiles with little history.
 pub trait ActivityModel: Send + Sync {
@@ -68,6 +72,19 @@ pub struct SchedulerConfig {
     pub epoch_ms: u64,
 }
 
+/// An area to poll fast for a while; see [`AdaptiveScheduler::watch`].
+#[derive(Clone, Debug)]
+pub struct Watch {
+    pub tiles: HashSet<TileId>,
+    /// The longest any of the tiles goes unchecked.
+    pub every: Duration,
+    /// Wall-clock Unix seconds when the tiles go back to their own cadence.
+    pub until_unix: u64,
+}
+
+/// The soonest a change makes the tiles beside it due, so the edge of a busy tile isn't
+/// polled as fast as the tile itself.
+pub const NEIGHBOUR_WAIT: Duration = Duration::from_secs(60);
 /// Smoothing factor for a tile's change rate as new change gaps arrive.
 const EWMA_ALPHA: f64 = 0.3;
 /// How many earliest-due tiles per pick compete in one ranking.
@@ -162,6 +179,7 @@ struct SavedTile {
 pub struct AdaptiveScheduler<A: ActivityModel> {
     model: A,
     config: SchedulerConfig,
+    watches: Vec<Watch>,
     created: Instant,
     tiles: HashMap<TileId, TileState>,
     /// `(next_due, tile index)` for every tile in `tiles`, indexed by [`Class`]; kept in step
@@ -185,6 +203,7 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
         let mut scheduler = Self {
             model,
             config,
+            watches: Vec::new(),
             created,
             tiles: HashMap::new(),
             queues: Default::default(),
@@ -193,6 +212,21 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
         };
         scheduler.replace_tiles(seeds);
         scheduler
+    }
+
+    /// Polls each watch's tiles at least every [`Watch::every`] until it ends, starting within
+    /// that long of `now`. Tiles that change faster keep their own cadence, and tiles outside
+    /// the working set are ignored.
+    pub fn watch(&mut self, watches: Vec<Watch>, now: Instant) {
+        let now_unix = self.unix(now);
+        for watch in watches.iter().filter(|watch| now_unix < watch.until_unix) {
+            // Spread over one cadence, which the tiles then keep, rather than polled in waves.
+            let count = watch.tiles.len().max(1) as f64;
+            for (rank, &tile) in watch.tiles.iter().enumerate() {
+                self.hasten(tile, now + watch.every.mul_f64(rank as f64 / count));
+            }
+        }
+        self.watches = watches;
     }
 
     /// When `tile` is next due, if it is in the working set.
@@ -366,6 +400,16 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
         Some(state)
     }
 
+    /// Makes `tile` due by `by`, unless it is already, is being polled, or isn't in the
+    /// working set.
+    fn hasten(&mut self, tile: TileId, by: Instant) {
+        if self.tiles.get(&tile).is_some_and(|state| !state.leased && state.next_due > by) {
+            let mut state = self.take(tile).expect("the tile is in the set");
+            state.next_due = by;
+            self.put(tile, state);
+        }
+    }
+
     fn put(&mut self, tile: TileId, state: TileState) {
         self.queues[state.class() as usize].insert((state.next_due, tile.index()));
         self.tiles.insert(tile, state);
@@ -407,8 +451,18 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
 
     /// The expected gap between the tile's changes, `1 / rate`, clamped to the cadence
     /// bounds. An empty tile is probed every `refetch_404`, or sooner if its own history says
-    /// it changes faster: a busy tile that was just erased may be repainted at any moment.
+    /// it changes faster: a busy tile that was just erased may be repainted at any moment. A
+    /// watched tile waits no longer than its watch says.
     fn interval(&self, tile: TileId, state: &TileState, now_unix: u64) -> Duration {
+        self.watches
+            .iter()
+            .filter(|watch| now_unix < watch.until_unix && watch.tiles.contains(&tile))
+            .map(|watch| watch.every)
+            .fold(self.own_interval(tile, state, now_unix), Duration::min)
+    }
+
+    /// [`interval`](Self::interval) before any watch.
+    fn own_interval(&self, tile: TileId, state: &TileState, now_unix: u64) -> Duration {
         if state.last_outcome == Some(Seen::Empty) {
             let own = (state.own_rate > 0.0).then(|| self.clamped(1.0 / state.own_rate));
             return own.map_or(self.config.refetch_404, |own| own.min(self.config.refetch_404));
@@ -569,6 +623,14 @@ impl TileState {
     }
 }
 
+/// The tiles touching `tile`: eight, or five at the canvas's top and bottom edges. Its left
+/// and right edges meet at the antimeridian.
+fn neighbours(tile: TileId) -> impl Iterator<Item = TileId> {
+    let rows = tile.y.saturating_sub(1)..=(tile.y + 1).min(CANVAS_TILES - 1);
+    rows.flat_map(move |y| [CANVAS_TILES - 1, 0, 1].map(|dx| TileId::new((tile.x + dx) % CANVAS_TILES, y)))
+        .filter(move |&neighbour| neighbour != tile)
+}
+
 fn millis(duration: Duration) -> u64 {
     u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
@@ -659,11 +721,19 @@ impl<A: ActivityModel> Scheduler for AdaptiveScheduler<A> {
                 return;
             }
         };
+        // A first sighting says nothing new happened here.
+        let changed = seen == Seen::Painted && state.last_polled.is_some();
         state.observe(seen, self.unix_ms(at), modified_ms, config.min_interval);
         state.retry = Duration::ZERO;
         state.interval = self.interval(tile, &state, self.unix(at));
         state.next_due = at + state.interval;
+        let neighbours_due = at + state.interval.max(NEIGHBOUR_WAIT);
         self.put(tile, state);
+        if changed {
+            for neighbour in neighbours(tile) {
+                self.hasten(neighbour, neighbours_due);
+            }
+        }
     }
 }
 
@@ -758,6 +828,56 @@ mod tests {
             scheduler.record(tile, &painted_at(scheduler.unix_ms(at) - millis(gap)), at);
             assert_close(scheduler.due_at(tile).unwrap() - at, gap.clamp(MIN, MAX));
         }
+    }
+
+    /// Paint spreading over the antimeridian from a busy tile reaches a tile last seen empty,
+    /// which is asked again within a minute rather than after `refetch_404`. An unchanged
+    /// answer hastens nothing, and nor does the first sighting of old paint.
+    #[test]
+    fn a_change_makes_the_tiles_around_it_due_soon() {
+        let (busy, beside, apart) = (TileId::new(0, 0), TileId::new(CANVAS_TILES - 1, 1), TileId::new(2, 0));
+        let mut scheduler = AdaptiveScheduler::new(Constant(HOURLY), config(0.0), [busy, beside, apart]);
+        let t0 = scheduler.created;
+        for tile in [beside, apart] {
+            scheduler.record(tile, &Outcome::Empty, t0);
+        }
+        let painted_ago = |scheduler: &AdaptiveScheduler<Constant>, at, secs: u64| {
+            painted_at(scheduler.unix_ms(at) - secs * 1_000)
+        };
+        let old = painted_ago(&scheduler, t0, 30);
+        scheduler.record(busy, &old, t0);
+        let at = t0 + Duration::from_secs(30);
+        scheduler.record(busy, &Outcome::Unchanged, at);
+        assert_close(scheduler.due_at(beside).unwrap() - t0, REFETCH_404);
+
+        let fresh = painted_ago(&scheduler, at, 1);
+        scheduler.record(busy, &fresh, at);
+        assert_close(scheduler.due_at(beside).unwrap() - at, NEIGHBOUR_WAIT);
+        assert_close(scheduler.due_at(apart).unwrap() - t0, REFETCH_404);
+    }
+
+    /// Until a watch ends, its tiles are asked at least that often, empty ones and tiles
+    /// restored with a long wait included; then each goes back to its own cadence.
+    #[test]
+    fn a_watched_area_is_polled_fast_until_the_watch_ends() {
+        let all = tiles(4);
+        let (watched, outside) = (all[1], all[3]);
+        let mut scheduler = AdaptiveScheduler::new(Constant(HOURLY), config(0.0), all.clone());
+        let t0 = scheduler.created;
+        for &tile in &all {
+            scheduler.record(tile, &Outcome::Empty, t0);
+        }
+        let every = Duration::from_secs(120);
+        let until_unix = scheduler.unix(t0) + 3600;
+        scheduler.watch(vec![Watch { tiles: all[..3].iter().copied().collect(), every, until_unix }], t0);
+        assert!(scheduler.due_at(watched).unwrap() - t0 < every);
+        assert_close(scheduler.due_at(outside).unwrap() - t0, REFETCH_404);
+
+        scheduler.record(watched, &Outcome::Empty, t0);
+        assert_close(scheduler.due_at(watched).unwrap() - t0, every);
+        let ended = t0 + HOUR;
+        scheduler.record(watched, &Outcome::Empty, ended);
+        assert_close(scheduler.due_at(watched).unwrap() - ended, REFETCH_404);
     }
 
     /// A tile quiet for hours that is painted 30 s before a poll is due again about 30 s
