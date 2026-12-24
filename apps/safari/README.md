@@ -32,6 +32,8 @@ raw value to `NotificationKind` in `apps/userscript/src/storage-bridge/protocol.
 
 Each userscript release uploads both apps to App Store Connect and sends them to Beta App Review for
 the [public TestFlight](https://testflight.apple.com/join/7fCg824A). App Store review stays manual.
+[App releases](../../docs/app-releases.md#publish) describes how they are signed. An entitlement added
+to an iOS target must go in its `.entitlements` file, which the release signs with.
 
 Apple's `safari-web-extension-packager` generated this project, and the iOS app replaced its
 template. Don't regenerate it with `--rebuild-project`, which would bring the template back.
