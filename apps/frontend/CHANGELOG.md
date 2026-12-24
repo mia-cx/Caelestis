@@ -1,5 +1,16 @@
 # @caelestis/frontend
 
+## 1.4.0
+
+### Minor Changes
+
+- 782a3bf: Dashboard text now comes from a translation catalog and follows your browser's language, ready for community translations.
+
+### Patch Changes
+
+- baaae8f: The painter picker and charts count each placement on the same side of a time range boundary.
+- baaae8f: The dashboard keeps paint inside short progress windows visible on template and painter charts.
+
 ## 1.3.2
 
 ### Patch Changes

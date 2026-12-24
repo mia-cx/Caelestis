@@ -1,5 +1,21 @@
 # @caelestis/backend
 
+## 2.2.1
+
+### Patch Changes
+
+- aa3de45: Pixels painted before a template is updated to match them, including ones on its transparent holes, now count as correct for the painter who placed them, and a paint that places nothing on a template no longer counts as a day of activity on it.
+  
+  - A self-hosted Worker adds the hourly `30 */1 * * *` cron trigger from `wrangler.self-hosted.example.toml`, which finishes credit a large update could not reach at once.
+- 7466de5: Deleting a template or its folder also removes its paint history and contribution totals.
+- fd0788b: Upgrades and older archive restores discard contribution days, paint buckets and misses dated over 30 seconds in the future, keeping the original reports for audit.
+- 94c393a: Live dashboards now refresh when the hourly job credits paint after a template update.
+- e7148e6: The dashboard preserves historical paint counts through the upgrade and includes late reports and template updates in all five views.
+- baaae8f: The painter picker and charts count each placement on the same side of a time range boundary.
+- baaae8f: The dashboard keeps paint inside short progress windows visible on template and painter charts.
+- b2a6e40: Archive restores can resume across the paint history upgrade, and the archive client now sends up to 44 lines per request to fit D1 Free.
+- b2a6e40: Node servers no longer report `caelestis_counter_flush_failures` because paint counters no longer need a separate flush.
+
 ## 2.2.0
 
 ### Minor Changes
