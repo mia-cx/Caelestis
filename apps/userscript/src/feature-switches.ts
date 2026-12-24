@@ -15,6 +15,8 @@ const STORAGE_KEY = 'caelestis.features'
 
 /** The switch each feature starts with, and which ids are features at all. */
 let defaults: ReadonlyMap<FeatureId, boolean> = new Map()
+/** When each feature that ends for good does, in Unix milliseconds. */
+let ends: ReadonlyMap<FeatureId, number> = new Map()
 let switches: ReadonlyMap<FeatureId, boolean> = new Map()
 const listeners = new Set<() => void>()
 
@@ -55,20 +57,52 @@ const adopt = (next: ReadonlyMap<FeatureId, boolean>): void => {
   notifyListeners(listeners, 'feature switch listener failed')
 }
 
+/** A sleeping computer holds timers back, so the clock is read this often instead of once. */
+const END_CHECK_MS = 60_000
+
+/** Tell the listeners when the next feature ends. */
+const watchEnds = (): void => {
+  const now = Date.now()
+  const next = Math.min(...[...ends.values()].filter((end) => end > now))
+  if (next === Number.POSITIVE_INFINITY) return
+  setTimeout(
+    () => {
+      if (Date.now() >= next) notifyListeners(listeners, 'feature switch listener failed')
+      watchEnds()
+    },
+    Math.min(next - now, END_CHECK_MS),
+  )
+}
+
 /**
  * Read the stored switches for the features `features` declares, and follow changes another tab
- * makes. Runs once, before any feature starts.
+ * makes. A feature in `until` ends at its moment, also in a tab left open. Runs once, before any
+ * feature starts.
  */
-export const loadFeatureSwitches = (features: ReadonlyMap<FeatureId, boolean>): void => {
+export const loadFeatureSwitches = (
+  features: ReadonlyMap<FeatureId, boolean>,
+  until: ReadonlyMap<FeatureId, number> = new Map(),
+): void => {
   defaults = features
+  ends = until
+  watchEnds()
   switches = read()
   onStoredValueChange((key) => {
     if (key === STORAGE_KEY) adopt(read())
   })
 }
 
-/** Whether the painter has `id` switched on. Every feature is on until the switches load. */
-export const featureOn = (id: FeatureId): boolean => switches.get(id) ?? true
+/** Whether `id` has ended for good. */
+export const featureOver = (id: FeatureId): boolean => {
+  const end = ends.get(id)
+  return end !== undefined && Date.now() >= end
+}
+
+/**
+ * Whether the painter has `id` switched on and it hasn't ended. Every feature is on until the
+ * switches load.
+ */
+export const featureOn = (id: FeatureId): boolean => (switches.get(id) ?? true) && !featureOver(id)
 
 /** Switch `id` on or off here and in every other tab. */
 export const setFeatureOn = (id: FeatureId, on: boolean): void => {

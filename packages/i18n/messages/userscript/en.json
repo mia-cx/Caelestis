@@ -513,6 +513,11 @@
   "common_done": "Done",
   "calendar_today": "Today",
   "extension_version": "Extension {version}",
+  "event_challenges_title": "Christmas challenges",
+  "event_challenges_missing": "Missing from your album",
+  "event_challenges_others": "Other stickers",
+  "event_challenges_unjoined": "Join the Christmas event to race for stickers.",
+  "event_challenges_empty": "No challenges yet. Move the map over the Christmas villages to find some.",
   "event_challenge_taken": "Someone else already got this challenge.",
   "finish_calendar_finishing": [
     {
@@ -1587,6 +1592,7 @@
   "feature_measure": "Measure",
   "feature_measure_hint": "Drag across the map to measure a distance.",
   "feature_friends_hint": "Your friends list, and their notes in Wplace's pixel card.",
+  "feature_event_challenges_hint": "Every sticker challenge in the villages you've passed on the map.",
   "feature_finish_calendar_hint": "A month calendar of when each server template finishes at its pace.",
   "feature_selected_colour": "Selected colour",
   "feature_colour_picker": "Pick from templates",

@@ -81,7 +81,7 @@ describe('a layout saved before the measure, friends and finish calendar toggles
     const map = { docks: { r: [['c-claims', 'c-tile-borders']] }, hidden: ['c-painters'] }
     const loaded = load({ map, panel: { docks: { rail: [['c-painted-art']] } } })
     expect(loaded.map.docks.r).toEqual([
-      ['c-claims', 'c-tile-borders', 'c-measure', 'c-friends', 'c-finish-calendar'],
+      ['c-claims', 'c-tile-borders', 'c-measure', 'c-friends', 'c-finish-calendar', 'c-challenges'],
     ])
     expect(loaded.panel.docks.rail).toEqual([['c-painted-art']])
     expect(loaded.map.hidden).toContain('c-painters')

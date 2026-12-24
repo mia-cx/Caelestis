@@ -4,7 +4,7 @@ import { startCaptureRuns } from './capture-runs.js'
 import { startClaims } from './claims.js'
 import { warn } from './debug.js'
 import { startEventErase } from './event-erase.js'
-import { featureOn, loadFeatureSwitches, onFeatureChange } from './feature-switches.js'
+import { featureOn, featureOver, loadFeatureSwitches, onFeatureChange } from './feature-switches.js'
 import { installKeyboardShortcuts } from './keyboard-shortcuts.js'
 import type { Stop } from './listeners.js'
 import { redraw } from './map-view.js'
@@ -13,6 +13,7 @@ import { startPaintPaletteProgress } from './palette-decoration.js'
 import { startOtherPainters } from './presence.js'
 import { startShiftPaint } from './shift-paint.js'
 import { startChargeForecast } from './ui/charge-forecast.js'
+import { startChallenges } from './ui/event-challenges.js'
 import { startFinishCalendar } from './ui/finish-calendar.js'
 import { startFriends } from './ui/friends-menu.js'
 import { startLevelCalculator } from './ui/level-calculator.js'
@@ -39,6 +40,11 @@ interface Feature {
   readonly group: FeatureGroup
   /** On, unless the painter switched it off. */
   readonly on: boolean
+  /**
+   * When it ends for good, in Unix milliseconds, as an event's feature does. From then on it is
+   * switched off and the Features page no longer lists it.
+   */
+  readonly until?: number
   /** Start the feature; returns how to stop it. */
   readonly start: () => Stop
 }
@@ -118,6 +124,16 @@ export const FEATURES = [
     group: 'Map',
     on: true,
     start: () => startFinishCalendar(),
+  },
+  {
+    id: 'event-challenges',
+    label: m.event_challenges_title(),
+    hint: m.feature_event_challenges_hint(),
+    group: 'Map',
+    on: true,
+    // The first moment of 2027 where the painter is.
+    until: new Date(2027, 0, 1).getTime(),
+    start: () => startChallenges(),
   },
   {
     id: 'selected-colour',
@@ -226,7 +242,12 @@ const follow = (feature: (typeof FEATURES)[number]): void => {
  * `featureOn`, such as presence deciding whether to connect.
  */
 export const loadFeatures = (): void =>
-  loadFeatureSwitches(new Map(FEATURES.map((feature) => [feature.id, feature.on])))
+  loadFeatureSwitches(
+    new Map(FEATURES.map((feature) => [feature.id, feature.on])),
+    new Map(
+      FEATURES.flatMap((feature) => ('until' in feature ? [[feature.id, feature.until]] : [])),
+    ),
+  )
 
 /**
  * Start every feature that is switched on, and follow its switch from now on. Runs once, when the
@@ -243,12 +264,14 @@ export const startFeatures = (): void => {
 export const featureSettingsModel = (): readonly SettingsFeatureGroupModel[] =>
   GROUPS.map((group) => ({
     label: GROUP_LABELS[group](),
-    features: FEATURES.filter((feature) => feature.group === group).map((feature) => ({
-      id: feature.id,
-      label: feature.label,
-      ...('hint' in feature ? { hint: feature.hint } : {}),
-      on: featureOn(feature.id),
-    })),
+    features: FEATURES.filter((feature) => feature.group === group && !featureOver(feature.id)).map(
+      (feature) => ({
+        id: feature.id,
+        label: feature.label,
+        ...('hint' in feature ? { hint: feature.hint } : {}),
+        on: featureOn(feature.id),
+      }),
+    ),
   }))
 
 /** Whether `id` names a feature, as an id from the Settings page must before it is switched. */
