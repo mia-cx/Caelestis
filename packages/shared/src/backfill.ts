@@ -1,6 +1,6 @@
 import type { PixelBounds } from './slice.js'
 
-/** Eralyon snapshot identifiers are hours since 2025-01-01 UTC. */
+/** A moment of the canvas in Wplace Museum's archive. Its id is the hours since 2025-01-01 UTC. */
 export interface ArchiveSnapshot {
   readonly id: number
   readonly at: number
@@ -83,8 +83,14 @@ export interface ArchiveTileFrame {
   readonly hash: string | null
 }
 
+/**
+ * How the API marks imported history. Released clients know it by this name, from when imports read
+ * Hugi-R's Wplace Daily Archives on Eralyon's site, so it stays although Wplace Museum serves them.
+ */
+export const ARCHIVE_HISTORY_SOURCE = 'eralyon'
+
 export interface ArchiveHistory {
-  readonly source: 'eralyon'
+  readonly source: typeof ARCHIVE_HISTORY_SOURCE
   readonly basis: BackfillBasis | null
   /**
    * The artwork bounds of every import this history reads, oldest first. A version that moved its

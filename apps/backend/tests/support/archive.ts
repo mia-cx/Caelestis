@@ -109,7 +109,7 @@ export class MemoryObjectStorage implements ObjectStorage {
   }
 }
 
-/** A running Eralyon import with no tiles left to fetch, so its wakeups end quietly. */
+/** A running import with no tiles left to fetch, so its wakeups end quietly. */
 export const runningImport = (templateId: string) => ({
   summary: { status: 'running', completed: 0, basis: { templateId } },
   snapshots: [],

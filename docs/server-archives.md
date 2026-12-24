@@ -60,7 +60,7 @@ provider identifiers, so any exporter pairs with any importer.
   revisions, and deduplication records.
 - The telemetry coordinator's state: pending counters, flush batches, retained counters, counter
   idempotency keys, and its statistics.
-- Every in-progress Eralyon import with its progress. A running import wakes up on the
+- Every in-progress backfill import with its progress. A running import wakes up on the
   destination after activation.
 - Every object under the server's prefixes, social previews included, with content type and
   custom metadata. Each object carries its SHA-256.
@@ -87,7 +87,7 @@ An archive leaves out:
   gate closes or fails.
 - The telemetry coordinator refuses new counter records and waits for the ones it already
   admitted. Flushes and pruning wait too.
-- An Eralyon import step that started earlier finishes before its state is read. Later steps
+- A backfill import step that started earlier finishes before its state is read. Later steps
   only re-arm their wakeup.
 
 A portable server also waits for every write its process already admitted. Then the export reads
@@ -244,7 +244,7 @@ Version 1 is newline-delimited JSON, one record per line:
 | `row` | one table row, keyed by column name |
 | `link` | a self or cyclic reference, applied once every row exists |
 | `counter` | one telemetry coordinator row |
-| `backfill` | one Eralyon import key of a template; a folder import writes its results there and keeps only its own progress, which archives leave out |
+| `backfill` | one backfill import key of a template; a folder import writes its results there and keeps only its own progress, which archives leave out |
 | `object` | key, SHA-256, content type, metadata, and base64 bytes |
 | `end` | the chain value and the count of each record kind |
 

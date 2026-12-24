@@ -65,6 +65,9 @@ declare namespace Cloudflare {
      * expire first. Defaults to 2. Writes never depend on it.
      */
     ARCHIVE_SETTLE_SECONDS?: string
+
+    /** Where backfill reads Wplace Museum's archive. Defaults to the museum's own CDN. */
+    MUSEUM_ARCHIVE_URL?: string
   }
 }
 
@@ -77,6 +80,7 @@ interface Env {
   readonly ROOT_HOST?: string
   readonly TILE_BLOB_GC_MODE?: string
   readonly ARCHIVE_SETTLE_SECONDS?: string
+  readonly MUSEUM_ARCHIVE_URL?: string
 }
 
 /** Replaced with the deployment Git SHA by Wrangler in production. */

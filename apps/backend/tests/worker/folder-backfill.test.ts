@@ -7,7 +7,7 @@ import {
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { ARCHIVE_ADMIN } from '../support/archive.js'
 import { bundleWorker, openCloudflare } from '../support/cloudflare.js'
-import { archiveWeek } from '../support/eralyon.js'
+import { publishMuseum, serveMuseum, snapshotMs, tilePixels } from '../support/museum.js'
 
 const cleanups: Array<() => Promise<void>> = []
 afterEach(async () => {
@@ -19,25 +19,32 @@ beforeAll(async () => {
   worker = await bundleWorker()
 }, 60_000)
 
-/** Every tile reads archive colour 2 at the first snapshot and 3 at the second. */
-const eralyon = (downloads: Map<string, number>) => {
-  const week = archiveWeek([
-    [1, new Uint8Array(TILE_SIZE * TILE_SIZE).fill(2)],
-    [2, new Uint8Array(TILE_SIZE * TILE_SIZE).fill(3)],
-  ])
+/** Every tile the import reads shows colour 1 at the first snapshot and 2 at the second. */
+const museum = async (requests: string[]) => {
+  const states = [
+    [snapshotMs(1), tilePixels(1)],
+    [snapshotMs(2), tilePixels(1, { 0: 2 })],
+  ] as const
+  const files = await publishMuseum({
+    dailyArchives: {
+      startMs: snapshotMs(1),
+      endMs: snapshotMs(2),
+      tiles: [2_047, 0, 1, 2].flatMap((x) =>
+        [0, 1].map((y) => ({ tile: { x, y }, segments: [states] })),
+      ),
+    },
+    recording: { startMs: snapshotMs(3), endMs: snapshotMs(3), tiles: [] },
+  })
   return (request: Request): Response => {
-    const { pathname } = new URL(request.url)
-    downloads.set(pathname, (downloads.get(pathname) ?? 0) + 1)
-    if (pathname === '/en/')
-      return new Response("const WPLACE_VERSIONS = [{ version: '1' }, { version: '2' }]")
-    return new Response(week)
+    requests.push(request.url)
+    return serveMuseum(files, request)
   }
 }
 
 describe('Cloudflare folder backfill', { timeout: 120_000 }, () => {
   it('imports every template below a folder into its own history, reading each tile once', async () => {
-    const downloads = new Map<string, number>()
-    const cloudflare = await openCloudflare(worker, eralyon(downloads))
+    const requests: string[] = []
+    const cloudflare = await openCloudflare(worker, await museum(requests))
     cleanups.push(cloudflare.dispose)
     const call = async <T>(path: string, init: RequestInit = {}): Promise<T> => {
       const response = await cloudflare.fetch(`${cloudflare.api}${path}`, {
@@ -96,10 +103,11 @@ describe('Cloudflare folder backfill', { timeout: 120_000 }, () => {
       job = await call<FolderBackfillJob | null>(`/admin/backfill/folders/${folder.id}/job`)
 
     expect(job).toMatchObject({ status: 'completed', imported: started.total, failed: 0 })
-    // Both templates' tiles came from one download each.
-    const tiles = [...downloads].filter(([path]) => path.startsWith('/tiles/'))
-    expect(tiles).toHaveLength(preview.tileCount)
-    expect(tiles.every(([, count]) => count === 1)).toBe(true)
+    // Each tile's one segment has two parts, and two indexes name them all.
+    expect(requests.every((url) => url.startsWith('https://cdn.wplace.museum/'))).toBe(true)
+    expect(requests.filter((url) => url.includes('/packs/'))).toHaveLength(
+      preview.tileCount * 2 + 2,
+    )
     const histories = await Promise.all(
       templates.map((id) =>
         call<{ samples: { correct: number; mismatched: number }[] }>(`/archive/templates/${id}`),

@@ -1,5 +1,4 @@
 import type { BackfillArchive } from '../archive/port.js'
-import { EralyonArchive } from '../backfill/eralyon.js'
 import { TemplateBackfill } from '../backfill/import.js'
 import {
   type BackfillClient,
@@ -7,6 +6,7 @@ import {
   type BackfillStorage,
   localBackfillClient,
 } from '../backfill/port.js'
+import { MuseumArchive } from '../museum/archive.js'
 import type { BlobStore, SqlStore } from '../ports/index.js'
 import type { SerialQueue } from '../runtime/serial-queue.js'
 
@@ -31,12 +31,13 @@ export const openBackfill = (
   stores: { readonly sql: SqlStore; readonly blobs: BlobStore },
   exclusive: SerialQueue,
   handles: BackfillHandles,
+  museumArchiveUrl: string,
 ): BackfillHandle => {
   const importer = new TemplateBackfill(
     storage,
     stores.sql,
     stores.blobs,
-    new EralyonArchive(),
+    new MuseumArchive(museumArchiveUrl),
     Date.now,
     (templateId) => {
       const template = handles(templateId)

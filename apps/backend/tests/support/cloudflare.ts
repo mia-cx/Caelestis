@@ -29,7 +29,7 @@ export const bundleWorker = async (): Promise<string> => {
 
 /**
  * The production Worker with real local D1, R2, and Durable Objects. `outbound` answers the
- * Worker's own requests to other origins, such as the Eralyon archive. `vars`, when given,
+ * Worker's own requests to other origins, such as Wplace Museum's archive. `vars`, when given,
  * replaces the test deployment's variables.
  */
 export const openCloudflare = async (

@@ -1,4 +1,5 @@
 import {
+  ARCHIVE_HISTORY_SOURCE,
   type ArchiveHistory,
   type ArchiveProgressSample,
   type ArchiveSnapshot,
@@ -33,11 +34,16 @@ import {
   type BackfillSubject,
   type ImportJob,
   type ImportPreview,
+  UnreadableTileError,
 } from './port.js'
 
 const NEXT_STEP_DELAY_MILLISECONDS = 100
 /** Armed before each step's reads, so a transient failure cannot strand the job. */
 const RETRY_STEP_DELAY_MILLISECONDS = 60_000
+/** The pauses before each further try of a tile that couldn't be read; after the last it fails. */
+const TILE_RETRY_DELAYS_MILLISECONDS = [30_000, 2 * 60_000, 10 * 60_000] as const
+/** With this many tiles waiting the archive is down, so the import waits instead of moving on. */
+const MAX_WAITING_TILES = 50
 
 /** What a job imports, written once at start under `plan`. */
 interface StoredPlan {
@@ -64,9 +70,24 @@ interface Run {
   readonly incomplete: boolean[]
 }
 
+/** A tile read to try again, while the import carries on with other tiles. */
+interface WaitingTile {
+  /** Which of the plan's steps it is. */
+  readonly step: number
+  readonly tries: number
+  readonly due: number
+}
+
 /** Progress, rewritten every step. */
 interface StoredJob extends Partial<Omit<StoredPlan, 'jobId' | 'weekly' | 'bases'>> {
   readonly summary: ImportJob
+  /**
+   * How many of the plan's steps have had their first try. Ahead of `summary.completed` by the
+   * tiles still waiting, and absent on jobs stored before tiles could wait.
+   */
+  readonly reachedStep?: number
+  /** Absent until a tile first has to wait. */
+  readonly waiting?: readonly WaitingTile[]
   /** Counters by template version. */
   readonly runs?: Readonly<Record<string, Run>>
   /** The latest snapshot any template was scored at, which a finished job reports as `to`. */
@@ -137,6 +158,18 @@ interface Observation extends ArchiveTileFrame {
   readonly mismatched: number
 }
 
+/** One tile read for every template that still needs it. */
+interface TileRead {
+  /** By template version. A version whose tile could not be read has none. */
+  readonly observations: ReadonlyMap<string, Observation | undefined>
+  readonly outcome: 'imported' | 'skipped' | 'failed'
+  /** Why it failed, and whether another try could go better. */
+  readonly failure?: { readonly message: string; readonly mayPass: boolean }
+}
+
+const hasChunk = (basis: BackfillBasis, tile: TileCoord): boolean =>
+  basis.chunks.some((entry) => entry.tileX === tile.x && entry.tileY === tile.y)
+
 /** A template's import basis and the last second its archive history may cover. */
 interface Candidate {
   readonly basis: BackfillBasis
@@ -158,6 +191,22 @@ const cutoff = (template: TemplateRecord, now: number): number =>
   )
 const historyEnd = (template: TemplateRecord, firstLive: number | null, now: number): number =>
   Math.min(cutoff(template, now), firstLive === null ? Infinity : firstLive - 1)
+
+/** The stored sample of one template at one snapshot; null counts mark it unknown. */
+const sampleEntry = (
+  basis: BackfillBasis,
+  { at, id }: ArchiveSnapshot,
+  counts: { readonly correct: number; readonly mismatched: number } | null,
+): BackfillStatePage[number] => [
+  `sample:${basis.versionId}:${suffix(id)}`,
+  {
+    at,
+    snapshotId: id,
+    correct: counts?.correct ?? null,
+    mismatched: counts?.mismatched ?? null,
+    total: basis.total,
+  } satisfies ArchiveProgressSample,
+]
 
 /** A new job's counters, with every tile of every chosen snapshot still ahead. */
 const progress = (
@@ -208,7 +257,7 @@ export class TemplateBackfill implements BackfillImporter {
     const template = await this.sql.readTemplate(templateId)
     if (template === null) throw new BackfillError('Template no longer exists.', 404)
     if (template.surface.kind !== 'world' || template.season !== 0)
-      throw new BackfillError('Eralyon backfill supports season 0 world templates only.')
+      throw new BackfillError('Backfill supports season 0 world templates only.')
     const version =
       template.currentVersionId === null
         ? null
@@ -234,7 +283,7 @@ export class TemplateBackfill implements BackfillImporter {
     const node = await this.sql.readNode(nodeId)
     if (node === null) throw new BackfillError('Folder no longer exists.', 404)
     if (node.surface.kind !== 'world' || node.season !== 0)
-      throw new BackfillError('Eralyon backfill supports season 0 world folders only.')
+      throw new BackfillError('Backfill supports season 0 world folders only.')
     const scope = { season: node.season, surface: node.surface }
     const [nodes, templates] = await Promise.all([
       this.sql.listNodes(scope.season, scope.surface),
@@ -315,7 +364,7 @@ export class TemplateBackfill implements BackfillImporter {
         ...chunk,
       },
     )
-    if (target === null) throw new Error('Template chunk is unavailable or invalid.')
+    if (target === null) throw new UnreadableTileError('Template chunk is unavailable or invalid.')
     const { correct, wrong } = classifyChunk(target.indices, pixels, target.rect)
     return { correct, mismatched: wrong }
   }
@@ -482,7 +531,7 @@ export class TemplateBackfill implements BackfillImporter {
       entries: Map<number, Entry>,
     ): Entry[] => [...entries.values()].sort((left, right) => left.snapshotId - right.snapshotId)
     return {
-      source: 'eralyon',
+      source: ARCHIVE_HISTORY_SOURCE,
       basis,
       areas: bases.map(({ bbox }) => bbox),
       samples: bySnapshot(samples),
@@ -490,10 +539,82 @@ export class TemplateBackfill implements BackfillImporter {
     }
   }
 
+  /** Read one archive tile, unless every template has it already, and store what each scores. */
+  private async readTile(
+    snapshot: ArchiveSnapshot,
+    tile: TileCoord,
+    active: readonly BackfillBasis[],
+    sink: (templateId: string) => BackfillSink,
+  ): Promise<TileRead> {
+    const key = (basis: BackfillBasis) =>
+      `${tilePrefix(basis.versionId, tile)}${suffix(snapshot.id)}`
+    const observations = new Map<string, Observation | undefined>()
+    try {
+      const stored = await Promise.all(
+        active.map((basis) => sink(basis.templateId).get<Observation>(key(basis))),
+      )
+      for (const [i, basis] of active.entries()) observations.set(basis.versionId, stored[i])
+      const missing = active.filter((basis) => observations.get(basis.versionId) === undefined)
+      if (missing.length === 0) return { observations, outcome: 'skipped' }
+      const pixels = await this.archive.tile(snapshot.id, tile)
+      const scores = await Promise.all(
+        missing.map((basis) =>
+          pixels === null ? { correct: 0, mismatched: 0 } : this.score(basis, tile, pixels),
+        ),
+      )
+      let hash: string | null = null
+      if (pixels !== null) {
+        const png = await encodeIndexedPng(TILE_SIZE, TILE_SIZE, pixels)
+        hash = await sha256Hex(png)
+        await this.blobs.put('archives', hash, png)
+      }
+      for (const [i, basis] of missing.entries()) {
+        const observation = {
+          at: snapshot.at,
+          snapshotId: snapshot.id,
+          hash,
+          correct: scores[i]?.correct ?? 0,
+          mismatched: scores[i]?.mismatched ?? 0,
+        }
+        await sink(basis.templateId).put([[key(basis), observation]])
+        observations.set(basis.versionId, observation)
+      }
+      return { observations, outcome: hash === null ? 'skipped' : 'imported' }
+    } catch (cause) {
+      return {
+        observations,
+        outcome: 'failed',
+        failure: {
+          message: cause instanceof Error ? cause.message : String(cause),
+          mayPass: !(cause instanceof UnreadableTileError),
+        },
+      }
+    }
+  }
+
+  /** A snapshot's counts from its stored tiles, or null while any of the artwork's is unknown. */
+  private async tally(
+    basis: BackfillBasis,
+    snapshot: ArchiveSnapshot,
+    sink: BackfillSink,
+  ): Promise<{ readonly correct: number; readonly mismatched: number } | null> {
+    let correct = 0
+    let mismatched = 0
+    for (const { tileX: x, tileY: y } of basis.chunks) {
+      const key = `${tilePrefix(basis.versionId, { x, y })}${suffix(snapshot.id)}`
+      const observation = await sink.get<Observation>(key)
+      if (observation === undefined || observation.hash === null) return null
+      correct += observation.correct
+      mismatched += observation.mismatched
+    }
+    return { correct, mismatched }
+  }
+
   /**
    * Read one archive tile and score it against every template still importing there, passing
    * over reads no template needs. Observations persist before progress advances, making retried
-   * alarm deliveries idempotent.
+   * alarm deliveries idempotent. A read that fails for a reason that may pass waits its turn while
+   * the import carries on, and fails for good after its last try.
    */
   async step(): Promise<void> {
     const held = await this.storage.get<StoredJob>('job')
@@ -524,11 +645,41 @@ export class TemplateBackfill implements BackfillImporter {
       }
       return end
     }
+    /** The templates on a tile and those still importing it; null once every template is gone. */
+    const templatesOn = async (snapshot: ArchiveSnapshot, tile: TileCoord) => {
+      const covering = bases.filter((basis) => covers.get(basis.versionId)?.has(tileKey(tile)))
+      const coveringEnds = await Promise.all(covering.map(endOf))
+      if (coveringEnds.includes(null)) {
+        const all = await Promise.all(bases.map(endOf))
+        if (all.every((end) => end === null)) return null
+      }
+      const active = covering.filter((_, i) => snapshot.at <= (coveringEnds[i] ?? -Infinity))
+      return { covering, active }
+    }
 
     let summary = held.summary
     let reached = held.reached ?? null
+    let reachedStep = held.reachedStep ?? summary.completed
+    let waiting = held.waiting
     const runs: Record<string, Run> = { ...held.runs }
-    const firstStep = position(plan, summary.completed)
+    const settle = ({ outcome, failure }: Pick<TileRead, 'outcome' | 'failure'>): void => {
+      summary = {
+        ...summary,
+        completed: summary.completed + 1,
+        [outcome]: summary[outcome] + 1,
+        error: failure?.message ?? summary.error,
+      }
+    }
+    /** Settle a read, or have it wait for another try if that could go better. */
+    const settleOrWait = (step: number, tries: number, read: TileRead): void => {
+      const pause = TILE_RETRY_DELAYS_MILLISECONDS[tries - 1]
+      if (read.failure?.mayPass !== true || pause === undefined) settle(read)
+      else waiting = [...(waiting ?? []), { step, tries, due: this.now() + pause }]
+    }
+    const canAdvance = (): boolean =>
+      reachedStep < summary.total && (waiting?.length ?? 0) < MAX_WAITING_TILES
+
+    const firstStep = position(plan, reachedStep)
     const only = bases[0]
     // Counters stored before folder imports belong to the run in progress, if one is.
     if (held.runs === undefined && only !== undefined && firstStep !== null && !firstStep.starts)
@@ -539,8 +690,33 @@ export class TemplateBackfill implements BackfillImporter {
         incomplete: counters(held.incomplete ?? false, firstStep.length, false),
       }
 
-    for (let skips = 0; summary.completed < summary.total && skips < MAX_SKIPS_PER_STEP; skips++) {
-      const step = position(plan, summary.completed)
+    const due = waiting?.find((entry) => entry.due <= this.now())
+    if (due !== undefined) {
+      const { snapshot, tile } = position(plan, due.step) ?? {}
+      if (snapshot === undefined || tile === undefined) return
+      const templates = await templatesOn(snapshot, tile)
+      if (templates === null) {
+        await this.cancel()
+        return
+      }
+      const { active } = templates
+      const read: TileRead =
+        active.length === 0
+          ? { observations: new Map(), outcome: 'skipped' }
+          : await this.readTile(snapshot, tile, active, sink)
+      waiting = waiting?.filter((entry) => entry !== due)
+      settleOrWait(due.step, due.tries + 1, read)
+      // The import may have passed this snapshot already, and stored its sample as unknown.
+      for (const basis of active) {
+        if (read.outcome === 'failed' || !hasChunk(basis, tile)) continue
+        const counts = await this.tally(basis, snapshot, sink(basis.templateId))
+        if (counts === null) continue
+        await sink(basis.templateId).put([sampleEntry(basis, snapshot, counts)])
+      }
+    }
+
+    for (let skips = 0; due === undefined && canAdvance() && skips < MAX_SKIPS_PER_STEP; skips++) {
+      const step = position(plan, reachedStep)
       const snapshot = step?.snapshot
       const tile = step?.tile
       if (step === null || snapshot === undefined || tile === undefined) return
@@ -557,16 +733,12 @@ export class TemplateBackfill implements BackfillImporter {
         return next
       }
 
-      const covering = bases.filter((basis) => covers.get(basis.versionId)?.has(tileKey(tile)))
-      const coveringEnds = await Promise.all(covering.map(endOf))
-      const active = covering.filter((_, i) => snapshot.at <= (coveringEnds[i] ?? -Infinity))
-      if (coveringEnds.includes(null)) {
-        const all = await Promise.all(bases.map(endOf))
-        if (all.every((end) => end === null)) {
-          await this.cancel()
-          return
-        }
+      const templates = await templatesOn(snapshot, tile)
+      if (templates === null) {
+        await this.cancel()
+        return
       }
+      const { covering, active } = templates
       // A template that has stopped importing leaves this snapshot's sample unknown, should its
       // cutoff move later again before the snapshot's last tile.
       for (const basis of covering)
@@ -574,90 +746,40 @@ export class TemplateBackfill implements BackfillImporter {
 
       if (active.length === 0) {
         // Every template here has native history or has stopped: nothing to read.
-        summary = { ...summary, completed: summary.completed + 1, skipped: summary.skipped + 1 }
+        settle({ outcome: 'skipped' })
+        reachedStep++
         continue
       }
 
-      const key = (basis: BackfillBasis) =>
-        `${tilePrefix(basis.versionId, tile)}${suffix(snapshot.id)}`
-      const observations = new Map<string, Observation | undefined>()
-      let imported = 0,
-        skipped = 0,
-        failed = 0
-      let error = summary.error
-      try {
-        const stored = await Promise.all(
-          active.map((basis) => sink(basis.templateId).get<Observation>(key(basis))),
-        )
-        for (const [i, basis] of active.entries()) observations.set(basis.versionId, stored[i])
-        const missing = active.filter((basis) => observations.get(basis.versionId) === undefined)
-        if (missing.length === 0) skipped++
-        else {
-          const pixels = await this.archive.tile(snapshot.id, tile)
-          const scores = await Promise.all(
-            missing.map((basis) =>
-              pixels === null ? { correct: 0, mismatched: 0 } : this.score(basis, tile, pixels),
-            ),
-          )
-          let hash: string | null = null
-          if (pixels !== null) {
-            const png = await encodeIndexedPng(TILE_SIZE, TILE_SIZE, pixels)
-            hash = await sha256Hex(png)
-            await this.blobs.put('archives', hash, png)
-          }
-          for (const [i, basis] of missing.entries()) {
-            const observation = {
-              at: snapshot.at,
-              snapshotId: snapshot.id,
-              hash,
-              correct: scores[i]?.correct ?? 0,
-              mismatched: scores[i]?.mismatched ?? 0,
-            }
-            await sink(basis.templateId).put([[key(basis), observation]])
-            observations.set(basis.versionId, observation)
-          }
-          if (hash === null) skipped++
-          else imported++
-        }
-      } catch (cause) {
-        failed++
-        error = cause instanceof Error ? cause.message : String(cause)
-      }
-
+      const read = await this.readTile(snapshot, tile, active, sink)
+      settleOrWait(reachedStep, 1, read)
+      reachedStep++
       for (const basis of active) {
-        const observation = observations.get(basis.versionId)
+        const observation = read.observations.get(basis.versionId)
         const run = runOf(basis)
         run.correct[step.index] = (run.correct[step.index] ?? 0) + (observation?.correct ?? 0)
         run.mismatched[step.index] =
           (run.mismatched[step.index] ?? 0) + (observation?.mismatched ?? 0)
-        const chunk = basis.chunks.some((entry) => entry.tileX === tile.x && entry.tileY === tile.y)
         run.incomplete[step.index] =
-          run.incomplete[step.index] === true || (chunk && observation?.hash == null)
+          run.incomplete[step.index] === true ||
+          (hasChunk(basis, tile) && observation?.hash == null)
         // Every tile of this template has now seen the snapshot, so its sample is complete.
         if (last.get(basis.versionId) !== tileKey(tile)) continue
-        const unknown = run.incomplete[step.index] === true
-        await sink(basis.templateId).put([
-          [
-            `sample:${basis.versionId}:${suffix(snapshot.id)}`,
-            {
-              at: snapshot.at,
-              snapshotId: snapshot.id,
-              correct: unknown ? null : (run.correct[step.index] ?? 0),
-              mismatched: unknown ? null : (run.mismatched[step.index] ?? 0),
-              total: basis.total,
-            } satisfies ArchiveProgressSample,
-          ],
-        ])
+        const template = sink(basis.templateId)
+        const counted = {
+          correct: run.correct[step.index] ?? 0,
+          mismatched: run.mismatched[step.index] ?? 0,
+        }
+        // A tile that had to wait may have been read since, which these counters can't know.
+        const counts =
+          run.incomplete[step.index] !== true
+            ? counted
+            : waiting === undefined
+              ? null
+              : await this.tally(basis, snapshot, template)
+        await template.put([sampleEntry(basis, snapshot, counts)])
       }
       reached = Math.max(reached ?? snapshot.at, snapshot.at)
-      summary = {
-        ...summary,
-        completed: summary.completed + 1,
-        imported: summary.imported + imported,
-        skipped: summary.skipped + skipped,
-        failed: summary.failed + failed,
-        error,
-      }
       break
     }
 
@@ -669,8 +791,16 @@ export class TemplateBackfill implements BackfillImporter {
         to: reached ?? summary.from,
       }
     if (held.snapshots !== undefined) await this.storage.put<StoredPlan>('plan', plan)
-    await this.storage.put<StoredJob>('job', { summary, runs, reached })
-    if (summary.status === 'running')
-      await this.storage.setAlarm(this.now() + NEXT_STEP_DELAY_MILLISECONDS)
+    await this.storage.put<StoredJob>('job', {
+      summary,
+      runs,
+      reached,
+      reachedStep,
+      ...(waiting === undefined ? {} : { waiting }),
+    })
+    if (summary.status !== 'running') return
+    const soon = this.now() + NEXT_STEP_DELAY_MILLISECONDS
+    const nextDue = Math.min(...(waiting ?? []).map((entry) => entry.due))
+    await this.storage.setAlarm(canAdvance() ? soon : Math.max(soon, nextDue))
   }
 }
