@@ -119,8 +119,11 @@ fn export(settings: Settings) -> Vec<u8> {
 
 fn export_with_credit(settings: Settings, credit: Option<Overlay>) -> Vec<u8> {
     let dir = tempfile::tempdir().unwrap();
-    let mut exporter =
-        Exporter::new(settings, vec![timelapse(dir.path())], None, credit, || {}).unwrap();
+    run(Exporter::new(settings, vec![timelapse(dir.path())], None, credit, || {}).unwrap())
+}
+
+/// The file `exporter` writes.
+fn run(mut exporter: Exporter) -> Vec<u8> {
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         match exporter.step(Duration::from_millis(50)) {
@@ -311,6 +314,31 @@ fn flashed_changes_start_white_and_end_exact() {
         assert_eq!(frames[2], white);
         assert_eq!(frames[frames.len() - 1], expected(EDGE, 1, canvas(2)));
     }
+}
+
+/// Where one timelapse hands over to the next, their differences aren't painting.
+#[test]
+fn a_hand_over_between_timelapses_does_not_flash() {
+    let dirs = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
+    let older = timelapse(dirs[0].path());
+    let mut newer = timelapse(dirs[1].path());
+    // The older one shows version 1 from 2 s; the newer, blank here, takes over at 3 s.
+    newer.manifest.start_ms = 3_000;
+    fs::remove_dir_all(dirs[1].path()).unwrap();
+    fs::create_dir_all(dirs[1].path()).unwrap();
+    fs::write(dirs[1].path().join(MANIFEST), serde_json::to_vec(&newer.manifest).unwrap()).unwrap();
+    let settings = Settings {
+        area: EDGE,
+        format: Format::Apng,
+        level: 0,
+        scale: 1,
+        time: Time::Range { from: 2_000, to: 4_000, fps: 10, timing: Timing::Seconds(0.3) },
+        timestamp: false,
+        flash: true,
+    };
+    let frames = play_apng(&run(Exporter::new(settings, vec![older, newer], None, None, || {}).unwrap()));
+    let shown: Vec<_> = frames.into_iter().map(|(frame, _)| frame).collect();
+    assert_eq!(shown, [expected(EDGE, 1, canvas(1)), expected(EDGE, 1, |_, _| [0; 4])]);
 }
 
 /// A video hands the page each distinct frame whole, its start moved back by the first frame's

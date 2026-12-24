@@ -277,8 +277,8 @@ impl Exporter {
                 }
             }
         }
-        // Nothing changed where the archive itself begins.
-        let start = self.sources[0].manifest.start_ms;
+        // Nothing changed where a timelapse itself begins.
+        let start = self.sources[source].manifest.start_ms;
         let begins = self.next == 0 || self.settings.moment(self.next - 1) < start;
         if let Some(flash) = &mut self.flash {
             flash.next(&self.base, begins);

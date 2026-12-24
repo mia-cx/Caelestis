@@ -315,12 +315,13 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
   filename includes the selection's centre and the moment or range, as in
   `wplace-48.8566N-2.3522E-2026-12-10T1430Z.png`.
 - **Flash changes** turns each pixel white as it changes, then fades it to its new colour over
-  half a second, fast at first, at any frame rate. The first frame and the archive's own first
+  half a second, fast at first, at any frame rate. The first frame and each archive's own first
   capture don't flash, and half a second is added at the end so the last frame is the art
   itself. An erased pixel fades out over a street map or in an MP4; elsewhere it flashes and
   goes, as translucent pixels make those files many times larger. A GIF fades in fewer steps
   when its 256 colours run short, so the finished art stays exact. Zoomed out, only changes
-  that show flash (past 32 of 255 in a channel), which leaves out the archive's compression.
+  that show flash (32 of 255 in a channel, weighted by opacity, or 16 of opacity), which leaves
+  out the archive's compression.
 - **Still images without streets** have no credit banner. With Timestamp off, the whole
   selection is available as an overlay.
 - **The footer** adds rows below the full selection after scaling. Download includes those

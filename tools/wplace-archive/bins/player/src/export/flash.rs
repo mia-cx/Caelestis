@@ -3,9 +3,12 @@
 
 use super::stamp;
 
-/// The most a coarse sample's channel may move without flashing. The mips' keyframes are
-/// lossy, so where a page's next segment begins its samples shift with nothing painted.
+/// The most a coarse sample's colour, as far as it covers the canvas, may move without
+/// flashing. The mips' keyframes are lossy, so where a page's next segment begins its samples
+/// shift with nothing painted.
 const COARSE_NOISE: u8 = 32;
+/// The most a coarse sample's coverage may move without flashing: a sixteenth of the sample.
+const COARSE_COVER: u8 = 16;
 
 /// How many frames a flash takes at `fps`: half a second.
 pub fn frames(fps: u32) -> u32 {
@@ -14,13 +17,17 @@ pub fn frames(fps: u32) -> u32 {
 
 pub struct Flash {
     lasts: u8,
-    noise: u8,
+    /// Whether only changes past [`COARSE_NOISE`] or [`COARSE_COVER`] flash.
+    coarse: bool,
     /// Where the art isn't opaque, show the flash whole and then not at all.
     hard: bool,
     /// The samples of the frame before, straight RGBA, and how many frames each one's flash
     /// has left.
     before: Vec<u8>,
     left: Vec<u8>,
+    /// How strongly white covers a sample with each number of frames left, in the frame painted
+    /// last.
+    cover: Vec<u8>,
 }
 
 impl Flash {
@@ -30,10 +37,11 @@ impl Flash {
     pub fn new(samples: usize, level: u8, fps: u32, hard: bool) -> Self {
         Self {
             lasts: frames(fps).min(u8::MAX.into()) as u8,
-            noise: if level == 0 { 0 } else { COARSE_NOISE },
+            coarse: level > 0,
             hard,
             before: vec![0; samples * 4],
             left: vec![0; samples],
+            cover: vec![u8::MAX; frames(fps) as usize + 1],
         }
     }
 
@@ -42,7 +50,7 @@ impl Flash {
     pub fn next(&mut self, art: &[u8], begins: bool) {
         let samples = art.chunks_exact(4).zip(self.before.chunks_exact(4));
         for ((now, before), left) in samples.zip(&mut self.left) {
-            let changed = now.iter().zip(before).any(|(&a, &b)| a.abs_diff(b) > self.noise);
+            let changed = if self.coarse { shows(now, before) } else { now != before };
             *left = if changed && !begins { self.lasts } else { left.saturating_sub(1) };
         }
         self.before.copy_from_slice(art);
@@ -61,12 +69,17 @@ impl Flash {
     }
 
     /// Lay the flashes over the art, each fade in at most `shades` steps.
-    pub fn paint(&self, art: &mut [u8], shades: usize) {
+    pub fn paint(&mut self, art: &mut [u8], shades: usize) {
+        // On another number of shades than the last frame's, a fade must not brighten again.
         let white = self.white(shades);
+        for left in 1..usize::from(self.lasts) {
+            let most = white[left].min(self.cover[left + 1]);
+            self.cover[left] = white.iter().copied().rfind(|&shade| shade <= most).unwrap_or(0);
+        }
         for (pixel, &left) in art.chunks_exact_mut(4).zip(&self.left) {
             if left > 0 {
                 let under = [pixel[0], pixel[1], pixel[2], pixel[3]];
-                let cover = match white[usize::from(left)] {
+                let cover = match self.cover[usize::from(left)] {
                     white if self.hard && under[3] < 255 => if white < 128 { 0 } else { 255 },
                     white => white,
                 };
@@ -89,6 +102,13 @@ impl Flash {
             })
             .collect()
     }
+}
+
+/// Whether coarse samples `a` and `b` (straight RGBA) differ enough to see.
+fn shows(a: &[u8], b: &[u8]) -> bool {
+    let covered = |s: &[u8], c: usize| (u16::from(s[c]) * u16::from(s[3]) / 255) as u8;
+    a[3].abs_diff(b[3]) > COARSE_COVER
+        || (0..3).any(|c| covered(a, c).abs_diff(covered(b, c)) > COARSE_NOISE)
 }
 
 #[cfg(test)]
@@ -147,16 +167,32 @@ mod tests {
         }
     }
 
-    /// A coarse sample shifting by a lossy keyframe's error stays quiet; a real change flashes.
+    /// A fade keeps darkening whichever numbers of shades its frames get.
     #[test]
-    fn a_coarse_level_ignores_compression_noise() {
-        let mut flash = Flash::new(2, 3, 30, false);
-        flash.next(&[100, 100, 100, 255, 100, 100, 100, 255], true);
-        let mut art = [100 + COARSE_NOISE, 100, 100, 255, 100, 200, 100, 255];
-        let quiet = art[..4].to_vec();
-        flash.next(&art, false);
-        flash.paint(&mut art, usize::MAX);
-        assert_eq!(art[..4], quiet);
-        assert_eq!(art[4..], [255; 4]);
+    fn a_fade_never_brightens_as_its_shades_change() {
+        let mut flash = Flash::new(1, 0, 30, true);
+        flash.next(&RED, true);
+        let mut last = u8::MAX;
+        for shades in [14, 14, 3, 14, 5, 14, 4, 1, 14, 2, 3, 14, 6, 14, 14] {
+            let mut art = [0, 0, 0, 255];
+            flash.next(&art, false);
+            flash.paint(&mut art, shades);
+            assert!(art[0] <= last, "{} after {last}", art[0]);
+            last = art[0];
+        }
+    }
+
+    /// At 1:8, a lossy keyframe's error and one pixel in an empty 8 × 8 block stay quiet; a new
+    /// colour and a line across an empty block flash.
+    #[test]
+    fn a_coarse_level_flashes_only_what_shows() {
+        let mut flash = Flash::new(4, 3, 30, false);
+        let grey = [100, 100, 100, 255];
+        flash.next([grey, CLEAR, grey, CLEAR].as_flattened(), true);
+        let quiet = [[100 + COARSE_NOISE, 100, 100, 255], [255, 255, 255, 4]];
+        let mut art = [quiet[0], quiet[1], [100, 200, 100, 255], [0, 0, 0, 32]];
+        flash.next(art.as_flattened(), false);
+        flash.paint(art.as_flattened_mut(), usize::MAX);
+        assert_eq!(art, [quiet[0], quiet[1], [255; 4], [255; 4]]);
     }
 }
