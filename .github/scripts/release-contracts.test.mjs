@@ -316,7 +316,7 @@ test('a release ships its apps in order, skips unchanged apps, and only a failed
     assert.match(
       fresh,
       new RegExp(
-        `${name}: \\$\\{\\{ steps.newer.outputs.${name} \\|\\| needs.release.outputs.${name} \\}\\}`,
+        `${name}: \\$\\{\\{ steps.deployed.outputs.${name} \\|\\| steps.newer.outputs.${name} \\|\\| needs.release.outputs.${name} \\}\\}`,
       ),
     )
     const site = job(finish, name)
