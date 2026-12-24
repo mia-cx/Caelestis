@@ -28,6 +28,7 @@
   import { displayedSecond, formatMoment, formatSpan, loopSpeed, type Span } from './permalink.ts'
   import { CARD_SIZE, warmPreview } from './preview.ts'
   import type { Player, View } from './player.ts'
+  import HintedLabel from './HintedLabel.svelte'
   import Section from './Section.svelte'
   import Segments from './Segments.svelte'
   import Switch from './Switch.svelte'
@@ -205,6 +206,9 @@
     return { left, top, maxHeight: size.height - top - GAP }
   })
 
+  /** How much of the map's detail a level keeps, along each side. */
+  const detailName = (level: number) => (level === 0 ? m.export_detail_full() : `1/${2 ** level}`)
+
   /** What each closed section holds. */
   const summaries = $derived.by(() => {
     const year = new Date(from).getUTCFullYear() === new Date(to).getUTCFullYear() ? undefined : 'numeric'
@@ -215,7 +219,7 @@
     const on = (options: [boolean, string][]) => options.filter(([shown]) => shown).map(([, name]) => name)
     return {
       time: kind === 'still' ? toUtcInput(at).replace('T', ' ') : `${days} · ${pace}`,
-      size: `1:${2 ** chosenLevel} · ${chosenScale}×`,
+      size: [detailName(chosenLevel), ...(chosenScale > 1 ? [`${chosenScale}×`] : [])].join(' · '),
       encoding: [
         m.export_fps({ rate: chosenFps }),
         ...(format === 'mp4'
@@ -477,15 +481,25 @@
       </Section>
       <Section title={m.export_size()} summary={summaries.size} bind:open={opened.size}>
         <fieldset class="body settings" disabled={!!progress}>
-          <label for="export-level">{m.export_resolution()}</label>
-          <select id="export-level" class="caelestis-field" value={chosenLevel} onchange={(event) => (level = Number(event.currentTarget.value))}>
+          <HintedLabel
+            for="export-level"
+            label={m.export_detail()}
+            hint={chosenLevel === 0
+              ? m.export_detail_full_hint()
+              : m.export_detail_hint({ side: number(2 ** chosenLevel) })}
+          />
+          <select id="export-level" aria-describedby="export-level-hint" class="caelestis-field" value={chosenLevel} onchange={(event) => (level = Number(event.currentTarget.value))}>
             {#each offered.levels as option (option.level)}
-              <option value={option.level}>1:{2 ** option.level} · {number(option.width)} × {number(option.height)}</option>
+              <option value={option.level}>{detailName(option.level)} · {number(option.width)} × {number(option.height)}</option>
             {/each}
           </select>
-          <label for="export-scale">{m.export_scale()}</label>
-          <select id="export-scale" class="caelestis-field" value={chosenScale} onchange={(event) => (scale = Number(event.currentTarget.value))}>
-            {#each atLevel.scales as option (option)}<option value={option}>{option}×</option>{/each}
+          <HintedLabel for="export-scale" label={m.export_enlarge()} hint={m.export_enlarge_hint()} />
+          <select id="export-scale" aria-describedby="export-scale-hint" class="caelestis-field" value={chosenScale} onchange={(event) => (scale = Number(event.currentTarget.value))}>
+            {#each atLevel.scales as option (option)}
+              <option value={option}>
+                {option === 1 ? m.export_enlarge_none() : `${option}×`} · {number(sampleSize.width * option)} × {number(sampleSize.height * option)}
+              </option>
+            {/each}
           </select>
         </fieldset>
       </Section>

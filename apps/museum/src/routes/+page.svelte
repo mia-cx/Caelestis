@@ -436,6 +436,8 @@
   }
 
   function onKeydown(event: KeyboardEvent) {
+    // Escape closes an open tooltip before what's around it.
+    if (event.key === 'Escape' && document.querySelector('[role="tooltip"]:popover-open')) return
     if (selection && !menu && event.key === 'Escape') {
       event.preventDefault()
       return stopSelecting()

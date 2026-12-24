@@ -1,0 +1,114 @@
+<script lang="ts">
+  /** A field's label with a tooltip that explains it (DESIGN.md): it shows while the pointer is
+   * over the label or its "?", while the "?" has focus, and on a tap. The field names the
+   * tooltip, `<its id>-hint`, as its description. */
+  import * as m from '@caelestis/i18n/messages'
+
+  type Props = { for: string; label: string; hint: string }
+
+  let { for: field, label, hint }: Props = $props()
+
+  const GAP = 6
+  const EDGE = 8
+
+  let anchor: HTMLElement
+  let tip: HTMLElement
+  let shown = $state(false)
+
+  function show() {
+    if (shown) return
+    tip.showPopover()
+    shown = true
+    const at = anchor.getBoundingClientRect()
+    // Under the label, or above it where the window ends; never past the window's sides.
+    const under = at.bottom + GAP
+    const top = under + tip.offsetHeight + EDGE <= innerHeight ? under : at.top - GAP - tip.offsetHeight
+    tip.style.top = `${top}px`
+    tip.style.left = `${Math.max(EDGE, Math.min(at.left, innerWidth - tip.offsetWidth - EDGE))}px`
+  }
+
+  function hide() {
+    if (!shown) return
+    tip.hidePopover()
+    shown = false
+  }
+</script>
+
+<!-- A panel that scrolls leaves the tooltip behind, so it goes; as it does on a tap elsewhere,
+     since Safari gives a tapped button no focus to lose. -->
+<svelte:window
+  onscrollcapture={hide}
+  onkeydown={(event) => event.key === 'Escape' && hide()}
+  onpointerdowncapture={(event) => !anchor.contains(event.target as Node) && hide()}
+/>
+
+<!-- svelte-ignore a11y_no_static_element_interactions (hovering only repeats what focus does) -->
+<span
+  class="hinted"
+  bind:this={anchor}
+  onpointerenter={(event) => event.pointerType === 'mouse' && show()}
+  onpointerleave={(event) => event.pointerType === 'mouse' && hide()}
+>
+  <label for={field}>{label}</label>
+  <button type="button" aria-label={m.export_about({ label })} onclick={show} onfocus={show} onblur={hide}>?</button>
+  <span class="tip caelestis-surface" id="{field}-hint" role="tooltip" popover="manual" bind:this={tip}>{hint}</span>
+</span>
+
+<style>
+  .hinted {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--muted);
+    font-size: var(--size-small);
+  }
+  button {
+    display: grid;
+    place-items: center;
+    position: relative;
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    border: 1px solid currentColor;
+    border-radius: 50%;
+    background: none;
+    color: var(--muted);
+    font: 10px/1 var(--font);
+    cursor: help;
+  }
+  :global([data-caelestis-style='pixel']) button {
+    border-radius: 0;
+    font-size: 12px;
+  }
+  /* A finger's worth of room around the mark. */
+  button::after {
+    content: '';
+    position: absolute;
+    inset: -10px;
+  }
+  .hinted:hover button,
+  button:focus-visible {
+    color: var(--text);
+  }
+  button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .tip {
+    position: fixed;
+    inset: auto;
+    box-sizing: border-box;
+    width: max-content;
+    max-width: 240px;
+    margin: 0;
+    padding: 8px 10px;
+    color: var(--text);
+    font: var(--size-small) / 1.4 var(--font);
+    pointer-events: none;
+  }
+  :global([data-caelestis-style='classic']) .tip {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+  }
+</style>

@@ -286,10 +286,12 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
   file.
 - **Download** makes a file: Image or Timelapse, then PNG or WebP, or APNG, GIF, animated WebP or
   MP4. Its settings sit in collapsible sections, each a heading that shows what it holds while
-  closed ("Dec 23 – Dec 24 · 4 s", "1:1 · 2×"), so a setting never hides. Time starts open, the
+  closed ("Dec 23 – Dec 24 · 4 s", "Full · 2×"), so a setting never hides. Time starts open, the
   rest closed; opening one never moves its heading.
   - **Time**: the same time and pace as Share.
-  - **Size**: Resolution as `1:2ⁿ` with each level's size, and Scale 1–8×.
+  - **Size**: Detail, from Full down to `1/2ⁿ` of it along each side, and Enlarge, from None to 8×,
+    each choice with the size it gives. A tooltip explains each: it shows while the pointer is
+    over the name, while the "?" beside it has focus, and on a tap.
   - **Encoding**, for a timelapse: Frame rate, then what the format takes. An APNG, GIF or WebP has
     Loop, on by default, and a WebP High compression, which takes about four times as long. An MP4
     has Codec, when the browser encodes more than one of H.264, H.265 and AV1, and Quality, from
