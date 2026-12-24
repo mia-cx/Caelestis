@@ -39,6 +39,8 @@ export type ExportSettings = {
   scale: number
   time: Time
   timestamp: boolean
+  /** Flash what changes in an animation white, fading to its new colour. */
+  flash: boolean
 }
 
 /** What an export of some settings gives, as `exportPlan` works it out. */

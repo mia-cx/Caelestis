@@ -3,13 +3,14 @@
 //! frames show, and how long each lasts.
 
 use serde::Deserialize;
+use super::flash;
 use wpa_pyramid::{CANVAS, PAGE, PAGE_SAMPLES, TOP, sample_bytes};
 
 /// The most pixels a frame may have after upscaling: 64 MiP, the cap on Caelestis templates
 /// (`MAX_TEMPLATE_PIXELS`).
 pub const MAX_PIXELS: u64 = 64 << 20;
 /// The most pixels an animated WebP's frame may have: 16 MiP. webp-rust takes up to 45 bytes a
-/// pixel to encode one and the exporter 20, so this needs 1 GiB of the wasm's memory.
+/// pixel to encode one and the exporter up to 25, so this needs 1.1 GiB of the wasm's memory.
 const MAX_AWEBP_PIXELS: u64 = 16 << 20;
 /// The largest frame of H.264 level 5.1, the most browsers encode and phones play: 4096 × 2304.
 const MAX_MP4_SIDE: u32 = 4096;
@@ -196,6 +197,8 @@ pub struct Settings {
     pub time: Time,
     /// Burn the moment into each frame.
     pub timestamp: bool,
+    /// Flash what changes in an animation white ([`super::flash`]).
+    pub flash: bool,
 }
 
 /// The levels `area` exports at in `format`: from the finest from which every level's output
@@ -227,6 +230,26 @@ pub fn scales(size: Rect, format: Format) -> std::ops::RangeInclusive<u32> {
 }
 
 impl Settings {
+    /// Whether the export flashes changes: an animation asked to. A still has none.
+    pub fn flashes(&self) -> bool {
+        self.flash && matches!(self.time, Time::Range { .. })
+    }
+
+    /// How many frames the export steps through: its time's, then those the last flashes fade
+    /// over, so the frame it ends on is clean.
+    pub fn frames(&self) -> u64 {
+        let fade = match self.time {
+            Time::Range { fps, .. } if self.flash => flash::frames(fps),
+            _ => 0,
+        };
+        self.time.frames() + u64::from(fade)
+    }
+
+    /// The moment frame `k` shows.
+    pub fn moment(&self, k: u64) -> u64 {
+        self.time.at(k.min(self.time.frames() - 1))
+    }
+
     /// The samples exported, at the chosen level.
     pub fn samples(&self) -> Rect {
         self.area.on_canvas().at_level(self.level)
@@ -301,7 +324,9 @@ impl Settings {
             // At 2×, its default: a video pays for upscaled pixels too.
             Format::Mp4 => 0.05,
         };
-        (first + pixels * later * (self.time.frames() - 1) as f64) as u64
+        // Each change shows in many frames, as it fades.
+        let later = if self.flashes() { later * 2.0 } else { later };
+        (first + pixels * later * (self.frames() - 1) as f64) as u64
     }
 }
 
@@ -456,6 +481,7 @@ mod tests {
             scale: 1,
             time: Time::Moment { at: 0 },
             timestamp: false,
+            flash: false,
         };
         let backwards = Time::Range { from: 10_000, to: 0, fps: 30, timing: Timing::Speed(10.0) };
         let cases = [

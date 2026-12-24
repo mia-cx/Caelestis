@@ -5,14 +5,17 @@
 //!
 //! At level 0, without the street map, frames are palette indices: the file holds the
 //! timelapse's exact colours, and the stamp adds its band and text as palette entries of their
-//! own. Coarser levels average colours, and the street map has any, so those frames are RGBA.
+//! own. Coarser levels average colours, the street map has any, and changes [`flash`] in shades
+//! between white and their colour, so those frames are RGBA.
 
 mod awebp;
 pub mod encode;
+mod flash;
 pub mod plan;
 mod read;
 pub mod stamp;
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -22,7 +25,8 @@ use wpa_codec::manifest::Manifest;
 use crate::chain;
 use crate::commands::{CANCELLED, Export};
 use encode::{Encoder, Pixels};
-use plan::{Rect, Settings, Time};
+use flash::Flash;
+use plan::{Format, Rect, Settings, Time};
 use read::AreaReader;
 use stamp::Cover;
 
@@ -78,6 +82,10 @@ pub struct Exporter {
     base: Vec<u8>,
     out: Vec<u8>,
     encoder: Option<Encoder>,
+    /// The flashes over the art, when asked for.
+    flash: Option<Flash>,
+    /// How many colours a GIF frame's art may take, where it can stay exact.
+    gif_colours: Option<usize>,
     /// Whether the page's encoder has room for another frame.
     ready: Box<dyn Fn() -> bool>,
     wake: Arc<dyn Fn() + Send + Sync>,
@@ -110,7 +118,11 @@ impl Exporter {
             palette.extend([stamp::BAND, stamp::TEXT]);
         }
         // A credit is drawn in its own colours, so an export carrying one is RGBA.
-        let indexed = settings.level == 0 && basemap.is_none() && credit.is_none() && palette.len() <= 256;
+        let indexed = settings.level == 0
+            && basemap.is_none()
+            && credit.is_none()
+            && !settings.flashes()
+            && palette.len() <= 256;
         let pixels = if indexed {
             Pixels::Indexed(palette)
         } else {
@@ -134,12 +146,21 @@ impl Exporter {
                 }
             }
         }
-        let frames = settings.time.frames();
+        let frames = settings.frames();
         let fps = match settings.time {
             Time::Range { fps, .. } => fps,
             Time::Moment { .. } => 1,
         };
         let bytes = pixels.bytes();
+        // A street map or a video's background leaves nothing translucent.
+        let hard = basemap.is_none() && settings.format != Format::Mp4;
+        let flash = settings.flashes().then(|| Flash::new(area, settings.level, fps, hard));
+        // Past 256 colours a GIF frame's are approximate. The art shares them with the footer,
+        // a flash's white and the clear pixels.
+        let gif_colours = (settings.format == Format::Gif && settings.level == 0 && basemap.is_none()).then(|| {
+            let footer = out.chunks_exact(bytes).collect::<HashSet<_>>().len();
+            256usize.saturating_sub(footer + 4)
+        });
         let encoder = Encoder::new(
             settings.format,
             [width, height],
@@ -162,6 +183,8 @@ impl Exporter {
             frames,
             next: 0,
             encoder: Some(encoder),
+            flash,
+            gif_colours,
             ready: Box::new(|| true),
             wake: Arc::new(wake),
             straight: Straight::new(),
@@ -184,7 +207,7 @@ impl Exporter {
             if !(self.ready)() {
                 return self.working();
             }
-            let t = self.settings.time.at(self.next);
+            let t = self.settings.moment(self.next);
             let manifests: Vec<&Manifest> =
                 self.sources.iter().map(|source| &source.manifest).collect();
             let source = chain::playing(&manifests, t);
@@ -253,6 +276,14 @@ impl Exporter {
                     pixel.copy_from_slice(&self.straight.of(sample));
                 }
             }
+        }
+        // Nothing changed where a timelapse itself begins.
+        let start = self.sources[source].manifest.start_ms;
+        let begins = self.next == 0 || self.settings.moment(self.next - 1) < start;
+        if let Some(flash) = &mut self.flash {
+            flash.next(&self.base, begins);
+            let shades = self.gif_colours.map_or(usize::MAX, |colours| flash.shades(&self.read, colours));
+            flash.paint(&mut self.base, shades);
         }
         if let Some(basemap) = &self.basemap {
             for (pixel, under) in self.base.chunks_exact_mut(4).zip(basemap.chunks_exact(4)) {

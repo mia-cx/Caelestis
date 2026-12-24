@@ -83,7 +83,8 @@ To save a file, switch to **Download**. Your selection, times and **Street map**
 1. Choose **Image** for a PNG or WebP, or **Animation** for an APNG, GIF, WebP or MP4. **MP4** appears in browsers that can encode video. For an animation, choose the **Frame rate**.
 2. Choose the **Resolution** and **Scale**, and whether to add a **Timestamp** or the **Street map**.
    If the file is too small to fit the map credit, increase **Scale** to enable **Street map**.
-3. Check the dimensions and estimated file size, then click the download button for your format. **Cancel** stops an export partway.
+3. For an animation, turn on **Flash changes** to see where people paint: each changed pixel turns white, then fades to its new colour.
+4. Check the dimensions and estimated file size, then click the download button for your format. **Cancel** stops an export partway.
 
 Animations pause for a second on the first frame and five seconds on the last before they loop, on top of the length you choose.
 
