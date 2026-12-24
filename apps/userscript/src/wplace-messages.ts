@@ -1,3 +1,5 @@
+import { notifyListeners, type Stop } from './listeners.js'
+
 /**
  * Wplace's control labels and messages in the reader's language.
  *
@@ -33,6 +35,13 @@ export type WplaceLabel = keyof typeof ENGLISH
 export type Catalog = () => Readonly<Record<string, unknown>>
 
 let catalog: Catalog | null = null
+const listeners = new Set<() => void>()
+
+/** Run `listener` when Wplace's catalog arrives, which can be well after the page is up. */
+export const onWplaceCatalog = (listener: () => void): Stop => {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
 
 /** Wplace's text for any `key` in the language it is currently showing, if it has one. */
 export const wplaceMessage = (key: string): string | undefined => {
@@ -60,4 +69,5 @@ export const findWplaceLabelled = <E extends Element = HTMLButtonElement>(
 /** Read labels from this getter for Wplace's active catalog; null falls back to English. */
 export const useWplaceCatalog = (read: Catalog | null): void => {
   catalog = read
+  notifyListeners(listeners, 'Wplace catalog listener failed')
 }
