@@ -359,7 +359,7 @@ the recorder watches. Visitors get a 404 and none of its code. Its words stay in
 `src/lib/admin`, outside the message catalog, which every visitor downloads and translators work through.
 
 - **The Watches button**, an eye, takes Share or download's place in the tools' column and opens
-  or closes the panel. The panel uses the export panel's surface and controls (`src/lib/panel.css`). It
+  or closes the panel, and an open form with it. The panel uses the export panel's surface and controls (`src/lib/panel.css`). It
   stays beside the tools' column rather than following a selection, as it lists watches when nothing is selected.
   On a phone it is a sheet of at most half the window.
 - **The list** groups Running, Planned, Checks and Finished in collapsible sections. Each watch has its

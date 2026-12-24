@@ -64,6 +64,8 @@ export type Limits = { every: number; rate: number; tiles: number; lasts: number
 /** What a shard of the recorder posts to `/recorder`. */
 export type Report = {
   shard: number
+  /** How many shards the recorder runs as, each reporting on every order. */
+  shards: number
   limits: Limits
   watches: WatchReport[]
   checks: CheckReport[]
@@ -85,12 +87,15 @@ export type Check = Tiles & { id: string; asked: number; reports: Reports<CheckR
 export type Board = {
   watches: Watch[]
   checks: Check[]
-  /** When the recorder last asked for orders, by its slowest shard, and its limits. */
-  recorder: { seen: number; limits: Limits } | null
+  /** When the recorder last asked for orders, by its slowest shard, its limits, and how many
+   * shards it runs as. */
+  recorder: { seen: number; limits: Limits; shards: number } | null
 }
 
 /** Watches planned or running at once; the recorder reads no more (`MAX_WATCHES`). */
 export const MAX_WATCHES = 32
+/** Checks waiting for the recorder or under way at once. */
+export const MAX_CHECKS = 20
 /** The recorder asks every ten seconds: past a minute it isn't running or can't reach us. */
 const SILENT_AFTER = 60
 
@@ -149,9 +154,15 @@ export function momentName(seconds: number): string {
   })
 }
 
-/** The requests a second a watch adds at most, as if none of its tiles were checked now. */
-export function addedRate(area: Tiles, every: number): string {
-  const rate = countTiles(area) / every
+/** The requests a second a watch adds at most, as if none of its tiles were checked now. One
+ * shorter than its pace still checks each tile once. */
+function rateOf(watch: WatchInput): number {
+  return countTiles(watch) / Math.min(watch.every, watch.until - watch.from)
+}
+
+export function addedRate(watch: WatchInput): string {
+  // Times still being chosen may have no length yet.
+  const rate = watch.until > watch.from ? rateOf(watch) : countTiles(watch) / watch.every
   return rate < 0.1 ? 'under 0.1' : rate < 10 ? rate.toFixed(1) : number(Math.ceil(rate))
 }
 
@@ -172,8 +183,9 @@ export function areaProblem(area: Tiles, limits?: Limits): string | undefined {
 }
 
 function rateProblem(watch: WatchInput, limits: Limits): string | undefined {
-  if (countTiles(watch) / watch.every > limits.rate)
-    return `Choose a smaller area or a slower pace: ${number(limits.rate)} requests/s at most.`
+  if (rateOf(watch) <= limits.rate) return undefined
+  const slower = watch.until - watch.from < watch.every ? 'a later end' : 'a slower pace'
+  return `Choose a smaller area or ${slower}: ${number(limits.rate)} requests/s at most.`
 }
 
 export type Stage = 'running' | 'planned' | 'finished'
@@ -189,8 +201,14 @@ const REFUSED: Record<Refusal, string> = {
   invalid: 'The recorder refused it.',
 }
 
-/** What the recorder does with a watch, in a sentence. */
-export function watchStatus(watch: Watch, now: number): string {
+/** What the recorder says of areas it is set up not to record. */
+const UNRECORDED = 'The recorder doesn’t record this area'
+
+/** `24 tiles`, or `12 of 24 tiles` of an area the recorder records only part of. */
+const some = (n: number, all: number) => (n < all ? `${number(n)} of ${tiles(all)}` : tiles(all))
+
+/** What the recorder, running as `shards`, does with a watch, in a sentence. */
+export function watchStatus(watch: Watch, now: number, shards = 1): string {
   const stage = stageOf(watch, now)
   const reports = Object.values(watch.reports).filter(({ revision }) => revision === watch.revision)
   const refused = reports.find((report) => report.refused)?.refused
@@ -202,20 +220,27 @@ export function watchStatus(watch: Watch, now: number): string {
       ? `Checked ${tiles(taken)} every ${paceName(watch.every)}`
       : 'The recorder never picked it up'
   }
-  // Each shard takes the tiles it records, so the watch is picked up once all of them are.
-  if (taken < all) {
+  // Each shard takes the tiles it records, so the watch is picked up once all shards have it.
+  if (taken < all && reports.length < shards) {
     return taken === 0
       ? 'Waiting for the recorder'
       : `Waiting for the recorder: ${number(taken)} of ${tiles(all)}`
   }
-  if (stage === 'planned') return `Ready to check ${tiles(all)} every ${paceName(watch.every)}`
+  if (taken === 0) return UNRECORDED
+  if (stage === 'planned')
+    return `Ready to check ${some(taken, all)} every ${paceName(watch.every)}`
   const every = Math.max(...reports.filter((report) => report.tiles > 0).map(({ every }) => every))
   const slowed = every > watch.every ? ', the most the recorder allows' : ''
-  return `Checking ${tiles(all)} every ${paceName(every)}${slowed}`
+  return `Checking ${some(taken, all)} every ${paceName(every)}${slowed}`
+}
+
+/** Whether every one of the recorder's `shards` is done with a check. */
+export function isChecked({ reports }: Check, shards: number): boolean {
+  return Object.values(reports).filter(({ done }) => done).length >= shards
 }
 
 /** What a check has found, a line each. */
-export function checkStatus(check: Check): string[] {
+export function checkStatus(check: Check, shards = 1): string[] {
   const reports = Object.values(check.reports)
   const refused = reports.find((report) => report.refused)?.refused
   if (refused) return [REFUSED[refused]]
@@ -223,12 +248,12 @@ export function checkStatus(check: Check): string[] {
     reports.reduce((total, report) => total + of(report), 0)
   const all = countTiles(check)
   const [first, second] = [sum(({ looked }) => looked[0]), sum(({ looked }) => looked[1])]
-  const finished = sum(({ tiles }) => tiles) >= all && reports.every(({ done }) => done)
-  if (!finished) {
+  if (!isChecked(check, shards)) {
     if (first === 0) return ['Waiting for the recorder']
     if (first < all) return [`Looking: ${number(first)} of ${tiles(all)}`]
     return [`Looking again after a minute: ${number(second)} of ${tiles(all)}`]
   }
+  if (sum((report) => report.tiles) === 0) return [UNRECORDED]
   const [changed, pixels, uncounted] = [
     sum((report) => report.changed),
     sum((report) => report.pixels),
@@ -241,9 +266,7 @@ export function checkStatus(check: Check): string[] {
     ['less often', sum((report) => report.paces[2])],
   ] as const
   return [
-    second < all
-      ? `Checked ${number(second)} of ${tiles(all)}`
-      : `Checked ${tiles(all)} twice, a minute apart`,
+    `Checked ${some(second, all)} twice, a minute apart`,
     `${had === 0 ? 'Nothing' : tiles(had)} had changed since the last visit`,
     changed === 0
       ? 'Nothing changed in that minute'

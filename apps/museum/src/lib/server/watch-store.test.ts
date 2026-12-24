@@ -6,9 +6,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import {
   type Check,
   checkStatus,
+  MAX_CHECKS,
   MAX_WATCHES,
   type Orders,
   type Report,
+  type Tiles,
   type WatchInput,
   watchStatus,
 } from '../admin/watches.ts'
@@ -63,7 +65,7 @@ beforeEach(async () => {
 })
 
 const now = () => Math.floor(Date.now() / 1000)
-const area = { x: [10, 11], y: [20, 20] } satisfies Partial<WatchInput>
+const area: Tiles = { x: [10, 11], y: [20, 20] }
 const watch = (change: Partial<WatchInput> = {}): WatchInput => ({
   ...area,
   name: 'Kyoto',
@@ -73,7 +75,13 @@ const watch = (change: Partial<WatchInput> = {}): WatchInput => ({
   ...change,
 })
 /** The recorder's report for `shard`, which follows nothing yet. */
-const idle = (shard = 0): Report => ({ ...REPORT, shard, watches: [], checks: [] })
+const idle = (shard = 0, shards = 2): Report => ({
+  ...REPORT,
+  shard,
+  shards,
+  watches: [],
+  checks: [],
+})
 
 describe('the watches', () => {
   it('reach the recorder at its next poll, as it reads them', async () => {
@@ -92,7 +100,10 @@ describe('the watches', () => {
     const [{ id }] = (await store.report(idle())).watches
     const follow = (shard: number, revision: number, tiles: number) =>
       store.report({ ...idle(shard), watches: [{ ...REPORT.watches[0], id, revision, tiles }] })
-    const status = async () => watchStatus((await store.board()).watches[0], now())
+    const status = async () => {
+      const { watches, recorder } = await store.board()
+      return watchStatus(watches[0], now(), recorder?.shards)
+    }
 
     expect(await status()).toBe('Waiting for the recorder')
     await follow(0, 1, 1)
@@ -132,7 +143,10 @@ describe('a check', () => {
     const found = { ...REPORT.checks[0], id, tiles: 2, looked: [2, 2], paces: [1, 0, 1] }
     const finish = (shard: number) =>
       store.report({ ...idle(shard), checks: [found as Report['checks'][0]] })
-    const lines = async () => checkStatus((await store.board()).checks[0] as Check)
+    const lines = async () => {
+      const { checks, recorder } = await store.board()
+      return checkStatus(checks[0] as Check, recorder?.shards)
+    }
 
     expect(await lines()).toEqual(['Waiting for the recorder'])
     expect((await finish(0)).checks).toEqual([])
@@ -145,6 +159,34 @@ describe('a check', () => {
       '2 tiles changed in that minute: 2 pixels',
       'Now checking 2 every minute or faster, 2 less often',
     ])
+  })
+
+  it('shows its result for the tiles the recorder records', async () => {
+    await store.check(area)
+    await store.create(watch())
+    const { watches, checks } = await store.report(idle(0, 1))
+    const found = { ...REPORT.checks[0], id: checks[0].id, tiles: 1 }
+    const followed = { ...REPORT.watches[0], id: watches[0].id, revision: 1, tiles: 1 }
+    await store.report({ ...idle(0, 1), checks: [found], watches: [followed] })
+    const board = await store.board()
+    const shards = board.recorder?.shards
+    expect(checkStatus(board.checks[0], shards)[0]).toBe(
+      'Checked 1 of 2 tiles twice, a minute apart',
+    )
+    expect(watchStatus(board.watches[0], now(), shards)).toBe('Checking 1 of 2 tiles every 30 s')
+  })
+
+  it('is never dropped for a newer one before it is done', async () => {
+    for (let n = 0; n < MAX_CHECKS; n++) expect(await store.check(area)).toBe(true)
+    expect(await store.check(area)).toBe(false)
+    const { checks } = await store.report(idle(0, 1))
+    expect(checks).toHaveLength(MAX_CHECKS)
+
+    const done = { ...REPORT.checks[0], id: checks[0].id }
+    await store.report({ ...idle(0, 1), checks: [done] })
+    expect(await store.check(area)).toBe(true)
+    const kept = (await store.board()).checks.map(({ id }) => id)
+    expect(kept).toEqual(expect.arrayContaining(checks.map(({ id }) => id)))
   })
 })
 

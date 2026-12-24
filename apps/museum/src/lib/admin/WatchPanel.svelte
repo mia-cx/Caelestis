@@ -58,6 +58,7 @@
   const finished = $derived(at('finished').reverse())
   const checks = $derived(board?.checks ?? [])
   const quiet = $derived(board && recorderStatus(board.recorder, now))
+  const shards = $derived(board?.recorder?.shards)
   const sheet = $derived(size.width < NARROW)
 
   /** The part of the map the panel leaves free, in CSS pixels. */
@@ -151,6 +152,12 @@
     flyTo({ ...fromCanvas((x[0] + x[1]) / 2 + right, (y[0] + y[1]) / 2 + down), zoom })
   }
 
+  /** Opens or closes the panel, and with it a form that is open. */
+  function toggle() {
+    shown = !(shown || selection)
+    if (selection) onSelect(undefined)
+  }
+
   function edit(watch: Watch) {
     show(watch)
     void select(pixelsOf(watch), watch)
@@ -179,7 +186,7 @@
 </div>
 
 <!-- Third in the tools' column, where the map itself has Share or download. -->
-<button class="toggle caelestis-bevel" aria-label="Watches" title="Watches" aria-pressed={shown} onclick={() => (shown = !shown)}>
+<button class="toggle caelestis-bevel" aria-label="Watches" title="Watches" aria-pressed={shown || !!selection} onclick={toggle}>
   <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
     <path d="M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
     <circle cx="10" cy="10" r="2.5" fill="none" stroke="currentColor" stroke-width="1.5" />
@@ -189,7 +196,7 @@
 {#snippet item(watch: Watch, open: boolean)}
   <li>
     <button class="name" title="Show on the map" onclick={() => show(watch)}>{watch.name || sizeName(watch)}</button>
-    <p class="label">{watchStatus(watch, now)}</p>
+    <p class="label">{watchStatus(watch, now, shards)}</p>
     <p class="label">{momentName(watch.from)} – {momentName(watch.until)} UTC</p>
     {#if open}
       <div class="changes">
@@ -257,7 +264,7 @@
                   <button class="name" title="Show on the map" onclick={() => show(check)}>
                     {sizeName(check)}, {momentName(check.asked)} UTC
                   </button>
-                  {#each checkStatus(check) as line (line)}<p class="label">{line}</p>{/each}
+                  {#each checkStatus(check, shards) as line (line)}<p class="label">{line}</p>{/each}
                 </li>
               {/each}
             </ul>

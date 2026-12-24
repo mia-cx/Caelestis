@@ -71,8 +71,9 @@ export async function readWatch(request: Request): Promise<WatchInput> {
 /** What the recorder reports, or a 400. It holds the token, so only its shape is checked. */
 export async function readReport(request: Request): Promise<Report> {
   const report = await body(request)
-  const { shard, limits, watches, checks } = report
+  const { shard, shards, limits, watches, checks } = report
   const shaped = typeof limits === 'object' && Array.isArray(watches) && Array.isArray(checks)
-  if (!whole(shard, 0, 1023) || !limits || !shaped) error(400, 'Send a report.')
+  if (!whole(shards, 1, 1024) || !whole(shard, 0, shards - 1) || !limits || !shaped)
+    error(400, 'Send a report.')
   return report as Report
 }

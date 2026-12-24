@@ -59,6 +59,7 @@
       bind:this={fields[id]}
       class="caelestis-field"
       type="datetime-local"
+      required
       step="1"
       value={toUtcInput(value * 1000)}
       onchange={(event) => {
@@ -104,7 +105,7 @@
   </fieldset>
   <footer class="group">
     <p class="label">
-      {countTiles(area) === 1 ? '1 tile' : sizeName(area)} · adds up to {addedRate(area, every)} requests/s
+      {countTiles(area) === 1 ? '1 tile' : sizeName(area)} · adds up to {addedRate(input)} requests/s
     </p>
     {#if error || wrong}<p class="error" role="alert">{error ?? wrong}</p>{/if}
     <div class="choices">

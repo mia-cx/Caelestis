@@ -3,7 +3,9 @@ import {
   type Check,
   type CheckReport,
   DAY,
+  isChecked,
   type Limits,
+  MAX_CHECKS,
   MAX_WATCHES,
   type Orders,
   type Report,
@@ -24,8 +26,8 @@ export type Storage = {
 /** Finished watches and checks kept to look back on, of each. */
 const KEPT = 20
 
-/** When a shard last asked for orders, and its limits. */
-type Seen = { seen: number; limits: Limits }
+/** When a shard last asked for orders, its limits, and how many shards it runs beside. */
+type Seen = { seen: number; limits: Limits; shards: number }
 
 /** The watches and checks asked for, and what the recorder makes of them. */
 export class WatchStore {
@@ -39,19 +41,25 @@ export class WatchStore {
   }
 
   async board(): Promise<Board> {
-    const [watches, checks, shards] = await Promise.all([
+    const [watches, checks, recorder] = await Promise.all([
       this.#all<Watch>('watch:'),
       this.#all<Check>('check:'),
-      this.#all<Seen>('recorder:'),
+      this.#recorder(),
     ])
-    // A shard gone for a day is one the recorder no longer runs with, unless all of them are.
-    const recent = shards.filter(({ seen }) => seen > this.#now() - DAY)
-    const [oldest] = (recent.length ? recent : shards).sort((a, b) => a.seen - b.seen)
     return {
       watches: watches.sort((a, b) => a.from - b.from),
       checks: checks.sort((a, b) => b.asked - a.asked),
-      recorder: oldest ?? null,
+      recorder,
     }
+  }
+
+  async #recorder(): Promise<Board['recorder']> {
+    const seen = (await this.#all<Seen>('recorder:')).sort((a, b) => a.seen - b.seen)
+    const latest = seen.at(-1)
+    if (!latest) return null
+    // A shard gone for a day is one the recorder no longer runs with, unless all of them are.
+    const oldest = seen.find((shard) => shard.seen > this.#now() - DAY) ?? latest
+    return { seen: oldest.seen, limits: oldest.limits, shards: latest.shards }
   }
 
   /** Adds a watch, or returns `false` when as many as the recorder reads are open. */
@@ -86,21 +94,30 @@ export class WatchStore {
     return true
   }
 
-  async check({ x, y }: Tiles): Promise<void> {
+  /** Asks for a check, or returns `false` when too many are still to finish. */
+  async check({ x, y }: Tiles): Promise<boolean> {
     const checks = await this.#all<Check>('check:')
-    await this.#forget(
-      'check:',
-      checks.sort((a, b) => b.asked - a.asked),
-    )
+    const shards = (await this.#recorder())?.shards ?? 1
+    const finished = checks.filter((check) => isChecked(check, shards))
+    if (checks.length - finished.length >= MAX_CHECKS) return false
+    finished.sort((a, b) => b.asked - a.asked)
+    await this.#forget('check:', finished)
     const id = crypto.randomUUID()
     const check: Check = { x, y, id, asked: this.#now(), reports: {} }
     await this.#storage.put(`check:${id}`, check)
+    return true
   }
 
   /** Takes in what a shard of the recorder reports, and gives it what to follow from now on. */
-  async report({ shard, limits, watches: followed, checks: found }: Report): Promise<Orders> {
+  async report({
+    shard,
+    shards,
+    limits,
+    watches: followed,
+    checks: found,
+  }: Report): Promise<Orders> {
     const now = this.#now()
-    await this.#storage.put(`recorder:${shard}`, { seen: now, limits } satisfies Seen)
+    await this.#storage.put(`recorder:${shard}`, { seen: now, limits, shards } satisfies Seen)
     const watches = await this.#all<Watch>('watch:')
     const checks = await this.#all<Check>('check:')
     await this.#note('watch:', watches, shard, followed)
