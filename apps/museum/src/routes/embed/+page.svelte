@@ -65,7 +65,7 @@
   /** Keep the latest historical credit through the live part of a mixed loop. */
   let history = $state.raw<View['credit']>(null)
   /** Plays until the viewer pauses, unless they ask for less motion. */
-  const playback = createPlayback(() => view ?? { t: 0, playing: false }, !still())
+  const playback = createPlayback(() => view ?? { clock: 0, playing: false }, !still())
   /** The area the host asked to frame, which stays framed as the embed changes size, until
    * the view moves. */
   let framed: Rect | undefined

@@ -487,6 +487,7 @@ impl PlayerApp {
                     }
                 }
                 Command::Seek(t) => playback.seek(chain::snap(&chain, t)),
+                Command::ReturnTo(t) => playback.seek(t),
                 Command::StartComparison => {
                     playback.playing = false;
                     self.layers.heat = None;

@@ -3,10 +3,14 @@ import { createPlayback } from './embed-playback.ts'
 
 /** An embed on screen at moment 100, over a player that does as it's told. */
 function embed({ playing = true, onScreen = true } = {}) {
-  const view = { t: 100, playing: false }
+  const view = { clock: 100, playing: false }
+  // Snapshots every 60, as older history plays: a seek lands on one, a return doesn't.
   const player = {
     seek: (t: number) => {
-      view.t = t
+      view.clock = Math.round(t / 60) * 60
+    },
+    returnTo: (t: number) => {
+      view.clock = t
     },
     setPlaying: (on: boolean) => {
       view.playing = on
@@ -50,21 +54,24 @@ describe("a host's drag of its playhead", () => {
     const { view, playback } = embed({ playing })
     playback.scrub('start')
     playback.scrub('move', 300)
-    expect(view).toEqual({ t: 300, playing: false })
-    playback.scrub('move', 200)
-    expect(view.t).toBe(200)
+    expect(view).toEqual({ clock: 300, playing: false })
+    playback.scrub('move', 190)
+    expect(view.clock).toBe(180)
     playback.scrub('end')
-    expect(view).toEqual({ t: 200, playing })
+    expect(view).toEqual({ clock: 180, playing })
   })
 
-  it.each([true, false])('returns to where it began when cancelled, playing: %s', (playing) => {
-    const { view, playback } = embed({ playing })
-    playback.scrub('start')
-    playback.scrub('move', 300)
-    playback.scrub('cancel')
-    expect(view).toEqual({ t: 100, playing })
-    expect(playback.scrubbing).toBe(false)
-  })
+  it.each([true, false])(
+    'returns exactly to where it began when cancelled, between two snapshots, playing: %s',
+    (playing) => {
+      const { view, playback } = embed({ playing })
+      playback.scrub('start')
+      playback.scrub('move', 300)
+      playback.scrub('cancel')
+      expect(view).toEqual({ clock: 100, playing })
+      expect(playback.scrubbing).toBe(false)
+    },
+  )
 
   it('stays held when the embed leaves the screen and comes back', () => {
     const { view, playback } = embed()
@@ -87,6 +94,6 @@ describe("a host's drag of its playhead", () => {
   it('changes nothing when cancelled without one under way', () => {
     const { view, playback } = embed()
     playback.scrub('cancel')
-    expect(view).toEqual({ t: 100, playing: true })
+    expect(view).toEqual({ clock: 100, playing: true })
   })
 })

@@ -23,6 +23,9 @@ pub enum Command {
     FlyTo { place: Place, animate: bool },
     /// Jump to a time, in Unix milliseconds.
     Seek(f64),
+    /// Go back to a time the playhead had, in Unix milliseconds: exactly there, where a seek
+    /// lands on the nearest snapshot.
+    ReturnTo(f64),
     /// Pause and choose a second moment from the available snapshots.
     StartComparison,
     /// Pin a second moment beside the playhead, or return to the single map.

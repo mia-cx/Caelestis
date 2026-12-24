@@ -5,19 +5,20 @@
 
 import type { Player, View } from './player.ts'
 
-export function createPlayback(view: () => Pick<View, 't' | 'playing'>, startsPlaying: boolean) {
-  let player: Pick<Player, 'seek' | 'setPlaying'> | undefined
+export function createPlayback(
+  view: () => Pick<View, 'clock' | 'playing'>,
+  startsPlaying: boolean,
+) {
+  let player: Pick<Player, 'seek' | 'returnTo' | 'setPlaying'> | undefined
   let onScreen = false
   /** Whether to play when on screen. */
   let resume = startsPlaying
   /** Where a drag began and whether to play on after it, while one is under way. */
-  let held: { t: number; playing: boolean } | undefined
+  let held: { clock: number; playing: boolean } | undefined
 
   function hold() {
     if (held) return
-    // The moment on screen rather than the clock: between two snapshots, seeking to the clock
-    // could land on the later one.
-    held = { t: view().t, playing: resume }
+    held = { clock: view().clock, playing: resume }
     player?.setPlaying(false)
   }
 
@@ -30,7 +31,7 @@ export function createPlayback(view: () => Pick<View, 't' | 'playing'>, startsPl
 
   return {
     /** Takes over `loaded`, which shows its opening view, paused. */
-    begin(loaded: Pick<Player, 'seek' | 'setPlaying'>) {
+    begin(loaded: Pick<Player, 'seek' | 'returnTo' | 'setPlaying'>) {
       player = loaded
       if (onScreen && resume) player.setPlaying(true)
     },
@@ -59,11 +60,16 @@ export function createPlayback(view: () => Pick<View, 't' | 'playing'>, startsPl
     /** A host's drag of its playhead: `move` begins one if `start` never came. Returns the time
      * it moved to, if it did. */
     scrub(phase: 'start' | 'move' | 'end' | 'cancel', time?: number): number | undefined {
-      if (phase === 'start' || phase === 'move') hold()
-      const to = phase === 'cancel' ? held?.t : time
-      if (to !== undefined) player?.seek(to)
-      if (phase === 'end' || phase === 'cancel') release()
-      return to
+      if (phase === 'cancel') {
+        const from = held?.clock
+        if (from !== undefined) player?.returnTo(from)
+        release()
+        return from
+      }
+      if (phase !== 'end') hold()
+      if (time !== undefined) player?.seek(time)
+      if (phase === 'end') release()
+      return time
     },
     get playing() {
       return held?.playing ?? resume
