@@ -221,13 +221,17 @@ const readBody = async (response: Response, skip: number, length: number): Promi
   return bytes.subarray(0, Math.max(0, Math.min(position, length)))
 }
 
+/** A timelapse's manifest as last fetched, why fetching it again failed, and when to try next. */
+interface HeldManifest {
+  readonly timelapse?: Timelapse | undefined
+  readonly failure?: Error
+  readonly until: number
+}
+
 /** A client for one server's imports. It shares no pending work between callers. */
 export class MuseumArchive implements ArchiveSource {
-  /** Each timelapse's manifest by URL, or why it couldn't be fetched, until it is tried again. */
-  private readonly held = new Map<
-    string,
-    { readonly until: number } & ({ readonly timelapse: Timelapse } | { readonly failure: unknown })
-  >()
+  /** By the timelapse's URL. */
+  private readonly held = new Map<string, HeldManifest>()
   private readonly indexes = new BoundedCache<TileIndex>({ maxBytes: INDEX_CACHE_BYTES })
   private readonly segments = new BoundedCache<TileSegment>({ maxBytes: SEGMENT_CACHE_BYTES })
 
@@ -236,12 +240,20 @@ export class MuseumArchive implements ArchiveSource {
     private readonly fetchImpl: typeof fetch = globalThis.fetch.bind(globalThis),
   ) {}
 
-  /** Needs both timelapses: a list without one would look as if its days had no snapshots. */
+  /**
+   * Needs both timelapses as they are now: a list without one, or from an old copy, would look as
+   * if the days it lacks had no snapshots.
+   */
   async snapshots(): Promise<readonly ArchiveSnapshot[]> {
     const signal = AbortSignal.timeout(READ_TIMEOUT_MS)
+    const current = async (name: TimelapseName): Promise<Timelapse> => {
+      const { timelapse, failure } = await this.manifest(name, signal)
+      if (failure !== undefined || timelapse === undefined) throw failure
+      return timelapse
+    }
     const [dailyArchives, recording] = await Promise.all([
-      this.timelapse('dailyArchives', signal),
-      this.timelapse('recording', signal),
+      current('dailyArchives'),
+      current('recording'),
     ])
     const ids = new Set([...dailyArchives.changedHours, ...recordingSnapshots(recording)])
     return [...ids].sort((a, b) => a - b).map((id) => ({ id, at: hourMs(id) / 1_000 }))
@@ -265,8 +277,8 @@ export class MuseumArchive implements ArchiveSource {
   }
 
   /**
-   * Ask the timelapses in turn, adding each to those known, until they answer. One that can't be
-   * loaded matters only when the others have no answer: then nobody knows, which isn't null.
+   * Ask the timelapses in turn, adding each to those known, until they answer. One that couldn't be
+   * fetched matters only when none has an answer: then nobody knows, which isn't null.
    */
   private async find<T>(
     order: readonly TimelapseName[],
@@ -274,18 +286,18 @@ export class MuseumArchive implements ArchiveSource {
     answer: (known: Partial<Archive>) => T | null,
   ): Promise<T | null> {
     let known: Partial<Archive> = {}
-    const failures: unknown[] = []
+    const failures: Error[] = []
     for (const name of order) {
-      try {
-        known = { ...known, [name]: await this.timelapse(name, signal) }
-      } catch (error) {
-        failures.push(error)
-        continue
-      }
+      const { timelapse, failure } = await this.manifest(name, signal)
+      if (failure !== undefined) failures.push(failure)
+      if (timelapse === undefined) continue
+      known = { ...known, [name]: timelapse }
       const found = answer(known)
       if (found !== null) return found
     }
-    if (failures.length > 0) throw failures[0]
+    // A failure that may pass could still bring the answer, whatever is wrong with the other.
+    const failure = failures.find((error) => !(error instanceof UnreadableTileError)) ?? failures[0]
+    if (failure !== undefined) throw failure
     return null
   }
 
@@ -316,29 +328,23 @@ export class MuseumArchive implements ArchiveSource {
    * One timelapse's manifest, refreshed on its own once it is old. When that fails, the copy held
    * still reads: what it names never changes, and a pack deleted since drops it.
    */
-  private async timelapse(name: TimelapseName, signal: AbortSignal): Promise<Timelapse> {
+  private async manifest(name: TimelapseName, signal: AbortSignal): Promise<HeldManifest> {
     const url = this.url + TIMELAPSE_PATHS[name]
     const held = this.held.get(url)
-    if (held !== undefined && held.until > Date.now()) {
-      if ('timelapse' in held) return held.timelapse
-      throw held.failure
-    }
-    try {
-      const timelapse = await this.fetchTimelapse(
-        url,
-        AbortSignal.any([signal, AbortSignal.timeout(MANIFEST_TIMEOUT_MS)]),
-      )
-      this.held.set(url, { timelapse, until: Date.now() + MANIFEST_TTL_MS })
-      return timelapse
-    } catch (failure) {
-      const until = Date.now() + MANIFEST_RETRY_MS
-      if (held === undefined || !('timelapse' in held)) {
-        this.held.set(url, { failure, until })
-        throw failure
-      }
-      this.held.set(url, { ...held, until })
-      return held.timelapse
-    }
+    if (held !== undefined && held.until > Date.now()) return held
+    const fetched = await this.fetchTimelapse(
+      url,
+      AbortSignal.any([signal, AbortSignal.timeout(MANIFEST_TIMEOUT_MS)]),
+    ).then(
+      (timelapse): HeldManifest => ({ timelapse, until: Date.now() + MANIFEST_TTL_MS }),
+      (failure: Error): HeldManifest => ({
+        timelapse: held?.timelapse,
+        failure,
+        until: Date.now() + MANIFEST_RETRY_MS,
+      }),
+    )
+    this.held.set(url, fetched)
+    return fetched
   }
 
   private async fetchTimelapse(url: string, signal: AbortSignal): Promise<Timelapse> {

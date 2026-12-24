@@ -142,6 +142,9 @@ describe('Wplace Museum archive', () => {
     down = true
     now += 60 * 60_000
     expect((await archive.tile(DAY, tile))?.[0]).toBe(5)
+    // What the old copy lacks may have been published since: no list, and no gap for a later day.
+    await expect(archive.snapshots()).rejects.toThrow('502')
+    await expect(archive.tile(DAY + 24 * 5, tile)).rejects.toThrow('502')
 
     // Once a pack is gone too, the outage is why the tile can't be read, so it may pass.
     files = await publishMuseum(history(), 2)
@@ -175,6 +178,13 @@ describe('Wplace Museum archive', () => {
         throw new TypeError('fetch failed')
       }),
     ).toBe('may pass')
+    const manifests = (older: number, recording: number) => (path: string) =>
+      path.endsWith('manifest.json')
+        ? new Response(null, { status: path.startsWith('/eralyon') ? older : recording })
+        : undefined
+    expect(await failure(manifests(404, 502))).toBe('may pass')
+    expect(await failure(manifests(502, 404))).toBe('may pass')
+    expect(await failure(manifests(404, 404))).toBe('final')
     expect(await failure(packs(404))).toBe('final')
     expect(await failure(packs(206, 'x'.repeat(1_000_000)))).toBe('final')
     expect(await failure(() => new Response('{"format":5}'))).toBe('final')
