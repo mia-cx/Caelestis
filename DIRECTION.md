@@ -32,7 +32,9 @@ Eralyon history includes Hugi-R's daily snapshots through December 10, 2026, whe
 
 Across all recordings, a tile stays blank before its first recorded version. Zooming out, sharing a link or downloading a replay should preserve that timing.
 
-The archive also runs at `wplace.caelest.is` so painters can switch between Wplace and the archive by changing the domain or using the same button on both maps. The dashboard follows a template or folder alongside its progress graph. Reusing the archive's format and codec for backend timelapses is under consideration. [Reading pixels from the public archive](https://github.com/mia-cx/Caelestis/issues/1315) is a separate decision.
+The archive also runs at `wplace.caelest.is` so painters can switch between Wplace and the archive by changing the domain or using the same button on both maps.
+
+Caelestis is [moving to the museum for canvas images](https://github.com/mia-cx/Caelestis/issues/1315), so no server stores them. The dashboard's timelapse becomes the embedded museum player, controlled by the pace and progress graph and carrying the template overlay. Backfill and progress recounts read the museum's archive. Progress, pace, paint events, contributions and repairs keep coming from what painters report. Every server follows, without a setting to keep storing. Images stored before the switch stay, as the only detailed record from before December 10, 2026. Canvases other than Wplace's main map get no timelapse.
 
 Shared replays show streets by default. The player, previews and animated downloads credit Wplace for the canvas. Anything showing streets credits both Wplace and the map providers. Downloads put timestamps and credits below the artwork so every selected pixel stays visible. Still downloads without streets omit the banner so painters can reuse the whole image as an overlay. Historic replays credit Wplace Daily Archives by Hugi-R in accompanying text.
 
