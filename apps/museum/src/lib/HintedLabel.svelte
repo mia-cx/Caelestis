@@ -8,6 +8,8 @@
 
   let { for: field, label, hint }: Props = $props()
 
+  /** Clear of the padding of the panel around the label. */
+  const BESIDE = 18
   const GAP = 6
   const EDGE = 8
 
@@ -25,12 +27,19 @@
   function place() {
     if (!shown) return
     const at = anchor.getBoundingClientRect()
-    // Above the label, clear of its field and of the settings a pointer moves down to, or below
-    // it where the window begins; never past the window's sides.
-    const above = at.top - GAP - tip.offsetHeight
-    const top = above >= EDGE ? above : at.bottom + GAP
+    const { offsetWidth: width, offsetHeight: height } = tip
+    const within = (start: number, size: number, end: number) => Math.max(EDGE, Math.min(start, end - size - EDGE))
+    // Beside the panel, where it covers no setting; without the room, as on a phone, above the
+    // label, or below it where the window begins.
+    let left = at.left - BESIDE - width
+    let top = within(at.top + (at.height - height) / 2, height, innerHeight)
+    if (left < EDGE) {
+      left = within(at.left, width, innerWidth)
+      top = at.top - GAP - height
+      if (top < EDGE) top = at.bottom + GAP
+    }
     tip.style.top = `${top}px`
-    tip.style.left = `${Math.max(EDGE, Math.min(at.left, innerWidth - tip.offsetWidth - EDGE))}px`
+    tip.style.left = `${left}px`
   }
 
   function hide() {
@@ -116,7 +125,7 @@
   .tip::before {
     content: '';
     position: absolute;
-    inset: -8px 0;
+    inset: -8px -20px;
     z-index: -1;
   }
   :global([data-caelestis-style='classic']) .tip {

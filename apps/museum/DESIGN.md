@@ -293,7 +293,8 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
   - **Time**: the same time and pace as Share.
   - **Size**: Detail, from Full down to `1/2ⁿ` of it along each side, and Enlarge, from None to 8×,
     each choice with the size it gives. A tooltip explains each: it shows while the pointer is
-    over the name or the tooltip, while the "?" beside it has focus, and on a tap.
+    over the name or the tooltip, while the "?" beside it has focus, and on a tap. It opens beside
+    the panel, so it covers no setting; on a phone, above the name.
   - **Encoding**, for a timelapse: Frame rate, then what the format takes. An APNG, GIF or WebP has
     Loop, on by default, and a WebP High compression, which takes about four times as long. An MP4
     has Codec, when the browser encodes more than one of H.264, H.265 and AV1, and Quality, from
