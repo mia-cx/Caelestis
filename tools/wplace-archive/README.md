@@ -57,14 +57,31 @@ change rate or the activity forecast. New paint sets that gap to at most its age
 a tile painted 30 seconds before a poll is asked again about 30 seconds later, so a burst of
 painting is followed every few seconds, and each quiet poll after it doubles the wait. A
 change also hastens the eight tiles around it, down to a minute after the poll, so growing
-art is followed into tiles that were empty or long quiet. `[[watch]]` in the config checks a
-whole area at least that often until a set time, for an event known in advance. The
+art is followed into tiles that were empty or long quiet. The
 loop sends only those polls, however much more the lanes allow. Every 10 seconds the status
 line shows how many answered requests each captured change cost over that interval:
 
 ```text
 212 req/s, 4.3 req/change, 1.8 MB/s painted, p50 41.2 ms, p99 180.5 ms | painted 51200, unchanged 160311, empty 2201, throttled 0, errors 3
 ```
+
+A **watch** checks a whole area at least so often between two times, empty tiles included, for
+something known in advance. Each is a `[[watch]]` in the config (`archive.watch` in the chart):
+
+```toml
+[[watch]]
+name   = "Christmas"             # optional, for the log
+region = { x = [400, 535], y = [0, 100] }
+every  = "2m"
+from   = "2026-12-24T18:00:00Z"  # optional; at once without it
+until  = "2027-01-01T00:00:00Z"
+```
+
+It begins and ends by itself, so one can be planned well ahead; an archiver that starts in the
+middle of one joins it. Its tiles come due spread over one `every`, never in a burst. Where
+watches overlap the fastest counts, and a tile that changes faster keeps its own pace. When one
+ends, its tiles go straight back to the pace learned for them. That pace keeps learning from
+their changes meanwhile, but not from how fast they were polled.
 
 The archiver runs until Ctrl-C or SIGTERM unless `runtime.stop_after` says otherwise. `"capture"` asks
 every tile once (on a fresh store, both passes) and stops when all have answered; a duration

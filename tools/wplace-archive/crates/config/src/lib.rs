@@ -22,7 +22,7 @@ pub struct Config {
     pub egress: Option<Egress>,
     pub politeness: Politeness,
     pub baseline: Baseline,
-    /// Areas to poll fast for a while, such as where an event is painted.
+    /// Areas to poll fast between two times, such as where an event is painted.
     #[serde(default)]
     pub watch: Vec<Watch>,
     pub storage: Storage,
@@ -153,14 +153,19 @@ pub struct Baseline {
     pub refetch_404_every: Duration,
 }
 
-/// An area where every tile is checked often until a set time, empty ones included.
+/// How often to check every tile of an area between two times, empty ones included.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Watch {
+    /// What the archiver's log calls it.
+    pub name: Option<String>,
     pub region: Region,
     /// The longest a tile in the area goes unchecked.
     #[serde(with = "humantime_serde")]
     pub every: Duration,
+    /// When it begins, as RFC 3339 in UTC; at once when absent.
+    #[serde(with = "humantime_serde", default)]
+    pub from: Option<SystemTime>,
     /// When its tiles go back to their own cadence, as RFC 3339 in UTC.
     #[serde(with = "humantime_serde")]
     pub until: SystemTime,
@@ -337,6 +342,7 @@ pub fn load_with_env(path: &Path, env: impl Fn(&str) -> Option<String>) -> Resul
             watch.every >= config.politeness.min_poll_interval,
             "watch.every must be at least politeness.min_poll_interval"
         );
+        ensure!(watch.from.is_none_or(|from| from < watch.until), "watch.from must be before watch.until");
     }
     Ok(config)
 }

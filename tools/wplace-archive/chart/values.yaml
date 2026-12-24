@@ -32,8 +32,14 @@ archive:
   maxPollInterval: 6h
   # How often a tile last seen empty (404) is checked again.
   refetch404Every: 6h
-  # Areas to check often until a set time (UTC), empty tiles included, such as an event's:
-  #   - { columns: [400, 535], rows: [0, 100], every: 2m, until: '2027-01-01T00:00:00Z' }
+  # Areas to check often between two times (UTC), empty tiles included, such as an event's.
+  # `name`, for the log, and `from` are optional; without `from` a watch begins at once:
+  #   - name: Christmas
+  #     columns: [400, 535]
+  #     rows: [0, 100]
+  #     every: 2m
+  #     from: '2026-12-24T18:00:00Z'
+  #     until: '2027-01-01T00:00:00Z'
   watch: []
   userAgent: wplace-archive/0.1
 
