@@ -3,7 +3,7 @@
 use std::{
     fs,
     path::{Path, PathBuf},
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 
 use anyhow::{Context, Result, ensure};
@@ -22,6 +22,9 @@ pub struct Config {
     pub egress: Option<Egress>,
     pub politeness: Politeness,
     pub baseline: Baseline,
+    /// Areas to poll fast for a while, such as where an event is painted.
+    #[serde(default)]
+    pub watch: Vec<Watch>,
     pub storage: Storage,
     /// Archive one shard of the canvas. Without it, this process archives all of it.
     pub shard: Option<Shard>,
@@ -148,6 +151,19 @@ pub struct Politeness {
 pub struct Baseline {
     #[serde(with = "humantime_serde")]
     pub refetch_404_every: Duration,
+}
+
+/// An area where every tile is checked often until a set time, empty ones included.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Watch {
+    pub region: Region,
+    /// The longest a tile in the area goes unchecked.
+    #[serde(with = "humantime_serde")]
+    pub every: Duration,
+    /// When its tiles go back to their own cadence, as RFC 3339 in UTC.
+    #[serde(with = "humantime_serde")]
+    pub until: SystemTime,
 }
 
 /// Where archived tiles and learned state are kept.
@@ -307,13 +323,20 @@ pub fn load_with_env(path: &Path, env: impl Fn(&str) -> Option<String>) -> Resul
         config.source.path_tmpl.contains("{x}") && config.source.path_tmpl.contains("{y}"),
         "source.path_tmpl must contain both {{x}} and {{y}}"
     );
-    if let Some(Region { x, y }) = config.source.region {
+    let regions = config.source.region.iter().map(|region| ("source.region", region));
+    for (name, Region { x, y }) in regions.chain(config.watch.iter().map(|watch| ("watch.region", &watch.region))) {
         for [first, last] in [x, y] {
             ensure!(
-                first <= last && last < CANVAS_TILES,
-                "source.region bounds must be [first, last] with first <= last < {CANVAS_TILES}"
+                first <= last && *last < CANVAS_TILES,
+                "{name} bounds must be [first, last] with first <= last < {CANVAS_TILES}"
             );
         }
+    }
+    for watch in &config.watch {
+        ensure!(
+            watch.every >= config.politeness.min_poll_interval,
+            "watch.every must be at least politeness.min_poll_interval"
+        );
     }
     Ok(config)
 }

@@ -1,4 +1,8 @@
-use std::{io::Write, path::Path, time::Duration};
+use std::{
+    io::Write,
+    path::Path,
+    time::{Duration, UNIX_EPOCH},
+};
 
 use tempfile::NamedTempFile;
 use wpa_config::{
@@ -193,6 +197,22 @@ fn a_region_selects_an_inclusive_rectangle() {
             format!("{error:#}").contains("source.region"),
             "{bad}: {error:#}"
         );
+    }
+}
+
+/// Watched areas are optional, and each needs valid bounds and a cadence the floor allows.
+#[test]
+fn a_watch_is_an_area_a_cadence_and_an_end() {
+    let watch = "\n[[watch]]\nregion = { x = [10, 12], y = [20, 21] }\nevery = \"2m\"\nuntil = \"1970-01-02T00:00:00Z\"\n";
+    assert!(load_toml(TOML).unwrap().watch.is_empty());
+    let config = load_toml(&format!("{TOML}{watch}")).unwrap();
+    assert_eq!(config.watch[0].region.tiles().count(), 6);
+    assert_eq!(config.watch[0].every, Duration::from_secs(120));
+    assert_eq!(config.watch[0].until, UNIX_EPOCH + Duration::from_secs(24 * 60 * 60));
+
+    for (valid, bad, expected) in [("[10, 12]", "[12, 10]", "watch.region"), ("2m", "1s", "watch.every")] {
+        let error = load_toml(&format!("{TOML}{}", watch.replace(valid, bad))).unwrap_err();
+        assert!(format!("{error:#}").contains(expected), "{bad}: {error:#}");
     }
 }
 
