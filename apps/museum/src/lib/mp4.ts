@@ -1,26 +1,36 @@
 /**
- * Encodes an exported animation as an MP4, with the browser's own H.264 encoder. The player
+ * Encodes an exported timelapse as an MP4, with the browser's own video encoder. The player
  * hands over each distinct frame with how long it lasts (`exportArea` in player.ts), so the
  * video has a frame per change rather than a fixed rate.
  */
 
-/** H.264 High profile, level 5.1: up to 4096 × 2304, as the player plans an MP4 (plan.rs). */
-const H264 = 'avc1.640033'
+/** Each codec at level 5.1, which holds 4096 × 2304, as the player plans an MP4 (plan.rs):
+ * H.264 High, H.265 Main and AV1 Main. */
+const CODECS = { avc: 'avc1.640033', hevc: 'hvc1.1.6.L153.B0', av1: 'av01.0.13M.08' }
+export type Codec = keyof typeof CODECS
+export type VideoQuality = 'low' | 'medium' | 'high' | 'very-high'
 /** Frames waiting for the encoder at once; each takes 4 bytes a pixel. */
 const MAX_WAITING = 2
 
-/** H.264 halves its colour planes, so a frame's sides are even. */
+/** Video halves its colour planes, so a frame's sides are even. */
 const even = (side: number) => side + (side % 2)
 
-/** Whether this browser encodes H.264 at `width` × `height`. */
-export async function encodesMp4(width: number, height: number): Promise<boolean> {
+/** Whether this browser encodes `codec` at `width` × `height`. */
+export async function encodesMp4(codec: Codec, width: number, height: number): Promise<boolean> {
   if (typeof VideoEncoder === 'undefined' || typeof OffscreenCanvas === 'undefined') return false
   const size = { width: even(width), height: even(height) }
   try {
-    return !!(await VideoEncoder.isConfigSupported({ codec: H264, ...size })).supported
+    return !!(await VideoEncoder.isConfigSupported({ codec: CODECS[codec], ...size })).supported
   } catch {
     return false
   }
+}
+
+/** The codecs this browser encodes, at a size any encoder takes; the most widely played first. */
+export async function videoCodecs(): Promise<Codec[]> {
+  const codecs = Object.keys(CODECS) as Codec[]
+  const encodes = await Promise.all(codecs.map((codec) => encodesMp4(codec, 640, 360)))
+  return codecs.filter((_, i) => encodes[i])
 }
 
 export type Mp4 = {
@@ -42,6 +52,7 @@ export async function createMp4(
   width: number,
   height: number,
   background: string,
+  { codec, quality }: { codec: Codec; quality: VideoQuality },
   onError: () => void,
 ): Promise<Mp4> {
   const { BufferTarget, CanvasSource, Mp4OutputFormat, Output, Quality } = await import(
@@ -53,7 +64,7 @@ export async function createMp4(
   if (!pixels || !drawn) throw new Error('This browser can’t draw a video this large.')
   const target = new BufferTarget()
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target })
-  const source = new CanvasSource(frame, { codec: 'avc', quality: new Quality('very-high') })
+  const source = new CanvasSource(frame, { codec, quality: new Quality(quality) })
   output.addVideoTrack(source)
 
   let waiting = 0

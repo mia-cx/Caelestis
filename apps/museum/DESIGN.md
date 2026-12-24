@@ -274,7 +274,7 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
   or bottom edge. Outside it the map dims towards `background`.
 - **The panel** is one surface beside the selection: to its right, else its left, else at
   the window's right edge, and never past the window when the selection is; on a phone a
-  sheet along the bottom. Taller than the map leaves room for, it scrolls. It heads with Share or Download as a segmented control, Share
+  sheet along the bottom. Taller than the map leaves room for, its settings scroll. It heads with Share or Download as a segmented control, Share
   picked, beside its close button. Both modes keep the selection, time and Street map choice, so
   switching loses nothing. Its groups are divided by rules.
 - **Share** asks only what a link needs: Moment or Replay, then the time, or From, To and
@@ -284,13 +284,23 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
   confirms in place ("Link copied"). Copying a link also asks for its preview image, so
   it's rendered before a site fetches it. Share shows no file settings and never plans a
   file.
-- **Download** makes a file: Image or Animation, then PNG or WebP, or APNG, GIF, animated WebP or MP4; the same
-  time and pace, and Frame rate; how large (Resolution as `1:2ⁿ` with each level's size,
-  Scale 1–8×) and an optional Timestamp and, for an animation, Flash changes, both off by
-  default. The footer shows
-  the output's size, its frame count, and a rough file size, then "Download PNG" (the
-  format named); while it runs, a progress bar, "Frame n of m" and Cancel, and Share is
-  unavailable until it ends.
+- **Download** makes a file: Image or Timelapse, then PNG or WebP, or APNG, GIF, animated WebP or
+  MP4. Its settings sit in collapsible sections, each a heading that shows what it holds while
+  closed ("Dec 23 – Dec 24 · 4 s", "1:1 · 2×"), so a setting never hides. Time starts open, the
+  rest closed; opening one never moves its heading.
+  - **Time**: the same time and pace as Share.
+  - **Size**: Resolution as `1:2ⁿ` with each level's size, and Scale 1–8×.
+  - **Encoding**, for a timelapse: Frame rate, then what the format takes. An APNG, GIF or WebP has
+    Loop, on by default, and a WebP High compression, which takes about four times as long. An MP4
+    has Codec, when the browser encodes more than one of H.264, H.265 and AV1, and Quality, from
+    Low to Highest, its default.
+  - **Overlays**: Timestamp and, for a timelapse, Flash changes, both off by default, and Street
+    map.
+  The footer shows how long a timelapse plays with its pauses, its frame count, the output's size
+  and a rough file size, then "Download PNG" (the format named); while it runs, a progress bar,
+  "Frame n of m" and Cancel, and Share is unavailable until it ends. The choices on top and the
+  footer stay in sight while the settings scroll between them; in a window under 640 px tall the
+  whole panel scrolls.
 - **Times** are in UTC. Each field sits under its label with a Now button beside it.
   Now copies the second shown at the playhead into that field alone. Links, embeds and
   downloads keep that second at both ends of a replay. Scrubbing leaves the
@@ -300,17 +310,18 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
   the field shows the last usable one again.
 - **Defaults** follow what the player shows. The selection starts at the playhead's moment
   with the timeline's visible range, the current zoom's level and the player's Street map
-  setting. An animation starts at 10 seconds and 30 fps. Download disables Street map
+  setting. A timelapse starts at 10 seconds and 30 fps. Download disables Street map
   when the map is too large to draw or too narrow for the credit. Share keeps the choice,
   as does a download at a size that fits.
-- **Choices left open by #1292:** the frame rates are 10, 15, 24, 30 and 50 fps, each a
-  GIF frame of at least 2 hundredths, the shortest browsers play as written. The timing
+- **Choices left open by #1292:** the frame rates run from 5 fps to the fastest the format plays
+  as written: 50 for a GIF, whose frames browsers slow below 2 hundredths of a second, 60 for an
+  APNG or WebP, and 120 for an MP4. Changing to a slower format picks its fastest. The timing
   modes are #1292's ("this long" or "this many times faster"); a count of frames is the
-  length times the frame rate. Animations always loop, holding the first distinct frame for at
+  length times the frame rate. Timelapses hold the first distinct frame for at
   least one second and the last for at least five, as link previews do. The holds add to the
-  chosen length. GIFs use up to 256 colours per frame; animated WebPs keep every colour. The
-  browser encodes MP4s, so the format shows only where it can. They stop at 4096 × 2304 and
-  start at 2×, because video keeps one colour per 2 × 2 pixels and dithering blurs at 1×.
+  chosen length. GIFs use up to 256 colours per frame; animated WebPs keep every colour. A lossy
+  WebP isn't offered: pixel art takes it two to three times the bytes. The browser encodes MP4s,
+  so the format shows only where it can. They stop at 4096 × 2304 and start at 2×, because video keeps one colour per 2 × 2 pixels and dithering blurs at 1×.
   Unpainted canvas takes the theme's `background`, as video has no transparency. The
   filename includes the selection's centre and the moment or range, as in
   `wplace-48.8566N-2.3522E-2026-12-10T1430Z.png`.
@@ -326,7 +337,7 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
   selection is available as an overlay.
 - **The footer** adds rows below the full selection after scaling. Download includes those
   rows in the file dimensions. The optional timestamp comes first, in a white 14 px pixel
-  font on the night `background` (7 px on narrow images). Animations and images with streets
+  font on the night `background` (7 px on narrow images). Timelapses and images with streets
   credit wplace.live, followed by the map providers when streets appear. The banner uses
   `muted` on `surface` and wraps to fit the width. Narrow exports try 10 px type with up to
   15% horizontal compression. The banner drops out if even wplace.live alone cannot fit.

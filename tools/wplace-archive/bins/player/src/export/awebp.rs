@@ -10,29 +10,38 @@ use webp_rust::{ImageBuffer, LosslessEncodingConfig, encode_lossless_with_config
 
 use super::plan::Rect;
 
-/// webp-rust's quickest level: the next ones save a tenth and take four times as long.
-const EFFORT: LosslessEncodingConfig = LosslessEncodingConfig { z_level: 0 };
+/// webp-rust's levels. The usual one saves 8% over the quickest for a tenth more time; the
+/// tight one saves another 4 to 17% and takes about four times as long.
+const EFFORT: LosslessEncodingConfig = LosslessEncodingConfig { z_level: 1 };
+const TIGHT: LosslessEncodingConfig = LosslessEncodingConfig { z_level: 3 };
 /// The longest a frame lasts, in milliseconds: 24 bits.
 pub const MAX_DELAY: u32 = (1 << 24) - 1;
 
-/// The file's start, for `size` pixels looping for good.
-pub fn header([width, height]: [u32; 2]) -> Vec<u8> {
+/// The file's start, for `size` pixels, looping for good when it `loops` or else playing once.
+pub fn header([width, height]: [u32; 2], loops: bool) -> Vec<u8> {
     let mut file = b"RIFF\0\0\0\0WEBP".to_vec();
     // Animated (bit 1), with transparency (bit 4).
     let mut vp8x = vec![0b1_0010, 0, 0, 0];
     vp8x.extend(u24(width - 1));
     vp8x.extend(u24(height - 1));
     chunk(&mut file, b"VP8X", &[&vp8x]);
-    // A transparent background, and loop count 0: forever.
-    chunk(&mut file, b"ANIM", &[&[0; 6]]);
+    // A transparent background, then how often it plays: 0 is forever.
+    chunk(&mut file, b"ANIM", &[&[0; 4], &[u8::from(!loops), 0]]);
     file
 }
 
 /// Append a frame of `rgba`, the pixels of `rect` (its corner on even coordinates), lasting
 /// `delay` milliseconds. It is drawn over what shows when `over`, else replaces it.
-pub fn frame(file: &mut Vec<u8>, rect: Rect, rgba: Vec<u8>, delay: u32, over: bool) -> anyhow::Result<()> {
+pub fn frame(
+    file: &mut Vec<u8>,
+    rect: Rect,
+    rgba: Vec<u8>,
+    delay: u32,
+    over: bool,
+    tight: bool,
+) -> anyhow::Result<()> {
     let image = ImageBuffer { width: rect.width() as usize, height: rect.height() as usize, rgba };
-    let still = encode_lossless_with_config(&image, &EFFORT, None).map_err(|error| anyhow::anyhow!("encoding WebP: {error}"))?;
+    let still = encode_lossless_with_config(&image, if tight { &TIGHT } else { &EFFORT }, None).map_err(|error| anyhow::anyhow!("encoding WebP: {error}"))?;
     // RIFF, its size and WEBP, then the one image chunk.
     let image = still.get(12..).context("a WebP file too short")?;
     ensure!(image.starts_with(b"VP8L"), "a lossless WebP holds a VP8L chunk first");

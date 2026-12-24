@@ -120,8 +120,16 @@ enum Writer {
 /// and lasts.
 pub type Emit = Box<dyn Fn(Vec<u8>, u64, u32)>;
 
+/// How an animated image is written ([`super::plan::Settings`]).
+#[derive(Clone, Copy)]
+pub struct Options {
+    pub loops: bool,
+    pub tight: bool,
+}
+
 /// Writes frames of one size and kind of [`Pixels`] into a file of a [`Format`].
 pub struct Encoder {
+    options: Options,
     format: Format,
     size: [u32; 2],
     pixels: Pixels,
@@ -155,13 +163,15 @@ impl Encoder {
         pixels: Pixels,
         fps: u32,
         frames: u64,
+        options: Options,
     ) -> anyhow::Result<Self> {
         let sink = Sink::default();
         let writer = match format {
             Format::Png | Format::Webp => Writer::Still,
             Format::Apng => {
                 let mut encoder = png_encoder(sink.clone(), size, &pixels);
-                encoder.set_animated(frames.clamp(1, u32::MAX.into()) as u32, 0)?;
+                // It plays 0 times for ever.
+                encoder.set_animated(frames.clamp(1, u32::MAX.into()) as u32, u32::from(!options.loops))?;
                 Writer::Apng(encoder.write_header()?)
             }
             Format::Gif => {
@@ -174,17 +184,21 @@ impl Encoder {
                 let [w, h] =
                     size.map(|v| u16::try_from(v).context("a GIF is at most 65,535 pixels a side"));
                 let mut encoder = gif::Encoder::new(sink.clone(), w?, h?, &palette)?;
-                encoder.set_repeat(gif::Repeat::Infinite)?;
+                // A GIF that says nothing plays once.
+                if options.loops {
+                    encoder.set_repeat(gif::Repeat::Infinite)?;
+                }
                 Writer::Gif(encoder)
             }
             Format::Awebp => {
-                *sink.0.borrow_mut() = awebp::header(size);
+                *sink.0.borrow_mut() = awebp::header(size, options.loops);
                 Writer::Awebp
             }
             Format::Mp4 => Writer::Video,
         };
         let blank = vec![0; size[0] as usize * size[1] as usize * pixels.bytes()];
         Ok(Self {
+            options,
             format,
             size,
             pixels,
@@ -355,7 +369,7 @@ impl Encoder {
                 let over = self.pixels.only_changes(&mut drawn, &crop(&self.shown, width, bytes, rect));
                 let rgba = self.pixels.rgba(&drawn);
                 let delay = webp_delay(from, to, self.fps).max(u32::from(hold) * 1000);
-                awebp::frame(&mut self.sink.0.borrow_mut(), rect, rgba, delay, over)?;
+                awebp::frame(&mut self.sink.0.borrow_mut(), rect, rgba, delay, over, self.options.tight)?;
                 self.shown.copy_from_slice(&self.pending);
             }
             Writer::Video => {
@@ -380,7 +394,7 @@ fn png_encoder(
 ) -> png::Encoder<'static, Sink> {
     let mut encoder = png::Encoder::new(sink, width, height);
     encoder.set_depth(png::BitDepth::Eight);
-    encoder.set_compression(png::Compression::Balanced);
+    encoder.set_compression(png::Compression::High);
     match pixels {
         Pixels::Indexed(palette) => {
             encoder.set_color(png::ColorType::Indexed);
@@ -484,6 +498,8 @@ fn set_frame_count(png: &mut [u8], frames: u32) {
 mod tests {
     use super::*;
 
+    const LOOPS: Options = Options { loops: true, tight: false };
+
     /// A palette like Wplace's: transparent, then opaque colours.
     const PALETTE: [[u8; 4]; 4] = [
         [0, 0, 0, 0],
@@ -502,7 +518,7 @@ mod tests {
     }
 
     fn encode(format: Format, pixels: Pixels, frames: &[Vec<u8>]) -> Vec<u8> {
-        let mut encoder = Encoder::new(format, [4, 3], pixels, 30, frames.len() as u64).unwrap();
+        let mut encoder = Encoder::new(format, [4, 3], pixels, 30, frames.len() as u64, LOOPS).unwrap();
         for f in frames {
             encoder.push(f).unwrap();
         }

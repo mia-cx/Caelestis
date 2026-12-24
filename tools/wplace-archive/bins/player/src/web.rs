@@ -214,7 +214,7 @@ pub fn export_plan(settings: JsValue, credit_height: Option<u32>) -> Result<JsVa
         })
         .collect();
     let scales: js_sys::Array = plan::scales(settings.samples(), settings.format).map(JsValue::from).collect();
-    let fps: js_sys::Array = plan::FPS.into_iter().map(JsValue::from).collect();
+    let fps: js_sys::Array = settings.format.rates().iter().copied().map(JsValue::from).collect();
     let [width, height] = settings.size(credit_height);
     let samples = settings.samples();
     let pair = |[a, b]: [u32; 2]| js_sys::Array::of2(&a.into(), &b.into()).into();
@@ -226,6 +226,7 @@ pub fn export_plan(settings: JsValue, credit_height: Option<u32>) -> Result<JsVa
         ("width", width.into()),
         ("height", height.into()),
         ("frames", (settings.frames() as f64).into()),
+        ("seconds", settings.seconds().into()),
         ("bytes", (settings.estimate(credit_height) as f64).into()),
         ("error", settings.check(credit_height).err().map_or(JsValue::NULL, JsValue::from)),
     ]))
