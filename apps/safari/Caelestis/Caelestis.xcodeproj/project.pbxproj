@@ -33,12 +33,14 @@
 		0D1D880F30C0B80600B48623 /* icons in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D880930C0B80600B48623 /* icons */; };
 		0D1D881030C0B80600B48623 /* manifest.json in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D880A30C0B80600B48623 /* manifest.json */; };
 		0D1D881130C0B80600B48623 /* caelestis.js in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D880B30C0B80600B48623 /* caelestis.js */; };
+		0D1DD17E30C0B80600B48602 /* ditherette.js in Resources */ = {isa = PBXBuildFile; fileRef = 0D1DD17E30C0B80600B48601 /* ditherette.js */; };
 		0D1D881230C0B80600B48623 /* popup.js in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D880630C0B80600B48623 /* popup.js */; };
 		0D1D881330C0B80600B48623 /* bridge.js in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D880730C0B80600B48623 /* bridge.js */; };
 		0D1D881430C0B80600B48623 /* popup.html in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D880830C0B80600B48623 /* popup.html */; };
 		0D1D881530C0B80600B48623 /* icons in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D880930C0B80600B48623 /* icons */; };
 		0D1D881630C0B80600B48623 /* manifest.json in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D880A30C0B80600B48623 /* manifest.json */; };
 		0D1D881730C0B80600B48623 /* caelestis.js in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D880B30C0B80600B48623 /* caelestis.js */; };
+		0D1DD17E30C0B80600B48603 /* ditherette.js in Resources */ = {isa = PBXBuildFile; fileRef = 0D1DD17E30C0B80600B48601 /* ditherette.js */; };
 		0D1D884130C0B80600B48623 /* background.js in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D884030C0B80600B48623 /* background.js */; };
 		0D1D884230C0B80600B48623 /* background.js in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D884030C0B80600B48623 /* background.js */; };
 		0D1D884430C0B80600B48623 /* Notifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D1D884330C0B80600B48623 /* Notifications.swift */; };
@@ -121,6 +123,7 @@
 		0D1D884930C0B80600B48623 /* Caelestis.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Caelestis.entitlements; sourceTree = "<group>"; };
 		0D1D884A30C0B80600B48623 /* Caelestis Extension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "Caelestis Extension.entitlements"; sourceTree = "<group>"; };
 		0D1D880B30C0B80600B48623 /* caelestis.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = caelestis.js; path = ../../../userscript/dist/extension/caelestis.js; sourceTree = "<group>"; };
+		0D1DD17E30C0B80600B48601 /* ditherette.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = ditherette.js; path = ../../../userscript/dist/extension/ditherette.js; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -255,6 +258,7 @@
 				0D1D880930C0B80600B48623 /* icons */,
 				0D1D880A30C0B80600B48623 /* manifest.json */,
 				0D1D880B30C0B80600B48623 /* caelestis.js */,
+				0D1DD17E30C0B80600B48601 /* ditherette.js */,
 				0D1D884030C0B80600B48623 /* background.js */,
 			);
 			name = Resources;
@@ -407,6 +411,7 @@
 				0D1D881630C0B80600B48623 /* manifest.json in Resources */,
 				0D1D881430C0B80600B48623 /* popup.html in Resources */,
 				0D1D881730C0B80600B48623 /* caelestis.js in Resources */,
+				0D1DD17E30C0B80600B48603 /* ditherette.js in Resources */,
 				0D1D881330C0B80600B48623 /* bridge.js in Resources */,
 				0D1D884130C0B80600B48623 /* background.js in Resources */,
 			);
@@ -419,6 +424,7 @@
 				0D1D881030C0B80600B48623 /* manifest.json in Resources */,
 				0D1D880E30C0B80600B48623 /* popup.html in Resources */,
 				0D1D881130C0B80600B48623 /* caelestis.js in Resources */,
+				0D1DD17E30C0B80600B48602 /* ditherette.js in Resources */,
 				0D1D880D30C0B80600B48623 /* bridge.js in Resources */,
 				0D1D884230C0B80600B48623 /* background.js in Resources */,
 			);

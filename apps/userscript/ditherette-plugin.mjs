@@ -33,6 +33,22 @@ export const ditheretteResources = () => {
   })
 }
 
+/** The global through which `ditheretteScript` hands the binaries to the extension's program. */
+const GLOBAL = '__caelestisDitherette'
+
+/**
+ * The extension's `ditherette.js`: Ditherette's binaries as base64 in a content script of their
+ * own, which runs just before `caelestis.js` in the same world. Together the two are over the 5 MB
+ * Firefox's store accepts per script.
+ */
+export const ditheretteScript = () => {
+  const binaries = variants.map((variant) => [
+    variant,
+    readFileSync(wasmPath(variant)).toString('base64'),
+  ])
+  return `globalThis.${GLOBAL}=${JSON.stringify(Object.fromEntries(binaries))}\n`
+}
+
 /** Inline Ditherette's scalar and GPU binaries as `ditherette:scalar-wasm` and `ditherette:gpu-wasm`. */
 const ditheretteAssets = (plugin) => {
   plugin.onResolve({ filter: /^ditherette:(scalar|gpu)-wasm$/ }, (args) => ({
@@ -53,7 +69,8 @@ const ditheretteAssets = (plugin) => {
  *
  * `wasm: 'inline'` bundles the binaries. `wasm: 'resource'` reads them from the userscript's
  * `@resource`s (see `ditheretteResources`), which keeps the release userscript small enough for
- * Greasy Fork. The extension inlines them: MV3 allows no remotely hosted code.
+ * Greasy Fork. `wasm: 'script'` reads them from the extension's `ditherette.js` (see
+ * `ditheretteScript`): MV3 allows no remotely hosted code.
  */
 export const ditherettePlugin = ({ minify, wasm = 'inline' }) => ({
   name: 'ditherette',
@@ -69,6 +86,12 @@ export const ditherettePlugin = ({ minify, wasm = 'inline' }) => ({
           contents: `import scalar from 'ditherette:scalar-wasm'
 import gpu from 'ditherette:gpu-wasm'
 export default async (variant) => (variant === 'gpu' ? gpu : scalar)`,
+          loader: 'js',
+        }
+      if (wasm === 'script')
+        return {
+          contents: `export default async (variant) =>
+  Uint8Array.from(atob(globalThis.${GLOBAL}[variant]), (char) => char.charCodeAt(0))`,
           loader: 'js',
         }
       // The managers that ignore the URL's hash still get their bytes checked against it.

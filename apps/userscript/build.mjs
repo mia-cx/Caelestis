@@ -1,5 +1,14 @@
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { build, context } from 'esbuild'
 import {
   INSTALLER_URL,
@@ -8,7 +17,7 @@ import {
   USERSCRIPT_BUNDLE,
   WPLACE_MATCH,
 } from './build-config.mjs'
-import { ditherettePlugin, ditheretteResources } from './ditherette-plugin.mjs'
+import { ditherettePlugin, ditheretteResources, ditheretteScript } from './ditherette-plugin.mjs'
 import { workerPlugin } from './worker-plugin.mjs'
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'))
@@ -125,12 +134,16 @@ const options = {
 
 /**
  * The browser extension, unpacked in `dist/extension/`. Its page-world script is the same program
- * without the metadata block; `bridge.js` is the isolated-world script that owns its storage. The
+ * without the metadata block, and `ditherette.js` before it carries its image-conversion binaries.
+ * `bridge.js` is the isolated-world script that owns its storage. The
  * bridge is listed first so its handoff listener exists before the page-world script posts.
  * `popup.html` is the toolbar popup with the settings that apply to every Wplace tab.
  * `background.js` runs only in Safari, whose manifest lists it.
  */
 const extensionDir = 'dist/extension'
+
+/** The largest script addons.mozilla.org accepts: it rejects a version with one it won't parse. */
+const MAX_SCRIPT_BYTES = 5 * 1024 * 1024
 
 /** The community's 16px moon, scaled by whole pixels to each size the stores and browsers ask for. */
 const icons = Object.fromEntries(
@@ -177,7 +190,7 @@ const manifest = {
     },
     {
       matches: [WPLACE_MATCH],
-      js: ['caelestis.js'],
+      js: ['ditherette.js', 'caelestis.js'],
       run_at: 'document_start',
       world: 'MAIN',
     },
@@ -199,7 +212,7 @@ const safariManifest = {
 }
 
 const extensionPlugins = [
-  ditherettePlugin({ minify: !development, wasm: 'inline' }),
+  ditherettePlugin({ minify: !development, wasm: 'script' }),
   workerPlugin({ minify: !development }),
 ]
 
@@ -236,6 +249,12 @@ if (process.argv.includes('--watch')) {
   await ctx.watch()
 } else {
   await Promise.all([options, ...extensionOptions].map((each) => build(each)))
+  writeFileSync(`${extensionDir}/ditherette.js`, ditheretteScript())
+  for (const name of readdirSync(extensionDir).filter((name) => name.endsWith('.js'))) {
+    const { size } = statSync(`${extensionDir}/${name}`)
+    if (!development && size > MAX_SCRIPT_BYTES)
+      throw new Error(`${name} is ${size} bytes; Firefox's store takes ${MAX_SCRIPT_BYTES} at most`)
+  }
   copyFileSync('src/extension/popup.html', `${extensionDir}/popup.html`)
   cpSync('src/extension/icons', `${extensionDir}/icons`, { recursive: true })
   writeFileSync(`${extensionDir}/manifest.json`, `${JSON.stringify(manifest, null, 2)}\n`)
