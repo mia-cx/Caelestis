@@ -244,6 +244,18 @@ fn a_change_flashes_in_the_animation() {
     assert!(frames.last().unwrap().0 == end[0].0, "the last frame is the end's still");
 }
 
+/// A span played over ten minutes steps a second and more at a time, which would hold a flash
+/// white that long: it plays without.
+#[test]
+fn a_long_animation_does_not_flash() {
+    let root = tempfile::tempdir().unwrap();
+    let manifest = live(root.path());
+    let shown = Shown::Span { start: 1_000, end: 2_000, speed: 1_000.0 / 600.0 };
+    let mut card = Card::new(&[&manifest], Some(marked_place()), shown).unwrap().with_flash(true);
+    let flashing = render(root.path(), &["live"], &mut card);
+    assert!(flashing == draw(root.path(), &["live"], &[&manifest], Some(marked_place()), shown));
+}
+
 /// Criterion: a frame costs what changed in it, not the area its changes span. Two samples at
 /// opposite corners of a detailed view change at once; the animation's frame of them adds a
 /// small part of a still's bytes, and still shows the view exactly as at that moment.

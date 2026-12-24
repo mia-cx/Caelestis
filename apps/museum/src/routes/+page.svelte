@@ -171,7 +171,8 @@
     if (link.compare !== undefined) loaded.compare(link.compare, split / 100, true)
     if (speed !== undefined) loaded.setSpeed(speed)
     // The other layers start as the player's own do.
-    if (link.flash && !still()) loaded.setLayers(undefined, 'week', 1, false, 1, true)
+    if (link.flash && still()) flashesHeld = true
+    else if (link.flash) loaded.setLayers(undefined, 'week', 1, false, 1, true)
     loaded.setArchives(archives)
     loaded.onView(onView)
     player = loaded
@@ -303,8 +304,12 @@
   /** The span the link opened with, and the view it opened on: the address keeps the span
    * until the viewer plays, seeks, changes the speed or moves the view. */
   let opened = $state.raw<{ span: Span; at?: View }>()
+  /** The link asked for flashes that this viewer, who prefers reduced motion, isn't shown: what
+   * they pass on still asks for them, until they choose otherwise. */
+  let flashesHeld = $state(false)
+  const flashing = $derived(!!view?.layers.flash || flashesHeld)
   /** Links carry the street map choice, the theme shown, for their previews, and the flashes. */
-  const linkLook = $derived({ street: basemapOn, theme, flash: view?.layers.flash })
+  const linkLook = $derived({ street: basemapOn, theme, flash: flashing })
   // The Wplace link follows every frame. Only writes to browser history are throttled.
   const query = $derived.by(() => {
     if (!view) return ''
@@ -613,6 +618,7 @@
       {view}
       look={basemap && { theme, greyscale }}
       street={basemapOn}
+      flashes={flashing}
       {theme}
       rect={selection}
       anchor={screenRect(view, selection, mapSize)}
@@ -631,6 +637,7 @@
         onEvents={pickEvents}
         flash={layers.flash}
         onFlash={(flash) => {
+          flashesHeld = false
           setLayers({ ...layers, flash })
           followAddress()
         }}

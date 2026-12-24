@@ -209,9 +209,10 @@ impl Card {
         Self { theme, ..self }
     }
 
-    /// The card with what changes in its animation flashing white, as the player flashes it.
+    /// The card with what changes in its animation flashing white, as the player flashes it. A
+    /// long span's frames outlast a flash, which would hold its white, so that one plays without.
     pub fn with_flash(self, flash: bool) -> Self {
-        Self { flash, ..self }
+        Self { flash: flash && self.frame_ms < flash::FADE * 1000.0, ..self }
     }
 
     /// The first frame's moment, Unix milliseconds: a still's only one.
@@ -400,6 +401,11 @@ impl Card {
                     };
                     let mut decoder = Decoder::new(&segment, palette).with_context(|| format!("decoding {id:?}"))?;
                     decoder.seek(t);
+                    if playing.flashing && let Some((_, left)) = playing.decoders.get(&id) {
+                        let samples = flash::between(left.state(), decoder.state(), sample_bytes(id.level));
+                        let flashed = samples.into_iter().map(|i| (i, Flash { at: playing.now, cover: 1.0 }));
+                        playing.flashes.entry(id).or_default().extend(flashed);
+                    }
                     playing.decoders.insert(id, (n, decoder));
                     runs.push((id, 0..PAGE_SAMPLES as u32));
                 }

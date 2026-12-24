@@ -382,7 +382,7 @@ viewer's own theme. A 48 px strip below the view credits wplace.live and
 the street map providers, bringing the file to 1920×1128. Turning Street map off adds
 `street=false` and leaves only the canvas credit. Flash changes adds `flash=true`: the page,
 the embed and the animated preview flash what plays, except on a page whose viewer prefers
-reduced motion. Links to a moment leave it out. If tiles fail to load,
+reduced motion, though the links they pass on keep it. Links to a moment leave it out. If tiles fail to load,
 the Worker returns the artwork without caching it so the next request can retry.
 Copy link fits a selection to that preview, independent of the sender's screen.
 Copy iframe fits it to the map above the player's controls. Both round the centre
@@ -393,7 +393,8 @@ Animated WebP previews hold the first distinct frame for at least one second and
 the last for at least five seconds. The frames in between keep the shared pace.
 Discord and Open Graph get the full HD animation up to 16 MiB. Larger files
 fall back to the last frame. Flashes can double a preview's size, so they stop once it
-reaches half of that, and the rest of the span plays without them. X always gets that frame as a separate still.
+reaches half of that, and the rest of the span plays without them. A span that plays longer
+than three minutes previews without them, as each frame would outlast a flash. X always gets that frame as a separate still.
 Discord shows the archive name above the place and time, then the image and the
 link button. When any frame predates live recording, a line below the image credits
 Wplace Daily Archives by Hugi-R. The snapshot credit stays out of the image and downloads.

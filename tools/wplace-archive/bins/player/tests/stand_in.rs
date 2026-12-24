@@ -153,6 +153,39 @@ fn only_what_plays_flashes() {
     assert_eq!(flashed(page, 1_700, playing, false), [], "coming back into view");
 }
 
+/// A change flashes wherever it falls, also between one segment's last moment and the next one's
+/// first.
+#[test]
+fn a_change_between_segments_flashes() {
+    let dir = tempfile::tempdir().unwrap();
+    let page = PageId::new(0, 5, 5);
+    write_page(dir.path(), TOP_PAGE, 1_000);
+    write_page(dir.path(), page, 1_000);
+    // It opens as the first segment ended, but for the fourth sample.
+    let mut next = vec![1; PAGE_SAMPLES];
+    (next[0], next[3]) = (2, 2);
+    let segment = SegmentWriter::new(2_000, &next, &PALETTE).unwrap();
+    fs::write(dir.path().join(segment_path(page, 1)), segment.encode().unwrap()).unwrap();
+    let index = PageIndex { segments: vec![[1_000, 1_500], [2_000, 2_000]] };
+    fs::write(dir.path().join(index_path(page)), serde_json::to_vec(&index).unwrap()).unwrap();
+    write_manifest(dir.path(), 1_000);
+    let mut loader = Loader::new(dir.path().to_str().unwrap(), || {});
+    loader.manifest();
+    let (mut pages, mut screen) = (pages_for(SCREEN), Screen::default());
+    let view = view_of(page);
+    // Still, both segments load.
+    screen.settle(&mut pages, &mut loader, &view, 1_600);
+    let mut flashed = |t: u64| {
+        pages.flash(true, false);
+        let playing = Lead::Ahead(Direction::Forward, 10_000);
+        pages.table(&view, None, &Beyond::default(), TILES, t, playing, &mut loader, &mut |_, _, _, _| {});
+        pages.take_flashed().changed.into_iter().map(|((pool, _), samples)| (pool, samples)).collect::<Vec<_>>()
+    };
+    assert_eq!(flashed(1_900), []);
+    assert_eq!(flashed(2_100), vec![(0, vec![3])]);
+    assert_eq!(flashed(2_200), []);
+}
+
 /// Criterion: the pyramid's top page loads whatever the view, and a page in view whose own
 /// level hasn't loaded yet draws from it rather than nothing, until its own arrives.
 #[test]

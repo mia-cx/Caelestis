@@ -266,6 +266,7 @@ impl Playback {
     fn start_over(&mut self) {
         let [from, to] = self.bounds();
         self.t = if self.direction == Direction::Forward { from } else { to };
+        self.jumped = true;
         self.hold = 0.0;
     }
 
@@ -284,6 +285,23 @@ mod tests {
 
     fn day() -> Playback {
         Playback::new(0, 24 * HOUR as u64)
+    }
+
+    /// Playing on isn't a jump; a seek and a loop starting over are, each told once.
+    #[test]
+    fn only_jumps_are_told_as_jumps() {
+        let mut p = day();
+        p.set_span(Some(2.0 * HOUR), Some(4.0 * HOUR));
+        assert!(p.take_jump());
+        p.toggle();
+        p.advance(1.0);
+        assert!(!p.take_jump());
+        p.advance(1.0);
+        assert_eq!((p.t, p.take_jump()), (4.0 * HOUR, false), "holding on the last moment");
+        p.advance(LOOP_HOLD);
+        assert_eq!((p.t, p.take_jump(), p.take_jump()), (2.0 * HOUR, true, false));
+        p.seek(3.0 * HOUR);
+        assert!(p.take_jump());
     }
 
     #[test]

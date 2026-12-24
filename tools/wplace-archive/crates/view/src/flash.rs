@@ -34,6 +34,13 @@ pub fn seek(decoder: &mut Decoder, t: u64) -> (Vec<Range<u32>>, Vec<u32>) {
     (ranges, samples)
 }
 
+/// The samples that flash as a page of `bytes` a sample goes from `before` to `after`, in order:
+/// what [`seek`] finds, where the page moves on to its next segment.
+pub fn between(before: &[u8], after: &[u8], bytes: usize) -> Vec<u32> {
+    let pairs = before.chunks_exact(bytes).zip(after.chunks_exact(bytes));
+    (0..).zip(pairs).filter(|(_, (a, b))| shows(a, b)).map(|(i, _)| i).collect()
+}
+
 /// Whether a sample going from `a` to `b` flashes: any change to a palette index; to a coarse
 /// sample (premultiplied, each colour channel sRGB-encoded, alpha linear), one enough to see.
 fn shows(a: &[u8], b: &[u8]) -> bool {

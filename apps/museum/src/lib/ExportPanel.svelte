@@ -42,6 +42,8 @@
     look: Look | undefined
     /** Whether the player shows the street map, where shares and downloads start. */
     street: boolean
+    /** Whether links to what the player shows flash what changes, where these start. */
+    flashes: boolean
     /** The theme a copied link's preview and a video's background are drawn in. */
     theme: Theme
     /** The selection, in canvas pixels, and where it lies on screen. */
@@ -51,7 +53,7 @@
     onClose: () => void
   }
 
-  let { player, view, look, street, theme, rect, anchor, size, onClose }: Props = $props()
+  let { player, view, look, street, flashes, theme, rect, anchor, size, onClose }: Props = $props()
 
   /** Share copies a link or an iframe of the selection; Download exports it as a file. */
   type Mode = 'share' | 'download'
@@ -129,7 +131,7 @@
   let scale = $state<number>()
   let timestamp = $state(false)
   /** Shares and downloads both take it, and start from what the player does. */
-  let flash = $state(shown.layers.flash)
+  let flash = $state(untrack(() => flashes))
   let loops = $state(true)
   let tight = $state(false)
   let codecPicked = $state<Codec>()

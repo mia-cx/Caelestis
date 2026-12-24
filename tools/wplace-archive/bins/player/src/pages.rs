@@ -181,6 +181,9 @@ struct Entry {
     touched: u64,
     /// The last frame its slot showed the playhead's moment.
     synced: u64,
+    /// The segment its slot still shows while playback fills it with the next, to flash what
+    /// differs.
+    leaving: Option<Box<Decoder>>,
     /// Segments kept loaded beyond playback's own, for per-pixel heat, and the frame that
     /// last asked for them ([`Pages::hold_history`]).
     held: Range<usize>,
@@ -846,11 +849,22 @@ impl Pages {
                 entry.request(page, k, loader);
                 self.wanted.push((urgency, Job::Segment(page, k)));
             }
+            let drawn = entry.slot.and_then(|(_, segment)| segment).filter(|&k| k != n);
+            if let Some(k) = drawn
+                && self.flashed.is_some()
+                && entry.synced + 1 >= frame
+                && let Some(Segment::Ready(decoder)) = entry.segments.remove(&k)
+            {
+                entry.leaving = Some(decoder);
+            }
             entry.segments.retain(|&k, _| {
                 k == n || k == recording || ahead.iter().any(|&(a, _)| a == k) || held.contains(&k)
             });
         }
 
+        if self.flashed.is_none() || self.jumping || lead == Lead::Still {
+            entry.leaving = None;
+        }
         let decoder_ready = matches!(entry.segments.get(&n), Some(Segment::Ready(_)));
         // Any segment it keeps, playing, ahead or held, that failed is fetched again.
         let failed = entry.segments.values().any(|segment| matches!(segment, Segment::Failed(Some(_))));
@@ -919,6 +933,7 @@ impl Pages {
                 let Some(slot) = current.map(|(slot, _)| slot).or_else(|| self.allocate(page)) else {
                     return Ready::Crowded;
                 };
+                let kept = current.is_some();
                 self.filled += page_bytes;
                 let entry = self.entries.get_mut(&page).expect("entry exists");
                 let Some(Segment::Ready(decoder)) = entry.segments.get_mut(&n) else { unreachable!() };
@@ -926,6 +941,14 @@ impl Pages {
                 let whole = 0..decoder.state().len() as u32;
                 for (rows, bytes) in uploads(std::slice::from_ref(&whole), page.level, decoder.state()) {
                     write(page, slot, rows, bytes);
+                }
+                if let Some(left) = entry.leaving.take().filter(|_| kept)
+                    && let Some(out) = &mut self.flashed
+                {
+                    let flashed = flash::between(left.state(), decoder.state(), sample_bytes(page.level));
+                    if !flashed.is_empty() {
+                        out.changed.push(((pool(page), slot), flashed));
+                    }
                 }
                 entry.slot = Some((slot, Some(n)));
                 entry.synced = frame;
