@@ -34,7 +34,8 @@ History comes from Wplace Museum's archive, whatever tiles the server stored its
 the template's creation or its first imported snapshot. Hugi-R's Wplace Daily Archives cover the time
 before 10 December 2026; the museum's own recording covers the rest and runs 20 to 60 minutes behind.
 The last frame is therefore the live canvas, straight from Wplace, for captures of up to 100 tiles.
-Without a live picture, and on larger captures, it is the newest recorded state. The archive covers
+Without a live picture, on larger captures, and when the capture also spans an earlier place of the
+artwork, it is the newest recorded state. The archive covers
 season 0. Templates of other seasons show their artwork without history.
 
 Full history renders in the refresh, outside frontend request limits. Each tile is read through all
@@ -46,7 +47,9 @@ the previous object. Conditional writes prevent a first-image request from repla
 GIFs use the viewer's 16:9 capture bounds and native pixel sampling. When imported history covers an
 earlier place of the artwork, the capture spans both. History plays for ten seconds,
 followed by five seconds on the latest state. Up to 300 historical frames keep playback within 30 fps.
-Large captures use fewer frames to keep tile reads within 4,096 per template, including the final state. Both history endpoints remain present.
+Large captures use fewer frames to keep tile reads within 4,096 per template, including the final
+state, and archive requests within 5,000. About 240 tiles over 16 months fit in that. At least two
+moments of history always play, so the largest captures still make about 11,000 requests.
 GIF timing distributes 10 ms ticks across the history, preserving its duration even if size limits
 require fewer frames. Without history, the GIF holds only the latest state.
 Unchanged history frames share their playback delay. Later frames preserve unchanged pixels through
@@ -57,7 +60,8 @@ Real OpenStreetMap tiles remain visible through transparent and
 unobserved canvas pixels. Every frame credits the map, Wplace Museum, and Hugi-R's Wplace Daily
 Archives when it reaches back that far. Servers cache map tiles in object
 storage under `social/osm/`; the CLI uses `.scratch/social-images/.osm`. All cache for seven days
-and identify the renderer in tile requests. Finished templates end at the canvas of that moment.
+and identify the renderer in tile requests. Finished templates end at the canvas of that moment,
+never on a live picture. History that shows only the map is left out.
 Times nobody recorded hold what came before them. Tiles nobody had seen yet reveal the map.
 The renderer reduces the frame count if needed to stay below 4.5 MB. A template failure preserves
 its previous image, lets other templates finish, and reports the failure.

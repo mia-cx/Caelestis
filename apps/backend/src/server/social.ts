@@ -30,6 +30,7 @@ export const museumHistory = (archive: MuseumArchive): CanvasHistory => ({
   season: MUSEUM_SEASON,
   recorded: () => withRetries(() => archive.recorded()),
   tile: (tile, at) => withRetries(() => archive.lastSeen(tile, at)),
+  requests: (tile, times) => withRetries(() => archive.requests(tile, times)),
 })
 
 /** Render and store each published template's share GIF, or only `templateId`'s. */

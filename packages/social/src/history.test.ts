@@ -5,6 +5,7 @@ import {
   type PixelBounds,
   type Template,
   TILE_SIZE,
+  TRANSPARENT_INDEX,
   timelapseCaptureRect,
   WORLD_PIXELS,
 } from '@caelestis/shared'
@@ -35,6 +36,7 @@ const history: CanvasHistory = {
   season: 0,
   recorded: async () => ({ from: 4_000, until: 10_000 }),
   tile: async (_tile, at) => (at < 2_000 ? null : canvas(at < 6_000 ? 1 : 2)),
+  requests: async () => 1,
 }
 
 /** A backend with an import that starts at `importedFrom`, and a live picture in colour 3. */
@@ -108,16 +110,52 @@ describe('a template share GIF', () => {
     expect((await render({ read: backend(null, false) })).colours.at(-1)).toEqual(second)
   })
 
-  it('ends a finished template as it was then', async () => {
-    const finished = { ...template, finished: true, finishedAt: millis(5_900) }
-    expect((await render({ template: finished })).colours).toEqual([first, first])
+  it('ends a finished template as it was then, even before the archive reaches that time', async () => {
+    const finished = { ...template, finished: true }
+    const then = await render({ template: { ...finished, finishedAt: millis(5_900) } })
+    expect(then.colours).toEqual([first, first])
+    const justNow = await render({ template: { ...finished, finishedAt: millis(11_000) } })
+    expect(justNow.colours.at(-1)).toEqual(second)
+  })
+
+  it('ends on the recording throughout when it also shows where the artwork used to be', async () => {
+    const areas = [{ minX: 500, minY: 400, maxX: 532, maxY: 418 }]
+    const read = async (path: string) =>
+      path.startsWith('archive/')
+        ? Response.json({ samples: [], frames: [], areas })
+        : backend(null)(path)
+    expect((await render({ read })).colours.at(-1)).toEqual(second)
+  })
+
+  it('opens on new artwork rather than on the empty map it was painted over', async () => {
+    const empty = { ...history, tile: async () => canvas(TRANSPARENT_INDEX) }
+    const { colours, delay } = await render({ history: empty })
+    expect(colours).toEqual([now])
+    expect(delay).toEqual([5_000])
+  })
+
+  it('plays fewer moments, not none, when they would take too many requests', async () => {
+    const read = new Set<number>()
+    const costly: CanvasHistory = {
+      ...history,
+      tile: (tile, at) => {
+        read.add(at)
+        return history.tile(tile, at)
+      },
+      requests: async (_tile, times) => times.length * 250,
+    }
+    const finished = { ...template, finished: true, finishedAt: millis(9_000) }
+    const { colours } = await render({ template: finished, history: costly })
+    expect(colours).toEqual([first, second, second])
+    expect(read.size).toBeLessThanOrEqual(20)
+    expect(read.size).toBeGreaterThan(2)
   })
 
   it('shows the artwork alone in a season the archive does not cover', async () => {
     const unread = async () => Promise.reject(new Error('The archive has nothing to say here'))
     const { colours } = await render({
       season: 1,
-      history: { season: 0, recorded: unread, tile: unread },
+      history: { season: 0, recorded: unread, tile: unread, requests: unread },
     })
     expect(new Set(colours.map(String))).toEqual(new Set([String(art)]))
   })

@@ -28,10 +28,19 @@ export interface CanvasHistory {
   readonly recorded: () => Promise<{ readonly from: number; readonly until: number }>
   /** A tile's palette indices as last seen by `at`, or null when nobody had seen it by then. */
   readonly tile: (tile: TileCoord, at: number) => Promise<Uint8Array | null>
+  /** How many requests reading a tile at all of `times` takes. Asking costs next to nothing. */
+  readonly requests: (tile: TileCoord, times: readonly number[]) => Promise<number>
 }
 
 /** Wplace serves each live picture for this, so a huge capture ends on the recording instead. */
 const MAX_LIVE_TILES = 100
+
+/**
+ * Requests one render may make for its history. About 240 tiles over 16 months fit with every
+ * frame. Past it the render plays fewer moments, though never under two: each costs about nine
+ * requests a tile, so the largest view allowed, 1,000 tiles, still makes about 11,000.
+ */
+const MAX_HISTORY_REQUESTS = 5_000
 
 /** Output pixels a render keeps at five bytes each. Past it, half the frames show the same history. */
 const MAX_REPAINTED_PIXELS = 5_000_000
@@ -48,6 +57,7 @@ interface Repaint {
 /**
  * The bounds a template's history covers: its artwork's, and those of every import into an earlier
  * version that had it elsewhere. Areas too far apart to capture together leave the artwork's own.
+ * Returns `bbox` itself when no area widens it.
  */
 export const historyBounds = (bbox: BoundingBox, areas: readonly BoundingBox[]): BoundingBox => {
   const art = boundsRect(bbox)
@@ -60,6 +70,9 @@ export const historyBounds = (bbox: BoundingBox, areas: readonly BoundingBox[]):
     top = Math.min(top, area.y)
     bottom = Math.max(bottom, area.y + area.height)
   }
+  const widened =
+    left < art.x || right > art.x + art.width || top < art.y || bottom > art.y + art.height
+  if (!widened) return bbox
   const minX = ((left % WORLD_PIXELS) + WORLD_PIXELS) % WORLD_PIXELS
   const joined = { minX, minY: top, maxX: minX + right - left, maxY: bottom }
   return right - left <= WORLD_PIXELS &&
@@ -71,7 +84,8 @@ export const historyBounds = (bbox: BoundingBox, areas: readonly BoundingBox[]):
 /**
  * Play the canvas from `from` to `to` in ten seconds, then hold how it looked at `to` for five.
  * Each tile is read through all of its history at once, so only a few are in memory at a time
- * however many the view spans. Null when nobody had seen any of them.
+ * however many the view spans. History that shows only the map is left out, so a card that displays
+ * the first frame has something to show. Null when nobody had seen any of the tiles.
  */
 export const renderCanvasHistory = async ({
   bbox,
@@ -87,8 +101,11 @@ export const renderCanvasHistory = async ({
   from: number
   to: number
   history: CanvasHistory
-  /** A tile's picture as it is now, as a PNG, or null when there is none to be had. */
-  liveTile: (tile: TileCoord) => Promise<Uint8Array | null>
+  /**
+   * A tile's picture as it is now, as a PNG, or null when there is none to be had. Given only when
+   * `to` is now: the hold then shows these where the recording doesn't reach that far.
+   */
+  liveTile?: (tile: TileCoord) => Promise<Uint8Array | null>
   readMapTile?: ReadMapTile
   width?: number
   height?: number
@@ -103,7 +120,7 @@ export const renderCanvasHistory = async ({
     }
   })
   const recorded = await history.recorded()
-  const live = to > recorded.until && views.length <= MAX_LIVE_TILES
+  const live = to > recorded.until && views.length <= MAX_LIVE_TILES ? liveTile : undefined
 
   /** Each frame's repaints and the hold's, or null when they outgrow their memory. */
   const read = async (times: readonly number[]) => {
@@ -138,7 +155,7 @@ export const renderCanvasHistory = async ({
         if (failed || full()) return
         show(frame, await history.tile(tile, time))
       }
-      const png = live ? await liveTile(tile) : null
+      const png = live === undefined ? null : await live(tile)
       show(
         times.length,
         png === null
@@ -168,14 +185,23 @@ export const renderCanvasHistory = async ({
 
   const timesOf = (count: number) =>
     Array.from({ length: count }, (_, i) => from + ((to - from) * i) / count)
+  const halved = (times: readonly number[]) => timesOf(Math.max(2, Math.ceil(times.length / 2)))
+  const requestsFor = async (times: readonly number[]) => {
+    let requests = 0
+    for (const { tile } of views) requests += await history.requests(tile, [...times, to])
+    return requests
+  }
   let times = timesOf(frameLimit(views.length))
+  while (times.length > 2 && (await requestsFor(times)) > MAX_HISTORY_REQUESTS)
+    times = halved(times)
   let painted = await read(times)
   while (painted === null) {
-    times = timesOf(Math.max(2, Math.ceil(times.length / 2)))
+    times = halved(times)
     painted = await read(times)
   }
   if (painted.length === 0) return null
-  const repaints = painted
+  const onlyMap = painted.slice(0, -1).every((frame) => frame.length === 0)
+  const repaints = onlyMap ? painted.slice(-1) : painted
 
   const background = readMapTile
     ? await renderBasemap(bbox, width, height, readMapTile)
@@ -202,7 +228,7 @@ export const renderCanvasHistory = async ({
       yield frame
     }
   }
-  return encodeTimelapseGif(frames, width, height, [...times, to])
+  return encodeTimelapseGif(frames, width, height, onlyMap ? [to] : [...times, to])
 }
 
 /** The artwork itself, still, for a template whose canvas has no recorded history. */
@@ -240,21 +266,28 @@ export const renderTemplateHistory = async ({
     )
   ).json()
   const from = Math.min(template.createdAt, ...imported.samples.map(({ at }) => at * 1_000))
+  const bbox = historyBounds(template.bbox, imported.areas ?? [])
+  // A finished template ends as it was then, not as it is now. A view that spans an earlier place of
+  // the artwork ends on the recording throughout: the server passes on no live pictures of that
+  // place, and beside live ones a moved artwork could show in both.
+  const endsNow = template.finishedAt === null && bbox === template.bbox
   return renderCanvasHistory({
-    bbox: historyBounds(template.bbox, imported.areas ?? []),
+    bbox,
     from,
     to: Math.max(from + 1, template.finishedAt ?? Date.now()),
     history,
     readMapTile,
-    liveTile: async (tile) => {
-      try {
-        const picture = await read(liveTilePath(season, tile))
-        return new Uint8Array(await picture.arrayBuffer())
-      } catch (error) {
-        // The recording's newest state stands in, at most about an hour old.
-        console.warn(`${template.id}: no live picture of ${tile.x}/${tile.y}:`, error)
-        return null
-      }
-    },
+    liveTile: endsNow
+      ? async (tile) => {
+          try {
+            const picture = await read(liveTilePath(season, tile))
+            return new Uint8Array(await picture.arrayBuffer())
+          } catch (error) {
+            // The recording's newest state stands in, at most about an hour old.
+            console.warn(`${template.id}: no live picture of ${tile.x}/${tile.y}:`, error)
+            return null
+          }
+        }
+      : undefined,
   })
 }

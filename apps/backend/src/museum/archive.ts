@@ -213,6 +213,14 @@ const locate = ({ dailyArchives, recording }: Partial<Archive>, id: number): Mom
     : null
 }
 
+/** The segment of a tile's history that shows some moment. */
+interface Sighting {
+  readonly timelapse: Timelapse
+  readonly entry: SegmentEntry
+}
+
+const segmentKey = ({ timelapse, entry }: Sighting): string => `${timelapse.url}:${entry.join()}`
+
 /** Every snapshot of the known timelapses, oldest first. */
 const snapshotIds = ({ dailyArchives, recording }: Partial<Archive>): readonly number[] =>
   [
@@ -363,12 +371,8 @@ export class MuseumArchive implements ArchiveSource, CanvasRecord {
 
   /** When the museum's own recording starts and how far it reaches, in Unix milliseconds. */
   async recorded(): Promise<{ readonly from: number; readonly until: number }> {
-    const { timelapse, failure } = await this.manifest(
-      'recording',
-      AbortSignal.timeout(READ_TIMEOUT_MS),
-    )
-    if (timelapse === undefined) throw failure
-    return { from: timelapse.startMs, until: timelapse.endMs }
+    const { startMs, endMs } = await this.known('recording', AbortSignal.timeout(READ_TIMEOUT_MS))
+    return { from: startMs, until: endMs }
   }
 
   /**
@@ -377,22 +381,45 @@ export class MuseumArchive implements ArchiveSource, CanvasRecord {
    */
   async lastSeen(tile: TileCoord, ms: number): Promise<Uint8Array | null> {
     const signal = AbortSignal.timeout(READ_TIMEOUT_MS)
-    const read = async (): Promise<Uint8Array | null> => {
-      for (const name of ['recording', 'dailyArchives'] as const) {
-        const { timelapse, failure } = await this.manifest(name, signal)
-        if (timelapse === undefined) throw failure
-        const pixels =
-          ms < timelapse.startMs ? null : await this.tileAt(timelapse, ms, tile, signal)
-        if (pixels !== null) return pixels
+    return this.retryMissingPack(async () => {
+      const seen = await this.sighting(tile, ms, signal)
+      return seen === null ? null : this.pixels(seen, ms, signal)
+    })
+  }
+
+  /** How many requests `lastSeen` makes for a tile at all of `times` together, once indexes are held. */
+  async requests(tile: TileCoord, times: readonly number[]): Promise<number> {
+    const signal = AbortSignal.timeout(READ_TIMEOUT_MS)
+    return this.retryMissingPack(async () => {
+      const parts = new Map<string, number>()
+      for (const ms of times) {
+        const seen = await this.sighting(tile, ms, signal)
+        if (seen !== null) parts.set(segmentKey(seen), partsOf(seen.entry).length)
       }
-      return null
+      return [...parts.values()].reduce((sum, count) => sum + count, 0)
+    })
+  }
+
+  /** The segment that shows a tile as it was last seen by `ms`. */
+  private async sighting(
+    tile: TileCoord,
+    ms: number,
+    signal: AbortSignal,
+  ): Promise<Sighting | null> {
+    for (const name of ['recording', 'dailyArchives'] as const) {
+      const timelapse = await this.known(name, signal)
+      const seen =
+        ms < timelapse.startMs ? null : await this.segmentOf({ timelapse, ms }, tile, signal)
+      if (seen !== null) return seen
     }
-    try {
-      return await read()
-    } catch (error) {
-      if (!(error instanceof MissingPackError)) throw error
-      return read()
-    }
+    return null
+  }
+
+  /** One timelapse as last fetched. What a held copy names never changes, so an old one will do. */
+  private async known(name: TimelapseName, signal: AbortSignal): Promise<Timelapse> {
+    const { timelapse, failure } = await this.manifest(name, signal)
+    if (timelapse === undefined) throw failure
+    return timelapse
   }
 
   /**
@@ -421,17 +448,30 @@ export class MuseumArchive implements ArchiveSource, CanvasRecord {
   }
 
   private async tileAt(
-    { timelapse, ms }: Moment,
+    moment: Moment,
     tile: TileCoord,
     signal: AbortSignal,
   ): Promise<Uint8Array | null> {
+    const seen = await this.segmentOf(moment, tile, signal)
+    return seen === null ? null : this.pixels(seen, moment.ms, signal)
+  }
+
+  /** Null before a tile's first segment: nobody had seen it yet, which isn't the same as blank. */
+  private async segmentOf(
+    { timelapse, ms }: Moment,
+    tile: TileCoord,
+    signal: AbortSignal,
+  ): Promise<Sighting | null> {
     const index = await this.index(timelapse, tile, signal)
     const segments = index?.get(`${tile.x}/${tile.y}`)
     const entry = segments === undefined ? undefined : segmentAt(segments, ms)
-    // Before a tile's first segment nobody had seen it yet, which isn't the same as blank.
-    if (entry === undefined) return null
-    const key = `${timelapse.url}:${entry.join()}`
-    const segment = this.segments.get(key) ?? (await this.segment(timelapse, entry, signal))
+    return entry === undefined ? null : { timelapse, entry }
+  }
+
+  private async pixels(seen: Sighting, ms: number, signal: AbortSignal): Promise<Uint8Array> {
+    const key = segmentKey(seen)
+    const segment =
+      this.segments.get(key) ?? (await this.segment(seen.timelapse, seen.entry, signal))
     this.segments.set(key, segment, segment.bytes)
     try {
       // A copy, so moving the segment to the next snapshot can't change pixels a caller holds.
