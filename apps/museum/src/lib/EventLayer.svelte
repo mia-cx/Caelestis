@@ -44,8 +44,16 @@
   })
   /** Whether any of the area is in view, give or take a badge. Without it the badge goes, so the
    * keyboard never lands on one that can't be seen. */
-  const shows = ({ left, top, width, height }: Box) =>
-    left - BADGE_ABOVE < east && left + width > west && top - BADGE_ABOVE < size.height && top + height > 0
+  const shows = ({ left, top, width, height }: Box) => {
+    // An area too small to frame has its icon centred on it, reaching past it on every side.
+    const past = width < FRAMED_AT ? BADGE_ABOVE / 2 : 0
+    return (
+      left - BADGE_ABOVE < east &&
+      left + width + past > west &&
+      top - BADGE_ABOVE < size.height &&
+      top + height + past > 0
+    )
+  }
   /** Whether the area fills the view, leaving no frame to see. */
   const fills = ({ left, top, width, height }: Box) =>
     left < west && top < 0 && left + width > east && top + height > size.height
