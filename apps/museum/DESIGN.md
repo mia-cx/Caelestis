@@ -299,7 +299,8 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
   The footer shows how long a timelapse plays with its pauses, its frame count, the output's size
   and a rough file size, then "Download PNG" (the format named); while it runs, a progress bar,
   "Frame n of m" and Cancel, and Share is unavailable until it ends. The choices on top and the
-  footer stay in sight while the settings scroll between them.
+  footer stay in sight while the settings scroll between them; in a window under 640 px tall the
+  whole panel scrolls.
 - **Times** are in UTC. Each field sits under its label with a Now button beside it.
   Now copies the second shown at the playhead into that field alone. Links, embeds and
   downloads keep that second at both ends of a replay. Scrubbing leaves the

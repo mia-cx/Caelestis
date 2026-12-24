@@ -606,6 +606,17 @@
     overflow-y: auto;
     scrollbar-width: thin;
   }
+  /* Too short to pin them, as on a phone held sideways: the whole panel scrolls. */
+  @media (max-height: 640px) {
+    .panel {
+      display: block;
+      overflow-y: auto;
+      scrollbar-width: thin;
+    }
+    .scroll {
+      overflow: visible;
+    }
+  }
   /* Pixel draws the panel as Wplace's (caelestis-panel-surface), its fields and buttons as
      Wplace's (caelestis-field, caelestis-bevel); classic keeps its own chrome here. */
   :global([data-caelestis-style='classic']) .panel {
@@ -619,7 +630,7 @@
     right: 12px;
     bottom: calc(var(--bar) + 12px);
     width: auto;
-    max-height: 60vh;
+    max-height: min(60vh, calc(100vh - var(--bar) - 24px));
   }
   header {
     display: flex;
