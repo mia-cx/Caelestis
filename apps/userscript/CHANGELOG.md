@@ -1,5 +1,18 @@
 # @caelestis/userscript
 
+## 1.20.0
+
+### Minor Changes
+
+- 53b5a87: A Christmas challenges window lists the sticker challenges in the villages you've passed on the map, those missing from your album first, until the end of 2026.
+- 24534b7: Move, resize and hide the Christmas event's buttons in edit layout, like Wplace's other controls.
+- c097791: The Christmas challenges window has a refresh button that takes out the challenges others got and adds the new ones.
+- 840747d: The Christmas event's race dialog tells you when someone else already got the challenge, while you still pick your stickers.
+
+### Patch Changes
+
+- 24534b7: The charge countdown sits above the Christmas event's buttons instead of covering them.
+
 ## 1.19.1
 
 ### Patch Changes
