@@ -361,6 +361,40 @@ export class MuseumArchive implements ArchiveSource, CanvasRecord {
     }
   }
 
+  /** When the museum's own recording starts and how far it reaches, in Unix milliseconds. */
+  async recorded(): Promise<{ readonly from: number; readonly until: number }> {
+    const { timelapse, failure } = await this.manifest(
+      'recording',
+      AbortSignal.timeout(READ_TIMEOUT_MS),
+    )
+    if (timelapse === undefined) throw failure
+    return { from: timelapse.startMs, until: timelapse.endMs }
+  }
+
+  /**
+   * A tile as it was last seen by `ms`, whichever timelapse saw it, or null when neither had by
+   * then. Unlike `tile`, moments nobody recorded show what came before them, as playback does.
+   */
+  async lastSeen(tile: TileCoord, ms: number): Promise<Uint8Array | null> {
+    const signal = AbortSignal.timeout(READ_TIMEOUT_MS)
+    const read = async (): Promise<Uint8Array | null> => {
+      for (const name of ['recording', 'dailyArchives'] as const) {
+        const { timelapse, failure } = await this.manifest(name, signal)
+        if (timelapse === undefined) throw failure
+        const pixels =
+          ms < timelapse.startMs ? null : await this.tileAt(timelapse, ms, tile, signal)
+        if (pixels !== null) return pixels
+      }
+      return null
+    }
+    try {
+      return await read()
+    } catch (error) {
+      if (!(error instanceof MissingPackError)) throw error
+      return read()
+    }
+  }
+
   /**
    * Ask the timelapses in turn, adding each to those known, until they answer. One that couldn't be
    * fetched matters only when none has an answer: then nobody knows, which isn't null.

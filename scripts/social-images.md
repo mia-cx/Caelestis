@@ -17,7 +17,7 @@ Every backend owns its refresh, using the renderer in `packages/social`:
 Render locally without uploading:
 
 ```sh
-pnpm --filter @caelestis/social... build
+pnpm --filter @caelestis/backend... build
 node scripts/social-images.mjs --site http://localhost:5173 --template TEMPLATE_ID
 ```
 
@@ -30,14 +30,23 @@ To refresh the running development frontend's local R2 binding:
 node scripts/social-images.mjs --site http://127.0.0.1:5173 --template TEMPLATE_ID --publish --local
 ```
 
-Full history renders in the refresh, outside frontend request limits. Frames stream into the encoder,
-so a render holds a few frames rather than all 301 and fits a Worker's 128 MB. Failed refreshes retain
+History comes from Wplace Museum's archive, whatever tiles the server stored itself, and starts at
+the template's creation or its first imported snapshot. Hugi-R's Wplace Daily Archives cover the time
+before 10 December 2026; the museum's own recording covers the rest and runs 20 to 60 minutes behind.
+The last frame is therefore the live canvas, straight from Wplace, for captures of up to 100 tiles.
+Without a live picture, and on larger captures, it is the newest recorded state. The archive covers
+season 0. Templates of other seasons show their artwork without history.
+
+Full history renders in the refresh, outside frontend request limits. Each tile is read through all
+of its history before the next, three side by side, and only the output pixels that change are kept.
+Measured captures of 1, 24 and about 200 tiles held at most 75 MB, whatever their size. Frames stream
+into the encoder a few at a time. Failed refreshes retain
 the previous object. Conditional writes prevent a first-image request from replacing an existing GIF.
 
-GIFs use the viewer's 16:9 capture bounds and native pixel sampling. History plays for ten seconds,
+GIFs use the viewer's 16:9 capture bounds and native pixel sampling. When imported history covers an
+earlier place of the artwork, the capture spans both. History plays for ten seconds,
 followed by five seconds on the latest state. Up to 300 historical frames keep playback within 30 fps.
-Large captures use fewer frames to keep source image reads and decodes within 4,096 per template,
-including the final state. Both history endpoints remain present.
+Large captures use fewer frames to keep tile reads within 4,096 per template, including the final state. Both history endpoints remain present.
 GIF timing distributes 10 ms ticks across the history, preserving its duration even if size limits
 require fewer frames. Without history, the GIF holds only the latest state.
 Unchanged history frames share their playback delay. Later frames preserve unchanged pixels through
@@ -45,11 +54,11 @@ GIF transparency, with an explicit five-second final hold. Dimensions remain 640
 retain the existing 128-color quantization. See [the benchmark and samples](../docs/timelapse-gif-size.md)
 for measured sizes and encoder tradeoffs.
 Real OpenStreetMap tiles remain visible through transparent and
-unobserved canvas pixels. Every frame includes map attribution. Servers cache map tiles in object
+unobserved canvas pixels. Every frame credits the map, Wplace Museum, and Hugi-R's Wplace Daily
+Archives when it reaches back that far. Servers cache map tiles in object
 storage under `social/osm/`; the CLI uses `.scratch/social-images/.osm`. All cache for seven days
-and identify the renderer in tile requests. Finished templates end at their archived history.
-Imported observations join native history, with native buckets taking precedence and missing coverage
-revealing the map. Before observations exist, the stored first GIF shows the template artwork.
+and identify the renderer in tile requests. Finished templates end at the canvas of that moment.
+Times nobody recorded hold what came before them. Tiles nobody had seen yet reveal the map.
 The renderer reduces the frame count if needed to stay below 4.5 MB. A template failure preserves
 its previous image, lets other templates finish, and reports the failure.
 

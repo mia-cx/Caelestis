@@ -99,6 +99,19 @@ describe('Wplace Museum archive', () => {
     expect(await archive.tile(DAY + hour, where)).toBeNull()
   })
 
+  it.each([
+    ['before anyone saw the tile', -1, null],
+    ['in the daily archives', 0, 5],
+    ['between the archives, what the last snapshot showed', 22, 9],
+    ['before the recording saw the tile, what the last snapshot showed', 24, 9],
+    ['while nobody was recording, what was last recorded', 50, 6],
+    ['after the last upload, the newest state', 24 * 5, 20],
+  ])('plays back %s', async (_, hour, colour) => {
+    const { archive } = await openArchive()
+    const pixels = await archive.lastSeen(tile, snapshotMs(DAY + hour))
+    expect(pixels?.[0] ?? null).toBe(colour)
+  })
+
   it('carries on from a fresh manifest once the packs it knew are gone', async () => {
     let files = await publishMuseum(history())
     const archive = new MuseumArchive('https://museum.test', museumFetch(() => files).fetch)

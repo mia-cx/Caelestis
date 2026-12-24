@@ -1,6 +1,7 @@
 export * from './attribution.js'
 export * from './basemap.js'
 export * from './gif.js'
+export * from './history.js'
 export * from './image.js'
 export * from './osm-geometry.js'
 export * from './playback.js'

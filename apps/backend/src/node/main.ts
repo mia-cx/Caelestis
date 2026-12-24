@@ -47,7 +47,7 @@ try {
     refreshSocial: (api, readToken) =>
       new Promise<void>((resolveJob, rejectJob) => {
         const worker = new Worker(new URL('./social-worker.js', import.meta.url), {
-          workerData: { api, readToken },
+          workerData: { api, readToken, museumArchiveUrl: config.museumArchiveUrl },
         })
         worker.once('error', rejectJob)
         worker.once('exit', (code) =>

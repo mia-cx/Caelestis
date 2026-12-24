@@ -1,10 +1,7 @@
 import {
-  type ArchiveHistory,
   decodePng,
   type Template,
   TILE_SIZE,
-  type TileHistoryResponse,
-  tileImagePath,
   timelapseCaptureRect,
   WORLD_PIXELS,
 } from '@caelestis/shared'
@@ -12,13 +9,21 @@ import { mapAttributionStamp } from './attribution.js'
 import { type ReadMapTile, renderBasemap } from './basemap.js'
 import { encodeTimelapseGif, HISTORY_PLAYBACK_SECONDS } from './gif.js'
 import { SOCIAL_IMAGE_HEIGHT, SOCIAL_IMAGE_WIDTH } from './image.js'
-import { mergeArchiveFrames, type PlaybackFrame } from './playback.js'
+import type { PlaybackFrame } from './playback.js'
 import { readAhead } from './read-ahead.js'
 
 const MAX_FPS = 30
 const MAX_FRAMES = MAX_FPS * HISTORY_PLAYBACK_SECONDS
 const MAX_SOURCE_IMAGES = 4096
 const BACKGROUND = [27, 27, 32, 255]
+
+/** How many frames of history a capture of `tiles` tiles gets: fewer the more there is to decode. */
+export const frameLimit = (tiles: number): number =>
+  // Reserve one source image per tile for the live hold, retaining both history endpoints.
+  Math.min(MAX_FRAMES, Math.max(2, Math.floor(MAX_SOURCE_IMAGES / tiles) - 1))
+
+export const plainBackground = (width: number, height: number): Uint8Array =>
+  Uint8Array.from({ length: width * height * 4 }, (_, i) => BACKGROUND[i % 4])
 
 /** Sample by recorded time so dense retained tiers cannot crowd out older history. */
 export const sampleTimeline = (times: readonly number[], limit = MAX_FRAMES): number[] => {
@@ -86,14 +91,9 @@ export const renderTimelapse = async ({
   historyEnd?: number
 }): Promise<Uint8Array | null> => {
   const samplesByTile = captureSamples(template.bbox, width, height)
-  // Reserve one source image per tile for the live hold, retaining both history endpoints.
-  const frameLimit = Math.min(
-    MAX_FRAMES,
-    Math.max(2, Math.floor(MAX_SOURCE_IMAGES / samplesByTile.size) - 1),
-  )
   const timeline = sampleTimeline(
     [...histories.values()].flatMap((frames) => frames.map((frame) => frame.bucketStart)),
-    frameLimit,
+    frameLimit(samplesByTile.size),
   )
   const times = [...timeline, null]
   const tiles = [...samplesByTile].map(([key, samples]) => {
@@ -120,7 +120,7 @@ export const renderTimelapse = async ({
   if (!tiles.some((tile) => tile.hashes.some((hash) => hash !== undefined))) return null
   const background = readMapTile
     ? await renderBasemap(template.bbox, width, height, readMapTile)
-    : Uint8Array.from({ length: width * height * 4 }, (_, i) => BACKGROUND[i % 4])
+    : plainBackground(width, height)
   const stamp = readMapTile ? await mapAttributionStamp(width, height) : undefined
 
   type Redraw = { readonly tile: (typeof tiles)[number]; readonly hash: string | undefined }
@@ -174,43 +174,4 @@ export const renderTimelapse = async ({
     ...timeline,
     historyEnd ?? (timeline.at(-1) ?? 0) + 1,
   ])
-}
-
-/** Merge native observations with this version's sparse backfill before rendering. */
-export const renderTemplateHistory = async (
-  template: Template,
-  season: number,
-  canvas: ReadonlyMap<string, string>,
-  read: (path: string) => Promise<Response>,
-  readMapTile?: ReadMapTile,
-) => {
-  const from = Math.floor(template.createdAt / 1000)
-  const to = Math.floor((template.finishedAt ?? Date.now()) / 1000) + 1
-  const readHistory = async (key: string) => {
-    const [x, y] = key.split('/')
-    const [liveResponse, archiveResponse] = await Promise.all([
-      read(`telemetry/tiles/${key}/history?season=${season}&from=${from}&to=${to}`),
-      read(
-        `archive/templates/${encodeURIComponent(template.id)}?version=${encodeURIComponent(template.version)}&x=${x}&y=${y}`,
-      ),
-    ])
-    const live: TileHistoryResponse = await liveResponse.json()
-    const archive: ArchiveHistory = await archiveResponse.json()
-    return mergeArchiveFrames(
-      live,
-      archive.frames.filter((frame) => frame.at < to),
-    )
-  }
-  const keys = [...captureSamples(template.bbox).keys()]
-  const nextHistory = readAhead(keys, readHistory)
-  const histories = new Map<string, readonly PlaybackFrame[]>()
-  for (const key of keys) histories.set(key, await nextHistory())
-  return renderTimelapse({
-    template,
-    histories,
-    canvas,
-    readMapTile,
-    historyEnd: to,
-    readTile: async (hash) => new Uint8Array(await (await read(tileImagePath(hash))).arrayBuffer()),
-  })
 }
