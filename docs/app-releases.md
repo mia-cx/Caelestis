@@ -55,7 +55,8 @@ runs without Caelestis servers, so it does not wait for deployment.
 The extension zip is one MV3 package for Chrome, Edge, and Firefox. The source archive is the
 release commit plus `apps/userscript/build-revision.json` and `BUILD-EXTENSION.md`, so
 addons.mozilla.org rebuilds the same files from it without Git. Every Userscript CI run builds both
-zips as an artifact.
+zips as an artifact and checks the extension with the linter addons.mozilla.org runs, which refuses
+any script of 5 MiB or more.
 
 A new userscript release then submits the extension to each store with credentials in the
 `extension-stores` environment and skips the rest:
