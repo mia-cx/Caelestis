@@ -8,8 +8,8 @@
     pnpm --filter @caelestis/wplace-museum dev --port 5199
     python3 -m http.server 5198
 
-  Then open http://localhost:5198/apps/museum/docs/embed-host.html. `?museum=<origin>` embeds
-  another museum, and `&embed=<query>` another link.
+  Then open http://localhost:5198/apps/museum/docs/embed-host.html. `?live` embeds wplace.museum
+  instead, and `?controls` shows the embed's own controls.
 -->
 <html lang="en">
   <meta charset="utf-8" />
@@ -35,15 +35,14 @@
     import { connectMuseumEmbed } from '/packages/shared/dist/museum-embed.js'
 
     const query = new URLSearchParams(location.search)
-    const museum = query.get('museum') ?? 'http://localhost:5199'
-    const link = query.get('embed') ??
-      'interactive=true&controls=false&lat=48.8566&lng=2.3522&zoom=13&t=2026-12-12T00:00Z&end=2026-12-20T00:00Z'
+    const museum = query.has('live') ? 'https://wplace.museum' : 'http://localhost:5199'
+    const controls = query.has('controls') ? 'true' : 'false'
     /** A template near Paris: a tile's corner and a second image right beside it. */
     const area = { x: [1_037_000, 1_037_600], y: [704_000, 704_300] }
 
     const $ = (id) => document.getElementById(id)
     const embed = $('embed')
-    embed.src = `${museum}/embed?${link}`
+    embed.src = `${museum}/embed?interactive=true&controls=${controls}&lat=48.8566&lng=2.3522&zoom=13&t=2026-12-12T00:00Z&end=2026-12-20T00:00Z`
     let state
     /** The playhead's own drag: the slider leads, and the embed's states wait. */
     let dragging = false
