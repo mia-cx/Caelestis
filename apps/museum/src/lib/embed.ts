@@ -13,7 +13,7 @@ import { MUSEUM } from './startup.ts'
 export const EMBED_SIZE = { width: 640, height: 360 }
 /** The embed's strip under the map, in CSS pixels (`--strip` in routes/embed/+page.svelte):
  * the map is the frame above it. */
-const STRIP = 44
+export const STRIP = 44
 /** The narrowest embed whose strip fits its controls in their narrow layout: play, a usable
  * scrubber, the short time and the theme button, in CSS pixels. */
 const MIN_WIDTH = 240
@@ -43,6 +43,15 @@ export function dayBefore(
  * none for a link without either, which loops the last day published. */
 export function embedSpan(link: Permalink): Span | undefined {
   return link.span ?? (link.t !== undefined ? dayBefore(link.t, link) : undefined)
+}
+
+/** What an embed's link lets the viewer do: move and zoom the map (`interactive=true`), and use
+ * the embed's own controls, unless the host page draws them (`controls=false`). */
+export function embedOptions(query: URLSearchParams) {
+  return {
+    interactive: query.get('interactive') === 'true',
+    controls: query.get('controls') !== 'false',
+  }
 }
 
 /** Pages whose links embed: the app and its embeds. */

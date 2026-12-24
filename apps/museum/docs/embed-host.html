@@ -1,0 +1,116 @@
+<!doctype html>
+<!--
+  A page that controls the embed, as a dashboard's pace graph would: the slider stands in for the
+  graph's playhead. From the repository's root, build the protocol and serve this page and the
+  museum on two ports, so they are two origins:
+
+    pnpm turbo build --filter=@caelestis/shared
+    pnpm --filter @caelestis/wplace-museum dev --port 5199
+    python3 -m http.server 5198
+
+  Then open http://localhost:5198/apps/museum/docs/embed-host.html. `?museum=<origin>` embeds
+  another museum, and `&embed=<query>` another link.
+-->
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Embed host</title>
+  <style>
+    :root { color-scheme: light dark }
+    body { max-width: 60rem; margin: 0 auto; padding: 16px; font: 14px/1.4 system-ui }
+    iframe { width: 100%; height: 420px; border: 0 }
+    p { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px }
+    #playhead { flex: 1 1 100%; touch-action: none }
+  </style>
+  <iframe id="embed" title="Wplace timelapse"></iframe>
+  <p><input id="playhead" type="range" step="any" aria-label="Playhead" /></p>
+  <p>
+    <button id="play">Play</button>
+    <output id="time"></output>
+    <label>Overlay <input id="opacity" type="range" min="0" max="1" step="0.05" value="0.6" /></label>
+    <button id="fit">Fit to template</button>
+    <button id="theme">Night</button>
+  </p>
+  <script type="module">
+    import { connectMuseumEmbed } from '/packages/shared/dist/museum-embed.js'
+
+    const query = new URLSearchParams(location.search)
+    const museum = query.get('museum') ?? 'http://localhost:5199'
+    const link = query.get('embed') ??
+      'interactive=true&controls=false&lat=48.8566&lng=2.3522&zoom=13&t=2026-12-12T00:00Z&end=2026-12-20T00:00Z'
+    /** A template near Paris: a tile's corner and a second image right beside it. */
+    const area = { x: [1_037_000, 1_037_600], y: [704_000, 704_300] }
+
+    const $ = (id) => document.getElementById(id)
+    const embed = $('embed')
+    embed.src = `${museum}/embed?${link}`
+    let state
+    /** The playhead's own drag: the slider leads, and the embed's states wait. */
+    let dragging = false
+
+    const connection = connectMuseumEmbed(embed, {
+      async onReady() {
+        const half = (area.x[1] - area.x[0]) / 2
+        const images = await Promise.all([0, 1].map(async (i) => (
+          { x: area.x[0] + i * half, y: area.y[0], png: await checks(half, area.y[1] - area.y[0], i) }
+        )))
+        connection.send({ type: 'overlay', images })
+        connection.send({ type: 'overlay-opacity', opacity: $('opacity').valueAsNumber })
+        connection.send({ type: 'fit', ...area })
+      },
+      onState(next) {
+        state = next
+        $('play').textContent = next.playing ? 'Pause' : 'Play'
+        if (dragging || next.scrubbing) return
+        ;[$('playhead').min, $('playhead').max] = next.span
+        $('playhead').value = next.time
+        $('time').textContent = new Date(next.time).toISOString()
+      },
+      onError: (error) => console.error(`embed ${error.code}: ${error.message}`),
+    })
+
+    /** A PNG of coloured 10 pixel squares with a one pixel border, to judge its place by. */
+    async function checks(width, height, hue) {
+      const canvas = new OffscreenCanvas(width, height)
+      const context = canvas.getContext('2d')
+      for (let y = 0; y < height; y += 10)
+        for (let x = (y / 10) % 2 * 10; x < width; x += 20) {
+          context.fillStyle = hue ? '#ed1c24' : '#4093e4'
+          context.fillRect(x, y, 10, 10)
+        }
+      context.strokeRect(0.5, 0.5, width - 1, height - 1)
+      return canvas.convertToBlob()
+    }
+
+    const scrub = (phase, time) => connection.send({ type: 'scrub', phase, time })
+    const playhead = $('playhead')
+    playhead.onpointerdown = () => {
+      dragging = true
+      scrub('start')
+    }
+    playhead.oninput = () => {
+      if (dragging) scrub('move', playhead.valueAsNumber)
+      else connection.send({ type: 'seek', time: playhead.valueAsNumber })
+      $('time').textContent = new Date(playhead.valueAsNumber).toISOString()
+    }
+    const finish = (phase) => {
+      if (!dragging) return
+      dragging = false
+      scrub(phase)
+    }
+    playhead.onpointerup = () => finish('end')
+    playhead.onpointercancel = () => finish('cancel')
+    addEventListener('keydown', (event) => event.key === 'Escape' && finish('cancel'))
+    $('play').onclick = () => connection.send({ type: state?.playing ? 'pause' : 'play' })
+    $('opacity').oninput = () =>
+      connection.send({ type: 'overlay-opacity', opacity: $('opacity').valueAsNumber })
+    $('fit').onclick = () => connection.send({ type: 'fit', ...area, animate: true })
+    $('theme').onclick = () => {
+      const night = $('theme').textContent === 'Night'
+      $('theme').textContent = night ? 'Day' : 'Night'
+      connection.send({ type: 'theme', theme: night ? 'night' : 'day' })
+    }
+    // For checks that drive the page from outside.
+    Object.assign(globalThis, { connection, readState: () => state })
+  </script>
+</html>

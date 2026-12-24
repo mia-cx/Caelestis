@@ -463,6 +463,15 @@ quarter of the frame is visible and starts paused with reduced motion. At the en
 span it holds for 1.5 s before starting over. `/oembed` answers app and embed links with
 that iframe, so a CMS embeds a pasted link.
 
+A page can do more with an embed when its link says so ([docs/embed.md](docs/embed.md)).
+`interactive=true` lets the viewer move the map. Scrolling stays the page's: the wheel zooms
+with Ctrl or ⌘, and touch moves the map with two fingers. Two 32 px buttons at the top right
+zoom too. `controls=false` leaves out the strip and those buttons for a page that draws its
+own; the snapshots' credit then moves above the map's. The page controls playback with
+messages, so dragging a playhead of its own moves the map live. It can lay images over the
+map. Those sit on a canvas of the page's above the player's, because only the camera moves
+them: playback redraws nothing, and the player needs no texture for them.
+
 Without a view in the link, the map opens on the visitor's country, framed whole, so the art
 is visible from the first frame. The Worker's `/start` answers the country's area from
 Cloudflare's placement of the IP address (`scripts/build-countries.ts` builds the table from
