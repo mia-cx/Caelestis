@@ -11,7 +11,8 @@
     storeGreyscale,
   } from '../lib/basemap.ts'
   import Divider from '../lib/Divider.svelte'
-  import { canvasAt, type Rect, screenRect, spanning } from '../lib/export.ts'
+  import EventLayer from '../lib/EventLayer.svelte'
+  import { canvasAt, framingRect, type Rect, screenRect, spanning } from '../lib/export.ts'
   import ExportPanel from '../lib/ExportPanel.svelte'
   import MapCredits from '../lib/MapCredits.svelte'
   import {
@@ -51,6 +52,10 @@
 
   /** Where the viewer's choice to show the older snapshots is remembered in this browser. */
   const ARCHIVES_STORE = 'timelapse-archives'
+  /** Where the viewer's choice to mark event areas is remembered in this browser. */
+  const EVENTS_STORE = 'timelapse-events'
+  /** The room left around an event's area when the map flies to it, as a share of the area. */
+  const EVENT_MARGIN = 0.15
   /** The player's control bar height in CSS pixels (`BAR_HEIGHT` in its app.rs): the map is
    * the canvas above it. Narrower than `STACKED_BELOW`, the bar stacks the time, the
    * timeline and its buttons and is `STACKED_BAR` tall (the same names in app.rs). */
@@ -94,6 +99,8 @@
   let greyscale = $state(false)
   let regions = $state(false)
   let regionOpacity = $state(0.55)
+  /** Mark the areas of Wplace events while they ran, unless the viewer opts out. */
+  let events = $state(true)
   /** Show other archives before the museum's own recording unless the viewer opts out. */
   let archives = $state(true)
   let menu = $state<{ x: number; y: number; spot: Spot }>()
@@ -126,6 +133,7 @@
     greyscale = storedGreyscale()
     try {
       archives = localStorage.getItem(ARCHIVES_STORE) !== 'off'
+      events = localStorage.getItem(EVENTS_STORE) !== 'off'
     } catch {}
     try {
       clean = sessionStorage.getItem(CLEAN_STORE) === 'on'
@@ -230,6 +238,19 @@
     try {
       localStorage.setItem(ARCHIVES_STORE, shown ? 'on' : 'off')
     } catch {}
+  }
+
+  function pickEvents(shown: boolean) {
+    events = shown
+    try {
+      localStorage.setItem(EVENTS_STORE, shown ? 'on' : 'off')
+    } catch {}
+  }
+
+  function visitEvent({ x, y }: Rect) {
+    const margin = (x[1] - x[0]) * EVENT_MARGIN
+    const around = { x: [x[0] - margin, x[1] + margin], y: [y[0] - margin, y[1] + margin] } satisfies Rect
+    flyTo(framingRect(around, mapSize))
   }
 
   function pickGreyscale(grey: boolean) {
@@ -541,6 +562,15 @@
   <!-- The player draws the speed menu on the same canvas as the artwork. -->
   <RegionLayer lat={view.lat} lng={view.lng} zoom={view.zoom} size={mapSize} opacity={view.popup ? 0 : regionOpacity} />
 {/if}
+{#if events && view && !clean && !selection && !view.popup}
+  {@const layer = { place: view, size: mapSize, onVisit: visitEvent, onwheel: zoomThrough }}
+  {#if comparison && left !== undefined && right !== undefined}
+    <EventLayer {...layer} t={left} to={split} />
+    <EventLayer {...layer} t={right} from={split} />
+  {:else}
+    <EventLayer {...layer} t={view.t} />
+  {/if}
+{/if}
 <!-- Hidden rather than removed in the clean view, so a search typed keeps its place. -->
 <div class="hud" class:hidden={clean}>
   <PlaceSearch
@@ -593,6 +623,8 @@
         onRegions={(shown) => (regions = shown)}
         {regionOpacity}
         onRegionOpacity={(opacity) => (regionOpacity = opacity)}
+        {events}
+        onEvents={pickEvents}
         overlays={[
           ...(basemap
             ? [
