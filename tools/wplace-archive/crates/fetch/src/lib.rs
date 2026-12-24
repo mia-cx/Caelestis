@@ -9,9 +9,11 @@
 //! Implements `wpa_contracts::Fetcher`.
 #![allow(async_fn_in_trait)]
 
+mod api;
 mod classify;
 mod tile;
 
+pub use api::{ApiFetcher, Reply};
 pub use tile::{MAX_TILE_BYTES, PALETTE};
 
 use std::collections::HashMap;
@@ -33,12 +35,17 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const DRAIN_LIMIT: usize = 64 * 1024;
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(1);
 
+/// One keep-alive client per source address.
+struct Clients {
+    user_agent: String,
+    by_source: Mutex<HashMap<IpAddr, Client>>,
+}
+
 /// Fetches tiles over HTTP, keeping one keep-alive client per source address.
 pub struct HttpFetcher {
     base_url: String,
     path_tmpl: String,
-    user_agent: String,
-    clients: Mutex<HashMap<IpAddr, Client>>,
+    clients: Clients,
 }
 
 impl HttpFetcher {
@@ -49,14 +56,19 @@ impl HttpFetcher {
         Ok(Self {
             base_url: base_url.trim_end_matches('/').to_owned(),
             path_tmpl,
-            user_agent,
-            clients: Mutex::default(),
+            clients: Clients::new(user_agent),
         })
+    }
+}
+
+impl Clients {
+    fn new(user_agent: String) -> Self {
+        Self { user_agent, by_source: Mutex::default() }
     }
 
     /// The client bound to `source`, built on first use and reused after.
     fn client_for(&self, source: IpAddr) -> reqwest::Result<Client> {
-        let mut clients = self.clients.lock().expect("client map poisoned");
+        let mut clients = self.by_source.lock().expect("client map poisoned");
         if let Some(client) = clients.get(&source) {
             return Ok(client.clone());
         }
@@ -65,7 +77,7 @@ impl HttpFetcher {
             .user_agent(&self.user_agent)
             .timeout(REQUEST_TIMEOUT)
             .connect_timeout(CONNECT_TIMEOUT)
-            // A redirect isn't the tile: following one would archive whatever it points at.
+            // A redirect isn't the answer: following one would archive whatever it points at.
             .redirect(redirect::Policy::none())
             .build()?;
         clients.insert(source, client.clone());
@@ -80,7 +92,7 @@ impl HttpFetcher {
     async fn request(&self, method: Method, tile: TileId, known: Option<ETag>, lane: &Lane) -> Outcome {
         let path = tile.render_path(&self.path_tmpl);
         let url = format!("{}/{}", self.base_url, path.trim_start_matches('/'));
-        let client = match self.client_for(lane.source) {
+        let client = match self.clients.client_for(lane.source) {
             Ok(client) => client,
             Err(err) => return Outcome::Err(format!("client for {}: {err}", lane.source)),
         };
@@ -108,7 +120,7 @@ impl HttpFetcher {
         let (etag, retry_after, last_modified) =
             (header(ETAG), header(RETRY_AFTER), header(LAST_MODIFIED));
         let body = match status {
-            200 => match read_body(response).await {
+            200 => match read_body(response, MAX_TILE_BYTES).await {
                 Ok(body) => body,
                 Err(err) => return Outcome::Err(format!("{method} {url}: reading body: {err:#}")),
             },
@@ -161,15 +173,15 @@ async fn drain(mut response: Response) {
     }).await;
 }
 
-/// The response's body, refused past [`MAX_TILE_BYTES`].
-async fn read_body(mut response: Response) -> anyhow::Result<Vec<u8>> {
-    let too_large = || anyhow::anyhow!("body is over {MAX_TILE_BYTES} bytes");
-    if response.content_length().is_some_and(|len| len > MAX_TILE_BYTES as u64) {
+/// The response's body, refused past `max` bytes.
+async fn read_body(mut response: Response, max: usize) -> anyhow::Result<Vec<u8>> {
+    let too_large = || anyhow::anyhow!("body is over {max} bytes");
+    if response.content_length().is_some_and(|len| len > max as u64) {
         return Err(too_large());
     }
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await? {
-        if body.len() + chunk.len() > MAX_TILE_BYTES {
+        if body.len() + chunk.len() > max {
             return Err(too_large());
         }
         body.extend_from_slice(&chunk);
