@@ -1,5 +1,11 @@
 # @caelestis/userscript
 
+## 1.19.1
+
+### Patch Changes
+
+- 84f1b2b: Firefox can install the newest Caelestis again, because the extension now fits the size its store allows.
+
 ## 1.19.0
 
 ### Minor Changes
