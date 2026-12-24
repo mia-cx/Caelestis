@@ -74,6 +74,10 @@ export interface MeasuredTileFrame {
   readonly tileX: number
   readonly tileY: number
   readonly bucketStart: Seconds
+  readonly season: number
+  /** The saved bucket the image was seen in, which a coarser read's `bucketStart` rounds down. */
+  readonly seenStart: Seconds
+  readonly seenResolution: number
   readonly hash: string
   readonly correct: number | null
   readonly wrong: number | null

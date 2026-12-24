@@ -3,6 +3,7 @@ import type { SqlConnection } from '../adapters/sql-connection.js'
 import { createApp } from '../app.js'
 import type { CounterArchive } from '../archive/port.js'
 import type { LiveSyncPort } from '../live/port.js'
+import { MuseumArchive } from '../museum/archive.js'
 import type { PresenceRooms } from '../presence/port.js'
 import { makeBackendContext } from '../runtime/backend-runtime.js'
 import { CoordinatedStatusReadModel, type StatusShard } from '../status-read-model/shard.js'
@@ -40,6 +41,7 @@ export const composeBackend = (host: HostBindings, config: ServerConfig) => {
     presence: presenceRoom,
     liveSync: { connect: host.connectLive },
     backfill,
+    museum: new MuseumArchive(config.museumArchiveUrl),
   })
   const app = createApp(context, {
     server: serverInfo(config, host.serverId),

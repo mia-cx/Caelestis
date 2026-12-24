@@ -7,11 +7,12 @@ import {
   tileKey,
 } from '@caelestis/shared'
 import { Effect } from 'effect'
-import { BlobStoreService, SqlStoreService } from '../runtime/backend-runtime.js'
+import { BlobStoreService, MuseumService, SqlStoreService } from '../runtime/backend-runtime.js'
 import { BoundedCache, memoize } from '../runtime/bounded-cache.js'
 import { NotFoundError, StorageError, storage } from '../runtime/errors.js'
 import type { TemplateVersionRecord } from '../templates/store.js'
-import { type ClassificationTarget, classifyTarget, readDecodedCanvas } from './classification.js'
+import { classifyTarget, loadDecodedCanvas } from './classification.js'
+import { type MissingFrame, recountFromMuseum } from './museum-recount.js'
 import { type HistoryRange, selectTileHistoryResolution } from './queries.js'
 import { tileCaptureTime } from './tiles/ladder.js'
 import type {
@@ -24,12 +25,18 @@ import type {
 /** Unmeasured frames classified at once: each holds a decoded 1000×1000 canvas while it runs. */
 const CLASSIFY_CONCURRENCY = 8
 
+/** The one Wplace season the museum's archive covers. */
+const MUSEUM_SEASON = 0
+
 /** Matches the dashboard's 5-minute refresh cadence so repeated folder/template reads share one query. */
 const PROGRESS_CACHE_TTL_MS = 5 * 60 * 1_000
 const PROGRESS_CACHE_MAX_ENTRIES = 512
 const PROGRESS_CACHE_MAX_BYTES = 16 * 1024 * 1024
 const SAMPLE_ESTIMATED_BYTES = 96
 const MIN_RESPONSE_BYTES = 128
+
+/** What a progress read works from. */
+export type ProgressServices = SqlStoreService | BlobStoreService | MuseumService
 
 type ProgressHistoryResult = TemplateProgressHistoryResponse | ProgressHistoryResponse
 
@@ -54,11 +61,12 @@ const progressResponseBytes = (response: ProgressHistoryResult): number =>
 
 const cachedProgressHistory = <T extends ProgressHistoryResult>(
   key: string,
-  load: () => Effect.Effect<T, StorageError, SqlStoreService | BlobStoreService>,
-): Effect.Effect<T, StorageError, SqlStoreService | BlobStoreService> =>
+  load: () => Effect.Effect<T, StorageError, ProgressServices>,
+): Effect.Effect<T, StorageError, ProgressServices> =>
   Effect.gen(function* () {
     const sql = yield* SqlStoreService
     const blobs = yield* BlobStoreService
+    const museum = yield* MuseumService
     return (yield* Effect.tryPromise({
       try: () =>
         memoize(
@@ -69,6 +77,7 @@ const cachedProgressHistory = <T extends ProgressHistoryResult>(
               load().pipe(
                 Effect.provideService(SqlStoreService, sql),
                 Effect.provideService(BlobStoreService, blobs),
+                Effect.provideService(MuseumService, museum),
               ),
             ),
           progressResponseBytes,
@@ -92,18 +101,16 @@ const measurementKey = (versionId: string, { tileX, tileY, hash }: FrameKey): st
 
 /**
  * Counts for the frames saved without counts for the version they replay against, as after an
- * artwork update. Each retained canvas image is classified against that version's chunk, and the
- * counts are kept for later reads. One read finds every image and one write keeps every count.
+ * artwork update. Each retained canvas image is classified against that version's chunk, and Wplace
+ * Museum's archive answers for images the server doesn't have. The counts are kept for later reads.
+ * One read finds every image and one write keeps every count.
  */
 const measureFrames = (
   replays: readonly VersionReplay[],
   results: readonly TemplateProgressFrames[],
 ) =>
   Effect.gen(function* () {
-    const pending = new Map<
-      string,
-      { readonly target: ClassificationTarget; readonly hash: string }
-    >()
+    const pending = new Map<string, MissingFrame & { readonly season: number }>()
     for (const [index, { version }] of replays.entries()) {
       const chunks = new Map(
         version.chunks.map((chunk) => [tileKey({ x: chunk.tileX, y: chunk.tileY }), chunk]),
@@ -112,7 +119,15 @@ const measureFrames = (
       for (const frame of [...initial, ...frames]) {
         const chunk = chunks.get(tileKey({ x: frame.tileX, y: frame.tileY }))
         if (chunk === undefined || (frame.correct !== null && frame.wrong !== null)) continue
-        pending.set(measurementKey(version.versionId, frame), {
+        const key = measurementKey(version.versionId, frame)
+        const seen = {
+          from: frame.seenStart,
+          by: tileCaptureTime(frame.seenStart, frame.seenResolution),
+        }
+        const held = pending.get(key)
+        pending.set(key, {
+          season: frame.season,
+          seen: held === undefined ? [seen] : [...held.seen, seen],
           target: {
             ...chunk,
             templateId: version.templateId,
@@ -133,13 +148,24 @@ const measureFrames = (
       blobs,
       sql: { readTileBlob: async (hash: string) => objects.get(hash) ?? null },
     }
+    const missing: MissingFrame[] = []
     const measured = yield* Effect.forEach(
       [...pending.values()],
-      ({ target, hash }) =>
+      (frame) =>
         Effect.tryPromise({
           try: async (): Promise<VersionTileMeasurement | null> => {
-            const canvas = await readDecodedCanvas(ports, hash)
-            if (canvas === null) return null
+            const { target, hash } = frame
+            // Counts are kept for good, so an image that is there but can't be read now stays
+            // unknown rather than giving way to the archive's.
+            const canvas = await loadDecodedCanvas(ports, hash).catch((error: unknown) => {
+              console.error(`stored canvas ${hash} is unreadable`, error)
+              return undefined
+            })
+            if (canvas === undefined) return null
+            if (canvas === null) {
+              if (frame.season === MUSEUM_SEASON) missing.push(frame)
+              return null
+            }
             const classified = await classifyTarget(ports, target, canvas, hash)
             if (classified === null) return null
             const { correct, wrong, blank } = classified
@@ -150,7 +176,15 @@ const measureFrames = (
         }),
       { concurrency: CLASSIFY_CONCURRENCY },
     )
-    const rows = measured.filter((row) => row !== null)
+    const museum = yield* MuseumService
+    const recounted = yield* Effect.promise(() => recountFromMuseum(museum, blobs, missing))
+    const rows = [
+      ...measured.filter((row) => row !== null),
+      ...[...recounted].map(([{ target, hash }, counts]): VersionTileMeasurement => {
+        const { versionId, tileX, tileY } = target
+        return { versionId, tileX, tileY, hash, ...counts }
+      }),
+    ]
     yield* storage('writeVersionTileMeasurements', () => sql.writeVersionTileMeasurements(rows))
     return new Map(rows.map((row) => [measurementKey(row.versionId, row), row]))
   })
@@ -220,7 +254,7 @@ const replaySamples = (
  */
 const replayVersions = (
   replays: readonly VersionReplay[],
-): Effect.Effect<ProgressSample[][], StorageError, SqlStoreService | BlobStoreService> =>
+): Effect.Effect<ProgressSample[][], StorageError, ProgressServices> =>
   Effect.gen(function* () {
     if (replays.length === 0) return []
     const sql = yield* SqlStoreService
@@ -240,7 +274,7 @@ export const readProgressHistory = (
   version: TemplateVersionRecord,
   range: HistoryRange,
   resolution = selectTileHistoryResolution(range),
-): Effect.Effect<ProgressHistoryResponse, StorageError, SqlStoreService | BlobStoreService> =>
+): Effect.Effect<ProgressHistoryResponse, StorageError, ProgressServices> =>
   Effect.gen(function* () {
     if (version.surface.kind !== 'world')
       return { versionId: version.versionId, resolution, samples: [] }
@@ -263,11 +297,7 @@ export interface TemplateProgressRead {
  */
 export const readTemplatesProgressHistory = (
   reads: readonly TemplateProgressRead[],
-): Effect.Effect<
-  TemplateProgressHistoryResponse[],
-  StorageError,
-  SqlStoreService | BlobStoreService
-> =>
+): Effect.Effect<TemplateProgressHistoryResponse[], StorageError, ProgressServices> =>
   Effect.gen(function* () {
     const sql = yield* SqlStoreService
     const revisions = new Map<
@@ -354,7 +384,7 @@ export const readVisibleProgressHistory = (
 ): Effect.Effect<
   TemplateProgressHistoryResponse | ProgressHistoryResponse,
   StorageError | NotFoundError,
-  SqlStoreService | BlobStoreService
+  ProgressServices
 > =>
   Effect.gen(function* () {
     const sql = yield* SqlStoreService

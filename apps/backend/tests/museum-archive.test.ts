@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { TILE_SIZE, TRANSPARENT_INDEX } from '@caelestis/shared'
+import { seconds, TILE_SIZE, TRANSPARENT_INDEX } from '@caelestis/shared'
 import sharp from 'sharp'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { UnreadableTileError } from '../src/backfill/port.js'
@@ -126,6 +126,30 @@ describe('Wplace Museum archive', () => {
       await expect(archive.snapshots()).rejects.toThrow('502')
     },
   )
+
+  it('shows a recorded moment without the daily archives, and an older one without the recording', async () => {
+    const files = await publishMuseum(history())
+    const { fetch } = museumFetch(() => files)
+    const around = (down: string, hour: number, until = hour) => {
+      const archive = new MuseumArchive('https://museum.test', async (input, init) =>
+        new URL(String(input)).pathname === down
+          ? new Response(null, { status: 502 })
+          : fetch(input, init),
+      )
+      const at = (hour: number) => seconds(snapshotMs(DAY + hour) / 1_000)
+      return archive
+        .around(at(hour), at(until), tile, AbortSignal.timeout(5_000))
+        .then((views) => views.map((pixels) => pixels[0]))
+    }
+    expect(await around('/eralyon/manifest.json', 26)).toEqual([6])
+    expect(await around('/manifest.json', 10)).toEqual([5, 9])
+    // Between the two, the later snapshot is the recording's.
+    expect(await around('', 22)).toEqual([9, 6])
+    // A snapshot within the time asked about counts too.
+    expect(await around('', 10, 22)).toEqual([5, 9, 6])
+    await expect(around('/manifest.json', 22)).rejects.toThrow('502')
+    await expect(around('/eralyon/manifest.json', 10)).rejects.toThrow('502')
+  })
 
   it('reads on from the manifests it has when they cannot be refreshed', async () => {
     let now = Date.now()

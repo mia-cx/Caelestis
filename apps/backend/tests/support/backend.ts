@@ -3,6 +3,7 @@ import type { SqliteConnection } from '../../src/adapters/node/sqlite-connection
 import { createApp } from '../../src/app.js'
 import { hashToken } from '../../src/auth/tokens.js'
 import type { BackfillClients } from '../../src/backfill/port.js'
+import type { CanvasRecord } from '../../src/museum/archive.js'
 import { type MemoryStores, openMemoryStores } from '../../src/node/memory-stores.js'
 import type { SqlStore } from '../../src/ports/sql-store.js'
 import { makeBackendContext } from '../../src/runtime/backend-runtime.js'
@@ -19,6 +20,7 @@ export const createTestBackend = async (
     statusReadModel?: (sql: SqlStore) => StatusReadModelPort
     sql?: (connection: SqliteConnection) => SqlStore
     backfill?: BackfillClients
+    museum?: CanvasRecord
   } = {},
 ) => {
   const stores = options.stores ?? (await openMemoryStores({ sql: options.sql }))
@@ -31,12 +33,10 @@ export const createTestBackend = async (
     createdWithToken: tokenHash,
     createdAt: millis(1),
   })
-  const context = makeBackendContext(
-    blobs,
-    sql,
-    options.statusReadModel?.(sql),
-    options.backfill === undefined ? {} : { backfill: options.backfill },
-  )
+  const context = makeBackendContext(blobs, sql, options.statusReadModel?.(sql), {
+    ...(options.backfill === undefined ? {} : { backfill: options.backfill }),
+    ...(options.museum === undefined ? {} : { museum: options.museum }),
+  })
   const app = createApp(context, {
     server: {
       id: '00000000-0000-7000-8000-000000000000',

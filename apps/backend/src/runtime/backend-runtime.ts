@@ -1,6 +1,7 @@
 import { Context, Effect } from 'effect'
 import { type BackfillClients, noBackfill } from '../backfill/port.js'
 import { type LiveSyncPort, noLiveSync } from '../live/port.js'
+import { type CanvasRecord, noCanvasRecord } from '../museum/archive.js'
 import type { BlobStore, SqlStore } from '../ports/index.js'
 import { noPresence, type PresenceRooms } from '../presence/port.js'
 import { DirectStatusReadModel, type StatusReadModelPort } from '../status-read-model/port.js'
@@ -30,6 +31,10 @@ export class BackfillService extends Context.Service<BackfillService, BackfillCl
   '@caelestis/backend/Backfill',
 ) {}
 
+export class MuseumService extends Context.Service<MuseumService, CanvasRecord>()(
+  '@caelestis/backend/Museum',
+) {}
+
 export type BackendServices =
   | BlobStoreService
   | SqlStoreService
@@ -37,6 +42,7 @@ export type BackendServices =
   | PresenceService
   | LiveSyncService
   | BackfillService
+  | MuseumService
 export type BackendContext = Context.Context<BackendServices>
 
 /** What a host with live sockets and import workers adds; hosts without them leave it out. */
@@ -44,6 +50,7 @@ export interface HostPorts {
   readonly presence?: PresenceRooms
   readonly liveSync?: LiveSyncPort
   readonly backfill?: BackfillClients
+  readonly museum?: CanvasRecord
 }
 
 export const makeBackendContext = (
@@ -58,6 +65,7 @@ export const makeBackendContext = (
     Context.add(PresenceService, host.presence ?? noPresence),
     Context.add(LiveSyncService, host.liveSync ?? noLiveSync),
     Context.add(BackfillService, host.backfill ?? noBackfill),
+    Context.add(MuseumService, host.museum ?? noCanvasRecord),
   )
 
 export interface BackendRuntime {
