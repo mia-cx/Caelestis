@@ -4,9 +4,13 @@ import { closeObjectStorage, nodeObjectStorage } from '@caelestis/storage/node'
 import { publishSocialImages } from '../server/social.js'
 
 const storage = nodeObjectStorage(process.env)
-const { api, readToken }: { api: string; readToken: string } = workerData
+const {
+  api,
+  readToken,
+  museumArchiveUrl,
+}: { api: string; readToken: string; museumArchiveUrl: string } = workerData
 try {
-  await publishSocialImages(httpApi(new URL(api), readToken), storage)
+  await publishSocialImages(httpApi(new URL(api), readToken), storage, museumArchiveUrl)
 } finally {
   closeObjectStorage(storage)
 }

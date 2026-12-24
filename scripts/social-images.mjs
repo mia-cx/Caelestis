@@ -4,6 +4,8 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { MuseumArchive } from '../apps/backend/dist/museum/archive.js'
+import { museumHistory } from '../apps/backend/dist/server/social.js'
 import { httpApi, refreshSocialImages } from '../packages/social/dist/index.js'
 import { cachedMapTiles } from './osm-tiles.mjs'
 
@@ -19,6 +21,7 @@ export const buildSocialImages = async ({
   await mkdir(output, { recursive: true })
   await refreshSocialImages({
     read: httpApi(new URL('/api/v1/', site)),
+    history: museumHistory(new MuseumArchive()),
     readMapTile: cachedMapTiles(resolve(output, '.osm')),
     templateId,
     save: async (key, gif, template) => {

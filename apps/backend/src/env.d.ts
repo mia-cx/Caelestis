@@ -66,7 +66,7 @@ declare namespace Cloudflare {
      */
     ARCHIVE_SETTLE_SECONDS?: string
 
-    /** Where backfill reads Wplace Museum's archive. Defaults to the museum's own CDN. */
+    /** Where backfill and link previews read Wplace Museum's archive. Defaults to the museum's own CDN. */
     MUSEUM_ARCHIVE_URL?: string
   }
 }

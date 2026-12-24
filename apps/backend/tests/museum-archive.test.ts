@@ -99,6 +99,30 @@ describe('Wplace Museum archive', () => {
     expect(await archive.tile(DAY + hour, where)).toBeNull()
   })
 
+  it.each([
+    ['before anyone saw the tile', -1, null],
+    ['in the daily archives', 0, 5],
+    ['between the archives, what the last snapshot showed', 22, 9],
+    ['before the recording saw the tile, what the last snapshot showed', 24, 9],
+    ['while nobody was recording, what was last recorded', 50, 6],
+    ['after the last upload, the newest state', 24 * 5, 20],
+  ])('plays back %s', async (_, hour, colour) => {
+    const { archive } = await openArchive()
+    const pixels = await archive.lastSeen(tile, snapshotMs(DAY + hour))
+    expect(pixels?.[0] ?? null).toBe(colour)
+  })
+
+  it('tells how many requests playback takes before making them', async () => {
+    const { archive, requests } = await openArchive()
+    // One index and one segment in the daily archives, then one index and two segments.
+    const times = [0, 20, 50, 24 * 5].map((hour) => snapshotMs(DAY + hour))
+    const expected = await archive.requests(tile, times)
+    const before = requests.length
+    for (const ms of times) await archive.lastSeen(tile, ms)
+    expect(requests.length - before).toBe(expected)
+    expect(expected).toBeGreaterThan(0)
+  })
+
   it('carries on from a fresh manifest once the packs it knew are gone', async () => {
     let files = await publishMuseum(history())
     const archive = new MuseumArchive('https://museum.test', museumFetch(() => files).fetch)

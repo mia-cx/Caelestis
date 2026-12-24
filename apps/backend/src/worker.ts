@@ -128,7 +128,8 @@ export default {
   // One template per batch (max_batch_size = 1). A throw retries it, and its previous GIF stays.
   async queue(batch, env): Promise<void> {
     const objects = new R2ObjectStorage(env.BLOBS)
+    const { museumArchiveUrl } = cloudflareConfig(env)
     for (const message of batch.messages)
-      await publishSocialImages(readSelf(env), objects, message.body.templateId)
+      await publishSocialImages(readSelf(env), objects, museumArchiveUrl, message.body.templateId)
   },
 } satisfies ExportedHandler<Env, { templateId: string }>
