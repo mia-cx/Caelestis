@@ -51,7 +51,7 @@ Large captures use fewer frames to keep tile reads within 4,096 per template, in
 state, and archive requests within 5,000. About 240 tiles over 16 months fit in that. At least two
 moments of history always play, so the largest captures still make about 11,000 requests.
 GIF timing distributes 10 ms ticks across the history, preserving its duration even if size limits
-require fewer frames. Without history, the GIF holds only the latest state.
+require fewer frames. Where nothing was painted in that time, the GIF shows the artwork instead.
 Unchanged history frames share their playback delay. Later frames preserve unchanged pixels through
 GIF transparency, with an explicit five-second final hold. Dimensions remain 640x360; changed pixels
 retain the existing 128-color quantization. See [the benchmark and samples](../docs/timelapse-gif-size.md)

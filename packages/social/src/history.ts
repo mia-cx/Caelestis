@@ -85,7 +85,7 @@ export const historyBounds = (bbox: BoundingBox, areas: readonly BoundingBox[]):
  * Play the canvas from `from` to `to` in ten seconds, then hold how it looked at `to` for five.
  * Each tile is read through all of its history at once, so only a few are in memory at a time
  * however many the view spans. History that shows only the map is left out, so a card that displays
- * the first frame has something to show. Null when nobody had seen any of the tiles.
+ * the first frame has something to show. Null when nothing was painted there at any moment.
  */
 export const renderCanvasHistory = async ({
   bbox,
@@ -126,7 +126,6 @@ export const renderCanvasHistory = async ({
   const read = async (times: readonly number[]) => {
     const repaints: Repaint[][] = Array.from({ length: times.length + 1 }, () => [])
     let kept = 0
-    let seen = false
     let failed = false
     const full = () => kept > MAX_REPAINTED_PIXELS && times.length > 2
 
@@ -135,7 +134,6 @@ export const renderCanvasHistory = async ({
       const changed = new Uint32Array(targets.length)
       const show = (frame: number, canvas: Uint8Array | null) => {
         if (canvas === null) return
-        seen = true
         let count = 0
         for (let at = 0; at < sources.length; at++) {
           const colour = canvas[sources[at]]
@@ -180,7 +178,7 @@ export const renderCanvasHistory = async ({
       }),
     )
     if (full()) return null
-    return seen ? repaints : []
+    return repaints
   }
 
   const timesOf = (count: number) =>
@@ -199,7 +197,7 @@ export const renderCanvasHistory = async ({
     times = halved(times)
     painted = await read(times)
   }
-  if (painted.length === 0) return null
+  if (painted.every((frame) => frame.length === 0)) return null
   const onlyMap = painted.slice(0, -1).every((frame) => frame.length === 0)
   const repaints = onlyMap ? painted.slice(-1) : painted
 
@@ -231,7 +229,7 @@ export const renderCanvasHistory = async ({
   return encodeTimelapseGif(frames, width, height, onlyMap ? [to] : [...times, to])
 }
 
-/** The artwork itself, still, for a template whose canvas has no recorded history. */
+/** The artwork itself, still, for a template whose canvas has nothing to show. */
 const renderArtwork = (template: Template, read: ReadApi, readMapTile?: ReadMapTile) =>
   renderTimelapse({
     template: { ...template, finished: false },
@@ -244,7 +242,8 @@ const renderArtwork = (template: Template, read: ReadApi, readMapTile?: ReadMapT
 
 /**
  * A template's share GIF: its area of the canvas from its creation, or from its imported history
- * when that starts earlier, until now or until it was finished.
+ * when that starts earlier, until now or until it was finished. The artwork itself where nothing was
+ * painted in that time, or in a season the recording doesn't cover.
  */
 export const renderTemplateHistory = async ({
   template,
@@ -271,7 +270,7 @@ export const renderTemplateHistory = async ({
   // the artwork ends on the recording throughout: the server passes on no live pictures of that
   // place, and beside live ones a moved artwork could show in both.
   const endsNow = template.finishedAt === null && bbox === template.bbox
-  return renderCanvasHistory({
+  const played = await renderCanvasHistory({
     bbox,
     from,
     to: Math.max(from + 1, template.finishedAt ?? Date.now()),
@@ -290,4 +289,5 @@ export const renderTemplateHistory = async ({
         }
       : undefined,
   })
+  return played ?? renderArtwork(template, read, readMapTile)
 }

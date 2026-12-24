@@ -127,6 +127,17 @@ describe('a template share GIF', () => {
     expect((await render({ read })).colours.at(-1)).toEqual(second)
   })
 
+  it.each([
+    ['nobody has painted yet', null],
+    ['the archive knows as blank throughout', canvas(TRANSPARENT_INDEX)],
+  ])('shows the artwork on a view that %s', async (_case, recorded) => {
+    const blankLive = await encodeIndexedPng(1_000, 1_000, canvas(TRANSPARENT_INDEX))
+    const read = async (path: string) =>
+      path.startsWith('canvas/') ? new Response(new Uint8Array(blankLive)) : backend(null)(path)
+    const { colours } = await render({ read, history: { ...history, tile: async () => recorded } })
+    expect(new Set(colours.map(String))).toEqual(new Set([String(art)]))
+  })
+
   it('opens on new artwork rather than on the empty map it was painted over', async () => {
     const empty = { ...history, tile: async () => canvas(TRANSPARENT_INDEX) }
     const { colours, delay } = await render({ history: empty })
