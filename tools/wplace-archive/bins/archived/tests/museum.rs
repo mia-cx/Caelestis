@@ -77,7 +77,7 @@ fn watches_count_between_their_start_and_their_end() {
     let mut planned = watch("planned", [0, 2], 60, NOW + 3 * 3600);
     planned.from = NOW + 3600;
     let brief = WatchOrder { from: NOW + 3600, ..watch("brief", [1, 1], 20, NOW + 2 * 3600) };
-    let mut steering = Steering::new(0, limits(), Vec::new(), watches(vec![planned, brief]));
+    let mut steering = Steering::new((0, 1), limits(), Vec::new(), watches(vec![planned, brief]));
 
     let mut wait = |hours: u32| wait_after(&mut steering, &mut scheduler, tile, t0 + HOUR * hours + Duration::from_secs(1));
     assert_eq!(wait(0), EMPTY_PACE);
@@ -98,6 +98,7 @@ fn orders_are_held_to_the_limits() {
         every: Duration::from_secs(7),
         from_unix: NOW,
         until_unix: NOW + 3600,
+        sweep: None,
     };
     let orders = watches(vec![
         watch("eager", [0, 0], 0, NOW + 3600),
@@ -107,7 +108,7 @@ fn orders_are_held_to_the_limits() {
         watch("off the canvas", [2040, 2048], 60, NOW + 3600),
         watch("endless numbers", [1, 1], u64::MAX, u64::MAX),
     ]);
-    let mut steering = Steering::new(0, Limits::new(Duration::from_secs(5), 10, 100), vec![own], orders);
+    let mut steering = Steering::new((0, 1), Limits::new(Duration::from_secs(5), 10, 100), vec![own], orders);
     let mut wait = |steering: &mut Steering, x| wait_after(steering, &mut scheduler, TileId::new(x, 0), t0);
     assert_eq!(wait(&mut steering, 0), Duration::from_secs(5));
     assert_eq!(wait(&mut steering, 1), EMPTY_PACE);
@@ -135,12 +136,16 @@ fn png(first: [u8; 4]) -> Vec<u8> {
     png
 }
 
-/// Answers a tile with its body, or 304 to a validator, as the tile server does.
+/// Answers a tile with its body, 404 while it has none, or 304 to a validator, as the tile
+/// server does.
 struct Painted(Mutex<Vec<u8>>);
 
 impl Fetcher for &Painted {
     async fn fetch(&self, _: TileId, known: Option<ETag>, _: &Lane) -> Outcome {
         let bytes = self.0.lock().unwrap().clone();
+        if bytes.is_empty() {
+            return Outcome::Empty;
+        }
         let etag = ETag(format!("{:?}", &bytes[bytes.len() - 60..]));
         match known == Some(etag.clone()) {
             true => Outcome::Unchanged,
@@ -159,18 +164,17 @@ impl Fetcher for &Painted {
 async fn a_check_looks_twice_and_reports_what_changed() {
     let tile = TileId::new(10, 20);
     let (mut scheduler, t0) = recording([tile, TileId::new(11, 20)]);
-    let mut steering = Steering::new(0, limits(), Vec::new(), Orders::default());
+    let mut steering = Steering::new((0, 1), limits(), Vec::new(), Orders::default());
     let link = steering.link();
     let tiles = Painted(Mutex::new(png([0; 4])));
     let fetcher = steering.comparing(&tiles);
-    let lane = Lane { source: IpAddr::V4(Ipv4Addr::LOCALHOST) };
     link.send(serde_json::from_str(ORDERS).unwrap());
     let mut guided = Guided { scheduler: &mut scheduler, steering: &mut steering };
     // Past the shortest wait after the tile's last poll, which a check leaves it too.
     let t0 = t0 + Duration::from_secs(5);
 
     assert!(guided.next_due(t0, 8).contains(&tile), "due at once");
-    let stored = match fetcher.fetch(tile, Some(ETag("stored".into())), &lane).await {
+    let stored = match fetcher.fetch(tile, Some(ETag("stored".into())), &LANE).await {
         Outcome::Painted { etag, .. } => etag,
         other => panic!("{other:?}"),
     };
@@ -182,7 +186,7 @@ async fn a_check_looks_twice_and_reports_what_changed() {
     *tiles.0.lock().unwrap() = png([0xED, 0x1C, 0x24, 255]);
     let second = t0 + LOOK_GAP;
     assert!(guided.next_due(second, 8).contains(&tile), "due again a minute later");
-    let outcome = fetcher.fetch(tile, Some(stored), &lane).await;
+    let outcome = fetcher.fetch(tile, Some(stored), &LANE).await;
     guided.record(tile, &outcome, second);
     assert_eq!(serde_json::to_value(link.report()).unwrap(), serde_json::from_str::<serde_json::Value>(REPORT).unwrap());
 
@@ -196,13 +200,129 @@ async fn a_check_looks_twice_and_reports_what_changed() {
     assert_eq!(link.report().checks, []);
 }
 
+const LANE: Lane = Lane { source: IpAddr::V4(Ipv4Addr::LOCALHOST) };
+
+/// A check of tile 10/20 alone, from the fixture, without its watch.
+fn a_check() -> Orders {
+    Orders { watches: Vec::new(), ..serde_json::from_str(ORDERS).unwrap() }
+}
+
+/// However short a watch is, or late its recorder starts, reaching its tiles takes no more
+/// requests than allowed. Being sent again halfway doesn't hurry it.
+#[test]
+fn a_short_watch_stays_under_the_rate() {
+    const RATE: u32 = 10;
+    let tiles: Vec<TileId> = (0..100).map(|x| TileId::new(x, 0)).collect();
+    let (mut scheduler, t0) = recording(tiles.clone());
+    let order = WatchOrder { from: NOW + 60, ..watch("short", [0, 99], 60, NOW + 65) };
+    let orders = watches(vec![order.clone()]);
+    let mut steering = Steering::new((0, 1), Limits::new(Duration::from_secs(5), RATE, 100), Vec::new(), orders);
+    let link = steering.link();
+    let mut guided = Guided { scheduler: &mut scheduler, steering: &mut steering };
+    for second in 60..65 {
+        if second == 62 {
+            link.send(watches(vec![WatchOrder { revision: 2, ..order.clone() }]));
+        }
+        let mut polled = 0;
+        for tenth in 0..10 {
+            let at = t0 + Duration::from_millis(second * 1_000 + tenth * 100);
+            for tile in guided.next_due(at, 100) {
+                guided.record(tile, &Outcome::Empty, at);
+                polled += 1;
+            }
+        }
+        assert!((RATE - 1..=RATE + 1).contains(&polled), "second {second}: {polled}");
+    }
+    // The tiles it didn't get to go on as before.
+    assert_eq!(guided.next_due(t0 + Duration::from_secs(66), 100), []);
+}
+
+/// A watch that ends halfway through a check, from the Museum or the config file, takes neither
+/// of its looks with it.
+#[tokio::test]
+async fn a_watch_ending_leaves_a_check_its_looks() {
+    let tile = TileId::new(10, 20);
+    for from_museum in [true, false] {
+        let (mut scheduler, t0) = recording([tile]);
+        let ends = NOW + 30;
+        let ordered = WatchOrder { y: [20, 20], ..watch("ending", [10, 10], 10, ends) };
+        let own = Watch { tiles: [tile].into(), every: Duration::from_secs(10), from_unix: NOW, until_unix: ends, sweep: None };
+        let (ordered, own) = if from_museum { (vec![ordered], vec![]) } else { (vec![], vec![own]) };
+        let mut steering = Steering::new((0, 1), limits(), own, Orders { watches: ordered, ..a_check() });
+        let link = steering.link();
+        let tiles = Painted(Mutex::new(Vec::new()));
+        let fetcher = steering.comparing(&tiles);
+        let mut guided = Guided { scheduler: &mut scheduler, steering: &mut steering };
+        let first = t0 + Duration::from_secs(25);
+        assert_eq!(guided.next_due(first, 1), [tile]);
+        let outcome = fetcher.fetch(tile, None, &LANE).await;
+        guided.record(tile, &outcome, first);
+
+        guided.next_due(t0 + Duration::from_secs(31), 0);
+        assert_eq!(guided.scheduler.due_at(tile), Some(first + LOOK_GAP), "from the Museum: {from_museum}");
+        assert_eq!(guided.next_due(first + LOOK_GAP, 1), [tile]);
+        guided.record(tile, &Outcome::Empty, first + LOOK_GAP);
+        assert_eq!(link.report().checks[0].looked, [1, 1]);
+    }
+}
+
+/// An answer to a request from before the check isn't its first look, as nothing was kept to
+/// compare the second with.
+#[tokio::test]
+async fn a_poll_under_way_as_a_check_begins_is_not_a_look() {
+    let tile = TileId::new(10, 20);
+    let (mut scheduler, t0) = recording([tile]);
+    let mut steering = Steering::new((0, 1), limits(), Vec::new(), Orders::default());
+    let link = steering.link();
+    let tiles = Painted(Mutex::new(png([0; 4])));
+    let fetcher = steering.comparing(&tiles);
+    let mut guided = Guided { scheduler: &mut scheduler, steering: &mut steering };
+    let regular = t0 + EMPTY_PACE;
+    assert_eq!(guided.next_due(regular, 1), [tile]);
+    link.send(a_check());
+    guided.next_due(regular, 0);
+    guided.record(tile, &Outcome::Unchanged, regular);
+    assert_eq!(link.report().checks[0].looked, [0, 0]);
+
+    let first = regular + Duration::from_secs(5);
+    assert_eq!(guided.next_due(first, 1), [tile]);
+    fetcher.fetch(tile, None, &LANE).await;
+    guided.record(tile, &Outcome::Unchanged, first);
+    *tiles.0.lock().unwrap() = png([0xED, 0x1C, 0x24, 255]);
+    let outcome = fetcher.fetch(tile, None, &LANE).await;
+    guided.record(tile, &outcome, first + LOOK_GAP);
+    let report = &link.report().checks[0];
+    assert_eq!((report.looked, report.changed, report.pixels, report.uncounted), ([1, 1], 1, 1, 0));
+}
+
+/// Paint gone since the last visit is a change; a tile that was empty already isn't.
+#[tokio::test]
+async fn a_check_counts_a_tile_erased_before_it() {
+    let tile = TileId::new(10, 20);
+    for (last, before) in [(Outcome::Unchanged, 1), (Outcome::Empty, 0)] {
+        let (mut scheduler, t0) = recording([tile]);
+        scheduler.record(tile, &last, t0);
+        let mut steering = Steering::new((0, 1), limits(), Vec::new(), a_check());
+        let link = steering.link();
+        let tiles = Painted(Mutex::new(Vec::new()));
+        let fetcher = steering.comparing(&tiles);
+        let mut guided = Guided { scheduler: &mut scheduler, steering: &mut steering };
+        let first = t0 + Duration::from_secs(5);
+        guided.next_due(first, 1);
+        let outcome = fetcher.fetch(tile, None, &LANE).await;
+        guided.record(tile, &outcome, first);
+        let report = &link.report().checks[0];
+        assert_eq!((report.looked, report.before), ([1, 0], before), "after {last:?}");
+    }
+}
+
 /// A check of an area another shard records, or one past the limits, is over at once.
 #[test]
 fn a_check_with_nothing_to_look_at_is_done() {
     let (mut scheduler, t0) = recording([TileId::new(0, 0)]);
     let checks = [("elsewhere", [5, 6]), ("too large", [0, 2000])]
         .map(|(id, x)| CheckOrder { id: id.to_owned(), x, y: [0, 20] });
-    let mut steering = Steering::new(0, limits(), Vec::new(), Orders { watches: Vec::new(), checks: checks.into() });
+    let mut steering = Steering::new((0, 1), limits(), Vec::new(), Orders { watches: Vec::new(), checks: checks.into() });
     Guided { scheduler: &mut scheduler, steering: &mut steering }.next_due(t0, 0);
     let done: Vec<_> = steering.link().report().checks.iter().map(|check| (check.done, check.tiles, check.refused)).collect();
     assert_eq!(done, [(true, 0, None), (true, 0, Some(Refusal::TooLarge))]);
@@ -239,7 +359,8 @@ async fn a_broken_museum_changes_nothing_and_a_restart_keeps_the_watches() {
         (StatusCode::BAD_GATEWAY, String::new()),
     ];
     let count = nonsense.len() + 1;
-    let answers = [(StatusCode::OK, ORDERS.to_owned())].into_iter().chain(nonsense).collect();
+    let orders = Orders { checks: Vec::new(), ..serde_json::from_str(ORDERS).unwrap() };
+    let answers = [(StatusCode::OK, serde_json::to_string(&orders).unwrap())].into_iter().chain(nonsense).collect();
     let (asked, mut progress) = tokio::sync::watch::channel(0);
     let museum = Arc::new(Museum { answers: Mutex::new(answers), asked });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -251,7 +372,7 @@ async fn a_broken_museum_changes_nothing_and_a_restart_keeps_the_watches() {
     let saved = dir.path().join("watches.json");
     let tile = TileId::new(10, 20);
     let (mut scheduler, t0) = recording([tile]);
-    let mut steering = Steering::new(0, limits(), Vec::new(), saved_orders(&saved));
+    let mut steering = Steering::new((0, 1), limits(), Vec::new(), saved_orders(&saved));
     let polling = tokio::spawn(poll(steering.link(), url, "secret".to_owned(), saved.clone(), Duration::from_millis(1)));
     // One more than the answers that matter, so the last of them has been read.
     progress.wait_for(|&asked| asked > count).await.unwrap();
@@ -259,7 +380,7 @@ async fn a_broken_museum_changes_nothing_and_a_restart_keeps_the_watches() {
     assert_eq!(wait_after(&mut steering, &mut scheduler, tile, t0), Duration::from_secs(30));
 
     let (mut scheduler, t0) = recording([tile]);
-    let mut restarted = Steering::new(0, limits(), Vec::new(), saved_orders(&saved));
+    let mut restarted = Steering::new((0, 1), limits(), Vec::new(), saved_orders(&saved));
     assert_eq!(wait_after(&mut restarted, &mut scheduler, tile, t0), Duration::from_secs(30));
     let after = t0 + HOUR + Duration::from_secs(1);
     assert_eq!(wait_after(&mut restarted, &mut scheduler, tile, after), EMPTY_PACE);

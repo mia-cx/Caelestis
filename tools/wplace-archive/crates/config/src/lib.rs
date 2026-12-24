@@ -9,6 +9,7 @@ use std::{
 use anyhow::{Context, Result, ensure};
 use ipnet::Ipv6Net;
 use serde::Deserialize;
+use url::{Host, Url};
 use wpa_contracts::{CANVAS_TILES, TileId};
 
 /// Settings for the archiver.
@@ -374,10 +375,17 @@ pub fn load_with_env(path: &Path, env: impl Fn(&str) -> Option<String>) -> Resul
         ensure!(watch.from.is_none_or(|from| from < watch.until), "watch.from must be before watch.until");
     }
     if let Some(museum) = &config.museum {
-        let local = ["http://127.0.0.1:", "http://localhost:", "http://[::1]:"];
+        let url = Url::parse(&museum.url).context("museum.url must be a URL")?;
+        // The host the request goes to, whatever the text before it looks like.
+        let local = match url.host() {
+            Some(Host::Ipv4(ip)) => ip.is_loopback(),
+            Some(Host::Ipv6(ip)) => ip.is_loopback(),
+            Some(Host::Domain(name)) => name == "localhost",
+            None => false,
+        };
         ensure!(
-            museum.url.starts_with("https://") || local.iter().any(|host| museum.url.starts_with(host)),
-            "museum.url must start with https://, as its token goes with every request"
+            url.scheme() == "https" || (url.scheme() == "http" && local),
+            "museum.url must be https, or http on this machine, as its token goes with every request"
         );
         ensure!(museum.max_rate > 0, "museum.max_rate must be > 0");
         ensure!(museum.max_tiles > 0, "museum.max_tiles must be > 0");

@@ -88,6 +88,9 @@ pub struct Watch {
     pub from_unix: u64,
     /// Wall-clock Unix seconds when the tiles go back to their own cadence.
     pub until_unix: u64,
+    /// How long bringing all its tiles up to pace takes. `None` takes one `every`, or until its
+    /// end when that is sooner. Tiles it hasn't reached by its end keep their own cadence.
+    pub sweep: Option<Duration>,
 }
 
 /// The soonest a change makes the tiles beside it due, so the edge of a busy tile isn't
@@ -237,9 +240,9 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
 
     /// Makes `watches` the watches, in place of those before. Each one's tiles are polled at
     /// least every [`Watch::every`] from its beginning, or from `now` when that has passed,
-    /// until its end, the first poll within that long, or by its end if that is sooner. Where watches overlap the fastest counts,
-    /// and a tile that changes faster keeps its own cadence. Tiles outside the working set are
-    /// ignored. A tile no longer watched, or less often, waits out its cadence from its last
+    /// until its end, the first poll within [`Watch::sweep`]. Where watches overlap the fastest
+    /// counts, and a tile that changes faster keeps its own cadence. Tiles outside the working
+    /// set are ignored. A tile no longer watched, or less often, waits out its cadence from its last
     /// poll, rather than being polled once more at the old one.
     pub fn watch(&mut self, watches: Vec<Watch>, now: Instant) {
         let now_unix = self.unix(now);
@@ -262,8 +265,12 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
             // Spread over one cadence, which the tiles then keep, rather than polled in waves. A
             // watch too short for one still reaches every tile.
             let left = Duration::from_secs(watch.until_unix - now_unix);
-            let spread = watch.every.min(left).div_f64(watch.tiles.len().max(1) as f64);
-            for (rank, &tile) in watch.tiles.iter().enumerate() {
+            let sweep = watch.sweep.unwrap_or(watch.every.min(left));
+            let spread = sweep.div_f64(watch.tiles.len().max(1) as f64);
+            // Always in one order, so handing over the watches again never hurries a sweep.
+            let mut tiles: Vec<TileId> = watch.tiles.iter().copied().collect();
+            tiles.sort_unstable_by_key(|tile| tile.index());
+            for (rank, tile) in tiles.into_iter().enumerate() {
                 // A tile already kept to this pace stays as it is.
                 let kept = self.tiles.get(&tile).is_some_and(|state| {
                     state.last_polled.is_some_and(|last| state.next_due <= self.instant(last) + watch.every)
@@ -307,6 +314,11 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
     /// How often `tile` is polled now, watches included, if it is in the working set.
     pub fn pace(&self, tile: TileId) -> Option<Duration> {
         self.tiles.get(&tile).map(|state| state.interval)
+    }
+
+    /// Whether `tile` showed paint when it last answered.
+    pub fn painted(&self, tile: TileId) -> bool {
+        self.tiles.get(&tile).is_some_and(|state| state.class() == Class::Active)
     }
 
     /// When `tile` is next due, if it is in the working set.
@@ -999,7 +1011,7 @@ mod tests {
         let every = Duration::from_secs(120);
         let until_unix = scheduler.unix(t0) + 3600;
         let tiles = all[..3].iter().copied().collect();
-        scheduler.watch(vec![Watch { tiles, every, from_unix: 0, until_unix }], t0);
+        scheduler.watch(vec![Watch { tiles, every, from_unix: 0, until_unix, sweep: None }], t0);
         assert!(scheduler.due_at(watched).unwrap() - t0 < every);
         assert_close(scheduler.due_at(outside).unwrap() - t0, REFETCH_404);
 
@@ -1018,6 +1030,7 @@ mod tests {
             every: Duration::from_secs(secs),
             from_unix: unix(from),
             until_unix: unix(until),
+            sweep: None,
         }
     }
 

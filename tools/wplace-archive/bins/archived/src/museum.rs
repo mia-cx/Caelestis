@@ -83,6 +83,8 @@ pub struct CheckOrder {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Report {
     pub shard: u32,
+    /// How many shards the recorder runs as, each reporting on every order.
+    pub shards: u32,
     pub limits: Limits,
     pub watches: Vec<WatchReport>,
     pub checks: Vec<CheckReport>,
@@ -192,6 +194,7 @@ pub async fn poll(link: Arc<Link>, url: String, token: String, saved: PathBuf, e
         .timeout(POLL_TIMEOUT)
         // The token goes to the Museum and nowhere it might redirect to.
         .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
         .build();
     let client = match client {
         Ok(client) => client,
@@ -276,9 +279,10 @@ pub struct Steering {
 }
 
 impl Steering {
-    /// Starts from `orders`, the ones an earlier run saved, beside the config file's `own`.
-    pub fn new(shard: u32, limits: Limits, own: Vec<Watch>, orders: Orders) -> Self {
-        let report = Report { shard, limits, watches: Vec::new(), checks: Vec::new() };
+    /// Starts from `orders`, the ones an earlier run saved, beside the config file's `own`, as
+    /// shard `index` of `count`.
+    pub fn new((index, count): (u32, u32), limits: Limits, own: Vec<Watch>, orders: Orders) -> Self {
+        let report = Report { shard: index, shards: count, limits, watches: Vec::new(), checks: Vec::new() };
         Self {
             link: Arc::new(Link { fresh: Mutex::new(None), report: Mutex::new(report) }),
             limits,
@@ -317,6 +321,12 @@ impl Steering {
         if self.check.as_ref().is_some_and(|check| check.ends_unix <= now_unix) {
             self.finish_check(scheduler);
         }
+        // A watch that ended or changed put its tiles off, a check's looks included.
+        for (&tile, look) in self.check.iter().flat_map(|check| &check.looks) {
+            if let Look::First { due } | Look::Second { due, .. } = *look {
+                scheduler.hasten(tile, due);
+            }
+        }
         self.done.retain(|done| self.orders.checks.iter().any(|order| order.id == done.id));
         while self.check.is_none() {
             let next = self.orders.checks.iter().find(|order| self.done.iter().all(|done| done.id != order.id));
@@ -329,9 +339,10 @@ impl Steering {
     }
 
     /// Hands the scheduler every watch, planned ones too, and reports on the Museum's. Returns
-    /// when the next of those begins or ends, as how many run at once decides how far they slow.
+    /// when the next watch begins or ends, as how many run at once decides how far they slow.
     fn watch<A: ActivityModel>(&mut self, scheduler: &mut AdaptiveScheduler<A>, now: Instant, now_unix: u64) -> u64 {
-        let turns = self.orders.watches.iter().flat_map(|order| [order.from, order.until]);
+        let own = self.own.iter().flat_map(|watch| [watch.from_unix, watch.until_unix]);
+        let turns = own.chain(self.orders.watches.iter().flat_map(|order| [order.from, order.until]));
         let next_turn = turns.filter(|&turn| turn > now_unix).min().unwrap_or(u64::MAX);
 
         let mut reports = Vec::new();
@@ -352,20 +363,26 @@ impl Steering {
                 refused,
             });
         }
-        // Every shard counts every tile, its own or not, so all of them slow by the same factor.
-        let mut paces: HashMap<TileId, u64> = HashMap::new();
-        for &(at, order) in &counting {
-            for tile in area(order.x, order.y) {
-                let pace = paces.entry(tile).or_insert(u64::MAX);
-                *pace = (*pace).min(reports[at].every);
-            }
-        }
-        let rate = paces.values().fold(0.0, |sum, &every| sum + 1.0 / every as f64);
-        let slower = (rate / f64::from(self.limits.rate)).max(1.0);
+        let limit = f64::from(self.limits.rate);
+        let rate = requests_per_sec(counting.iter().map(|&(at, order)| (order, reports[at].every)));
+        let slower = (rate / limit).max(1.0);
         for &(at, _) in &counting {
             let every = (reports[at].every as f64 * slower).ceil() as u64;
             reports[at].every = every.min(SLOWEST.as_secs());
         }
+        // A watch that ends before its first `every` is up would hurry to reach all its tiles.
+        // Those together get what the others leave, and leave out the tiles that don't fit.
+        let left = |order: &WatchOrder| order.until - now_unix;
+        let (short, long): (Vec<_>, Vec<_>) =
+            counting.iter().map(|&(at, order)| (order, reports[at].every)).partition(|&(order, every)| left(order) < every);
+        let hurry = requests_per_sec(short.iter().map(|&(order, _)| (order, left(order))));
+        let spare = limit - requests_per_sec(long);
+        let sweep = |order: &WatchOrder| {
+            let hurried = hurry > spare && short.iter().any(|(short, _)| short.id == order.id);
+            // `spare` can be nothing, when the others already poll the same tiles.
+            let secs = left(order) as f64 * hurry / spare.max(f64::MIN_POSITIVE);
+            hurried.then(|| Duration::from_secs_f64(secs.min(SLOWEST.as_secs_f64())))
+        };
 
         let followed = self.orders.watches.iter().zip(&reports).filter(|(_, report)| report.refused.is_none());
         let watches = followed.map(|(order, report)| Watch {
@@ -373,6 +390,7 @@ impl Steering {
             every: Duration::from_secs(report.every),
             from_unix: order.from,
             until_unix: order.until,
+            sweep: if order.from <= now_unix && now_unix < order.until { sweep(order) } else { None },
         });
         let watches: Vec<Watch> = watches.chain(self.own.iter().cloned()).collect();
         let mut report = self.link.report.lock().expect("museum report poisoned");
@@ -430,46 +448,57 @@ impl Steering {
         }
         println!("museum: checking {} tiles", tiles.len());
         self.compared.begin(&tiles);
-        for (rank, &tile) in tiles.iter().enumerate() {
-            scheduler.hasten(tile, now + Duration::from_secs_f64(rank as f64 / f64::from(self.limits.rate)));
+        let mut looks = HashMap::new();
+        for (rank, tile) in tiles.into_iter().enumerate() {
+            let due = now + Duration::from_secs_f64(rank as f64 / f64::from(self.limits.rate));
+            scheduler.hasten(tile, due);
+            looks.insert(tile, Look::First { due });
         }
-        let looks = tiles.into_iter().map(|tile| (tile, Look::First)).collect();
         self.check = Some(Check { looks, ends_unix: now_unix + CHECK_LIMIT.as_secs(), report });
     }
 
-    /// Counts what the loop saw of `tile`, if a check is waiting for it.
+    /// Counts what the loop saw of `tile`, if a check is waiting for it. `erased` says that a
+    /// tile now empty had paint before.
     fn answered<A: ActivityModel>(
         &mut self,
         scheduler: &mut AdaptiveScheduler<A>,
         tile: TileId,
         outcome: &Outcome,
+        erased: bool,
         at: Instant,
     ) {
         let Some(check) = &mut self.check else { return };
         let Some(look) = check.looks.get_mut(&tile) else { return };
-        let painted = match outcome {
+        let new = match outcome {
             Outcome::Painted { .. } => true,
-            Outcome::Unchanged | Outcome::Empty => false,
+            Outcome::Empty => erased,
+            Outcome::Unchanged => false,
             Outcome::Throttled { .. } | Outcome::Err(_) => return,
         };
         let report = &mut check.report;
         match *look {
-            Look::First => {
+            // Asked before the check began, so there is nothing to compare the next look with.
+            Look::First { .. } if self.compared.awaits(tile) => {
+                *look = Look::First { due: at };
+                scheduler.hasten(tile, at);
+                return;
+            }
+            Look::First { .. } => {
                 report.looked[0] += 1;
-                report.before += u32::from(painted);
+                report.before += u32::from(new);
                 let due = at + LOOK_GAP;
                 *look = Look::Second { due, changed: false };
                 scheduler.hasten(tile, due);
             }
             // Asked in between, as a busy tile is.
             Look::Second { due, changed } if at < due => {
-                *look = Look::Second { due, changed: changed || painted };
+                *look = Look::Second { due, changed: changed || new };
                 scheduler.hasten(tile, due);
             }
             Look::Second { changed, .. } => {
                 let pixels = self.compared.pixels(tile);
                 report.looked[1] += 1;
-                if changed || painted || pixels.is_some_and(|pixels| pixels > 0) {
+                if changed || new || pixels.is_some_and(|pixels| pixels > 0) {
                     report.changed += 1;
                     report.pixels += pixels.unwrap_or(0);
                     report.uncounted += u32::from(pixels.is_none());
@@ -512,6 +541,19 @@ fn area(x: [u16; 2], y: [u16; 2]) -> impl Iterator<Item = TileId> {
     (y[0]..=y[1]).flat_map(move |y| (x[0]..=x[1]).map(move |x| TileId::new(x, y)))
 }
 
+/// The requests a second that polling each order's area once per its pace in seconds takes.
+/// Every shard counts every tile, its own or not, so all of them slow by the same factor.
+fn requests_per_sec<'a>(orders: impl IntoIterator<Item = (&'a WatchOrder, u64)>) -> f64 {
+    let mut paces: HashMap<TileId, u64> = HashMap::new();
+    for (order, every) in orders {
+        for tile in area(order.x, order.y) {
+            let pace = paces.entry(tile).or_insert(every);
+            *pace = (*pace).min(every);
+        }
+    }
+    paces.values().fold(0.0, |sum, &every| sum + 1.0 / every as f64)
+}
+
 struct Check {
     looks: HashMap<TileId, Look>,
     ends_unix: u64,
@@ -521,7 +563,8 @@ struct Check {
 /// Which look a check waits for on a tile.
 #[derive(Clone, Copy)]
 enum Look {
-    First,
+    /// The first answer asked for by the check, due at `due`.
+    First { due: Instant },
     /// The first answer from `due` on, and whether the tile changed since its first look.
     Second { due: Instant, changed: bool },
     Done,
@@ -540,8 +583,9 @@ impl<A: ActivityModel> Scheduler for Guided<'_, A> {
     }
 
     fn record(&mut self, tile: TileId, outcome: &Outcome, at: Instant) {
+        let erased = matches!(outcome, Outcome::Empty) && self.scheduler.painted(tile);
         self.scheduler.record(tile, outcome, at);
-        self.steering.answered(self.scheduler, tile, outcome, at);
+        self.steering.answered(self.scheduler, tile, outcome, erased, at);
     }
 }
 
@@ -581,6 +625,11 @@ impl Compared {
 
     fn body(&self, tile: TileId) -> Option<Body> {
         self.bodies().tiles.get(&tile).cloned()
+    }
+
+    /// Whether the first look at `tile` is still to come.
+    fn awaits(&self, tile: TileId) -> bool {
+        matches!(self.bodies().tiles.get(&tile), Some(Body::Wanted))
     }
 
     fn keep(&self, tile: TileId, outcome: &Outcome) {

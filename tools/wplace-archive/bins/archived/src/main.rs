@@ -141,7 +141,7 @@ fn now_ms() -> u64 {
 /// for on its admin page, starting from the ones an earlier run saved. Nothing about the Museum
 /// keeps the archiver from starting; without its token it only goes unasked.
 fn steering(config: &Config, own: Vec<Watch>) -> Steering {
-    let shard = config.shard.map_or(0, |shard| shard.index);
+    let shard = config.shard.map_or((0, 1), |shard| (shard.index, shard.count));
     let fastest = config.politeness.min_poll_interval;
     let Some(museum) = &config.museum else {
         return Steering::new(shard, Limits::new(fastest, 1, 1), own, Orders::default());
@@ -400,7 +400,7 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
             format_rfc3339_seconds(watch.until),
         );
         let (from_unix, until_unix) = (watch.from.map_or(0, unix), unix(watch.until));
-        watches.push(Watch { tiles, every: watch.every, from_unix, until_unix });
+        watches.push(Watch { tiles, every: watch.every, from_unix, until_unix, sweep: None });
     }
     let mut steering = steering(config, watches);
     let fetcher = steering.comparing(fetcher);

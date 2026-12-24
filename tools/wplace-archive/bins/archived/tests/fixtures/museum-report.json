@@ -1,5 +1,6 @@
 {
   "shard": 0,
+  "shards": 1,
   "limits": { "every": 5, "rate": 500, "tiles": 20000, "lasts": 2678400 },
   "watches": [{ "id": "w1", "revision": 2, "tiles": 2, "every": 30, "refused": null }],
   "checks": [
