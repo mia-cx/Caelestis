@@ -214,10 +214,10 @@ impl Entry {
     /// Bytes its decoders hold.
     fn memory(&self) -> usize {
         let ready = self.segments.values().filter_map(|segment| match segment {
-            Segment::Ready(decoder) => Some(decoder.memory()),
+            Segment::Ready(decoder) => Some(decoder),
             _ => None,
         });
-        ready.sum()
+        ready.chain(&self.leaving).map(|decoder| decoder.memory()).sum()
     }
 }
 
@@ -600,6 +600,7 @@ impl Pages {
     pub fn release_slots(&mut self) {
         for entry in self.entries.values_mut() {
             entry.slot = None;
+            entry.leaving = None;
         }
         self.pools = self.pools.each_ref().map(|pool| Pool::new(pool.owners.len() as u32));
         // Deferred uploads in a probe must not throttle the first real draw.
@@ -667,6 +668,12 @@ impl Pages {
     /// Forget last frame's answers, and drop decoders nobody has looked at for a while.
     fn begin_frame(&mut self) {
         self.frame += 1;
+        // A page that left the view, or whose slot another took, has nothing left to flash.
+        for (page, entry) in &mut self.entries {
+            if entry.leaving.is_some() && (entry.slot.is_none() || !self.resolved.contains_key(page)) {
+                entry.leaving = None;
+            }
+        }
         self.resolved.clear();
         self.stalled = 0;
         self.waiting = 0;
@@ -1107,6 +1114,23 @@ mod tests {
         pages.keep_decoders_within(0);
         let segments = &pages.entries[&page].segments;
         assert!(matches!(segments.get(&1), Some(Segment::Loading)) && !segments.contains_key(&0));
+    }
+
+    /// Criterion: a page's last segment, kept to flash what the next one changes, goes once the
+    /// page is out of view, and counts as memory until then.
+    #[test]
+    fn a_page_out_of_view_lets_go_of_the_segment_it_was_leaving() {
+        let (mut pages, one) = pages_drawn_in(10, &[9, 10]);
+        for (page, entry) in &mut pages.entries {
+            let Some(Segment::Ready(decoder)) = entry.segments.remove(&0) else { unreachable!() };
+            (entry.leaving, entry.slot) = (Some(decoder), Some((u32::from(page.x), Some(0))));
+        }
+        assert_eq!(pages.memory(), 2 * one);
+        pages.resolved.insert(PageId::new(0, 10, 0), Ready::Behind(10));
+        pages.begin_frame();
+        assert_eq!(kept(&pages), [10]);
+        pages.begin_frame();
+        assert_eq!(pages.memory(), 0);
     }
 
     /// Criterion: the timelapses of a chain share one budget. Those not drawing give up
