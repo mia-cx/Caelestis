@@ -11,8 +11,9 @@ import { inflateFrame } from './zstd.js'
  */
 
 export const MUSEUM_ARCHIVE_URL = 'https://cdn.wplace.museum'
-/** Wplace Daily Archives, Hugi-R's snapshots from before the museum's own recording. */
-const DAILY_ARCHIVES_PATH = '/eralyon'
+/** Wplace Daily Archives are Hugi-R's snapshots, from before the museum's own recording. */
+const TIMELAPSE_PATHS = { dailyArchives: '/eralyon', recording: '' } as const
+type TimelapseName = keyof typeof TIMELAPSE_PATHS
 
 const FORMAT = 4
 /** Tiles along each side of one index. */
@@ -34,6 +35,9 @@ const RECORDING_SNAPSHOT_UTC_HOUR = 2
 const READ_TIMEOUT_MS = 20_000
 /** Uploads land an hour apart, and the archive keeps the packs of the manifest before the last. */
 const MANIFEST_TTL_MS = 10 * 60_000
+/** One stalled manifest leaves time to read from the other, and isn't asked for on every read. */
+const MANIFEST_TIMEOUT_MS = 8_000
+const MANIFEST_RETRY_MS = 20_000
 
 const MiB = 1024 * 1024
 const MAX_MANIFEST_BYTES = 16 * MiB
@@ -65,10 +69,7 @@ interface Timelapse {
   readonly changedHours: ReadonlySet<number>
 }
 
-interface Archive {
-  readonly dailyArchives: Timelapse
-  readonly recording: Timelapse
-}
+type Archive = Readonly<Record<TimelapseName, Timelapse>>
 
 /** A tile's segment as an index lists it: first and last event time, then its parts in order. */
 type SegmentEntry = readonly number[]
@@ -191,15 +192,17 @@ const recordingSnapshots = (recording: Timelapse): number[] => {
   return ids
 }
 
-/** Which timelapse shows snapshot `id`, and the moment to read there. Null when neither does. */
+/** Which known timelapse shows snapshot `id`, and the moment to read there. */
 const locate = (
-  { dailyArchives, recording }: Archive,
+  { dailyArchives, recording }: Partial<Archive>,
   id: number,
 ): { readonly timelapse: Timelapse; readonly ms: number } | null => {
   // A snapshot's changes fall anywhere in its hour, so read once the hour has passed.
-  if (dailyArchives.changedHours.has(id))
+  if (dailyArchives?.changedHours.has(id))
     return { timelapse: dailyArchives, ms: hourMs(id + 1) - 1 }
-  return watched(recording, hourMs(id)) ? { timelapse: recording, ms: hourMs(id) } : null
+  return recording !== undefined && watched(recording, hourMs(id))
+    ? { timelapse: recording, ms: hourMs(id) }
+    : null
 }
 
 /** Read `length` bytes of a response after its first `skip`, without buffering the rest. */
@@ -220,7 +223,11 @@ const readBody = async (response: Response, skip: number, length: number): Promi
 
 /** A client for one server's imports. It shares no pending work between callers. */
 export class MuseumArchive implements ArchiveSource {
-  private held: { readonly archive: Archive; readonly until: number } | null = null
+  /** Each timelapse's manifest by URL, or why it couldn't be fetched, until it is tried again. */
+  private readonly held = new Map<
+    string,
+    { readonly until: number } & ({ readonly timelapse: Timelapse } | { readonly failure: unknown })
+  >()
   private readonly indexes = new BoundedCache<TileIndex>({ maxBytes: INDEX_CACHE_BYTES })
   private readonly segments = new BoundedCache<TileSegment>({ maxBytes: SEGMENT_CACHE_BYTES })
 
@@ -229,8 +236,13 @@ export class MuseumArchive implements ArchiveSource {
     private readonly fetchImpl: typeof fetch = globalThis.fetch.bind(globalThis),
   ) {}
 
+  /** Needs both timelapses: a list without one would look as if its days had no snapshots. */
   async snapshots(): Promise<readonly ArchiveSnapshot[]> {
-    const { dailyArchives, recording } = await this.archive(AbortSignal.timeout(READ_TIMEOUT_MS))
+    const signal = AbortSignal.timeout(READ_TIMEOUT_MS)
+    const [dailyArchives, recording] = await Promise.all([
+      this.timelapse('dailyArchives', signal),
+      this.timelapse('recording', signal),
+    ])
     const ids = new Set([...dailyArchives.changedHours, ...recordingSnapshots(recording)])
     return [...ids].sort((a, b) => a - b).map((id) => ({ id, at: hourMs(id) / 1_000 }))
   }
@@ -238,17 +250,43 @@ export class MuseumArchive implements ArchiveSource {
   async tile(snapshotId: number, tile: TileCoord): Promise<Uint8Array | null> {
     const signal = AbortSignal.timeout(READ_TIMEOUT_MS)
     const read = async (): Promise<Uint8Array | null> => {
-      const found = locate(await this.archive(signal), snapshotId)
+      const found = await this.find(['dailyArchives', 'recording'], signal, (known) =>
+        locate(known, snapshotId),
+      )
       return found === null ? null : this.tileAt(found.timelapse, found.ms, tile, signal)
     }
     try {
       return await read()
     } catch (error) {
       if (!(error instanceof MissingPackError)) throw error
-      // The manifest this read started from is out of date, so start again from a fresh one.
-      this.held = null
+      // The manifest this read started from is out of date and dropped, so this fetches it again.
       return read()
     }
+  }
+
+  /**
+   * Ask the timelapses in turn, adding each to those known, until they answer. One that can't be
+   * loaded matters only when the others have no answer: then nobody knows, which isn't null.
+   */
+  private async find<T>(
+    order: readonly TimelapseName[],
+    signal: AbortSignal,
+    answer: (known: Partial<Archive>) => T | null,
+  ): Promise<T | null> {
+    let known: Partial<Archive> = {}
+    const failures: unknown[] = []
+    for (const name of order) {
+      try {
+        known = { ...known, [name]: await this.timelapse(name, signal) }
+      } catch (error) {
+        failures.push(error)
+        continue
+      }
+      const found = answer(known)
+      if (found !== null) return found
+    }
+    if (failures.length > 0) throw failures[0]
+    return null
   }
 
   private async tileAt(
@@ -274,22 +312,41 @@ export class MuseumArchive implements ArchiveSource {
     }
   }
 
-  private async archive(signal: AbortSignal): Promise<Archive> {
-    if (this.held !== null && this.held.until > Date.now()) return this.held.archive
-    const read = async (url: string): Promise<Timelapse> => {
-      const response = await this.request(`${url}/manifest.json`, {}, signal)
-      if (!response.ok) throw unreadable('manifest')
-      const bytes = await this.body(response, 0, MAX_MANIFEST_BYTES + 1)
-      if (bytes.length > MAX_MANIFEST_BYTES) throw unreadable('manifest')
-      return decode(() => parseManifest(url, JSON.parse(new TextDecoder().decode(bytes))))
+  /**
+   * One timelapse's manifest, refreshed on its own once it is old. When that fails, the copy held
+   * still reads: what it names never changes, and a pack deleted since drops it.
+   */
+  private async timelapse(name: TimelapseName, signal: AbortSignal): Promise<Timelapse> {
+    const url = this.url + TIMELAPSE_PATHS[name]
+    const held = this.held.get(url)
+    if (held !== undefined && held.until > Date.now()) {
+      if ('timelapse' in held) return held.timelapse
+      throw held.failure
     }
-    const [dailyArchives, recording] = await Promise.all([
-      read(this.url + DAILY_ARCHIVES_PATH),
-      read(this.url),
-    ])
-    const archive = { dailyArchives, recording }
-    this.held = { archive, until: Date.now() + MANIFEST_TTL_MS }
-    return archive
+    try {
+      const timelapse = await this.fetchTimelapse(
+        url,
+        AbortSignal.any([signal, AbortSignal.timeout(MANIFEST_TIMEOUT_MS)]),
+      )
+      this.held.set(url, { timelapse, until: Date.now() + MANIFEST_TTL_MS })
+      return timelapse
+    } catch (failure) {
+      const until = Date.now() + MANIFEST_RETRY_MS
+      if (held === undefined || !('timelapse' in held)) {
+        this.held.set(url, { failure, until })
+        throw failure
+      }
+      this.held.set(url, { ...held, until })
+      return held.timelapse
+    }
+  }
+
+  private async fetchTimelapse(url: string, signal: AbortSignal): Promise<Timelapse> {
+    const response = await this.request(`${url}/manifest.json`, {}, signal)
+    if (!response.ok) throw unreadable('manifest')
+    const bytes = await this.body(response, 0, MAX_MANIFEST_BYTES + 1)
+    if (bytes.length > MAX_MANIFEST_BYTES) throw unreadable('manifest')
+    return decode(() => parseManifest(url, JSON.parse(new TextDecoder().decode(bytes))))
   }
 
   /** The index covering `tile`, or null when nothing near it has any history. */
@@ -345,8 +402,10 @@ export class MuseumArchive implements ArchiveSource {
       { headers: { range: `bytes=${offset}-${offset + length - 1}` } },
       signal,
     )
-    if (response.status === 404)
+    if (response.status === 404) {
+      this.held.delete(url)
       throw new MissingPackError('Wplace Museum no longer has this tile.')
+    }
     if (!response.ok) throw unreadable('archive')
     // A server that ignores Range sends the pack from its start.
     const bytes = await this.body(response, response.status === 206 ? 0 : offset, length)

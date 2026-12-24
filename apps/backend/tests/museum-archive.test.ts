@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { TILE_SIZE, TRANSPARENT_INDEX } from '@caelestis/shared'
 import sharp from 'sharp'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { UnreadableTileError } from '../src/backfill/port.js'
 import { MuseumArchive } from '../src/museum/archive.js'
 import { decodeLosslessWebp } from '../src/museum/webp.js'
@@ -56,6 +56,10 @@ const openArchive = async () => {
   return { archive: new MuseumArchive('https://museum.test', fetch), requests }
 }
 
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
 describe('Wplace Museum archive', () => {
   it('lists every daily archive snapshot, then one watched moment of each recorded day', async () => {
     const { archive } = await openArchive()
@@ -101,6 +105,52 @@ describe('Wplace Museum archive', () => {
     await archive.snapshots()
     files = await publishMuseum(history(), 2)
     expect((await archive.tile(DAY, tile))?.[0]).toBe(5)
+  })
+
+  it.each([
+    ['daily archives', '/eralyon/manifest.json', 26, 0],
+    ['recording', '/manifest.json', 0, 26],
+  ])(
+    'reads the other timelapse while the manifest of the %s is down',
+    async (_, down, up, lost) => {
+      const files = await publishMuseum(history())
+      const { fetch } = museumFetch(() => files)
+      const archive = new MuseumArchive('https://museum.test', async (input, init) =>
+        new URL(String(input)).pathname === down
+          ? new Response(null, { status: 502 })
+          : fetch(input, init),
+      )
+      expect(await archive.tile(DAY + up, tile)).not.toBeNull()
+      // Neither a missing day nor a missing half of the list may pass for no coverage.
+      await expect(archive.tile(DAY + lost, tile)).rejects.toThrow('502')
+      await expect(archive.snapshots()).rejects.toThrow('502')
+    },
+  )
+
+  it('reads on from the manifests it has when they cannot be refreshed', async () => {
+    let now = Date.now()
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+    let files = await publishMuseum(history())
+    let down = false
+    const { fetch } = museumFetch(() => files)
+    const archive = new MuseumArchive('https://museum.test', async (input, init) =>
+      down && String(input).endsWith('manifest.json')
+        ? new Response(null, { status: 502 })
+        : fetch(input, init),
+    )
+    await archive.snapshots()
+    down = true
+    now += 60 * 60_000
+    expect((await archive.tile(DAY, tile))?.[0]).toBe(5)
+
+    // Once a pack is gone too, the outage is why the tile can't be read, so it may pass.
+    files = await publishMuseum(history(), 2)
+    const failure = await archive.tile(DAY + 26, tile).catch((error: unknown) => error)
+    expect(failure).toBeInstanceOf(Error)
+    expect(failure).not.toBeInstanceOf(UnreadableTileError)
+    down = false
+    now += 60_000
+    expect((await archive.tile(DAY + 26, tile))?.[1]).toBe(7)
   })
 
   it('tells an outage, which may pass, from data that will never read', async () => {

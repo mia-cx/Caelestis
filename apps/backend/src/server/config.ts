@@ -128,7 +128,7 @@ export const parseServerConfig = (env: ServerEnvironment, release: Release = {})
     refuse('CLIENT_IP_HEADER', 'a header name')
 
   const museumArchiveUrl = read('MUSEUM_ARCHIVE_URL') ?? MUSEUM_ARCHIVE_URL
-  if (!/^https?:\/\/[^/?#]+(\/[^/?#]+)*$/.test(museumArchiveUrl))
+  if (!/^https?:\/\/[^/?#]+(\/[^/?#]+)*$/.test(museumArchiveUrl) || !URL.canParse(museumArchiveUrl))
     refuse('MUSEUM_ARCHIVE_URL', 'an http or https URL without a trailing slash')
 
   const liveSubscriberLimit = wholeNumber('CAELESTIS_LIVE_SUBSCRIBER_LIMIT', MAX_LIVE_SUBSCRIBERS)
