@@ -1,6 +1,6 @@
 /**
  * Ditherette's WebAssembly binary for `variant`. The build either inlines the published package's
- * own files or reads the release userscript's `@resource`s; see `ditherette-plugin.mjs`.
+ * own files or loads them by name at runtime; see `ditherette-plugin.mjs`.
  */
 declare module 'ditherette:wasm' {
   const load: (variant: 'scalar' | 'gpu') => Promise<BufferSource>
