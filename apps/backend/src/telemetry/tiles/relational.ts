@@ -76,10 +76,10 @@ const VERSION_TILE_HISTORY = `
  */
 const bucketWinners = (filter: string) => `
   votes AS (
-    SELECT history.tile_x, history.tile_y, history.resolution_s, history.bucket_start_s,
+    SELECT history.season, history.tile_x, history.tile_y, history.resolution_s, history.bucket_start_s,
       history.sha256, COUNT(DISTINCT history.reported_by_user_id) AS reporters
     ${VERSION_TILE_HISTORY} ${filter}
-    GROUP BY history.tile_x, history.tile_y, history.resolution_s, history.bucket_start_s, history.sha256
+    GROUP BY history.season, history.tile_x, history.tile_y, history.resolution_s, history.bucket_start_s, history.sha256
   ), ranked AS (
     SELECT *, ROW_NUMBER() OVER (
       PARTITION BY tile_x, tile_y, resolution_s, bucket_start_s
@@ -290,6 +290,7 @@ export class RelationalTileStore extends RelationalStore implements TileStore {
         ) AS frame_rank FROM frames WHERE target_start >= ?5
       )
       SELECT frame.tile_x AS "tileX", frame.tile_y AS "tileY", frame.target_start AS "bucketStart",
+        frame.season, frame.bucket_start_s AS "seenStart", frame.resolution_s AS "seenResolution",
         frame.sha256 AS hash, measurement.correct, measurement.wrong
       FROM selected AS frame LEFT JOIN template_tile_measurements AS measurement
         ON measurement.version_id = ?1 AND measurement.tile_x = frame.tile_x
@@ -326,7 +327,7 @@ export class RelationalTileStore extends RelationalStore implements TileStore {
         WHERE chunk.version_id = ?1
         GROUP BY chunk.tile_x, chunk.tile_y, template.season, r.resolution_s, r.min_age_s
       ), votes AS (
-        SELECT lb.tile_x, lb.tile_y, lb.resolution_s, lb.bucket_start_s,
+        SELECT lb.season, lb.tile_x, lb.tile_y, lb.resolution_s, lb.bucket_start_s,
           history.sha256, COUNT(DISTINCT history.reported_by_user_id) AS reporters
         FROM latest_buckets AS lb
         INNER JOIN tile_history AS history
@@ -336,7 +337,7 @@ export class RelationalTileStore extends RelationalStore implements TileStore {
           AND history.resolution_s = lb.resolution_s
           AND history.bucket_start_s = lb.bucket_start_s
         WHERE lb.bucket_start_s IS NOT NULL
-        GROUP BY lb.tile_x, lb.tile_y, lb.resolution_s, lb.bucket_start_s, history.sha256
+        GROUP BY lb.season, lb.tile_x, lb.tile_y, lb.resolution_s, lb.bucket_start_s, history.sha256
       ), ranked AS (
         SELECT *, ROW_NUMBER() OVER (
           PARTITION BY tile_x, tile_y, resolution_s, bucket_start_s
@@ -350,6 +351,7 @@ export class RelationalTileStore extends RelationalStore implements TileStore {
         ) AS frame_rank FROM winners
       )
       SELECT frame.tile_x AS "tileX", frame.tile_y AS "tileY", frame.bucket_start_s AS "bucketStart",
+        frame.season, frame.bucket_start_s AS "seenStart", frame.resolution_s AS "seenResolution",
         frame.sha256 AS hash, measurement.correct, measurement.wrong
       FROM latest AS frame LEFT JOIN template_tile_measurements AS measurement
         ON measurement.version_id = ?1 AND measurement.tile_x = frame.tile_x

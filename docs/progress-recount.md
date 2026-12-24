@@ -48,5 +48,17 @@ to classify retained images against that new version. Until then, older native c
 measurements from different artwork versions are never substituted. Automatic historical recounts
 on artwork installation are outside this hotfix.
 
+Where the server has no stored image for a season 0 observation, a progress read counts that tile from
+Wplace Museum's archive (`src/telemetry/museum-recount.ts`) and keeps the count. It never replaces a
+known count, and stored images come first.
+
+- Since 10 December 2026 the museum has recorded every change, so the count comes from the tile at
+  the end of the time the observation was saved under: the second for recent history, then the hour,
+  6 hours or day it folds to.
+- Before that there is about one snapshot a day. A count is used only when the snapshots either side
+  of the observation, and any within its hour or day, give the same one. Otherwise it stays unknown, since it could be a day off.
+- Times the museum wasn't recording, or hasn't published yet, stay unknown. One read spends at most
+  4 seconds on the archive, and later reads carry on with the rest.
+
 Blob garbage collection also removes measurements for reclaimed hashes once no retained history or
 current canvas references them. Current and retained measurements survive folding and GC.

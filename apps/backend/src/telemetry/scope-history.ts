@@ -14,17 +14,17 @@ import {
 } from '@caelestis/shared'
 import { Context, Effect } from 'effect'
 import { readVersionArchiveHistory } from '../backfill/history.js'
-import {
-  type BackfillService,
-  type BlobStoreService,
-  SqlStoreService,
-} from '../runtime/backend-runtime.js'
+import { type BackfillService, SqlStoreService } from '../runtime/backend-runtime.js'
 import { BoundedCache, memoize } from '../runtime/bounded-cache.js'
 import { StorageError, storage } from '../runtime/errors.js'
-import { readTemplatesProgressHistory, type TemplateProgressRead } from './progress-history.js'
+import {
+  type ProgressServices,
+  readTemplatesProgressHistory,
+  type TemplateProgressRead,
+} from './progress-history.js'
 import { selectTileHistoryResolution } from './queries.js'
 
-type ScopeServices = SqlStoreService | BlobStoreService | BackfillService
+type ScopeServices = ProgressServices | BackfillService
 
 /** Archive objects one scope read asks at once: enough to hide their latency, few enough to share. */
 const ARCHIVE_CONCURRENCY = 16

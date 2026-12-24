@@ -1,4 +1,10 @@
-import { type ArchiveSnapshot, isRecord, isSafeInteger, type TileCoord } from '@caelestis/shared'
+import {
+  type ArchiveSnapshot,
+  isRecord,
+  isSafeInteger,
+  type Seconds,
+  type TileCoord,
+} from '@caelestis/shared'
 import { type ArchiveSource, UnreadableTileError } from '../backfill/port.js'
 import { BoundedCache } from '../runtime/bounded-cache.js'
 import { type ArchivePalette, archivePalette, TileSegment } from './segment.js'
@@ -192,17 +198,54 @@ const recordingSnapshots = (recording: Timelapse): number[] => {
   return ids
 }
 
+interface Moment {
+  readonly timelapse: Timelapse
+  readonly ms: number
+}
+
 /** Which known timelapse shows snapshot `id`, and the moment to read there. */
-const locate = (
-  { dailyArchives, recording }: Partial<Archive>,
-  id: number,
-): { readonly timelapse: Timelapse; readonly ms: number } | null => {
+const locate = ({ dailyArchives, recording }: Partial<Archive>, id: number): Moment | null => {
   // A snapshot's changes fall anywhere in its hour, so read once the hour has passed.
   if (dailyArchives?.changedHours.has(id))
     return { timelapse: dailyArchives, ms: hourMs(id + 1) - 1 }
   return recording !== undefined && watched(recording, hourMs(id))
     ? { timelapse: recording, ms: hourMs(id) }
     : null
+}
+
+/** Every snapshot of the known timelapses, oldest first. */
+const snapshotIds = ({ dailyArchives, recording }: Partial<Archive>): readonly number[] =>
+  [
+    ...new Set([
+      ...(dailyArchives?.changedHours ?? []),
+      ...(recording === undefined ? [] : recordingSnapshots(recording)),
+    ]),
+  ].sort((a, b) => a - b)
+
+/**
+ * The moments that show what a tile looked like from `fromMs` through `byMs`: the last of them in
+ * the recording, or before it the snapshots either side and any in between. None when nobody
+ * recorded that time; null while the known timelapses can't tell.
+ */
+const momentsAround = (
+  known: Partial<Archive>,
+  fromMs: number,
+  byMs: number,
+): readonly Moment[] | null => {
+  const { dailyArchives, recording } = known
+  if (recording !== undefined && byMs >= recording.startMs)
+    return watched(recording, byMs) ? [{ timelapse: recording, ms: byMs }] : []
+  if (dailyArchives === undefined) return null
+  const ids = snapshotIds(known)
+  const before = ids.findLast((id) => hourMs(id + 1) <= fromMs)
+  if (before === undefined) return []
+  const after = ids.find((id) => hourMs(id) > byMs)
+  // Every daily snapshot is older than the recording, so only a missing `after` needs that one.
+  if (after === undefined) return recording === undefined ? null : []
+  return ids
+    .filter((id) => id >= before && id <= after)
+    .map((id) => locate(known, id))
+    .filter((moment) => moment !== null)
 }
 
 /** Read `length` bytes of a response after its first `skip`, without buffering the rest. */
@@ -221,6 +264,25 @@ const readBody = async (response: Response, skip: number, length: number): Promi
   return bytes.subarray(0, Math.max(0, Math.min(position, length)))
 }
 
+/** What the canvas looked like at a given time, for a server that has no image of its own. */
+export interface CanvasRecord {
+  /**
+   * A tile as it was at `by`. Before the museum's own recording there is about a snapshot a day, so
+   * then it is the tile in every snapshot from the last before `from` to the first after `by`:
+   * whatever they share held in between. Empty when nobody recorded the tile then, or it isn't
+   * published yet.
+   */
+  around(
+    from: Seconds,
+    by: Seconds,
+    tile: TileCoord,
+    signal: AbortSignal,
+  ): Promise<readonly Uint8Array[]>
+}
+
+/** For a host without the archive: every moment is unknown. */
+export const noCanvasRecord: CanvasRecord = { around: async () => [] }
+
 /** A timelapse's manifest as last fetched, why fetching it again failed, and when to try next. */
 interface HeldManifest {
   readonly timelapse?: Timelapse | undefined
@@ -228,8 +290,8 @@ interface HeldManifest {
   readonly until: number
 }
 
-/** A client for one server's imports. It shares no pending work between callers. */
-export class MuseumArchive implements ArchiveSource {
+/** A client for one server. It shares no pending work between callers, only what they finished. */
+export class MuseumArchive implements ArchiveSource, CanvasRecord {
   /** By the timelapse's URL. */
   private readonly held = new Map<string, HeldManifest>()
   private readonly indexes = new BoundedCache<TileIndex>({ maxBytes: INDEX_CACHE_BYTES })
@@ -255,23 +317,46 @@ export class MuseumArchive implements ArchiveSource {
       current('dailyArchives'),
       current('recording'),
     ])
-    const ids = new Set([...dailyArchives.changedHours, ...recordingSnapshots(recording)])
-    return [...ids].sort((a, b) => a - b).map((id) => ({ id, at: hourMs(id) / 1_000 }))
+    return snapshotIds({ dailyArchives, recording }).map((id) => ({ id, at: hourMs(id) / 1_000 }))
   }
 
   async tile(snapshotId: number, tile: TileCoord): Promise<Uint8Array | null> {
     const signal = AbortSignal.timeout(READ_TIMEOUT_MS)
-    const read = async (): Promise<Uint8Array | null> => {
+    return this.retryMissingPack(async () => {
       const found = await this.find(['dailyArchives', 'recording'], signal, (known) =>
         locate(known, snapshotId),
       )
-      return found === null ? null : this.tileAt(found.timelapse, found.ms, tile, signal)
-    }
+      return found === null ? null : this.tileAt(found, tile, signal)
+    })
+  }
+
+  async around(
+    from: Seconds,
+    by: Seconds,
+    tile: TileCoord,
+    signal: AbortSignal,
+  ): Promise<readonly Uint8Array[]> {
+    return this.retryMissingPack(async () => {
+      // Recent times need only the recording, so it goes first.
+      const moments = await this.find(['recording', 'dailyArchives'], signal, (known) =>
+        momentsAround(known, from * 1_000, by * 1_000 + 999),
+      )
+      const views: Uint8Array[] = []
+      for (const moment of moments ?? []) {
+        const pixels = await this.tileAt(moment, tile, signal)
+        if (pixels === null) return []
+        views.push(pixels)
+      }
+      return views
+    })
+  }
+
+  /** A read that misses a pack drops the manifest naming it, so a second one starts afresh. */
+  private async retryMissingPack<T>(read: () => Promise<T>): Promise<T> {
     try {
       return await read()
     } catch (error) {
       if (!(error instanceof MissingPackError)) throw error
-      // The manifest this read started from is out of date and dropped, so this fetches it again.
       return read()
     }
   }
@@ -302,8 +387,7 @@ export class MuseumArchive implements ArchiveSource {
   }
 
   private async tileAt(
-    timelapse: Timelapse,
-    ms: number,
+    { timelapse, ms }: Moment,
     tile: TileCoord,
     signal: AbortSignal,
   ): Promise<Uint8Array | null> {

@@ -13,10 +13,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { relationalSqlStore } from '../src/adapters/relational-sql-store.js'
 import type { SqlConnection, SqlStatement } from '../src/adapters/sql-connection.js'
 import { type BackfillClients, localBackfillClient } from '../src/backfill/port.js'
+import { MuseumArchive } from '../src/museum/archive.js'
 import { seedTileObservation } from '../src/node/memory-stores.js'
 import type { SqlStore } from '../src/ports/sql-store.js'
 import type { NewTemplateRecord } from '../src/templates/store.js'
 import { authorized, createTestBackend } from './support/backend.js'
+import { type MuseumTimelapse, museumFetch, publishMuseum, tilePixels } from './support/museum.js'
 
 const templateId = '01890f3e-7b2c-7abc-8def-012345678901'
 const originalId = '01890f3e-7b2c-7abc-8def-012345678902'
@@ -223,6 +225,149 @@ describe('template lifetime progress', () => {
       expect(await backend.sql.readLatestTile(3, { x: 0, y: 0 })).toEqual(latest)
     },
   )
+
+  /** A template that wants colour 2, updated after a canvas image the server never stored. */
+  const recountFixture = async (
+    publish: () => Parameters<typeof publishMuseum>[0],
+    canvasHash = 'c'.repeat(64),
+  ) => {
+    let now = (start + 600) * 1_000
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+    let files = await publishMuseum(publish())
+    let down = false
+    const { fetch, requests } = museumFetch(() => files)
+    const backend = await createTestBackend({
+      museum: new MuseumArchive('https://museum.test', async (input, init) =>
+        down ? new Response(null, { status: 502 }) : fetch(input, init),
+      ),
+    })
+    const chunk = await encodeIndexedPng(1, 1, new Uint8Array([2]))
+    const chunkHash = await sha256Hex(chunk)
+    await backend.blobs.put('chunks', chunkHash, chunk)
+    await backend.sql.createTemplate({ ...version(originalId, start, 1, [0]), season: 0 })
+    await seedTileObservation(backend.sql, {
+      season: 0,
+      tile: { x: 0, y: 0 },
+      hash: canvasHash,
+      observedAt: millis((start + 30) * 1_000),
+      reportedAt: seconds(start + 30),
+      reportedWithToken: tokenHash,
+      reportedByUserId: 42,
+    })
+    await backend.sql.addTemplateVersion({
+      ...version(updatedId, start + 180, 1, [0]),
+      chunks: [{ tileX: 0, tileY: 0, hash: chunkHash }],
+    })
+    /** The updated artwork's count of the canvas seen before it. */
+    const recount = async () => {
+      const response = await backend.app.fetch(
+        authorized(`/v1/telemetry/progress/${templateId}?from=${start}&to=${start + 600}`),
+      )
+      const { samples } = (await response.json()) as TemplateProgressHistoryResponse
+      return samples.find(({ at }) => at === start + 180)?.correct
+    }
+    return {
+      blobs: backend.blobs,
+      recount,
+      requests,
+      /** Publish the archive again and let every cache expire. */
+      republish: async () => {
+        files = await publishMuseum(publish(), 2)
+        now += 60 * 60_000
+      },
+      setDown: (value: boolean) => {
+        down = value
+      },
+    }
+  }
+  const timelapse = (
+    from: number,
+    to: number,
+    states: readonly (readonly [at: number, colour: number])[],
+  ): MuseumTimelapse => {
+    const [first, ...rest] = states.map(
+      ([at, colour]) => [(start + at) * 1_000, tilePixels(1, { 0: colour })] as const,
+    )
+    return {
+      startMs: (start + from) * 1_000,
+      endMs: (start + to) * 1_000,
+      tiles: first === undefined ? [] : [{ tile: { x: 0, y: 0 }, segments: [[first, ...rest]] }],
+    }
+  }
+  const DAY = 86_400
+
+  it('counts a canvas the server never stored from the archive, as it was when it was seen', async () => {
+    let published = 10
+    const { recount, requests, republish } = await recountFixture(() => ({
+      dailyArchives: timelapse(-DAY, -DAY, []),
+      recording: timelapse(-60, published, [
+        [-60, 1],
+        [20, 2],
+        [40, 3],
+      ]),
+    }))
+    // The archive hasn't been published up to that moment yet.
+    expect(await recount()).toBeNull()
+    published = 300
+    await republish()
+    expect(await recount()).toBe(1)
+
+    // The count is kept, so another read doesn't ask the archive.
+    await republish()
+    const reads = requests.length
+    expect(await recount()).toBe(1)
+    expect(requests).toHaveLength(reads)
+  })
+
+  it.each([
+    ['agree', 2, 1],
+    ['differ', 3, null],
+  ])('counts it from daily snapshots only when those either side %s', async (_, later, correct) => {
+    const { recount } = await recountFixture(() => ({
+      dailyArchives: timelapse(-DAY, DAY, [
+        [-DAY, 2],
+        [DAY, later],
+      ]),
+      recording: timelapse(2 * DAY, 3 * DAY, []),
+    }))
+    expect(await recount()).toBe(correct)
+  })
+
+  it('waits for a stored image that cannot be read now instead of keeping the count of another', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const canvas = await encodeIndexedPng(TILE_SIZE, TILE_SIZE, tilePixels(1, { 0: 2 }))
+    const hash = await sha256Hex(canvas)
+    const { blobs, recount, republish } = await recountFixture(
+      () => ({
+        dailyArchives: timelapse(-DAY, -DAY, []),
+        recording: timelapse(-60, 300, [[-60, 3]]),
+      }),
+      hash,
+    )
+    await blobs.put('tiles', hash, canvas)
+    const get = blobs.get.bind(blobs)
+    const failing = vi.spyOn(blobs, 'get').mockImplementation(async (namespace, key) => {
+      if (namespace === 'tiles') throw new Error('Storage is unavailable.')
+      return get(namespace, key)
+    })
+    expect(await recount()).toBeNull()
+    failing.mockRestore()
+    await republish()
+    expect(await recount()).toBe(1)
+  })
+
+  it('answers without the count while the archive is down, and with it afterwards', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { recount, republish, setDown } = await recountFixture(() => ({
+      dailyArchives: timelapse(-DAY, -DAY, []),
+      recording: timelapse(-60, 300, [[-60, 2]]),
+    }))
+    setDown(true)
+    expect(await recount()).toBeNull()
+    setDown(false)
+    await republish()
+    expect(await recount()).toBe(1)
+  })
 
   it('preserves observations on each side of a replacement when daily history is selected and folded', async () => {
     const day = Math.floor(start / 86_400) * 86_400

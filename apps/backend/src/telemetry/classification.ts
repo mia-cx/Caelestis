@@ -189,26 +189,41 @@ export const decodeCanvasBytes = async (hash: string, bytes: Uint8Array): Promis
   return (image ?? (await decodeCanvas(bytes))).indices
 }
 
-export const readDecodedCanvas = async (
-  ports: { readonly blobs: BlobStore; readonly sql: Pick<TileBlobStore, 'readTileBlob'> },
+interface CanvasPorts {
+  readonly blobs: BlobStore
+  readonly sql: Pick<TileBlobStore, 'readTileBlob'>
+}
+
+/** A stored canvas, or null when the server doesn't have it. Rejects when it can't be read. */
+export const loadDecodedCanvas = async (
+  ports: CanvasPorts,
   hash: string,
   /** Null for a known legacy object, omitted when the physical key still needs a lookup. */
   blobKey?: string | null,
 ): Promise<Uint8Array | null> => {
+  const image = await memoize(
+    decodedImages,
+    `canvas:${hash}`,
+    async () => {
+      const bytes =
+        blobKey === undefined
+          ? await readTileBlob(ports, hash)
+          : await ports.blobs.get('tiles', blobKey ?? hash)
+      return bytes === null ? null : decodeCanvas(bytes)
+    },
+    imageBytes,
+  )
+  return image?.indices ?? null
+}
+
+/** `loadDecodedCanvas`, with a canvas that can't be read as good as absent. */
+export const readDecodedCanvas = async (
+  ports: CanvasPorts,
+  hash: string,
+  blobKey?: string | null,
+): Promise<Uint8Array | null> => {
   try {
-    const image = await memoize(
-      decodedImages,
-      `canvas:${hash}`,
-      async () => {
-        const bytes =
-          blobKey === undefined
-            ? await readTileBlob(ports, hash)
-            : await ports.blobs.get('tiles', blobKey ?? hash)
-        return bytes === null ? null : decodeCanvas(bytes)
-      },
-      imageBytes,
-    )
-    return image?.indices ?? null
+    return await loadDecodedCanvas(ports, hash, blobKey)
   } catch (error) {
     // A corrupt stored canvas reads as unobserved, so one bad blob cannot fail a whole replay.
     console.error(`stored canvas ${hash} is unreadable`, error)
