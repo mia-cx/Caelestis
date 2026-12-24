@@ -98,6 +98,23 @@ describe('dock geometry', () => {
     expect([...moved.untouched]).toEqual(['a1'])
     expect(moved.rects.get('a3')).toEqual({ x: 950, y: 58, w: 40, h: 40 })
   })
+
+  it('stacks the bottom dock’s rows past a strip something else covers', () => {
+    // The strip is 60 to 120px above the bottom edge: the first row fits under it, the second starts
+    // a gap past it, and the third stacks on the second.
+    const rows = [['a1'], ['b1'], ['c1']]
+    const geometry = layoutGeometry(layout({ b: rows }), stage({ taken: { near: 60, far: 120 } }))
+    expect(['a1', 'b1', 'c1'].map((id) => geometry.rects.get(id)?.y)).toEqual([552, 432, 384])
+  })
+
+  it('stacks the bottom dock’s rows over that strip when clearing it would push one off the top', () => {
+    // Past the strip the third row would start at y -16 on a stage this short.
+    const rows = [['a1'], ['b1'], ['c1']]
+    const short = stage({ height: 200, taken: { near: 60, far: 120 } })
+    const geometry = layoutGeometry(layout({ b: rows }), short)
+    expect(['a1', 'b1', 'c1'].map((id) => geometry.rects.get(id)?.y)).toEqual([152, 104, 56])
+    expect(geometry.clear).toBe(false)
+  })
 })
 
 describe('placing and dropping', () => {

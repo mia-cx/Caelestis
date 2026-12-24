@@ -256,6 +256,12 @@ try {
   if (!(rail?.swiped > 0) || !(rail?.carried > 0))
     throw new Error('rail scroll contract returned an incomplete result')
 
+  const page = 'data:text/html,<!doctype html><title>event layout</title>'
+  const countdown = await runContract('runEventCountdownContract()', page)
+  const placement = await runContract('runEventPlacementContract()', page)
+  if (!(countdown?.cleared > 0) || placement?.clicks !== 1)
+    throw new Error('event layout contracts returned an incomplete result')
+
   const production = await runContract('runProductionBrowserBoundaries()')
   if (
     production?.canvasCaptured !== true ||
