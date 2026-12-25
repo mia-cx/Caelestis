@@ -418,13 +418,7 @@ impl Pages {
         // its slot holds the segment playing it only stands in, so it is brought to `t` only
         // in a frame that draws it: scrubbing re-uploaded it each frame unseen, three
         // quarters of all bytes written.
-        if self.mirrors(TOP_PAGE, t) {
-            let entry = self.entries.get_mut(&TOP_PAGE).expect("mirrored, so it has an entry");
-            entry.touched = self.frame;
-            if let Some((slot, _)) = entry.slot {
-                self.pools[pool(TOP_PAGE)].used[slot as usize] = self.frame;
-            }
-        } else {
+        if !self.stands_by(TOP_PAGE, t) {
             self.resolve(TOP_PAGE, Some(0), t, loader, write);
             // Standing in, it holds up no page in view; in view, the grids count it.
             self.stalled = 0;
@@ -449,8 +443,11 @@ impl Pages {
         if missing_top || fallback.is_some() {
             self.fallback_level = beyond.stand_in.as_ref().map(|grid| grid.level);
         } else {
+            // Like the top page, brought to `t` only if a page in view draws from it.
             for &page in stand_in.iter().flatten() {
-                self.resolve(page, Some(0), t, loader, write);
+                if !self.stands_by(page, t) {
+                    self.resolve(page, Some(0), t, loader, write);
+                }
             }
         }
         if let (Some(destination), Some(landing)) = (destination, &landing) {
@@ -460,7 +457,7 @@ impl Pages {
         let finer = beyond.finer.iter().filter(|_| !beyond.untouched);
         for grid in beyond.stand_in.iter().chain(finer) {
             for page in in_grid(grid, tiles).into_iter().flatten() {
-                if !self.resolved.contains_key(&page) {
+                if !self.resolved.contains_key(&page) && !self.mirrors(page, t) {
                     self.prefetch(page, t, loader);
                 }
             }
@@ -978,6 +975,18 @@ impl Pages {
         };
         if let Ready::Slot(slot) | Ready::Behind(slot) = ready {
             self.pools[pool(page)].used[slot as usize] = frame;
+        }
+        ready
+    }
+
+    /// Whether `page` is ready to stand in at `t` ([`Self::mirrors`]), kept so if it is.
+    fn stands_by(&mut self, page: PageId, t: u64) -> bool {
+        let ready = self.mirrors(page, t);
+        if ready && let Some(entry) = self.entries.get_mut(&page) {
+            entry.touched = self.frame;
+            if let Some((slot, _)) = entry.slot {
+                self.pools[pool(page)].used[slot as usize] = self.frame;
+            }
         }
         ready
     }
