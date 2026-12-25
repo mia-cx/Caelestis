@@ -7,7 +7,7 @@ It supports these independent adapter choices:
 | Data | Cloudflare | Self-hosted |
 | --- | --- | --- |
 | Relational records | D1 | SQLite, or PostgreSQL including CNPG |
-| Blobs and social images | R2 | Filesystem or S3-compatible storage |
+| Blobs | R2 | Filesystem or S3-compatible storage |
 | Live state, counters, and jobs | Durable Objects | Persistent coordinator tables in the selected database |
 
 Use exactly one active backend replica. PostgreSQL itself may have replicas and failover through CNPG.
@@ -36,10 +36,7 @@ Each release publishes the same tested tags to both registries:
 | GHCR | `ghcr.io/mia-cx/caelestis-backend` | `ghcr.io/mia-cx/caelestis-frontend` |
 
 Cloudflare Workers remain a separate deployment target. Miniflare is development and test tooling.
-On Cloudflare, the backend Worker refreshes share GIFs itself. A daily cron queues each published template,
-and its Queue consumer renders one per invocation. Create the queue named in
-`apps/backend/wrangler.self-hosted.example.toml` before the first deploy. Renders need up to five minutes of CPU,
-so this requires the Workers Paid plan.
+The backend Worker needs the Workers Paid plan, because decoding canvas tiles takes more CPU time than the free plan allows.
 
 Compose runs the `latest` images by default. To pin a server release instead, set these references in `.env`:
 
@@ -68,8 +65,8 @@ docker compose up -d --wait
 Compose pulls the `latest` backend and frontend images. To update, run `docker compose pull`, then `docker compose up -d --wait`.
 
 Compose stores SQLite in its `data` volume and files in its `objects` volume, binding the frontend to localhost:3000.
-The frontend shares only the object volume. It receives no database or administrator credentials.
-`docker compose down` preserves that volume. The `--volumes` option removes its data.
+The frontend mounts neither volume, and receives no database, storage or administrator credentials.
+`docker compose down` preserves both volumes. The `--volumes` option removes their data.
 Set `CAELESTIS_HTTP_PORT` or `CAELESTIS_BIND_ADDRESS` in `.env` to change the host binding.
 Put any other change only your server needs, such as a published backend port, in `compose.override.yaml`. Compose merges it whenever you run without `-f`, and git ignores it.
 The container listens on port 3000 regardless of the host port.
@@ -98,7 +95,7 @@ On an existing database, use an active read-only token. Revoked tokens remain re
 That token stays on the server. The frontend never receives the bootstrap admin token.
 Admin API calls use `Authorization: Bearer <ADMIN_TOKEN>`. Existing token-management APIs still apply.
 
-The backend stores SQLite and coordinator state in `/data`. Compose mounts shared objects at `/objects`.
+The backend stores SQLite and coordinator state in `/data`. Compose mounts its objects at `/objects`.
 The image runs as UID/GID 1000. Bind-mounted directories must be writable by that user.
 Put an HTTPS reverse proxy in front for remote access. Forward WebSocket upgrades and allow long-lived connections.
 Set `ORIGIN` to the public HTTPS origin so SvelteKit generates the correct public URLs.
@@ -246,7 +243,6 @@ For an application running inside the cluster, use the CNPG Helm example instead
 | `CAELESTIS_SERVER` | `http://backend:3000/backend` | Frontend's internal backend URL, including its mount path |
 | `ORIGIN` | request origin | Public frontend origin, for example `https://caelestis.example.com` |
 | `DATA_DIRECTORY` | `/data` in the image; `./data` from source | Persistent local directory |
-| `OBJECT_DIRECTORY` | `$DATA_DIRECTORY/objects`; `/objects` in Compose | Shared filesystem object directory, mounted into both containers |
 | `DB_ADAPTER` | `sqlite` | `sqlite` or `postgres` |
 | `SQLITE_FILE` | `$DATA_DIRECTORY/caelestis.sqlite` | Database file; keep its WAL and owner files beside it |
 | `DATABASE_URL` | unset | PostgreSQL URL without SSL query parameters |
@@ -255,7 +251,7 @@ For an application running inside the cluster, use the CNPG Helm example instead
 | `PG_TLS_CA_FILE` | system roots | CA certificate bundle for PostgreSQL |
 | `PG_TLS_CERT_FILE`, `PG_TLS_KEY_FILE` | unset | Optional PostgreSQL client certificate and key |
 | `OBJECT_STORAGE` | `filesystem` | `filesystem` or `s3` |
-| `OBJECT_DIRECTORY` | `$DATA_DIRECTORY/objects` | Filesystem object root |
+| `OBJECT_DIRECTORY` | `$DATA_DIRECTORY/objects`; `/objects` in Compose | Filesystem object root |
 | `S3_BUCKET` | required for S3 | Existing application bucket |
 | `S3_ENDPOINT` | AWS endpoint | Generic S3 endpoint, including scheme |
 | `S3_REGION` | `AWS_REGION` or `us-east-1` | Signing region |
@@ -271,7 +267,7 @@ For an application running inside the cluster, use the CNPG Helm example instead
 | `CAELESTIS_READ_TOKEN` | required for separate containers | Shared private read-only credential, distinct from `ADMIN_TOKEN` |
 | `BASE_PATH` | `/backend` | Backend mount; `/backend` remains a compatibility alias |
 | `ARCHIVE_SETTLE_SECONDS` | `2` | How long a [server archive](server-archives.md) restore waits for cached gate reads |
-| `MUSEUM_ARCHIVE_URL` | `https://cdn.wplace.museum` | Where [backfill](../apps/docs/vault/Lead%20a%20group/Manage-a-templates-history.md) and link previews read Wplace Museum's archive, without a trailing slash. A mirror needs the same files and byte ranges |
+| `MUSEUM_ARCHIVE_URL` | `https://cdn.wplace.museum` | Where [backfill](../apps/docs/vault/Lead%20a%20group/Manage-a-templates-history.md) and progress recounts read Wplace Museum's archive, without a trailing slash. A mirror needs the same files and byte ranges |
 | `REPLICAS`, `SHARD_STRATEGY` | `1`, `single` | Other values fail startup |
 
 Keep databases and buckets dedicated to one server. Sharing a bucket across unrelated database instances is unsupported.
@@ -288,7 +284,7 @@ tile's image. The object store holds:
 | --- | --- |
 | Artwork and its source images | With each template or new version |
 | Comparison masks, which place the mismatch markers and tell repairs from other paint | Once per change seen on a template's tile: about 14 KB for artwork of 320 × 180 pixels, at most 250 KB for one that fills a tile |
-| Link previews and the street map behind them | With each published template |
+| Share GIFs and street map tiles under `social/`, on servers that ran backend 2.3 or older | None. Nothing reads them |
 | Canvas images from before servers stopped storing them | None |
 
 The server never deletes those older images. They are the only detailed record of the canvas from
@@ -302,11 +298,13 @@ The backend needs HTTPS access to these hosts. Everything else keeps working whi
 | Host | Used for |
 | --- | --- |
 | `backend.wplace.live` | Template tiles every 6 hours, tiles under new or replaced artwork as it is published and hourly after that, and the live canvas pictures |
-| `cdn.wplace.museum`, or your `MUSEUM_ARCHIVE_URL` | Backfill, link previews, and recounts of older progress. Season 0 only |
-| `tile.openstreetmap.org` | The street map behind link previews |
+| `cdn.wplace.museum`, or your `MUSEUM_ARCHIVE_URL` | Backfill, and recounts of older progress. Season 0 only |
 
 The dashboard plays its timelapse from Wplace Museum in the viewer's own browser, so it needs
-nothing from the server.
+nothing from the server. A published template's link preview is a picture Wplace Museum draws:
+Discord and other apps fetch it from `wplace.museum` themselves. Its address holds the template's
+place and dates, and no name. Servers of another season and event servers show the server's
+own link preview image instead.
 
 ### Upgrading from a server that stored canvas images
 
@@ -402,7 +400,7 @@ helm upgrade --install caelestis deploy/helm/caelestis \
 ```
 
 The chart creates a pod containing separate backend and frontend images, a Service, optional Ingress, and optional PVC.
-It does not provision a database or S3. The frontend mounts only the volume's object directory.
+It does not provision a database or S3. The frontend mounts no storage and receives no storage credentials.
 Ingress TLS uses an existing TLS Secret. Add ingress-controller annotations for your WebSocket timeout policy.
 Set `server.origin` to the public HTTPS origin in your Helm values.
 Service-account token mounting is disabled. If you use workload identity, adapt the chart's pod configuration to that provider.
@@ -414,10 +412,8 @@ SQLite uses the existing D1 migration sequence. PostgreSQL has an equivalent bas
 All adapters record migration checksums and reject modified migration files.
 Coordinator format 1 includes durable JSON state, scheduled wakeups, counters, and retry/idempotency records.
 Counter acceptance and flush acknowledgements retain the existing retry semantics.
-Backfills, alarm verification, tile mirroring, cleanup, and daily social rendering resume from durable wakeups.
-The social renderer runs in a backend worker thread and reads the backend directly using its private read token.
-It caches OpenStreetMap tiles in object storage beside the GIFs.
-It keeps working when the frontend is stopped. Other jobs run in the main process with bounded concurrency.
+Backfills, alarm verification, tile mirroring, and cleanup resume from durable wakeups.
+They run in the backend's main process with bounded concurrency, and keep working when the frontend is stopped.
 
 For an upgrade, stop the old application and take a consistent database-and-object backup first.
 With the chart, an explicit migration phase is available:
