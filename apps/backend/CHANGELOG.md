@@ -1,5 +1,11 @@
 # @caelestis/backend
 
+## 2.4.0
+
+### Minor Changes
+
+- 1a2173a: Servers no longer draw a share GIF of every template each day, so they use far less processing time, and Cloudflare servers no longer need a queue.
+
 ## 2.3.0
 
 ### Minor Changes
