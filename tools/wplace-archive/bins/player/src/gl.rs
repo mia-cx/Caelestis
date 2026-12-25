@@ -5,7 +5,7 @@
 
 use std::cell::Cell;
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use eframe::egui;
 use eframe::egui_glow;
@@ -13,7 +13,7 @@ use eframe::glow::{self, HasContext as _};
 use wpa_pyramid::{PAGE, PageId};
 
 use crate::flash::Slot;
-use crate::gpu::{MAX_ENTRIES, Map, Overlay, ShaderPath, Slots, Uniforms, UploadRect, View, palette_colours};
+use crate::gpu::{DirtyMap, MAX_ENTRIES, Map, Overlay, Redraw, ShaderPath, Slots, Uniforms, UploadRect, View, palette_colours};
 use crate::heat::HEAT_SIDE;
 use crate::theme::Palette;
 use crate::view::Frame;
@@ -39,6 +39,24 @@ const FIRST_TEXTURE: u32 = 3;
 /// The texture unit of the first texture, after unit 0, which egui draws with.
 const FIRST_UNIT: u32 = 1;
 const EXTENSION_PARALLEL_COMPILE: &str = "KHR_parallel_shader_compile";
+/// 1-tap `texelFetch` copy shader for blitting the cached offscreen map texture to the canvas.
+/// Runs parallel across software rasterizer threads (4× faster than `blitFramebuffer` on
+/// SwiftShader) and also works when the default framebuffer is multisampled.
+const COPY_FRAGMENT: &str = "#version 300 es
+precision highp float;
+uniform sampler2D u_cache;
+uniform ivec2 u_origin;
+out vec4 o_color;
+void main() {
+    o_color = texelFetch(u_cache, ivec2(gl_FragCoord.xy) - u_origin, 0);
+}
+";
+const COPY_VERTEX: &str = "#version 300 es
+void main() {
+    vec2 p = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 4.0 - 1.0;
+    gl_Position = vec4(p, 0.0, 1.0);
+}
+";
 
 /// What the draw binds: copied into each frame's paint callback, which egui runs later.
 #[derive(Clone, Copy)]
@@ -54,9 +72,8 @@ struct Bindings {
 }
 
 impl Bindings {
-    /// Draws the map into the viewport egui set for the callback. egui restores its own state
-    /// after.
-    unsafe fn draw(&self, gl: &glow::Context) {
+    /// Bind the map program, UBOs, VAO, and textures with blending disabled.
+    unsafe fn bind(&self, gl: &glow::Context) {
         unsafe {
             gl.use_program(Some(self.program));
             gl.bind_vertex_array(Some(self.vertex_array));
@@ -68,6 +85,178 @@ impl Bindings {
                 gl.active_texture(glow::TEXTURE0 + unit);
                 gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(texture));
             }
+        }
+    }
+
+    /// Draws the map directly into the viewport egui set for the callback.
+    unsafe fn draw(&self, gl: &glow::Context) {
+        unsafe {
+            self.bind(gl);
+            gl.draw_arrays(glow::TRIANGLES, 0, 3);
+        }
+    }
+}
+
+/// Persistent offscreen RGBA8 framebuffer holding the map's last drawn pixels so static-camera
+/// playback only re-shades dirty screen rectangles and copies the result to the canvas.
+#[derive(Default)]
+struct Cache {
+    dirty: DirtyMap,
+    fbo: Option<glow::Framebuffer>,
+    texture: Option<glow::Texture>,
+    copy_program: Option<glow::Program>,
+    copy_origin: Option<glow::UniformLocation>,
+    size: [u32; 2],
+    /// `None` until checked on the first draw; `Some(false)` disables caching.
+    usable: Option<bool>,
+}
+
+impl Cache {
+    unsafe fn ensure(&mut self, gl: &glow::Context, size: [u32; 2]) -> Option<(glow::Framebuffer, glow::Texture, glow::Program)> {
+        if size[0] == 0 || size[1] == 0 {
+            return None;
+        }
+        unsafe {
+            if self.usable == Some(false) {
+                return None;
+            }
+            if self.copy_program.is_none() {
+                let Some(vs) = gl.create_shader(glow::VERTEX_SHADER).ok() else {
+                    self.usable = Some(false);
+                    return None;
+                };
+                let Some(fs) = gl.create_shader(glow::FRAGMENT_SHADER).ok() else {
+                    gl.delete_shader(vs);
+                    self.usable = Some(false);
+                    return None;
+                };
+                let Some(program) = gl.create_program().ok() else {
+                    gl.delete_shader(vs);
+                    gl.delete_shader(fs);
+                    self.usable = Some(false);
+                    return None;
+                };
+                gl.shader_source(vs, COPY_VERTEX);
+                gl.compile_shader(vs);
+                gl.shader_source(fs, COPY_FRAGMENT);
+                gl.compile_shader(fs);
+                gl.attach_shader(program, vs);
+                gl.attach_shader(program, fs);
+                gl.link_program(program);
+                gl.delete_shader(vs);
+                gl.delete_shader(fs);
+                if !gl.get_program_link_status(program) {
+                    gl.delete_program(program);
+                    self.usable = Some(false);
+                    return None;
+                }
+                gl.use_program(Some(program));
+                gl.uniform_1_i32(gl.get_uniform_location(program, "u_cache").as_ref(), FIRST_UNIT as i32);
+                self.copy_origin = gl.get_uniform_location(program, "u_origin");
+                self.copy_program = Some(program);
+            }
+            if let (Some(fbo), Some(tex), Some(prog)) = (self.fbo, self.texture, self.copy_program)
+                && self.size == size
+            {
+                return Some((fbo, tex, prog));
+            }
+            self.destroy_surface(gl);
+            let Some(texture) = gl.create_texture().ok() else {
+                self.usable = Some(false);
+                return None;
+            };
+            let Some(fbo) = gl.create_framebuffer().ok() else {
+                gl.delete_texture(texture);
+                self.usable = Some(false);
+                return None;
+            };
+            gl.bind_texture(glow::TEXTURE_2D, Some(texture));
+            gl.tex_storage_2d(glow::TEXTURE_2D, 1, glow::RGBA8, size[0] as i32, size[1] as i32);
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::NEAREST as i32);
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::NEAREST as i32);
+            gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(fbo));
+            gl.framebuffer_texture_2d(glow::DRAW_FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(texture), 0);
+            let complete = gl.check_framebuffer_status(glow::DRAW_FRAMEBUFFER) == glow::FRAMEBUFFER_COMPLETE;
+            gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, None);
+            if !complete {
+                gl.delete_framebuffer(fbo);
+                gl.delete_texture(texture);
+                self.usable = Some(false);
+                return None;
+            }
+            self.fbo = Some(fbo);
+            self.texture = Some(texture);
+            self.size = size;
+            self.usable = Some(true);
+            self.dirty.invalidate();
+            Some((fbo, texture, self.copy_program?))
+        }
+    }
+
+    unsafe fn destroy_surface(&mut self, gl: &glow::Context) {
+        unsafe {
+            if let Some(fbo) = self.fbo.take() {
+                gl.delete_framebuffer(fbo);
+            }
+            if let Some(texture) = self.texture.take() {
+                gl.delete_texture(texture);
+            }
+            self.size = [0, 0];
+        }
+    }
+
+    unsafe fn destroy(&mut self, gl: &glow::Context) {
+        unsafe {
+            self.destroy_surface(gl);
+            if let Some(program) = self.copy_program.take() {
+                gl.delete_program(program);
+            }
+            self.copy_origin = None;
+        }
+    }
+
+    /// Update the cached FBO for `size` (only re-shading dirty rects when static) and copy into
+    /// the default framebuffer at `vp` clipped to `clip`.
+    unsafe fn draw_and_blit(&mut self, gl: &glow::Context, bindings: &Bindings, info: &egui::PaintCallbackInfo) {
+        let vp = info.viewport_in_pixels();
+        let clip = info.clip_rect_in_pixels();
+        let size = [vp.width_px.max(0) as u32, vp.height_px.max(0) as u32];
+        unsafe {
+            let Some((fbo, tex, copy_prog)) = self.ensure(gl, size) else {
+                bindings.draw(gl);
+                return;
+            };
+            match self.dirty.take_redraw(size) {
+                Redraw::Full => {
+                    gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(fbo));
+                    gl.viewport(0, 0, vp.width_px, vp.height_px);
+                    gl.disable(glow::SCISSOR_TEST);
+                    bindings.bind(gl);
+                    gl.draw_arrays(glow::TRIANGLES, 0, 3);
+                }
+                Redraw::Partial(rects) if !rects.is_empty() => {
+                    gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(fbo));
+                    gl.viewport(0, 0, vp.width_px, vp.height_px);
+                    gl.enable(glow::SCISSOR_TEST);
+                    bindings.bind(gl);
+                    for r in rects {
+                        let gl_y = vp.height_px - (r.y + r.height) as i32;
+                        gl.scissor(r.x as i32, gl_y, r.width as i32, r.height as i32);
+                        gl.draw_arrays(glow::TRIANGLES, 0, 3);
+                    }
+                }
+                Redraw::Partial(_) => {}
+            }
+            gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, None);
+            gl.viewport(vp.left_px, vp.from_bottom_px, vp.width_px, vp.height_px);
+            gl.enable(glow::SCISSOR_TEST);
+            gl.scissor(clip.left_px, clip.from_bottom_px, clip.width_px, clip.height_px);
+            gl.use_program(Some(copy_prog));
+            gl.bind_vertex_array(Some(bindings.vertex_array));
+            gl.disable(glow::BLEND);
+            gl.uniform_2_i32(self.copy_origin.as_ref(), vp.left_px, vp.from_bottom_px);
+            gl.active_texture(glow::TEXTURE0 + FIRST_UNIT);
+            gl.bind_texture(glow::TEXTURE_2D, Some(tex));
             gl.draw_arrays(glow::TRIANGLES, 0, 3);
         }
     }
@@ -83,6 +272,8 @@ pub struct MapGl {
     states: Cell<[Program; 3]>,
     /// Which shader path [`Map::set_frame`] selected for the next draw.
     path: Cell<ShaderPath>,
+    /// Persistent offscreen cache for partial dirty-rect redraws.
+    cache: Arc<Mutex<Cache>>,
     slots: Slots,
     /// Whether the heat textures are made: the first time a heatmap is drawn.
     has_heat: Cell<bool>,
@@ -97,6 +288,9 @@ impl Drop for MapGl {
         let bindings = self.bindings.get();
         // SAFETY: the map owns these objects on the context that created them.
         unsafe {
+            if let Ok(mut cache) = self.cache.lock() {
+                cache.destroy(&self.gl);
+            }
             for texture in bindings.textures {
                 self.gl.delete_texture(texture);
             }
@@ -178,6 +372,7 @@ impl MapGl {
             programs,
             states: Cell::new([Program::Linking; 3]),
             path: Cell::new(ShaderPath::Full),
+            cache: Arc::default(),
             slots: pools,
             has_heat: Cell::new(false),
             has_flash: Cell::new(false),
@@ -306,21 +501,25 @@ impl Map for MapGl {
 
     fn set_palette(&self, palette: &[[u8; 4]]) {
         self.write_buffer(PALETTE, bytemuck::cast_slice(&palette_colours(palette)));
+        self.cache.lock().expect("cache").dirty.invalidate();
     }
 
     fn write(&self, page: PageId, slot: u32, rect: UploadRect, bytes: &[u8]) {
         let (texture, format) = if page.level == 0 { (LEVEL_0, INDICES) } else { (COLOUR, COLOURS) };
         self.upload_rect(texture, slot, rect, format, bytes);
+        self.cache.lock().expect("cache").dirty.record_write(page, slot, rect);
     }
 
     fn write_pixel_heat(&self, slot: u32, rows: Range<u32>, counts: &[u8]) {
         self.heat();
         self.upload(PIXEL_HEAT, slot, rows, PAGE, INDICES, counts);
+        self.cache.lock().expect("cache").dirty.invalidate();
     }
 
     fn write_flash(&self, (pool, slot): Slot, rows: Range<u32>, stamps: &[u8]) {
         self.flash();
         self.upload(FLASH + pool, slot, rows, PAGE, INDICES, stamps);
+        self.cache.lock().expect("cache").dirty.invalidate();
     }
 
     fn set_frame(&self, frame: &Frame, table: &[u32], overlay: Overlay<'_>) {
@@ -333,11 +532,14 @@ impl Map for MapGl {
             for (layer, texels) in (0..).zip(&grid.texels) {
                 self.upload(HEAT, layer, 0..height, width, COUNTS, bytemuck::cast_slice(texels));
             }
+            self.cache.lock().expect("cache").dirty.invalidate();
         }
         self.path.set(uniforms.path);
-        self.write_buffer(VIEW, bytemuck::bytes_of(&uniforms.view));
-        if !uniforms.table.is_empty() {
-            self.write_buffer(TABLE, bytemuck::cast_slice(&uniforms.table));
+        if self.cache.lock().expect("cache").dirty.set_frame(&uniforms.view, &uniforms.table) {
+            self.write_buffer(VIEW, bytemuck::bytes_of(&uniforms.view));
+            if !uniforms.table.is_empty() {
+                self.write_buffer(TABLE, bytemuck::cast_slice(&uniforms.table));
+            }
         }
     }
 
@@ -353,11 +555,12 @@ impl Map for MapGl {
         }
         let mut bindings = self.bindings.get();
         bindings.program = self.programs[slot];
-        let draw = move |_: egui::PaintCallbackInfo, painter: &egui_glow::Painter| {
+        let cache = self.cache.clone();
+        let draw = move |info: egui::PaintCallbackInfo, painter: &egui_glow::Painter| {
             // A broken program has nothing to wait for: it draws nothing, and asks no frames.
             if program == Program::Linked {
                 // SAFETY: egui runs the callback on the context's thread.
-                unsafe { bindings.draw(painter.gl()) }
+                unsafe { cache.lock().expect("cache").draw_and_blit(painter.gl(), &bindings, &info) }
             }
         };
         Some(egui::PaintCallback { rect, callback: Arc::new(egui_glow::CallbackFn::new(draw)) })

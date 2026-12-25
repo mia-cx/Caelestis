@@ -87,6 +87,201 @@ const JOIN_RECT_Y: u32 = 8;
 const UPLOAD_CALL_OVERHEAD: usize = 1024;
 /// Cap on open 2D rects kept during clustering so worst-case clustering stays linear.
 const MAX_ACTIVE_RECTS: usize = 32;
+/// Cap on pending slot writes tracked for partial screen redraws before falling back to full.
+const MAX_PENDING_WRITES: usize = 256;
+/// Extra screen pixels we will shade to merge two nearby scissor rects into one draw call.
+const SCREEN_MERGE_OVERHEAD: u64 = 32_768;
+/// Max dirty screen rects drawn separately before falling back to a single full redraw.
+const MAX_DIRTY_SCREEN_RECTS: usize = 32;
+
+/// A screen-space rectangle in physical pixels, top-left origin.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScreenRect {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Which parts of a cached map image must be re-shaded this frame.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Redraw {
+    /// Camera, page table, palette, overlays, or viewport changed: re-shade the whole map.
+    Full,
+    /// Only these screen-space rectangles changed since the cached image was drawn.
+    Partial(Vec<ScreenRect>),
+}
+
+/// Tracks changes between frames so static-camera playback only re-shades the screen pixels
+/// whose filter footprint touches a written [`UploadRect`].
+#[derive(Default)]
+pub struct DirtyMap {
+    last_view: Vec<u8>,
+    last_table: Vec<u32>,
+    last_size: [u32; 2],
+    last_view_struct: View,
+    generation: u64,
+    last_generation: u64,
+    force_full: bool,
+    pending: Vec<(u8, u32, UploadRect)>,
+}
+
+impl DirtyMap {
+    /// Mark the cached image invalid (palette, heat, flash, or external state changed).
+    pub fn invalidate(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+        self.force_full = true;
+        self.pending.clear();
+    }
+
+    /// Record a write to `slot` of `page`'s pool.
+    pub fn record_write(&mut self, page: PageId, slot: u32, rect: UploadRect) {
+        if self.force_full {
+            return;
+        }
+        if self.pending.len() >= MAX_PENDING_WRITES {
+            self.force_full = true;
+            self.pending.clear();
+            return;
+        }
+        self.pending.push((u8::from(page.level > 0), slot, rect));
+    }
+
+    /// Update tracked uniforms from `set_frame`. Returns `true` when `view`, `table`, or
+    /// `generation` changed (invalidating the cached image); identical inputs preserve pending
+    /// slot writes.
+    pub fn set_frame(&mut self, view: &View, table: &[u32]) -> bool {
+        let view_bytes = bytemuck::bytes_of(view);
+        if self.last_generation != self.generation || self.last_view.as_slice() != view_bytes || self.last_table.as_slice() != table {
+            self.last_view.clear();
+            self.last_view.extend_from_slice(view_bytes);
+            self.last_table.clear();
+            self.last_table.extend_from_slice(table);
+            self.last_view_struct = *view;
+            self.last_generation = self.generation;
+            self.force_full = true;
+            self.pending.clear();
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Consume pending changes and compute what must be redrawn for a target of physical
+    /// `size` (`[width, height]`).
+    pub fn take_redraw(&mut self, size: [u32; 2]) -> Redraw {
+        if size[0] == 0 || size[1] == 0 {
+            return Redraw::Partial(Vec::new());
+        }
+        if self.force_full || self.last_size != size {
+            self.force_full = false;
+            self.last_size = size;
+            self.pending.clear();
+            return Redraw::Full;
+        }
+        if self.pending.is_empty() {
+            return Redraw::Partial(Vec::new());
+        }
+        let pending = std::mem::take(&mut self.pending);
+        project_dirty(&self.last_view_struct, &self.last_table, size, &pending)
+    }
+}
+
+/// Project `pending` `(pool, slot, UploadRect)` writes through `view` and `table` onto physical
+/// screen rectangles within `size`. Falls back to [`Redraw::Full`] if a stand-in slot changed
+/// or dirty area covers more than half the viewport.
+fn project_dirty(view: &View, table: &[u32], [vp_w, vp_h]: [u32; 2], pending: &[(u8, u32, UploadRect)]) -> Redraw {
+    let scale = f64::from(view.scale);
+    if scale <= 0.0 || !scale.is_finite() {
+        return Redraw::Full;
+    }
+    let active_grids = if view.lod <= 0.0 { 1 } else { 2 };
+    let mut boxes: Vec<[u32; 4]> = Vec::new();
+    for g in &view.grids[..active_grids] {
+        if g.size[0] == 0 || g.size[1] == 0 {
+            continue;
+        }
+        let stride = f64::from(1u32 << g.level);
+        let base = g.base as usize;
+        for cy in 0..g.size[1] {
+            for cx in 0..g.size[0] {
+                let idx = base + (cy * g.size[0] + cx) as usize;
+                let Some(&e) = table.get(idx) else { continue };
+                if e == 0 {
+                    continue;
+                }
+                let slot = e & 0xffff;
+                let up = (e >> 16) & 0xff;
+                let pool = u8::from(g.level + up > 0);
+                for &(w_pool, w_slot, w_rect) in pending {
+                    if w_pool != pool || w_slot != slot {
+                        continue;
+                    }
+                    if up != 0 {
+                        // A stand-in slot changed: fall back to full redraw for simplicity.
+                        return Redraw::Full;
+                    }
+                    let gx0 = f64::from(cx * PAGE + w_rect.x);
+                    let gx1 = f64::from(cx * PAGE + w_rect.x + w_rect.width);
+                    let gy0 = f64::from(cy * PAGE + w_rect.y);
+                    let gy1 = f64::from(cy * PAGE + w_rect.y + w_rect.height);
+                    // Bilinear/sharpness filter samples `floor(s - 0.5)` and `+ 1`, so any pixel
+                    // with `s in [g0 - 0.5, g1 + 0.5]` may read this rect. Pad by 2 physical px.
+                    let to_px_min = |g_min: f64, off: f32, orig: f32| {
+                        (((g_min - 0.5 - f64::from(off)) * stride - f64::from(orig)) / scale - 0.5).floor() as i32 - 2
+                    };
+                    let to_px_max = |g_max: f64, off: f32, orig: f32| {
+                        (((g_max + 0.5 - f64::from(off)) * stride - f64::from(orig)) / scale - 0.5).ceil() as i32 + 2
+                    };
+                    let x0 = to_px_min(gx0, g.offset[0], view.origin[0]).clamp(0, vp_w as i32) as u32;
+                    let x1 = to_px_max(gx1, g.offset[0], view.origin[0]).clamp(0, vp_w as i32) as u32;
+                    let y0 = to_px_min(gy0, g.offset[1], view.origin[1]).clamp(0, vp_h as i32) as u32;
+                    let y1 = to_px_max(gy1, g.offset[1], view.origin[1]).clamp(0, vp_h as i32) as u32;
+                    if x0 < x1 && y0 < y1 {
+                        merge_screen_box(&mut boxes, [x0, y0, x1, y1]);
+                    }
+                }
+            }
+        }
+    }
+    if boxes.len() > MAX_DIRTY_SCREEN_RECTS {
+        return Redraw::Full;
+    }
+    let area: u64 = boxes.iter().map(|&[x0, y0, x1, y1]| u64::from(x1 - x0) * u64::from(y1 - y0)).sum();
+    if area * 2 >= u64::from(vp_w) * u64::from(vp_h) {
+        return Redraw::Full;
+    }
+    Redraw::Partial(
+        boxes
+            .into_iter()
+            .map(|[x0, y0, x1, y1]| ScreenRect { x: x0, y: y0, width: x1 - x0, height: y1 - y0 })
+            .collect(),
+    )
+}
+
+/// Insert `b = [x0, y0, x1, y1]` into `boxes`, merging into an existing box if the union adds
+/// at most [`SCREEN_MERGE_OVERHEAD`] pixels.
+fn merge_screen_box(boxes: &mut Vec<[u32; 4]>, mut b: [u32; 4]) {
+    loop {
+        let b_area = u64::from(b[2] - b[0]) * u64::from(b[3] - b[1]);
+        let mut best: Option<(usize, u64)> = None;
+        for (i, &r) in boxes.iter().enumerate() {
+            let u = [r[0].min(b[0]), r[1].min(b[1]), r[2].max(b[2]), r[3].max(b[3])];
+            let u_area = u64::from(u[2] - u[0]) * u64::from(u[3] - u[1]);
+            let r_area = u64::from(r[2] - r[0]) * u64::from(r[3] - r[1]);
+            let extra = u_area.saturating_sub(r_area + b_area);
+            if extra <= SCREEN_MERGE_OVERHEAD && best.is_none_or(|(_, e)| extra < e) {
+                best = Some((i, extra));
+            }
+        }
+        let Some((idx, _)) = best else {
+            boxes.push(b);
+            return;
+        };
+        let r = boxes.swap_remove(idx);
+        b = [r[0].min(b[0]), r[1].min(b[1]), r[2].max(b[2]), r[3].max(b[3])];
+    }
+}
 
 /// A sub-rectangle of a `PAGE × PAGE` page to upload into a GPU texture slot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -992,5 +1187,51 @@ mod tests {
             // 9 touched rows full-width would be 9 * PAGE * sample; tight rects must be tiny.
             assert!(total_bytes < PAGE as usize * sample, "level {level} uploaded {total_bytes} bytes");
         }
+    }
+
+    /// Static-camera writes project onto tight screen rectangles; idle frames shade nothing;
+    /// camera, table, stand-in, or palette changes force a full redraw.
+    #[test]
+    fn dirty_map_projects_static_writes_and_invalidates_on_view_change() {
+        let size = [1000.0, 1000.0];
+        let vp = [1000u32, 1000];
+        let uniforms = Uniforms::new(false, &crate::theme::NIGHT);
+        let page = PageId::new(0, 1036, 703);
+        let view = Frame::new(&Camera { center: [1_036_500.0, 703_500.0], zoom: 1.0 }, size);
+        let table: Vec<u32> = view.grids[0].pages().map(|p| if p == page { entry(3, 0) } else { 0 }).collect();
+        let f = uniforms.frame(&view, &table, Overlay::default());
+
+        let mut dirty = DirtyMap::default();
+        dirty.set_frame(&f.view, &f.table);
+        assert_eq!(dirty.take_redraw(vp), Redraw::Full);
+
+        // No writes, same frame: nothing to re-shade.
+        dirty.set_frame(&f.view, &f.table);
+        assert_eq!(dirty.take_redraw(vp), Redraw::Partial(Vec::new()));
+
+        // Write a 4x4 block at (200, 300) of the visible page: tight partial rect around (200, 300).
+        dirty.record_write(page, 3, UploadRect { x: 200, y: 300, width: 4, height: 4 });
+        dirty.set_frame(&f.view, &f.table);
+        match dirty.take_redraw(vp) {
+            Redraw::Partial(rects) => {
+                assert_eq!(rects.len(), 1, "{rects:?}");
+                let r = rects[0];
+                assert!(r.x <= 199 && r.x + r.width >= 205, "{r:?}");
+                assert!(r.y <= 299 && r.y + r.height >= 305, "{r:?}");
+                assert!(r.width < 20 && r.height < 20, "tight rect: {r:?}");
+            }
+            Redraw::Full => panic!("expected partial redraw"),
+        }
+
+        // Write to an unrelated slot: nothing visible changed.
+        dirty.record_write(page, 9, UploadRect { x: 0, y: 0, width: 100, height: 100 });
+        dirty.set_frame(&f.view, &f.table);
+        assert_eq!(dirty.take_redraw(vp), Redraw::Partial(Vec::new()));
+
+        // Moving the camera invalidates the cache.
+        let panned = Frame::new(&Camera { center: [1_036_510.0, 703_500.0], zoom: 1.0 }, size);
+        let f2 = uniforms.frame(&panned, &table, Overlay::default());
+        dirty.set_frame(&f2.view, &f2.table);
+        assert_eq!(dirty.take_redraw(vp), Redraw::Full);
     }
 }
