@@ -347,7 +347,7 @@ it('wakes alarm subscribers for changes committed before a later alarm evaluatio
   expect(alarmNotifications).toBe(2)
 })
 
-it('counts a tile whose refresh fails only as failed', async () => {
+it('counts a tile it could not record as failed, and records it on the next scan', async () => {
   const { app, sql, blobs } = await createTestBackend()
   const form = new FormData()
   form.set('png', new File([await encodeIndexedPng(3, 1, new Uint8Array([1, 1, 1]))], 'art.png'))
@@ -366,13 +366,12 @@ it('counts a tile whose refresh fails only as failed', async () => {
     now += 60
     return fetchCanvasTiles({ blobs, sql }, { season: 3, now: seconds(now), fetchImpl })
   }
-  const first = await scan()
-  expect(first.fetched).toBeGreaterThan(0)
-  // The latest observation still names these bytes, but the object holding them is gone, so the
-  // next scan sees an unchanged hash and its refresh fails.
-  await blobs.delete('tiles', (await blobs.list('tiles', { limit: 100 })).keys)
-
-  expect(await scan()).toMatchObject({ fetched: 0, unchanged: 0, failed: first.fetched })
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const put = vi.spyOn(blobs, 'put').mockRejectedValue(new Error('object store unavailable'))
+  expect(await scan()).toMatchObject({ fetched: 0, unchanged: 0, failed: 1 })
+  put.mockRestore()
+  expect(await scan()).toMatchObject({ fetched: 1, unchanged: 0, failed: 0 })
+  expect(await scan()).toMatchObject({ fetched: 0, unchanged: 1, failed: 0 })
 })
 
 it('scans with the global fetch the way the Workers runtime requires it to be called', async () => {

@@ -86,7 +86,7 @@ Small shapes Caelestis draws on single pixels so you can see work at a glance:
 
 ## Observed
 
-Seen on the map by a server. A server observes a tile when a painter's browser sends it, and when the server downloads its templates' tiles from Wplace every 6 hours. A change on the map appears in the server's progress only after one of those. See [Follow progress](Follow-progress).
+Seen on the map by a server. A server observes a tile when a painter's browser sends it, and when the server downloads its templates' tiles from Wplace: every 6 hours, and when a template is published or changes. It keeps the counts, not the image. A change on the map appears in the server's progress only after one of those. See [Follow progress](Follow-progress).
 
 ## Overlay
 

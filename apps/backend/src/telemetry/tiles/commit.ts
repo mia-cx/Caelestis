@@ -14,13 +14,6 @@ import type {
  */
 export const UNPUBLISHED_FINGERPRINT = '0'.repeat(64)
 
-/** Binds the reservation id, then the hash. Every write past the activation gates on it. */
-const RESERVATION_ACTIVE = `EXISTS (
-  SELECT 1 FROM tile_blob_reservations AS reservation
-  INNER JOIN tile_blob_objects AS object ON object.blob_key = reservation.blob_key
-  WHERE reservation.id = ? AND reservation.sha256 = ? AND object.state = 'active'
-)`
-
 /** Incoming statuses apply only to a template's current version. */
 const CURRENT_TEMPLATE = `INNER JOIN templates AS template
   ON template.id = incoming.template_id
@@ -68,8 +61,6 @@ export const commitTileObservation = async (
   client: SqlConnection,
   syntax: ReturnType<typeof sqlDialect>,
   {
-    reservationId,
-    now,
     observation,
     statuses,
     hidden = [],
@@ -77,23 +68,9 @@ export const commitTileObservation = async (
     authoritative,
     includeUnpublished,
   }: TileObservationCommitRequest,
-): Promise<TileObservationCommit | null> => {
+): Promise<TileObservationCommit> => {
   const visible = includeUnpublished ? 1 : 0
-  const statements: SqlStatement[] = [
-    client.prepare('DELETE FROM tile_blob_reservations WHERE expires_at_ms <= ?').bind(now),
-    client
-      .prepare(
-        `UPDATE tile_blob_objects SET state = 'active', reclaimed_at_ms = NULL
-         WHERE blob_key = (
-           SELECT blob_key FROM tile_blob_reservations
-           WHERE id = ? AND sha256 = ?
-         ) AND NOT EXISTS (
-           SELECT 1 FROM tile_blob_objects AS deleting
-           WHERE deleting.sha256 = ? AND deleting.state = 'deleting'
-         )`,
-      )
-      .bind(reservationId, observation.hash, observation.hash),
-  ]
+  const statements: SqlStatement[] = []
   if (recordHistory) {
     statements.push(
       client
@@ -102,8 +79,7 @@ export const commitTileObservation = async (
              season, tile_x, tile_y, resolution_s, bucket_start_s, sha256,
              reported_with_token, reported_by_user_id
            )
-           SELECT ?, ?, ?, 0, ?, ?, ?, ?
-           WHERE ${RESERVATION_ACTIVE}
+           VALUES (?, ?, ?, 0, ?, ?, ?, ?)
            ON CONFLICT DO NOTHING`,
         )
         .bind(
@@ -114,8 +90,6 @@ export const commitTileObservation = async (
           observation.hash,
           observation.reportedWithToken,
           observation.reportedByUserId,
-          reservationId,
-          observation.hash,
         ),
     )
   }
@@ -126,8 +100,7 @@ export const commitTileObservation = async (
         `INSERT INTO canvas_tiles (
            season, tile_x, tile_y, sha256, observed_at_ms, server_owned, commit_order
          )
-         SELECT ?, ?, ?, ?, ?, ?, 1
-         WHERE ${RESERVATION_ACTIVE}
+         VALUES (?, ?, ?, ?, ?, ?, 1)
          ON CONFLICT(season, tile_x, tile_y) DO UPDATE SET
            sha256 = excluded.sha256,
            observed_at_ms = excluded.observed_at_ms,
@@ -144,8 +117,6 @@ export const commitTileObservation = async (
         observation.hash,
         observation.observedAt,
         authoritative ? 1 : 0,
-        reservationId,
-        observation.hash,
       ),
   )
   let statusReadResult: number | null = null
@@ -219,7 +190,7 @@ export const commitTileObservation = async (
              season, revision, public_fingerprint, admin_fingerprint, fingerprints_dirty
            )
            SELECT ?, 1, ?, ?, 1
-           WHERE ${RESERVATION_ACTIVE} AND EXISTS (
+           WHERE EXISTS (
              ${incoming}
              SELECT 1 FROM incoming
              ${CURRENT_TEMPLATE}
@@ -235,8 +206,6 @@ export const commitTileObservation = async (
           observation.season,
           UNPUBLISHED_FINGERPRINT,
           UNPUBLISHED_FINGERPRINT,
-          reservationId,
-          observation.hash,
           statusesJson,
           visible,
         ),
@@ -245,12 +214,10 @@ export const commitTileObservation = async (
           INSERT INTO template_tile_measurements (version_id, tile_x, tile_y, sha256, correct, wrong, blank)
           SELECT incoming.version_id, incoming.tile_x, incoming.tile_y, ?, incoming.correct, incoming.wrong, incoming.blank
           FROM incoming ${CURRENT_TEMPLATE}
-          WHERE ${RESERVATION_ACTIVE}
+          WHERE TRUE
           ON CONFLICT DO NOTHING`)
         .bind(
           hidden.length === 0 ? statusesJson : toJson([...statuses, ...hidden]),
-          observation.hash,
-          reservationId,
           observation.hash,
         ),
       client
@@ -265,7 +232,7 @@ export const commitTileObservation = async (
              incoming.observed_at_ms, ?
            FROM incoming
            ${CURRENT_TEMPLATE}
-           WHERE ${VISIBLE_TEMPLATE} AND ${RESERVATION_ACTIVE}
+           WHERE ${VISIBLE_TEMPLATE}
            ON CONFLICT(template_id, version_id, tile_x, tile_y) DO UPDATE SET
              correct = excluded.correct,
              wrong = excluded.wrong,
@@ -277,7 +244,7 @@ export const commitTileObservation = async (
              AND (${countsDiffer('template_tile_statuses', 'excluded')}
                OR template_tile_statuses.server_owned <> excluded.server_owned)`,
         )
-        .bind(statusesJson, authoritative ? 1 : 0, visible, reservationId, observation.hash),
+        .bind(statusesJson, authoritative ? 1 : 0, visible),
     )
     if (authoritative) {
       statements.push(
@@ -293,7 +260,7 @@ export const commitTileObservation = async (
                incoming.observed_at_ms
              FROM incoming
              ${CURRENT_TEMPLATE}
-             WHERE ${VISIBLE_TEMPLATE} AND ${RESERVATION_ACTIVE}
+             WHERE ${VISIBLE_TEMPLATE}
              ON CONFLICT(template_id, version_id, tile_x, tile_y) DO UPDATE SET
                correct = excluded.correct,
                wrong = excluded.wrong,
@@ -302,15 +269,11 @@ export const commitTileObservation = async (
                observed_at_ms = excluded.observed_at_ms
              WHERE template_alarm_tile_statuses.observed_at_ms <= excluded.observed_at_ms`,
           )
-          .bind(statusesJson, visible, reservationId, observation.hash),
+          .bind(statusesJson, visible),
       )
     }
   }
-  statements.push(
-    client.prepare('DELETE FROM tile_blob_reservations WHERE id = ?').bind(reservationId),
-  )
   const results = await client.batch(statements)
-  if (Number(results[1]?.meta.changes) === 0) return null
 
   const acceptedRows =
     statusReadResult === null

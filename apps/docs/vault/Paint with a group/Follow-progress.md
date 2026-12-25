@@ -18,7 +18,7 @@ See how much of a shared template is done, how fast it's moving and when it shou
 
 Where the numbers come from depends on the template:
 
-- **A server template on the world map:** the server counts it from the map [tiles](Glossary#tile) it has [observed](Glossary#observed). Members' browsers send tiles as they browse and paint, and the server also downloads the template's tiles from Wplace itself every 6 hours. Between those, the server's count can lag behind the map. A part nobody has observed yet is a [coverage gap](Glossary#coverage-gap): the server doesn't know its state, so it doesn't count it as finished, and the progress graph breaks its line there.
+- **A server template on the world map:** the server counts it from the map [tiles](Glossary#tile) it has [observed](Glossary#observed). Members' browsers send tiles as they browse and paint, and the server also downloads the template's tiles from Wplace itself, when the template is published or its artwork changes and every 6 hours after that. Between those, the server's count can lag behind the map. A part nobody has observed yet is a [coverage gap](Glossary#coverage-gap): the server doesn't know its state, so it doesn't count it as finished, and the progress graph breaks its line there.
 - **A Local template:** your own browser counts what it draws.
 - **A template on an alliance canvas:** your browser counts the copy drawn in the editor.
 

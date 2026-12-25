@@ -920,11 +920,11 @@ export const canvasTiles = sqliteTable(
 export type TileBlobObjectState = 'uploading' | 'active' | 'candidate' | 'deleting' | 'deleted'
 
 /**
- * Durable state for each physical tile object.
+ * Where each canvas image lies, from when servers stored one for every observation. Nothing adds to
+ * it any more, and `tile-blobs.ts` still finds the images through it.
  *
- * `sha256` remains the public content identity. `blob_key` is the physical R2 key relative to the
- * `tiles/` namespace and changes after a deletion. A delete can therefore finish late without
- * removing bytes restored by a later ingest.
+ * `sha256` is the public content identity. `blob_key` is the object's key relative to the `tiles/`
+ * namespace: the hash, with a suffix for an image stored after registration or a deletion.
  */
 export const tileBlobObjects = sqliteTable(
   'tile_blob_objects',
@@ -955,7 +955,7 @@ export const tileBlobObjects = sqliteTable(
   ],
 )
 
-/** In-flight ingest claims. A deletion fence and a live reservation are mutually exclusive. */
+/** Claims older servers made while storing an image. Unused, and kept so their archives restore. */
 export const tileBlobReservations = sqliteTable(
   'tile_blob_reservations',
   {
@@ -968,14 +968,12 @@ export const tileBlobReservations = sqliteTable(
   },
   (table) => [
     index('tile_blob_reservations_hash_expiry_idx').on(table.sha256, table.expiresAtMs),
-    // Expiry sweeps run inside every reservation and commit; without a leading expiry index the
-    // sweep scans the table and, under SERIALIZABLE, conflicts with every concurrent insert.
     index('tile_blob_reservations_expiry_idx').on(table.expiresAtMs),
     check('tile_blob_reservations_sha256_check', sha256Hex(table.sha256)),
   ],
 )
 
-/** The opaque R2 cursor that makes each scheduled namespace scan continue where the last stopped. */
+/** Where older servers stood in their search for images to delete. Unused. */
 export const tileBlobGcState = sqliteTable(
   'tile_blob_gc_state',
   {
@@ -992,7 +990,7 @@ export const tileBlobGcState = sqliteTable(
   ],
 )
 
-/** Reconstructible counts keyed to the exact artwork version and saved canvas image. */
+/** Reconstructible counts keyed to the exact artwork version and canvas hash. */
 export const templateTileMeasurements = sqliteTable(
   'template_tile_measurements',
   {

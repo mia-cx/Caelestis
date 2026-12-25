@@ -63,7 +63,9 @@ provider identifiers, so any exporter pairs with any importer.
 - Every in-progress backfill import with its progress. A running import wakes up on the
   destination after activation.
 - Every object under the server's prefixes, social previews included, with content type and
-  custom metadata. Each object carries its SHA-256.
+  custom metadata. Each object carries its SHA-256. That includes the canvas images a server stored
+  before it stopped storing them, so an archive of such a server stays large. They restore and serve
+  as before; a server that never stored any has none to carry.
 
 An archive leaves out:
 

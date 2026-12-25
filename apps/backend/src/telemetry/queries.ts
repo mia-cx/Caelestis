@@ -33,7 +33,7 @@ import {
 import { type StorageError, storage } from '../runtime/errors.js'
 import type { TemplateStore } from '../templates/store.js'
 import type { TileBlobStore } from './blobs/store.js'
-import { readClassificationMask } from './classification.js'
+import { recallClassification } from './classification.js'
 import { type DecayEdge, foldCutoff, targetWindowStart } from './decay.js'
 import { LADDER_RESOLUTIONS, TELEMETRY_DECAY_EDGES } from './history/ladder.js'
 import { painterLabel } from './history/store.js'
@@ -597,9 +597,9 @@ const readMismatchMaskPromise = async (
   if (target === undefined) return { kind: 'not-found' }
   const latest = await ports.sql.readLatestTile(query.season, query.tile)
   if (latest === null) return { kind: 'unobserved' }
-  const mask = await readClassificationMask(ports, target, latest.hash)
-  if (mask === null) return { kind: 'unobserved' }
-  return { kind: 'found', bytes: mask, hash: await sha256Hex(mask) }
+  const recalled = await recallClassification(ports, target, latest.hash)
+  if (!recalled) return { kind: 'unobserved' }
+  return { kind: 'found', bytes: recalled.mask, hash: await sha256Hex(recalled.mask) }
 }
 
 /** The server-owned classification mask of the latest accepted canvas observation. */

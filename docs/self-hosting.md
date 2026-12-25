@@ -279,6 +279,45 @@ S3 credentials need object get, put, delete, and bucket listing. Conditional cre
 The server does not create buckets. Configure bucket encryption and transport through the provider.
 Filesystem objects keep bytes and metadata together in atomic `.object` files. Treat that directory as adapter-owned storage.
 
+## What is stored, and what is not
+
+The server compares each canvas tile it sees with the artwork on it, keeps the counts and drops the
+tile's image. The object store holds:
+
+| Objects | Growth |
+| --- | --- |
+| Artwork and its source images | With each template or new version |
+| Comparison masks, which place the mismatch markers and tell repairs from other paint | Once per change seen on a template's tile: about 14 KB for artwork of 320 × 180 pixels, at most 250 KB for one that fills a tile |
+| Link previews and the street map behind them | With each published template |
+| Canvas images from before servers stopped storing them | None |
+
+The server never deletes those older images. They are the only detailed record of the canvas from
+before 10 December 2026, and progress is recounted from them. Keep the `tiles/` and `archives/`
+prefixes in your backups.
+
+## Outgoing connections
+
+The backend needs HTTPS access to these hosts. Everything else keeps working while one is down.
+
+| Host | Used for |
+| --- | --- |
+| `backend.wplace.live` | Template tiles every 6 hours, tiles under new or replaced artwork as it is published and hourly after that, and the live canvas pictures |
+| `cdn.wplace.museum`, or your `MUSEUM_ARCHIVE_URL` | Backfill, link previews, and recounts of older progress. Season 0 only |
+| `tile.openstreetmap.org` | The street map behind link previews |
+
+The dashboard plays its timelapse from Wplace Museum in the viewer's own browser, so it needs
+nothing from the server.
+
+### Upgrading from a server that stored canvas images
+
+- The object store nearly stops growing. It doesn't shrink: the images already there stay.
+- `TILE_BLOB_GC_MODE` no longer does anything. Remove it.
+- Progress, pace, contributions, repairs, mismatch markers and warnings carry on as before.
+- Publishing or replacing artwork makes the server read up to 100 tiles from Wplace at once.
+- `GET /tiles/:hash` answers 404 for a canvas seen since the upgrade. A dashboard older than the
+  backend shows gaps there, so update both together.
+- A server archive or volume copy still carries the older images, and restores them.
+
 ## Public server branding
 
 Send an admin bearer token to `PATCH /v1/admin/server` to update `name`, `description`,

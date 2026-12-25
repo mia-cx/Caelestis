@@ -157,8 +157,8 @@ export const TABLE_DISCARD_ORDER: readonly TableStep[] = [
 export const quoted = (name: string) => `"${name}"`
 
 /**
- * Tables deliberately outside the archive. The GC cursor is an object-store listing token that
- * means nothing to another provider, so a restored server starts its scan from the beginning.
+ * Tables deliberately outside the archive. The GC state is unused, and its cursor means nothing to
+ * another object store.
  * Credentials stay with the server that issued them: restoring them would bring back every token
  * revoked after the snapshot. Moderation sightings expire within 30 days and their IP hashes are
  * keyed by this server's own secret, which never leaves it. A restore reads past these tables' rows

@@ -11,8 +11,8 @@
     "3 | 1 | 0 | 0 | 1797770100 | 01be6abc67077d66194592885111d448f6d7d67fa61efcfc5ca26afb93c573ec | 1d6f3bc89ed92847951495c784ed1fdeeb693b1ece005f23adc8fa790d8cc857 | 41"
   ],
   "canvas": [
-    "3 | 0 | 0 | 99bb864e4fba7be48b172ce06ca22c9ced2252b500ae741bbefd5f5799d9bdbf | 1797769800000 | 0 | 7",
-    "3 | 1 | 0 | 01be6abc67077d66194592885111d448f6d7d67fa61efcfc5ca26afb93c573ec | 1797770100000 | 0 | 2"
+    "3 | 0 | 0 | 99bb864e4fba7be48b172ce06ca22c9ced2252b500ae741bbefd5f5799d9bdbf | 1797769800000 | 0",
+    "3 | 1 | 0 | 01be6abc67077d66194592885111d448f6d7d67fa61efcfc5ca26afb93c573ec | 1797770100000 | 0"
   ],
   "statuses": [
     "badge | badge v1 | 0 | 0 | 1 | 1 | 0 | [{\"index\":1,\"correct\":1,\"wrong\":0,\"blank\":0,\"total\":1},{\"index\":2,\"correct\":0,\"wrong\":1,\"blank\":0,\"total\":1}] | 1797769800000 | 0",
@@ -23,9 +23,9 @@
     "mural | mural v2 | 1 | 0 | 2 | 0 | 0 | [{\"index\":3,\"correct\":2,\"wrong\":0,\"blank\":0,\"total\":2}] | 1797770100000 | 0"
   ],
   "alarms": [
-    "badge | badge v1 | 2 | 1 |  |  |  |  |  |  | 1797768300000 | 1 | 4",
-    "draft | draft v1 | 3 | 0 |  |  |  |  |  |  | 1797769200000 | 0 | 7",
-    "mural | mural v2 | 1002 | 8 |  |  |  |  |  |  | 1797770100000 | 7 | 11"
+    "badge | badge v1 | 2 | 1 |  |  |  |  |  |  | 1797768300000",
+    "draft | draft v1 | 3 | 0 |  |  |  |  |  |  | 1797769200000",
+    "mural | mural v2 | 1002 | 8 |  |  |  |  |  |  | 1797770100000"
   ],
   "painters": [
     "badge | 41 | 60 | 1797768300 | 1 | 0 | 0",
@@ -56,97 +56,94 @@
     "badge v1": "2ea4bb9a1c7e9902289c1fdfe9708d8661328587506cdb4c3c58b504ff2d0113",
     "draft v1": "6b15e40c8fcdae376867f58d5e8b93168f6e2a567694cf212bf9b1a191207385"
   },
-  "status": {
-    "revision": 11,
-    "templates": [
-      {
-        "templateId": "mural",
-        "correct": 8,
-        "wrong": 0,
-        "blank": 994,
-        "total": 1002,
-        "colours": [
-          {
-            "index": 1,
-            "total": 996,
-            "correct": 2,
-            "wrong": 0,
-            "blank": 994
-          },
-          {
-            "index": 2,
-            "total": 2,
-            "correct": 2,
-            "wrong": 0,
-            "blank": 0
-          },
-          {
-            "index": 3,
-            "total": 2,
-            "correct": 2,
-            "wrong": 0,
-            "blank": 0
-          },
-          {
-            "index": 5,
-            "total": 1,
-            "correct": 1,
-            "wrong": 0,
-            "blank": 0
-          },
-          {
-            "index": 6,
-            "total": 1,
-            "correct": 1,
-            "wrong": 0,
-            "blank": 0
-          }
-        ],
-        "observedAt": 1797770100000
-      },
-      {
-        "templateId": "badge",
-        "correct": 1,
-        "wrong": 1,
-        "blank": 0,
-        "total": 2,
-        "colours": [
-          {
-            "index": 1,
-            "total": 1,
-            "correct": 1,
-            "wrong": 0,
-            "blank": 0
-          },
-          {
-            "index": 2,
-            "total": 1,
-            "correct": 0,
-            "wrong": 1,
-            "blank": 0
-          }
-        ],
-        "observedAt": 1797769800000
-      },
-      {
-        "templateId": "draft",
-        "correct": 0,
-        "wrong": 3,
-        "blank": 0,
-        "total": 3,
-        "colours": [
-          {
-            "index": 4,
-            "total": 3,
-            "correct": 0,
-            "wrong": 3,
-            "blank": 0
-          }
-        ],
-        "observedAt": 1797769200000
-      }
-    ]
-  },
+  "status": [
+    {
+      "templateId": "mural",
+      "correct": 8,
+      "wrong": 0,
+      "blank": 994,
+      "total": 1002,
+      "colours": [
+        {
+          "index": 1,
+          "total": 996,
+          "correct": 2,
+          "wrong": 0,
+          "blank": 994
+        },
+        {
+          "index": 2,
+          "total": 2,
+          "correct": 2,
+          "wrong": 0,
+          "blank": 0
+        },
+        {
+          "index": 3,
+          "total": 2,
+          "correct": 2,
+          "wrong": 0,
+          "blank": 0
+        },
+        {
+          "index": 5,
+          "total": 1,
+          "correct": 1,
+          "wrong": 0,
+          "blank": 0
+        },
+        {
+          "index": 6,
+          "total": 1,
+          "correct": 1,
+          "wrong": 0,
+          "blank": 0
+        }
+      ],
+      "observedAt": 1797770100000
+    },
+    {
+      "templateId": "badge",
+      "correct": 1,
+      "wrong": 1,
+      "blank": 0,
+      "total": 2,
+      "colours": [
+        {
+          "index": 1,
+          "total": 1,
+          "correct": 1,
+          "wrong": 0,
+          "blank": 0
+        },
+        {
+          "index": 2,
+          "total": 1,
+          "correct": 0,
+          "wrong": 1,
+          "blank": 0
+        }
+      ],
+      "observedAt": 1797769800000
+    },
+    {
+      "templateId": "draft",
+      "correct": 0,
+      "wrong": 3,
+      "blank": 0,
+      "total": 3,
+      "colours": [
+        {
+          "index": 4,
+          "total": 3,
+          "correct": 0,
+          "wrong": 3,
+          "blank": 0
+        }
+      ],
+      "observedAt": 1797769200000
+    }
+  ],
   "canvasReads": {
     "tiles": [
       {

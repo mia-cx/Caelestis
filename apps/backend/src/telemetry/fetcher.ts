@@ -18,12 +18,7 @@ import {
   ALARM_SCAN_JITTER_SECONDS,
 } from './alarms/policy.js'
 import type { AlarmProbe } from './alarms/store.js'
-import {
-  createProjectionSink,
-  type MirrorOutcome,
-  mirrorTile,
-  type ProjectionSink,
-} from './ingest.js'
+import { createProjectionSink, mirrorTile, type ProjectionSink } from './ingest.js'
 import { blankTile, downloadWplaceTile } from './wplace-tile.js'
 
 export const FETCHER_DISPLAY_NAME = 'Caelestis tile fetcher'
@@ -110,7 +105,7 @@ const mirror = async (
   bytes: Uint8Array,
   latestHash: string | null,
   recordHistory?: boolean,
-): Promise<MirrorOutcome> =>
+): ReturnType<typeof mirrorTile> =>
   mirrorTile(
     run.stores,
     {
@@ -137,9 +132,9 @@ const mirror = async (
  * timelapse. Context tiles are server-owned and never gate on template coverage.
  *
  * Deduplication happens at three layers, which is why overlapping templates cost nothing extra:
- * the complete plan is a set keyed by tile (two templates sharing a tile fetch it once), the blob
- * store is content-addressed (identical bytes from anywhere store once), and a tile whose hash
- * matches the latest accepted observation is skipped without writing history at all.
+ * the complete plan is a set keyed by tile (two templates sharing a tile fetch it once), masks are
+ * keyed by the canvas they compare (the same canvas again stores nothing), and a tile whose hash
+ * matches the latest accepted observation writes no history.
  */
 export const fetchCanvasTiles = async (
   ports: FetcherStores,

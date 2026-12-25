@@ -31,7 +31,7 @@ The default Docker stack keeps everything in two Docker volumes. You can swap in
 
 ## What you need
 
-- **Docker:** Docker with the Compose plugin, and disk space for the database, artwork and tile history. History grows as your group paints.
+- **Docker:** Docker with the Compose plugin, and disk space for the database and artwork. The database grows as your group paints. Map images aren't stored.
 - **Cloudflare:** a Cloudflare account on the Workers Paid plan, plus Git and Node.js on your computer for the deploy.
 - **Kubernetes:** a cluster, `kubectl` and Helm.
 

@@ -135,6 +135,8 @@ const seedTelemetry = async (
   const correct = new Uint8Array(1_000_000).fill(TRANSPARENT_INDEX)
   correct[8_004] = 1
   const initial = await upload(correct, observedAt)
+  // Both as a server from before #1315 left them: servers store no canvas images any more.
+  await backend.blobs.put('tiles', initial.hash, initial.canvas)
   await backend.blobs.put('archives', initial.hash, initial.canvas)
   const painted = await backend.app.fetch(
     authorized('/telemetry/paints', {

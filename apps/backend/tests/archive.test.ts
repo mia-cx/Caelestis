@@ -7,6 +7,7 @@ import { getTableConfig, SQLiteTable } from 'drizzle-orm/sqlite-core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { coordinatorDatabase } from '../src/adapters/node/coordinator-database.js'
 import { SqlCoordinatorStorage } from '../src/adapters/node/coordinator-storage.js'
+import { ObjectBlobStore } from '../src/adapters/object-blob-store.js'
 import {
   type ArchiveClient,
   discardImport,
@@ -135,6 +136,17 @@ describe('server archives', { timeout: 60_000 }, () => {
     const seeded = await seedServer(source.fetch, source.api)
     await backfillState(source, seeded.templateId).put('job', runningImport(seeded.templateId))
     await backfillState(source, seeded.templateId).put('sample:v:1', { at: 1, correct: 2 })
+    // A canvas image, its place and an unfinished claim, from when servers stored images.
+    const image = { hash: 'f'.repeat(64), key: `${'f'.repeat(64)}/1`, bytes: new Uint8Array([7]) }
+    await new ObjectBlobStore(source.objects).put('tiles', image.key, image.bytes)
+    await source.runtime.connection
+      .prepare("INSERT INTO tile_blob_objects VALUES (?1, ?2, 'active', 1, NULL, 0, NULL)")
+      .bind(image.key, image.hash)
+      .run()
+    await source.runtime.connection
+      .prepare("INSERT INTO tile_blob_reservations VALUES ('claim', ?1, ?2, 1)")
+      .bind(image.hash, image.key)
+      .run()
     const manifest = await (await admin(source, '/manifest')).json()
     const query = { templateIds: [seeded.templateId], includeUnpublished: true }
     const credit = await source.runtime.sql.readContributions(query)
@@ -146,6 +158,8 @@ describe('server archives', { timeout: 60_000 }, () => {
 
     expect(await (await admin(destination, '/manifest')).json()).toEqual(manifest)
     expect(await destination.runtime.sql.readContributions(query)).toEqual(credit)
+    const kept = await admin(destination, `/tiles/${image.hash}`)
+    expect(new Uint8Array(await kept.arrayBuffer())).toEqual(image.bytes)
     expect(
       await destination.runtime.connection.prepare('SELECT since_s FROM paint_cutover').first(),
     ).toEqual({ since_s: 86400 })

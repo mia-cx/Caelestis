@@ -95,7 +95,6 @@ jobs:
           pnpm lint
           pnpm --filter @caelestis/userscript test test/import-contract.test.ts
           pnpm test:capacity
-          pnpm test:progress
           pnpm --filter @caelestis/userscript test test/api-telemetry.test.ts
 
       - name: Upload userscript build

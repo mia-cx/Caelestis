@@ -2,7 +2,7 @@
 title: PostgreSQL Docker stack
 ---
 
-Run the backend, the dashboard and a PostgreSQL 17 database on one Docker host. Artwork and tile history stay in the `objects` volume.
+Run the backend, the dashboard and a PostgreSQL 17 database on one Docker host. Artwork stays in the `objects` volume.
 
 ## Setup
 
@@ -49,7 +49,7 @@ PostgreSQL listens on port 5432 inside the Docker network only. The file doesn't
 | Volume | Holds |
 | --- | --- |
 | `postgres` | The database: templates, progress, tokens and scheduled work. |
-| `objects` | Artwork, tile history and share images. |
+| `objects` | Artwork, mismatch markers and share images. |
 | `data` | The backend's local cache and state. |
 
 Back up `postgres` and `objects` together, as in [Back up Docker with PostgreSQL](Back-up-restore-and-move#back-up-docker-with-postgresql).
