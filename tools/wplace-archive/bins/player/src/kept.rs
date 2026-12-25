@@ -8,8 +8,9 @@
 //! WebGL2's canvas keeps its pixels from frame to frame (`web.rs` asks for it), so `gl.rs`
 //! draws those straight onto it, and what egui drew over the map a frame ago. WebGPU's is
 //! empty each frame, so `gpu.rs` keeps a texture and copies it to the canvas; but a frame
-//! whose view differs from the last one's (a moving camera, a fading flash, a heatmap
-//! counting on) draws straight to the canvas, as the copy would only add to its cost.
+//! whose view differs from the last one's (a moving camera, a heatmap counting on) draws
+//! straight to the canvas, as the copy would only add to its cost. Fading flashes stay
+//! partial on both backends by tracking only the stamped slot areas until they fade out.
 
 use wpa_pyramid::PAGE;
 
@@ -29,6 +30,12 @@ const MERGE_OVERHEAD: u64 = 4096;
 const MAX_DRAW: u32 = 1 << 17;
 /// Pixels added around a part, for the GPU's f32 rounding other than this module's f64.
 const SLACK: f64 = 1.0;
+/// Ticks a flash fades over (`FLASH_TICKS` in `map.wgsl`).
+const FLASH_TICKS: f32 = 25.0;
+/// Ticks before the flash clock wraps (`FLASH_ROUND` in `map.wgsl`).
+const FLASH_ROUND: f32 = 255.0;
+/// Extra samples we will cover to merge two active flash areas on the same slot.
+const FLASH_MERGE_SAMPLES: usize = 512;
 
 /// How to draw a frame on a canvas that starts empty.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,6 +59,10 @@ pub struct Kept {
     table: Vec<u32>,
     /// What was written to the page slots since.
     written: Vec<(Slot, Area)>,
+    /// Slot areas whose flash stamps were written since [`Kept::set`], and whether any are non-zero.
+    pending_flash: Vec<(Slot, Area, bool)>,
+    /// Active fading flash areas: `(slot, area, stamp_tick)`.
+    flashing: Vec<(Slot, Area, f32)>,
     /// The view is the last frame's.
     still: bool,
     /// The texture, or the canvas, holds the frame, but for `parts`.
@@ -65,6 +76,11 @@ impl Kept {
     /// `area` of the page in `slot` was written.
     pub fn wrote(&mut self, slot: Slot, area: Area) {
         self.written.push((slot, area));
+    }
+
+    /// `area` of the flash stamps for `slot` was written; `active` is false when clearing to zero.
+    pub fn flashed(&mut self, slot: Slot, area: Area, active: bool) {
+        self.pending_flash.push((slot, area, active));
     }
 
     /// Something every pixel may draw from changed.
@@ -81,16 +97,46 @@ impl Kept {
         if view_changed || table_changed {
             self.clear = view.clear_color(table);
         }
+        let flash_changed = !self.has_frame || view.flash != self.view.flash;
+        let same_base = self.has_frame && (!view_changed || view.eq_except_flash(&self.view));
+        let pending_flash = std::mem::take(&mut self.pending_flash);
         self.has_frame = true;
-        self.still = !view.flashes() && !view_changed && table.len() == self.table.len();
+        self.still = same_base && table.len() == self.table.len();
         self.drawn &= self.still;
         if self.drawn {
-            self.mark(frame, table);
+            let mut dirty = std::mem::take(&mut self.written);
+            dirty.extend(pending_flash.iter().map(|(slot, area, _)| (*slot, area.clone())));
+            if flash_changed {
+                // Mark every active flash area (including ones finishing on this tick, or when
+                // flashes turn off) so the final un-flashed pixels are always redrawn.
+                dirty.extend(self.flashing.iter().map(|(slot, area, _)| (*slot, area.clone())));
+            }
+            self.mark(frame, table, &dirty);
+            self.parts = coalesce(std::mem::take(&mut self.parts));
             let area: usize = self.parts.iter().map(|&[.., width, height]| width as usize * height as usize).sum();
             let [width, height] = picture_size(frame);
             self.drawn = self.parts.len() <= MAX_PARTS && area < width as usize * height as usize;
+        } else {
+            self.written.clear();
         }
-        self.written.clear();
+        if view.flashes() {
+            self.flashing.retain(|&(_, _, stamp)| (view.flash - stamp).rem_euclid(FLASH_ROUND) < FLASH_TICKS);
+            for (slot, area, active) in pending_flash {
+                if active {
+                    merge_flash(&mut self.flashing, slot, area, view.flash);
+                } else {
+                    self.flashing.retain(|(s, a, _)| {
+                        *s != slot
+                            || a.rows.start < area.rows.start
+                            || a.rows.end > area.rows.end
+                            || a.columns.start < area.columns.start
+                            || a.columns.end > area.columns.end
+                    });
+                }
+            }
+        } else {
+            self.flashing.clear();
+        }
         if view_changed {
             self.view = *view;
         }
@@ -100,9 +146,8 @@ impl Kept {
         (view_changed, table_changed)
     }
 
-    /// Adds the pixels that draw from what was written, or from a page whose table entry is
-    /// another now.
-    fn mark(&mut self, frame: &Frame, table: &[u32]) {
+    /// Adds the pixels that draw from `dirty`, or from a page whose table entry is another now.
+    fn mark(&mut self, frame: &Frame, table: &[u32], dirty: &[(Slot, Area)]) {
         let mut entries = table.iter().zip(&self.table);
         for grid in &frame.grids {
             for (row, column) in grid.rows.clone().flat_map(|row| grid.columns.clone().map(move |column| (row, column))) {
@@ -120,7 +165,7 @@ impl Kept {
                 }
                 let (slot, up) = (entry & 0xffff, entry >> 16 & 0xff);
                 let source = (usize::from(u32::from(grid.level) + up > 0), slot);
-                for (_, area) in self.written.iter().filter(|(slot, _)| entry != 0 && *slot == source) {
+                for (_, area) in dirty.iter().filter(|(slot, _)| entry != 0 && *slot == source) {
                     // Within a stand-in `up` levels coarser, the page is one of its descendants.
                     let within = |page_at: i32, samples: &std::ops::Range<u32>| {
                         let origin = i64::from(page_at & ((1 << up) - 1)) * page;
@@ -160,6 +205,37 @@ impl Kept {
         parts.extend(joined(last.iter().chain(&*now).copied()));
         last.clone_from(now);
         std::mem::replace(&mut self.drawn, true).then(|| coalesce(parts))
+    }
+}
+
+/// Merge an active flash area into an existing entry on `slot` when their bounding union adds
+/// at most [`FLASH_MERGE_SAMPLES`] extra samples, keeping the newer stamp so nothing drops early.
+fn merge_flash(flashing: &mut Vec<(Slot, Area, f32)>, slot: Slot, mut area: Area, stamp: f32) {
+    loop {
+        let mut best: Option<(usize, usize)> = None;
+        for (i, (other_slot, other, _)) in flashing.iter().enumerate() {
+            if *other_slot != slot {
+                continue;
+            }
+            let ux0 = other.columns.start.min(area.columns.start);
+            let ux1 = other.columns.end.max(area.columns.end);
+            let uy0 = other.rows.start.min(area.rows.start);
+            let uy1 = other.rows.end.max(area.rows.end);
+            let u_area = (ux1 - ux0) as usize * (uy1 - uy0) as usize;
+            let extra = u_area.saturating_sub(other.samples() + area.samples());
+            if extra <= FLASH_MERGE_SAMPLES && best.is_none_or(|(_, e)| extra < e) {
+                best = Some((i, extra));
+            }
+        }
+        let Some((idx, _)) = best else {
+            flashing.push((slot, area, stamp));
+            return;
+        };
+        let (_, other, _) = flashing.swap_remove(idx);
+        area = Area {
+            columns: other.columns.start.min(area.columns.start)..other.columns.end.max(area.columns.end),
+            rows: other.rows.start.min(area.rows.start)..other.rows.end.max(area.rows.end),
+        };
     }
 }
 
@@ -231,4 +307,64 @@ fn pixels(frame: &Frame, axis: usize, level: u8, page: i32, [first, end]: [i64; 
     let from = (at(first as f64 - 0.5) - SLACK).floor().clamp(0.0, side);
     let to = (at(end as f64 + 0.5) + SLACK).ceil().clamp(0.0, side);
     [from as u32, to as u32]
+}
+
+#[cfg(test)]
+mod tests {
+    use wpa_pyramid::PageId;
+
+    use super::*;
+    use crate::camera::Camera;
+    use crate::gpu::{Overlay, Uniforms, entry};
+    use crate::theme::NIGHT;
+
+    /// Flashes redraw only the stamped spots across fading ticks, skip identical ticks, mark one
+    /// final patch on expiry (even across a hitch) and when turned off, then stay idle.
+    #[test]
+    fn flash_redraws_mark_only_stamped_spots_through_expiry() {
+        let size = [400.0, 400.0];
+        let page = PageId::new(0, 1036, 703);
+        let frame = Frame::new(&Camera { center: [1_036_200.0, 703_200.0], zoom: 1.0 }, size);
+        let table: Vec<u32> = frame.grids[0].pages().map(|p| if p == page { entry(3, 0) } else { 0 }).collect();
+        let uniforms = Uniforms::new(false, &NIGHT);
+        let view = |flash| uniforms.frame(&frame, &table, Overlay { flash, ..Overlay::default() }).view;
+        let mut kept = Kept::default();
+
+        // Prime the kept picture (first frame is Direct, second is Whole).
+        kept.set(&frame, &view(0.0), &table);
+        assert_eq!(kept.take(), Redraw::Direct);
+        kept.set(&frame, &view(0.0), &table);
+        assert_eq!(kept.take(), Redraw::Whole);
+
+        // Stamp a 4×1 spot: only a tiny patch redraws, not the whole 400×400 screen.
+        let spot = Area { columns: 100..104, rows: 200..201 };
+        kept.flashed((0, 3), spot.clone(), true);
+        kept.set(&frame, &view(10.0), &table);
+        let Redraw::Parts(parts) = kept.take() else { panic!("expected partial redraw on flash start") };
+        assert_eq!(parts.len(), 1);
+        assert!(u64::from(parts[0][2]) * u64::from(parts[0][3]) < 1_000, "too large: {parts:?}");
+
+        // Same flash tick: nothing changed on screen.
+        kept.set(&frame, &view(10.0), &table);
+        assert_eq!(kept.take(), Redraw::Parts(Vec::new()));
+
+        // Next tick: fading spot redraws.
+        kept.set(&frame, &view(11.0), &table);
+        assert!(matches!(kept.take(), Redraw::Parts(p) if p.len() == 1));
+
+        // Hitch past FLASH_TICKS (25): must still mark one final redraw, then stay idle.
+        kept.set(&frame, &view(80.0), &table);
+        assert!(matches!(kept.take(), Redraw::Parts(p) if p.len() == 1));
+        kept.set(&frame, &view(81.0), &table);
+        assert_eq!(kept.take(), Redraw::Parts(Vec::new()));
+
+        // Turning flashes off mid-fade marks the active spot one last time, then stays idle.
+        kept.flashed((0, 3), spot, true);
+        kept.set(&frame, &view(90.0), &table);
+        assert!(matches!(kept.take(), Redraw::Parts(p) if p.len() == 1));
+        kept.set(&frame, &view(0.0), &table);
+        assert!(matches!(kept.take(), Redraw::Parts(p) if p.len() == 1));
+        kept.set(&frame, &view(0.0), &table);
+        assert_eq!(kept.take(), Redraw::Parts(Vec::new()));
+    }
 }

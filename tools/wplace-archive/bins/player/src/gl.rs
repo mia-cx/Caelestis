@@ -399,9 +399,14 @@ impl Map for MapGl {
         self.upload(PIXEL_HEAT, slot, Area::rows(rows), INDICES, counts);
     }
 
-    fn write_flash(&self, (pool, slot): Slot, rows: Range<u32>, stamps: &[u8]) {
+    fn write_flash(&self, (pool, slot): Slot, area: Area, stamps: &[u8], active: Option<bool>) {
         self.flash();
-        self.upload(FLASH + pool, slot, Area::rows(rows), INDICES, stamps);
+        if let Some(active) = active {
+            self.picture().kept.flashed((pool, slot), area.clone(), active);
+        }
+        // GL reads rows from every fourth byte; `upload_areas` and whole-row clears keep to that.
+        debug_assert!(area.columns.len().is_multiple_of(4));
+        self.upload(FLASH + pool, slot, area, INDICES, stamps);
     }
 
     fn set_frame(&self, frame: &Frame, table: &[u32], overlay: Overlay<'_>) {
