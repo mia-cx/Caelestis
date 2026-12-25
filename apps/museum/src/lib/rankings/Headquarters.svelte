@@ -58,14 +58,18 @@
   )
 
   let pointer = $state.raw<{ x: number; y: number }>()
-  let focused = $state<number>()
+  /** A badge's name in the page: far out, a headquarters shows once in every copy of the map. */
+  const keyOf = ({ hq, copy }: Placed) => `${hq.alliance}/${copy}`
+  let focused = $state<string>()
   const under = $derived(pointer && badgeAt(placed, pointer.x, pointer.y))
-  const named = $derived(new Set([open, focused, under?.hq.alliance]))
+  const named = (badge: Placed) =>
+    badge.hq.alliance === open || badge === under || keyOf(badge) === focused
   /** One badge takes Tab, the arrow keys go from there: the last focused, else the most central. */
   const entry = $derived.by(() => {
-    if (placed.some(({ hq }) => hq.alliance === focused)) return focused
+    const last = placed.find((badge) => keyOf(badge) === focused)
+    if (last) return last
     const off = ({ x, y }: Placed) => Math.hypot(x - box.width / 2, y - box.height / 2)
-    return placed.reduce<Placed | undefined>((a, b) => (a && off(a) <= off(b) ? a : b), undefined)?.hq.alliance
+    return placed.reduce<Placed | undefined>((a, b) => (a && off(a) <= off(b) ? a : b), undefined)
   })
 
   $effect(() => {
@@ -111,13 +115,14 @@
     if (!arrow) return
     event.preventDefault()
     const next = neighbour(placed, badge, ...arrow)
-    if (next) layer.querySelector<HTMLElement>(`[data-alliance="${next.hq.alliance}"]`)?.focus()
+    if (next) layer.querySelector<HTMLElement>(`[data-badge="${keyOf(next)}"]`)?.focus()
   }
 
-  let widths = $state<Record<number, number>>({})
+  let widths = $state<Record<string, number>>({})
   /** Keeps a label inside this moment's part of the map. */
-  const shift = ({ hq, x }: Placed) => {
-    const half = (widths[hq.alliance] ?? 0) / 2 + LABEL_EDGE
+  const shift = (badge: Placed) => {
+    const { x } = badge
+    const half = (widths[keyOf(badge)] ?? 0) / 2 + LABEL_EDGE
     return Math.round(Math.max(west + half, Math.min(east - half, x)) - x)
   }
 </script>
@@ -138,18 +143,19 @@
   style:height={`${box.height}px`}
   style:clip-path={`inset(0 ${100 - to}% 0 ${from}%)`}
 >
-  {#each placed as badge (badge.hq.alliance)}
+  {#each placed as badge (keyOf(badge))}
     {@const { hq, x, y, dot } = badge}
     {@const top = y - (dot ? DOT / 2 : BADGE.side + BADGE.pointer)}
     <button
       class:dot
-      class:named={named.has(hq.alliance)}
+      class:named={named(badge)}
       data-alliance={hq.alliance}
+      data-badge={keyOf(badge)}
       style:transform={`translate(${x}px, ${y}px)`}
-      tabindex={hq.alliance === entry ? 0 : -1}
+      tabindex={badge === entry ? 0 : -1}
       aria-label={m.alliance_hq_of({ name: hq.name })}
       onclick={() => onOpen(hq, true)}
-      onfocus={() => (focused = hq.alliance)}
+      onfocus={() => (focused = keyOf(badge))}
       onblur={() => (focused = undefined)}
       onkeydown={(event) => onKey(event, badge)}
     >
@@ -161,11 +167,11 @@
           <path d="M0 0h14v3h-3v3H9v3H5V6H3V3H0z" />
         </svg>
       {/if}
-      {#if named.has(hq.alliance)}
+      {#if named(badge)}
         <span
           class="label"
           class:below={top < LABEL}
-          bind:offsetWidth={widths[hq.alliance]}
+          bind:offsetWidth={widths[keyOf(badge)]}
           style:translate={`calc(-50% + ${shift(badge)}px) 0`}
         >
           <bdi>{hq.name}</bdi>

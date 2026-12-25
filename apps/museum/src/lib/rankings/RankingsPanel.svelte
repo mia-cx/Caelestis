@@ -15,7 +15,6 @@
   import type { MapSize, Rect } from '../export.ts'
   import type { Place } from '../geo.ts'
   import PanelButton from '../PanelButton.svelte'
-  import type { Player } from '../player.ts'
   import AllianceCard from './AllianceCard.svelte'
   import Board from './Board.svelte'
   import { panelRoom } from './room.ts'
@@ -23,7 +22,6 @@
 
   type Props = {
     rankings: Rankings
-    player: Player
     /** The moment on screen, in Unix milliseconds; in a comparison, the timeline's side. */
     t: number
     /** The moment of the side an alliance was opened on. */
@@ -37,7 +35,7 @@
     onRegion: (region: number | undefined) => void
     onClose: () => void
   }
-  let { rankings, player, t, allianceT, place, size, opened, onChange, onVisit, onSeek, onRegion, onClose }: Props = $props()
+  let { rankings, t, allianceT, place, size, opened, onChange, onVisit, onSeek, onRegion, onClose }: Props = $props()
 
   /** What the map shows around a headquarters, in canvas pixels: most claim 250 a side. */
   const AROUND_HQ = 200
@@ -92,7 +90,6 @@
     {#key opened.alliance.id}
       <AllianceCard
         {rankings}
-        {player}
         t={allianceT}
         {...opened.alliance}
         onBack={opened.board ? back : undefined}

@@ -113,7 +113,7 @@
   let headquarters = $state(true)
   /** What the leaderboards' panel shows while it is open. */
   let ranked = $state.raw<Opened>()
-  /** The area of the region its leaderboard is of. */
+  /** The area of the region picked or pointed at in the panel. */
   let rankedArea = $state.raw<Rect>()
   /** Show other archives before the museum's own recording unless the viewer opts out. */
   let archives = $state(true)
@@ -525,7 +525,7 @@
 
   function onKeydown(event: KeyboardEvent) {
     // Escape closes an open tooltip before what's around it.
-    if (event.key === 'Escape' && document.querySelector('[role="tooltip"]:popover-open')) return
+    if (event.key === 'Escape' && document.querySelector('[role="tooltip"]:popover-open, dialog:open')) return
     if (selection && !menu && event.key === 'Escape') {
       event.preventDefault()
       return stopSelecting()
@@ -669,9 +669,16 @@
   {/if}
 {/if}
 {#if rankedArea && view && !clean && !view.popup}
-  {@const { left, top, width, height } = screenRect(view, rankedArea, mapSize)}
+  {@const area = screenRect(view, rankedArea, mapSize)}
+  <!-- Far out a region is a few pixels: its mark stays large enough to find. -->
+  {@const side = Math.max(area.width, 14)}
   <div class="ranked-area" style:height={`${mapSize.height}px`}>
-    <div style:left={`${left}px`} style:top={`${top}px`} style:width={`${width}px`} style:height={`${height}px`}></div>
+    <div
+      style:left={`${area.left - (side - area.width) / 2}px`}
+      style:top={`${area.top - (side - area.width) / 2}px`}
+      style:width={`${side}px`}
+      style:height={`${side}px`}
+    ></div>
   </div>
 {/if}
 {#if rankings && headquarters && view && !clean && !selection && !view.popup}
@@ -828,7 +835,6 @@
           {#await import('../lib/rankings/RankingsPanel.svelte') then { default: RankingsPanel }}
             <RankingsPanel
               {rankings}
-              {player}
               t={view.t}
               allianceT={rankedT ?? view.t}
               place={view}
@@ -1013,7 +1019,7 @@
   .rankings {
     display: contents;
   }
-  /* Which region the leaderboard is of. The dark line keeps it visible on any art. */
+  /* Which region is picked or pointed at. The light line keeps it visible on any art. */
   .ranked-area {
     position: fixed;
     inset: 0 0 auto;
@@ -1023,8 +1029,8 @@
   .ranked-area div {
     position: absolute;
     box-sizing: border-box;
-    border: 2px solid var(--caelestis-primary);
-    outline: 1px solid var(--caelestis-pixel-ink);
+    border: 4px solid var(--caelestis-primary);
+    outline: 1px solid #fff;
   }
   .comparison {
     position: fixed;

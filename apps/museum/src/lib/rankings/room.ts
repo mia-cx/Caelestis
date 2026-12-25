@@ -38,12 +38,26 @@ export function framingBeside(rect: Rect, size: MapSize): Place {
   return { ...spotAt(place, right / 2, bottom / 2), zoom: place.zoom }
 }
 
-/** The number of the Wplace region in the middle of what the panel leaves free. */
-export function regionInView(place: Place, size: MapSize): number {
+/** The `count` Wplace regions nearest the middle of what the panel leaves free, nearest first. */
+export function regionsNear(place: Place, size: MapSize, count: number): number[] {
   const { right, bottom } = panelRoom(size).covers
-  const [x, y] = canvasAt(place, (size.width - right) / 2, (size.height - bottom) / 2, size)
-  const row = Math.min(REGIONS_ACROSS - 1, Math.max(0, Math.floor(y / REGION)))
-  return row * REGIONS_ACROSS + Math.floor(x / REGION)
+  const middle = canvasAt(place, (size.width - right) / 2, (size.height - bottom) / 2, size)
+  // Where the middle is in regions, whose centres are at the halves.
+  const [x, y] = [middle[0] / REGION - 0.5, middle[1] / REGION - 0.5]
+  // At the top or bottom of the map half of those around it are missing.
+  const reach = Math.ceil(Math.sqrt(2 * count))
+  const row = Math.max(0, Math.min(REGIONS_ACROSS - 1, Math.round(y)))
+  const near: { region: number; distance: number }[] = []
+  for (let r = Math.max(0, row - reach); r <= Math.min(REGIONS_ACROSS - 1, row + reach); r++) {
+    for (let c = Math.round(x) - reach; c <= Math.round(x) + reach; c++) {
+      const column = (c + REGIONS_ACROSS) % REGIONS_ACROSS
+      near.push({ region: r * REGIONS_ACROSS + column, distance: Math.hypot(c - x, r - y) })
+    }
+  }
+  return near
+    .sort((a, b) => a.distance - b.distance)
+    .slice(0, count)
+    .map(({ region }) => region)
 }
 
 /** A region's area, in canvas pixels. */

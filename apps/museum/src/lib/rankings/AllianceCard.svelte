@@ -4,7 +4,6 @@
   import { getLocale } from '@caelestis/i18n/runtime'
   import { onMount, type Snippet } from 'svelte'
   import PanelButton from '../PanelButton.svelte'
-  import type { Player } from '../player.ts'
   import { createFollower, type Shown } from './follow.ts'
   import HeadquartersPicture from './HeadquartersPicture.svelte'
   import { formatDay, toFirstRecording } from './moment.ts'
@@ -14,7 +13,6 @@
 
   type Props = {
     rankings: Rankings
-    player: Player
     t: number
     id: number
     /** Its name where it was opened, until its record is there. */
@@ -27,7 +25,7 @@
     onSeek: (t: number) => void
     close: Snippet
   }
-  let { rankings, player, t, id, name, focus, onBack, onVisit, onSeek, close }: Props = $props()
+  let { rankings, t, id, name, focus, onBack, onVisit, onSeek, close }: Props = $props()
 
   let shown = $state.raw<Shown<Alliance>>({ state: 'loading' })
   const follower = createFollower<Alliance>((next) => (shown = next), ({ recorded }) => recorded)
@@ -65,23 +63,25 @@
   {#if alliance}
     {@const headquarters = alliance.headquarters}
     {#if alliance.banner}<img class="banner" src={alliance.banner} alt="" draggable="false" />{/if}
-    <div class="facts">
-      <dl>
-        <div><dt>{m.alliance_pixels()}</dt><dd>{number.format(alliance.pixels)}</dd></div>
-        <div><dt>{m.alliance_members()}</dt><dd>{number.format(alliance.members)}</dd></div>
-        <div><dt>{m.alliance_founded()}</dt><dd>{formatDay(alliance.created, locale)}</dd></div>
-      </dl>
-      {#if headquarters}
-        <button
-          class="headquarters"
-          title={m.alliance_go_to_hq()}
-          onclick={() => onVisit(headquarters.at)}
-        >
-          <HeadquartersPicture {player} at={headquarters.at} t={alliance.recorded} />
-          <span>{m.alliance_headquarters()}</span>
-        </button>
-      {/if}
-    </div>
+    <dl>
+      <div><dt>{m.alliance_pixels()}</dt><dd>{number.format(alliance.pixels)}</dd></div>
+      <div><dt>{m.alliance_members()}</dt><dd>{number.format(alliance.members)}</dd></div>
+      <div><dt>{m.alliance_founded()}</dt><dd>{formatDay(alliance.created, locale)}</dd></div>
+    </dl>
+    {#if headquarters?.image}
+      {#key headquarters.image}
+        <HeadquartersPicture src={headquarters.image} name={alliance.name} />
+      {/key}
+    {/if}
+    {#if headquarters}
+      <button class="visit caelestis-bevel" onclick={() => onVisit(headquarters.at)}>
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+          <path d="M8 14.5C5 11 3.5 8.7 3.5 6.5a4.5 4.5 0 0 1 9 0C12.5 8.7 11 11 8 14.5Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+          <circle cx="8" cy="6.5" r="1.5" fill="currentColor" />
+        </svg>
+        {m.alliance_show_on_map()}
+      </button>
+    {/if}
     {#if alliance.description}<p class="description" dir="auto">{alliance.description}</p>{/if}
   {:else if shown.state === 'loading'}
     <Status loading />
@@ -142,19 +142,13 @@
     background: var(--raised);
     object-fit: cover;
   }
-  .facts {
+  dl {
     display: flex;
     flex: none;
     justify-content: space-between;
     gap: 12px;
-    padding: 12px;
-  }
-  dl {
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    gap: 8px;
     margin: 0;
+    padding: 12px;
   }
   dt {
     color: var(--muted);
@@ -164,25 +158,26 @@
     margin: 0;
     font-variant-numeric: tabular-nums;
   }
-  /* The headquarters as it looked on the map, over its name, in the badges' blue. */
-  .headquarters {
+  .visit {
     display: flex;
     flex: none;
-    flex-direction: column;
-    padding: 0;
-    border: 2px solid #615dff;
-    background: var(--background);
-    color: #fff;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 32px;
+    margin: 0 12px 12px;
+    color: var(--text);
+    font: 500 var(--size) var(--font);
     cursor: pointer;
+    --caelestis-bevel-size: 32px;
   }
-  .headquarters span {
-    padding: 5px 4px;
-    background: #4f4bd8;
-    font: 500 var(--size-small) / 1.2 var(--font);
-    text-align: center;
+  :global([data-caelestis-style='classic']) .visit {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--raised);
   }
-  .headquarters:hover span {
-    background: #615dff;
+  :global([data-caelestis-style='classic']) .visit:hover {
+    background: var(--hover);
   }
   button:focus-visible {
     outline: 2px solid var(--accent);

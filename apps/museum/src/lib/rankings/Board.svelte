@@ -1,18 +1,20 @@
 <script lang="ts">
-  /** A leaderboard as it stood at the moment on screen: the world's, or the region's in view. */
+  /** A leaderboard as it stood at the moment on screen: the world's, or a region's, picked from
+   * those near the middle of the map. */
   import * as m from '@caelestis/i18n/messages'
   import { getLocale } from '@caelestis/i18n/runtime'
-  import type { Snippet } from 'svelte'
+  import { type Snippet, tick } from 'svelte'
   import type { MapSize, Rect } from '../export.ts'
   import type { Place } from '../geo.ts'
-  import { regionNames } from '../regions.ts'
+    import PanelButton from '../PanelButton.svelte'
   import Segments from '../Segments.svelte'
   import { countryName } from './countries.ts'
   import Flag from './Flag.svelte'
   import { createFollower, type Shown } from './follow.ts'
   import { formatMinute, toFirstRecording } from './moment.ts'
   import Picture from './Picture.svelte'
-  import { regionArea, regionInView } from './room.ts'
+  import NearbyRegions from './NearbyRegions.svelte'
+  import { regionArea } from './room.ts'
   import Status from './Status.svelte'
   import type { BoardKind, Period, Ranking, Rankings, Row } from './types.ts'
 
@@ -26,18 +28,15 @@
     onAlliance: (row: { id: number; name: string }) => void
     onVisit: (area: Rect) => void
     onSeek: (t: number) => void
-    /** Takes the region ranked, for the map to outline; undefined while none is. */
+    /** Takes the region picked or pointed at, for the map to outline; undefined while none is. */
     onRegion: (region: number | undefined) => void
     close: Snippet
   }
   let { rankings, t, place, size, hidden, onAlliance, onVisit, onSeek, onRegion, close }: Props = $props()
 
-  /** The map rests this long before the ranking moves to the region now in view. */
-  const SETTLE_MS = 250
-
   const AREAS: { value: 'world' | 'region'; name: string }[] = $derived([
     { value: 'world', name: m.rankings_world() },
-    { value: 'region', name: m.rankings_this_region() },
+    { value: 'region', name: m.rankings_nearby() },
   ])
   const PERIODS: { value: Period; name: string }[] = $derived([
     { value: 'today', name: m.rankings_today() },
@@ -61,25 +60,15 @@
       : []),
   ])
 
-  const inView = $derived(regionInView(place, size))
-  let region = $state<number>()
-  $effect(() => {
-    if (area === 'world') region = undefined
-    else if (region === undefined) region = inView
-    else if (region !== inView) {
-      const next = inView
-      const timer = setTimeout(() => (region = next), SETTLE_MS)
-      return () => clearTimeout(timer)
-    }
-  })
-
-  $effect(() => onRegion(hidden ? undefined : region))
+  /** The region last open, for the focus to return to its row. */
+  let lastRegion = $state<number>()
+  /** The region picked nearby, which stays open while the map moves, and the one pointed at. */
+  let region = $state.raw<{ id: number; name: string }>()
+  let pointed = $state<number>()
+  let backToRegions = $state<HTMLButtonElement>()
+  const listing = $derived(area === 'region' && !region)
+  $effect(() => onRegion(hidden || area === 'world' ? undefined : (region?.id ?? pointed)))
   $effect(() => () => onRegion(undefined))
-
-  let nameOf = $state.raw<(region: number) => string>()
-  $effect(() => {
-    if (area === 'region') regionNames().then((names) => (nameOf = names), console.error)
-  })
 
   let shown = $state.raw<Shown<Ranking>>({ state: 'loading' })
   const follower = createFollower<Ranking>((next) => (shown = next), ({ at }) => at)
@@ -91,8 +80,8 @@
     if (area === 'world') {
       const ask = (at: number, signal: AbortSignal) => rankings.world(what, when, at, signal)
       follower.want({ subject: `${what}/${when}`, t: moment, ask })
-    } else if (region !== undefined && what !== 'country' && what !== 'region') {
-      const here = region
+    } else if (region && what !== 'country' && what !== 'region') {
+      const here = region.id
       const ask = (at: number, signal: AbortSignal) => rankings.region(here, what, at, signal)
       follower.want({ subject: `${here}/${what}`, t: moment, ask })
     }
@@ -113,7 +102,7 @@
     if (shown.state !== 'loading' && !hidden && height) kept = height
   })
   // Another board starts at its top; the same one at another moment stays where it was.
-  const board = $derived(`${kind}/${area}/${period}/${region}`)
+  const board = $derived(`${kind}/${area}/${period}/${region?.id}`)
   $effect(() => {
     void board
     list?.scrollTo(0, 0)
@@ -159,14 +148,42 @@
     </div>
     {@render close()}
   </header>
-  <div class="choices">
-    <Segments options={KINDS} value={kind} label={m.rankings_ranked()} onChange={(next) => (picked = next)} />
-    {#if area === 'world'}
-      <Segments options={PERIODS} value={period} label={m.rankings_period()} onChange={(next) => (period = next)} />
-    {:else}
-      <p class="region"><bdi>{region !== undefined && nameOf ? nameOf(region) : ''}</bdi></p>
-    {/if}
-  </div>
+  {#if listing}
+    <NearbyRegions
+      {place}
+      {size}
+      paused={hidden}
+      last={lastRegion}
+      onPoint={(id) => (pointed = id)}
+      onPick={async (picked) => {
+        region = picked
+        pointed = undefined
+        await tick()
+        backToRegions?.focus()
+      }}
+    />
+  {:else}
+    <div class="choices">
+      {#if region && area === 'region'}
+        <div class="region">
+          <PanelButton
+            icon="back"
+            bind:element={backToRegions}
+            aria-label={m.rankings_back_to_regions()}
+            title={m.rankings_back_to_regions()}
+            onclick={() => {
+              lastRegion = region?.id
+              region = undefined
+            }}
+          />
+          <h2><bdi>{region.name}</bdi></h2>
+        </div>
+      {/if}
+      <Segments options={KINDS} value={kind} label={m.rankings_ranked()} onChange={(next) => (picked = next)} />
+      {#if area === 'world'}
+        <Segments options={PERIODS} value={period} label={m.rankings_period()} onChange={(next) => (period = next)} />
+      {/if}
+    </div>
   <p class="when">
     {#if ranking}{m.rankings_as_of({ time: formatMinute(ranking.at, locale) })}{/if}
   </p>
@@ -211,6 +228,7 @@
       </ol>
     {/if}
   </div>
+  {/if}
 </div>
 
 <style>
@@ -246,18 +264,16 @@
   .choices :global(button) {
     padding: 0 4px;
   }
-  /* As tall as the periods it stands in for. */
   .region {
-    overflow: hidden;
-    height: 28px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  h2 {
+    display: flex;
+    min-width: 0;
     margin: 0;
     font: 500 var(--size) / 28px var(--font);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  :global([data-caelestis-style='classic']) .region {
-    height: 30px;
-    line-height: 30px;
   }
   .when {
     min-height: 1.4em;

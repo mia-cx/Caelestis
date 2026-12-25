@@ -269,7 +269,7 @@ two-thirds of a second instead of every 110 ms: colours changing in place, nothi
 ## Leaderboards and alliances
 
 Badges on the map, an alliance's card and the leaderboards are one thing: a badge or a row opens
-the card, and the card's picture or a region's row flies the map there. All of them show the
+the card, and the card's Show on map or a region's row flies the map there. All of them show the
 moment on screen (`src/lib/rankings/follow.ts`): while the timeline moves they ask at most every
 150 ms and one question at a time, quick answers swap in place, and an answer that nothing
 confirms for half a second gives way to the throbber. Going back before an answer was recorded
@@ -280,12 +280,17 @@ drops it at once. Badges say since when each stands, so going back takes away on
   same in both styles and themes, since it belongs to the map. An alliance without a picture gets
   the pattern Wplace draws from the same seed. Pointing at one, focusing it, or opening its card
   shows a label above it, dark in both themes as Wplace's is: the name and "HQ".
-- **When badges show.** They appear from zoom 7.5, where a country fills the map; at most about 60
-  are in view there. Where badges would overlap, one keeps its place and the others shrink to a
-  10 px blue square on their spot, which has the same label and opens the same card. A square whose
-  spot lies under a badge waits until zooming in makes room, so whatever shows can be pressed. An alliance
-  with a picture goes first, then the older one, so panning and scrubbing never reshuffle them,
-  and zooming in only turns squares into badges.
+- **At every zoom, the most painted first.** Badges show from the whole world in. Where they
+  would overlap, the alliance that painted most keeps its place, then one with a picture, then the
+  older one. Each badge has one zoom from which it fits, so panning never reshuffles them and
+  zooming in only adds. Wherever one has no room another is near, so every part of the world that
+  has headquarters shows some. Out from zoom 8 each keeps more room, about twice as much for the
+  whole world: 50 to 90 are in view at any zoom, a few on each continent rather than a carpet.
+  Wplace shows none when zoomed out, so this is the museum's own choice.
+- **The crowded rest** shows from zoom 7, as 10 px blue squares on their spots with the same label
+  and card. Further out they would be hundreds, so there they are left out. A square whose spot
+  lies under a badge waits until zooming in makes room, so whatever shows can be pressed.
+- **The map repeats** east and west when it is narrower than the window, and the badges with it.
 - **Gestures stay the map's**: a drag, pinch, wheel or long press that starts on a badge works as
   on the map around it, and only a press that doesn't move opens the card. The badges are one Tab
   stop; the arrow keys go to the next badge that way.
@@ -293,15 +298,23 @@ drops it at once. Badges say since when each stands, so going back takes away on
   comparison each side shows its own moment's, and a badge opens the card as of its side.
 - **The panel** is 320 px wide beside the tools, clear of the credits. On a phone it is a sheet
   along the bottom, always as tall, under the tools' column. Opening it ends a selection, and
-  selecting closes it. World or This region heads it as a segmented control. World ranks Players,
-  Alliances, Countries or Regions, for Today, Week, Month or All time. This region ranks the
-  players and alliances of the numbered region in the middle of the map that day: the map outlines
-  it, and moving the map moves the ranking once it rests. A line above the list says what the
-  numbers count and when they were recorded.
+  selecting closes it. World or Nearby heads it as a segmented control. World ranks Players,
+  Alliances, Countries or Regions, for Today, Week, Month or All time. A line above the list says
+  what the numbers count and when they were recorded.
+- **Nearby** lists the 24 numbered regions nearest the middle of the map, by name. Picking one
+  ranks its players and alliances that day, with a button back to the list, and it stays open while
+  the map moves. The list follows the map once it rests, but never while someone points at it or
+  moves through it with the keyboard. The region picked or pointed at has a frame on the map, at
+  least 14 px wide so it can be found from far out.
 - **Flying** from the panel frames the place in the part of the map the panel leaves free.
 - **The card** takes the leaderboard's place, with a button back to it, or opens alone from a
-  badge. Its headquarters picture is the museum's own map there, as of the card's date: Wplace's
-  pictures hold only what the alliance itself painted, which for most is next to nothing.
+  badge. Show on map flies to the badge's spot.
+- **The headquarters** is a canvas of the alliance's own, apart from the world map. The card crops
+  it to what was painted, on a grey (`#c9ccd3`) that both black and white ink show on in either
+  theme, and enlarges it only by whole steps, up to 8×, so its pixels stay square and sharp.
+  Pressing it shows it as large as the window (up to 24×); pressing one larger than the window
+  shows it pixel for pixel, to scroll around in. Escape, the close button or a press beside it
+  goes back. Without anything painted there is no picture.
 - **Flags** come from one sheet in Wplace's country order (`scripts/build-flags.ts`), since
   Windows has no flag emoji.
 

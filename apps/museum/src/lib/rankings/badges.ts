@@ -9,57 +9,92 @@ import type { Headquarters } from './types.ts'
 export const BADGE = { side: 38, pointer: 9 }
 /** The mark of a headquarters whose badge has no room, centred on its spot. */
 export const DOT = 10
-/** The web-map zoom badges appear from: a country fills the map, and single drawings begin to
- * show. Any further out they would cover the map rather than mark it. */
-export const SHOWN_FROM = 7.5
-/** The room a badge keeps to itself, in CSS pixels: its own size and a gap. */
+/** The web-map zoom from which those without room show as dots. Further out there would be
+ * hundreds, covering the map they mark. */
+export const DOTS_FROM = 7
+/** The room a badge keeps to itself, in CSS pixels, from zoom `CLOSE` in: its own size and a
+ * gap. Further out it keeps `SPREAD` doublings more for each zoom level, so the world shows a few
+ * everywhere rather than a carpet of them. */
 const ROOM = { width: BADGE.side + 6, height: BADGE.side + BADGE.pointer + 6 }
+const CLOSE = 8
+const SPREAD = 0.13
 /** How far around a dot a pointer still finds it. */
 const DOT_REACH = 12
 
 /** A headquarters and the zoom its badge has room from; further out it is a dot. */
 export type Badge = { hq: Headquarters; from: number }
-/** A badge on screen: its spot in CSS pixels, and whether it is a dot. */
-export type Placed = { hq: Headquarters; x: number; y: number; dot: boolean }
+/** A badge on screen: its spot in CSS pixels, and whether it is a dot. Far out the map repeats
+ * east and west, and `copy` counts a headquarters' spots from the one nearest the centre. */
+export type Placed = { hq: Headquarters; copy: number; x: number; y: number; dot: boolean }
 
-const zoomAt = (scale: number) => Math.log2(scale / cssPerPixel(0))
+/** Two badges of `ROOM` that just clear each other at some zoom do so at this depth: the zoom
+ * itself from `CLOSE` in, and less than it further out, where each keeps more room. */
+const zoomAtDepth = (depth: number) =>
+  depth >= CLOSE ? depth : (depth + SPREAD * CLOSE) / (1 + SPREAD)
+
+/** The depths looked through for neighbours: from the whole world on the smallest screen, to where
+ * hardly any are still this close. */
+const [SHALLOWEST, DEEPEST] = [-3, 12]
+type Kept = { x: number; y: number; depth: number }
 
 /**
- * Gives every headquarters the zoom from which its badge fits. Where badges would overlap, an
- * alliance with a picture goes before one without, then the older alliance, so the same ones win
- * at every moment and while panning, and one that fits stays as you zoom in.
+ * Gives every headquarters the zoom from which its badge fits. Where badges would overlap, the
+ * alliance that painted most goes first, then one with a picture, then the older one. So the same
+ * ones win while panning, one that fits stays as you zoom in, and wherever one has no room,
+ * another is near: every part of the world that has any shows some.
  */
 export function arrange(all: readonly Headquarters[]): Badge[] {
   const order = all.toSorted(
-    (a, b) => Number(!!b.picture) - Number(!!a.picture) || a.alliance - b.alliance,
+    (a, b) =>
+      (b.pixels ?? 0) - (a.pixels ?? 0) ||
+      Number(!!b.picture) - Number(!!a.picture) ||
+      a.alliance - b.alliance,
   )
-  const furthest = cssPerPixel(SHOWN_FROM)
-  // Only headquarters this near, in canvas pixels, can overlap at a zoom that shows badges.
-  const cell = Math.max(ROOM.width, ROOM.height) / furthest
-  const cells = new Map<string, { at: [number, number]; scale: number }[]>()
+  // At each depth, the badges shown there, in cells twice the room one keeps: the four nearest a
+  // spot then hold everything in its way.
+  const levels = Array.from({ length: DEEPEST - SHALLOWEST + 1 }, (_, i) => ({
+    cell: (2 * Math.max(ROOM.width, ROOM.height)) / cssPerPixel(SHALLOWEST + i),
+    cells: new Map<number, Kept[]>(),
+  }))
+  const key = (column: number, row: number) => column * 1e6 + row
+
   return order.map((hq) => {
-    const [column, row] = hq.at.map((v) => Math.floor(v / cell))
-    let scale = furthest
-    for (let c = column - 1; c <= column + 1; c++) {
-      for (let r = row - 1; r <= row + 1; r++) {
-        for (const other of cells.get(`${c},${r}`) ?? []) {
-          const apart = Math.min(
-            ROOM.width / Math.abs(hq.at[0] - other.at[0]),
-            ROOM.height / Math.abs(hq.at[1] - other.at[1]),
-          )
-          // One that only gets its own badge once they are apart is never in the way.
-          if (other.scale < apart) scale = Math.max(scale, apart)
+    const [x, y] = hq.at
+    let depth = Number.NEGATIVE_INFINITY
+    // The deepest neighbour in the way decides, so the search ends where it finds one.
+    for (let i = levels.length - 1; i >= 0 && depth < SHALLOWEST + i; i--) {
+      const { cell, cells } = levels[i]
+      const [column, row] = [Math.floor(x / cell - 0.5), Math.floor(y / cell - 0.5)]
+      for (let c = column; c <= column + 1; c++) {
+        for (let r = row; r <= row + 1; r++) {
+          for (const other of cells.get(key(c, r)) ?? []) {
+            const scale = Math.min(
+              ROOM.width / Math.abs(x - other.x),
+              ROOM.height / Math.abs(y - other.y),
+            )
+            const apart = Math.log2(scale / cssPerPixel(0))
+            // One that only gets its own badge once they are apart is never in the way.
+            if (apart > SHALLOWEST + i && other.depth < apart) depth = Math.max(depth, apart)
+          }
         }
       }
     }
-    // Once more a world to each side, for neighbours across the date line.
-    for (const x of [-CANVAS_PIXELS, 0, CANVAS_PIXELS].map((world) => hq.at[0] + world)) {
-      const key = `${Math.floor(x / cell)},${row}`
-      const here = cells.get(key)
-      if (here) here.push({ at: [x, hq.at[1]], scale })
-      else cells.set(key, [{ at: [x, hq.at[1]], scale }])
+    for (const [i, { cell, cells }] of levels.entries()) {
+      if (depth >= SHALLOWEST + i + 1) continue
+      // Once more across the date line, for neighbours there.
+      const sides = [
+        x,
+        ...(x < cell ? [x + CANVAS_PIXELS] : []),
+        ...(x > CANVAS_PIXELS - cell ? [x - CANVAS_PIXELS] : []),
+      ]
+      for (const side of sides) {
+        const at = key(Math.floor(side / cell), Math.floor(y / cell))
+        const here = cells.get(at)
+        if (here) here.push({ x: side, y, depth })
+        else cells.set(at, [{ x: side, y, depth }])
+      }
     }
-    return { hq, from: zoomAt(scale) }
+    return { hq, from: zoomAtDepth(depth) }
   })
 }
 
@@ -77,22 +112,26 @@ export function placeBadges(
   west = 0,
   east = size.width,
 ): Placed[] {
-  if (place.zoom < SHOWN_FROM) return []
   const scale = cssPerPixel(place.zoom)
   const [cx, cy] = toCanvas(place.lat, place.lng)
   const half = CANVAS_PIXELS / 2
+  const world = CANVAS_PIXELS * scale
+  const past = BADGE.side / 2
   const dots: Placed[] = []
   const full: Placed[] = []
   for (const { hq, from } of badges) {
-    // The nearer way round the world, as the map repeats across the date line.
-    const dx = ((((hq.at[0] - cx + half) % CANVAS_PIXELS) + CANVAS_PIXELS) % CANVAS_PIXELS) - half
-    const x = size.width / 2 + dx * scale
-    const y = size.height / 2 + (hq.at[1] - cy) * scale
-    const past = BADGE.side / 2
-    if (x < west - past || x > east + past) continue
-    if (y < 0 || y > size.height + BADGE.side + BADGE.pointer) continue
     const dot = place.zoom < from
-    ;(dot ? dots : full).push({ hq, x: Math.round(x), y: Math.round(y), dot })
+    if (dot && place.zoom < DOTS_FROM) continue
+    const y = Math.round(size.height / 2 + (hq.at[1] - cy) * scale)
+    if (y < 0 || y > size.height + BADGE.side + BADGE.pointer) continue
+    // The nearer way round the world first, then its copies to either side while in view.
+    const dx = ((((hq.at[0] - cx + half) % CANVAS_PIXELS) + CANVAS_PIXELS) % CANVAS_PIXELS) - half
+    const nearest = size.width / 2 + dx * scale
+    const away = dx < 0 ? world : -world
+    for (let copy = 0; copy === 0 || copy * world < size.width + world; copy++) {
+      const x = Math.round(nearest + Math.ceil(copy / 2) * (copy % 2 ? away : -away))
+      if (x >= west - past && x <= east + past) (dot ? dots : full).push({ hq, copy, x, y, dot })
+    }
   }
   return [...dots.filter(({ x, y }) => !full.some((badge) => covers(badge, x, y))), ...full]
 }

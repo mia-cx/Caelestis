@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { cssPerPixel, fromCanvas } from '../geo.ts'
-import { arrange, badgeAt, neighbour, placeBadges, SHOWN_FROM } from './badges.ts'
+import { arrange, badgeAt, DOTS_FROM, neighbour, placeBadges } from './badges.ts'
 import type { Headquarters } from './types.ts'
 
 const SIZE = { width: 1000, height: 800 }
@@ -15,11 +15,30 @@ const over = (x: number, y: number, zoom: number) => ({ ...fromCanvas(x, y), zoo
 const [X, Y] = [1_000_000, 900_000]
 
 describe('headquarters badges', () => {
-  it('stay off the map while it is too far out to tell drawings apart', () => {
+  it('show the most painted from the whole world in, and the crowded rest only closer', () => {
+    const badges = arrange([
+      { ...hq(1, X, Y, 'p'), pixels: 10 },
+      { ...hq(2, X + 900, Y), pixels: 9_000 },
+      { ...hq(3, X, Y + 500_000), pixels: 1 },
+    ])
+    const shown = (zoom: number) =>
+      placeBadges(badges, over(X, Y, zoom), SIZE).map(
+        (badge) => `${badge.dot ? 'dot' : 'badge'} ${badge.hq.alliance}`,
+      )
+    // On the other side of the world from the crowd, one that painted next to nothing shows too.
+    expect(shown(1.5)).toEqual(['badge 2', 'badge 3'])
+    expect(shown(DOTS_FROM - 0.1)).toEqual(['badge 2'])
+    expect(shown(10)).toEqual(['badge 2', 'badge 1'])
+  })
+
+  it('show in every copy of the map in view, nearest the centre first', () => {
     const badges = arrange([hq(1, X, Y)])
-    expect(placeBadges(badges, over(X, Y, SHOWN_FROM - 0.1), SIZE)).toEqual([])
-    expect(placeBadges(badges, over(X, Y, SHOWN_FROM), SIZE)).toMatchObject([
-      { x: 500, y: 400, dot: false },
+    // The world is 512 px wide here, the window 1000.
+    const placed = placeBadges(badges, over(X, Y, 0), SIZE)
+    expect(placed.map(({ copy, x }) => [copy, x])).toEqual([
+      [0, 500],
+      [1, -12],
+      [2, 1012],
     ])
   })
 
@@ -31,7 +50,7 @@ describe('headquarters badges', () => {
     const badges = arrange(all)
     const wide = { width: 100_000, height: 100_000 }
     let before = new Set<number>()
-    for (let zoom = SHOWN_FROM; zoom < 16; zoom += 0.25) {
+    for (let zoom = DOTS_FROM; zoom < 16; zoom += 0.25) {
       const placed = placeBadges(badges, over(X, Y, zoom), wide)
       for (const { hq, x, y } of placed)
         expect(badgeAt(placed, x, y)?.hq.alliance).toBe(hq.alliance)
