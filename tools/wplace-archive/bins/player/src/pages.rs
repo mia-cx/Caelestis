@@ -1036,7 +1036,7 @@ impl Pages {
 /// (`drawn_held`). Even a first upload can wait if taking in a decoder took this turn.
 fn may_fill(filled: usize, drawn_held: bool, grid: Option<u8>, bytes: usize) -> bool {
     let fits = filled == 0 || filled + bytes <= FILL_BUDGET;
-    fits && (grid == Some(0) || !drawn_held) && crate::turn::may_start()
+    fits && (grid == Some(0) || !drawn_held) && crate::turn::may_upload(filled == 0)
 }
 
 /// The segments of a page (`segments`, each `[start, end]`) to have loaded beside `n`, the

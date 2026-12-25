@@ -16,12 +16,33 @@ thread_local! {
     /// Whether a job has started in this frame.
     static TAKEN: Cell<bool> = const { Cell::new(false) };
     static SLOW: Cell<bool> = const { Cell::new(false) };
+    /// Loaders run before the map. A queue of worker replies must not
+    /// take every turn before the first page reaches the screen.
+    static UPLOAD_WAITING: Cell<bool> = const { Cell::new(false) };
+    static UPLOAD_FIRST: Cell<bool> = const { Cell::new(false) };
 }
 
 /// A frame begins.
 pub(crate) fn begin_frame() {
     BEGAN.set(Some(Instant::now()));
     TAKEN.set(false);
+    UPLOAD_FIRST.set(UPLOAD_WAITING.take() && slow());
+}
+
+/// Whether a worker's reply may use this turn.
+#[cfg(target_arch = "wasm32")]
+pub fn may_land() -> bool {
+    !UPLOAD_FIRST.get() && may_start()
+}
+
+/// Whether a page may upload now. A frame that had no time for even
+/// one upload gives it first choice on the next slow frame.
+pub fn may_upload(first: bool) -> bool {
+    let may = may_start();
+    if first && !may {
+        UPLOAD_WAITING.set(true);
+    }
+    may
 }
 
 /// Whether frames take the machine longer than a screen shows them, as the page's pacing finds

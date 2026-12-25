@@ -268,7 +268,7 @@ export function post(worker, id, bytes, palette) {
     pub fn settle() {
         while let Some((done, message)) = POOL.with_borrow_mut(|pool| {
             let landed = &mut pool.as_mut()?.landed;
-            if landed.is_empty() || !crate::turn::may_start() {
+            if landed.is_empty() || !crate::turn::may_land() {
                 return None;
             }
             landed.pop_front()
