@@ -181,17 +181,35 @@ describe('alliances', () => {
       at: [1_536_000, 1_024_000],
       picture,
       since: NOVEMBER,
+      pixels: 783_007,
     })
     // It moved, so it stands like this since the reset.
     expect(await place(RESET + HOUR)).toMatchObject({ at: [1_536_000, 736_716], since: RESET })
   })
 
+  it('ranks a headquarters by what was known of its alliance, once a month', async () => {
+    const pixels = async (id: number, t: number) =>
+      (await rankings.headquarters(t))?.find((h) => h.alliance === id)?.pixels
+    // Its first profile came just after the sweep that found it.
+    expect(await pixels(10, NOVEMBER + 9)).toBeUndefined()
+    expect(await pixels(10, NOVEMBER + 10)).toBe(783_010)
+    // It painted more on November 28, which counts from December on.
+    const december = Date.UTC(2026, 11, 1)
+    expect(await pixels(10, december - 1)).toBe(783_010)
+    expect(await pixels(10, december)).toBe(785_010)
+    // One that moves takes what was known then, not the profile that follows.
+    expect(await pixels(7, RESET + HOUR)).toBe(783_007)
+  })
+
   it('gives the same headquarters again while none changed', async () => {
-    const first = await rankings.headquarters(NOVEMBER)
-    // In the pack of another month, and just before the first change.
-    expect(await rankings.headquarters(RESET - 1)).toBe(first)
+    const first = await rankings.headquarters(NOVEMBER + 10)
+    expect(await rankings.headquarters(NOVEMBER + 4 * 24 * HOUR)).toBe(first)
+    // The next month has its own pack, and what alliance 10 had painted by then.
+    const december = await rankings.headquarters(RESET - 24 * HOUR)
+    expect(december).not.toBe(first)
+    expect(await rankings.headquarters(RESET - 1)).toBe(december)
     const changed = await rankings.headquarters(RESET)
-    expect(changed).not.toBe(first)
+    expect(changed).not.toBe(december)
     expect(await rankings.headquarters(RESET + HOUR)).toBe(changed)
   })
 

@@ -51,6 +51,10 @@ type Pin = [
   from: number,
   /** 0 while it stands. */
   to: number,
+  /** What the alliance had painted, once a month or since `from`, if known. */
+  pixels?: number,
+  /** When that was recorded, if later than either. */
+  known?: number,
 ]
 type Pins = {
   /** When the headquarters were first recorded. */
@@ -103,7 +107,7 @@ function read(manifest: Manifest): Rankings {
   let checking: Promise<void> | undefined
   const chunks = cache()
   /** The last headquarters answered, given again while nothing about them changed. */
-  let stood: { pins: Pin[]; answer: Headquarters[] } = { pins: [], answer: [] }
+  let stood: Headquarters[] = []
 
   /** Fetches the manifest again, once for everyone asking. */
   function refresh(init?: RequestInit): Promise<void> {
@@ -185,14 +189,13 @@ function read(manifest: Manifest): Rankings {
         if (at[0] === at[1]) return
         const { since, headquarters } = await chunks<Pins>(pack, at[0], at[1], signal)
         if (t < since) return
-        const pins = headquarters.filter(([, , , , , , from, to]) => from <= t && (!to || t < to))
-        if (
-          pins.length !== stood.pins.length ||
-          !pins.every((pin, i) => same(pin, stood.pins[i]))
-        ) {
-          stood = { pins, answer: pins.map(headquartersOf) }
+        const answer = headquarters
+          .filter(([, , , , , , from, to]) => from <= t && (!to || t < to))
+          .map((pin) => headquartersOf(pin, t))
+        if (answer.length !== stood.length || !answer.every((hq, i) => same(hq, stood[i]))) {
+          stood = answer
         }
-        return stood.answer
+        return stood
       }),
 
     alliance: (id, t, signal) =>
@@ -210,12 +213,30 @@ function read(manifest: Manifest): Rankings {
   }
 }
 
-function headquartersOf([alliance, name, x, y, picture, seed, since]: Pin): Headquarters {
-  return { alliance, name, at: [x, y], ...face(picture, seed), since }
+/** A headquarters as it was known at `t`. */
+function headquartersOf(
+  [alliance, name, x, y, picture, seed, since, , pixels, known = 0]: Pin,
+  t: number,
+): Headquarters {
+  return {
+    alliance,
+    name,
+    at: [x, y],
+    ...face(picture, seed),
+    since,
+    ...(pixels !== undefined && known <= t && { pixels }),
+  }
 }
 
-/** Whether two pins, perhaps from different months, are the same but for their end. */
-const same = (a: Pin, b: Pin) => a === b || a.every((field, i) => i === 7 || field === b[i])
+const same = (a: Headquarters, b: Headquarters) =>
+  a.alliance === b.alliance &&
+  a.name === b.name &&
+  a.at[0] === b.at[0] &&
+  a.at[1] === b.at[1] &&
+  a.picture === b.picture &&
+  a.seed === b.seed &&
+  a.since === b.since &&
+  a.pixels === b.pixels
 
 function allianceOf(
   id: number,

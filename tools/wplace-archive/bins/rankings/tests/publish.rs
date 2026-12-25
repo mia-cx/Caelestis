@@ -71,7 +71,7 @@ fn profile_of(log: &mut AllianceLog, dir: &Path, at: u64, id: u32, name: &str, l
     let canvas = store_image(dir, &canvas(paint)).unwrap().unwrap();
     let images = Images { picture: stored("picture"), banner: None, canvas: latitude.map(|_| Image { v: version, hash: canvas }) };
     let profile = json!({
-        "id": id, "name": name, "description": "We **paint**.\n\nJoin!", "descriptionMode": "markdown", "pixelsPainted": 1_000 + at % 1_000,
+        "id": id, "name": name, "description": "We **paint**.\n\nJoin!", "descriptionMode": "markdown", "pixelsPainted": at / DAY % 10_000 * 1_000 + at % 1_000,
         "members": 4, "createdAt": "2025-08-01T00:00:00.5Z", "avatarSeed": format!("seed-{id}"), "pictureVersionId": version,
         "headquarters": latitude.map(|latitude| json!({"latitude": latitude, "longitude": 90.0})),
         "discordInvite": "PRIVATE", "joinPolicy": "PRIVATE",
@@ -119,6 +119,7 @@ fn record(dir: &Path) {
     for (id, name, latitude) in [(7, "Seven", 0.0), (8, "Eight", 10.0), (9, "Nine", 20.0), (10, "Ten", 30.0)] {
         profile(&mut log, dir, november + u64::from(id), id, name, Some(latitude));
     }
+    profile(&mut log, dir, november + 2 * DAY + 10, 10, "Ten", Some(30.0));
     let changed = BTreeMap::from([pin(7, "Seven", 45.0), pin(8, "Huit", 10.0)]);
     log.sweep(RESET, 5, 1, changed).unwrap();
     profile(&mut log, dir, RESET + 7, 7, "Seven", Some(45.0));
@@ -287,7 +288,7 @@ fn a_backfill_publishes_the_months_it_changes() {
     fs::rename(dir.path().join(november), aside.path().join("day")).unwrap();
     let mut running = publisher(dir.path(), &bucket, KEEP);
     bucket.runtime.block_on(running.tick()).unwrap();
-    assert_eq!(bucket.objects().keys().filter(|key| key.contains("packs")).count(), 4);
+    assert_eq!(bucket.objects().keys().filter(|key| key.contains("packs")).count(), 5);
     fs::rename(aside.path().join("day"), dir.path().join(november)).unwrap();
     bucket.runtime.block_on(running.tick()).unwrap();
 

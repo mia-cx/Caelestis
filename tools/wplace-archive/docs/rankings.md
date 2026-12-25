@@ -58,7 +58,7 @@ recorded.
 | A worldwide board | Every answer of the day: `{"entrants": [[id, name, …]], "boards": {"player/today": [[at, …], [[entrant, pixels, entrant, pixels, …], 0, …]]}}`. 0 stands for the same rows as the answer before |
 | Where the blocks are | `{"<block>": [from, to]}`. Block `b` is the 8×8 regions from column `b % 64 * 8`, row `floor(b / 64) * 8` |
 | A block of regions | The same as a worldwide board, for `players/<region>` and `alliances/<region>` |
-| The headquarters | `{"since": …, "headquarters": [[alliance, name, x, y, picture, seed, from, to]]}` for each that stood during the month, `from` when it was first recorded like this. `to` is 0 while it stands |
+| The headquarters | `{"since": …, "headquarters": [[alliance, name, x, y, picture, seed, from, to, pixels, known]]}` for each that stood during the month, `from` when it was first recorded like this. `to` is 0 while it stands. `pixels` is what the alliance had painted at the start of the month or at `from`, the later of the two, so it changes once a month at most. Without a profile by then, it is from the first one after, recorded at `known`; else both are left out |
 | A bucket of alliances | `{"<alliance>": [profiles, [[at, profile, pixels, members]]]}`, starting with the last record before the month. Profile -1 is an alliance that ended |
 
 An entrant is `[id, name, picture, seed, alliance, allianceName, country]` for a player,

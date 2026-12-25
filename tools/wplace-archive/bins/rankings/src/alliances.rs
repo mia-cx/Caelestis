@@ -395,10 +395,24 @@ impl Alliances {
             let Headquarters { name, at: [x, y], picture, seed } = &self.pins.values[pin as usize];
             let picture = self.picture(id, *picture).unwrap_or_default();
             // One that ends later is still open here, so a past month never changes.
-            let to = if to < span.end { to } else { 0 };
-            json!([id, name, x, y, picture, if picture.is_empty() { seed } else { "" }, from, to])
+            let ends = if to < span.end { to } else { 0 };
+            let seed = if picture.is_empty() { seed } else { "" };
+            let mut row = vec![json!(id), json!(name), json!(x), json!(y), json!(picture), json!(seed), json!(from), json!(ends)];
+            row.extend(self.pixels(id, from.max(span.start), to.min(span.end)).into_iter().flatten().map(Value::from));
+            row
         }).collect();
         Stays { since, headquarters: rows }
+    }
+
+    /// What an alliance had painted by `from`, once for all the time until `to`: enough to rank
+    /// by, and small. Without a profile by then, what its first one says, and when that was.
+    fn pixels(&self, alliance: u32, from: u64, to: u64) -> Option<[Option<u64>; 2]> {
+        let mut records = self.records.get(&alliance)?.iter().filter(|record| record.profile.is_some());
+        let before = records.clone().take_while(|record| record.at <= from).last();
+        match before {
+            Some(record) => Some([Some(record.pixels), None]),
+            None => records.next().filter(|record| record.at < to).map(|record| [Some(record.pixels), Some(record.at)]),
+        }
     }
 }
 
@@ -406,7 +420,7 @@ impl Alliances {
 struct Stays {
     /// When the first sweep ever was; nothing is known before.
     since: u64,
-    headquarters: Vec<Value>,
+    headquarters: Vec<Vec<Value>>,
 }
 
 /// Whether any pixel of `png` isn't transparent. One that can't be read has none to show.

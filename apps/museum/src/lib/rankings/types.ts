@@ -31,6 +31,8 @@ export type Headquarters = {
   seed?: string
   /** When it was first recorded like this, in Unix milliseconds. */
   since: number
+  /** Pixels its alliance had painted: where headquarters crowd, the most painted goes first. */
+  pixels?: number
 }
 
 export type Alliance = {
