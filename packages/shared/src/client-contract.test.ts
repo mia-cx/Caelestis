@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
-  archiveTileHash,
   liveCredentialProtocol,
   liveTilePath,
   parseLiveCredentialProtocol,
   resolveServerUrl,
-  tileImagePath,
 } from './client-contract.js'
 import { filterLiveProtocols } from './telemetry.js'
 
@@ -42,11 +40,6 @@ describe('live credentials', () => {
     expect(parseLiveCredentialProtocol('caelestis.auth.b64.')).toBeNull()
     expect(parseLiveCredentialProtocol('caelestis.auth.b64.!!')).toBeNull()
   })
-})
-
-it('serves archived and live tile captures from their own routes', () => {
-  expect(tileImagePath(archiveTileHash('abc'))).toBe('archive/tiles/abc')
-  expect(tileImagePath('abc')).toBe('tiles/abc')
 })
 
 it('gives each version of a live tile its own URL', () => {

@@ -71,7 +71,6 @@ separate [Chromium boundary checks](browser-evidence.md); there are no CSS-class
 | `packages/social/src/gif.ts` | Unit | Production-derived history/pace/tree/render contracts; real raster encode/decode for image boundaries, no algorithm-mirroring assertions. |
 | `packages/social/src/image.ts` | Unit | Production-derived history/pace/tree/render contracts; real raster encode/decode for image boundaries, no algorithm-mirroring assertions. |
 | `packages/social/src/render.ts` | Unit | Production-derived history/pace/tree/render contracts; real raster encode/decode for image boundaries, no algorithm-mirroring assertions. |
-| `packages/social/src/playback.ts` | Unit | Production-derived history/pace/tree/render contracts; real raster encode/decode for image boundaries, no algorithm-mirroring assertions. |
 | `packages/social/src/refresh.ts` | Integration | Shared refresh loop; exercised through the Cloudflare Queue consumer and the Node worker thread. |
 | `apps/frontend/src/lib/state/app.svelte.ts` | Integration | Real API client and reactive state: bootstrap, latest load wins, auth refusal, socket reconciliation/reconnect/stop, persisted preference recovery. |
 | `apps/frontend/src/routes/+layout.server.ts` | Integration | SSR/proxy/storage boundary: public metadata, publication checks, conditional reads, credential stripping, partial recovery and portable environment wiring. |

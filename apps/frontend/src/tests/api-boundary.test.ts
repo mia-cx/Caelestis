@@ -28,6 +28,7 @@ import {
   getAlarms,
   getArchiveHistory,
   getCanvas,
+  getCanvasTile,
   getContributions,
   getHistory,
   getLeaderboard,
@@ -40,7 +41,6 @@ import {
   getStatus,
   getTemplateProgressHistory,
   serverAssetUrl,
-  tileImageUrl,
   writeConnection,
 } from '../lib/api/client'
 import { adminToken, authorized, createTestBackend, frontendFetch } from './backend'
@@ -496,6 +496,59 @@ describe('frontend API client against the built backend', () => {
     // Seeding 181 templates and replaying every one twice takes seconds, not a flaky wait.
   }, 30_000)
 
+  it('reads a tile as Wplace shows it now, and knows whether that is the one it heard of', async () => {
+    const { backend } = await createPublishedTemplate()
+    const picture = await encodeIndexedPng(1_000, 1_000, new Uint8Array(1_000_000).fill(1))
+    const heard = await sha256Hex(picture)
+    const wplace = vi.fn(async () => new Response(new Uint8Array(picture)))
+    const client = frontendFetch(backend.app)
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).startsWith('https://backend.wplace.live/') ? wplace() : client(input, init),
+    )
+    const shown: Blob[] = []
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+      shown.push(blob as Blob)
+      return `blob:${shown.length}`
+    })
+    const tile = { x: 0, y: 0 }
+    await getServer()
+
+    await expect(getCanvasTile(3, tile, heard)).resolves.toEqual({ url: 'blob:1', final: true })
+    expect(new Uint8Array(await (shown[0] as Blob).arrayBuffer())).toEqual(picture)
+    await expect(getCanvasTile(3, tile, 'b'.repeat(64))).resolves.toEqual({
+      url: 'blob:2',
+      final: false,
+    })
+    // No template shows this one, which the server says itself: no older server to fall back for.
+    await expect(getCanvasTile(3, { x: 900, y: 900 }, heard)).rejects.toMatchObject({
+      status: 404,
+      explained: true,
+    })
+  })
+
+  it('reads the stored tile from a server that predates the live one, and stops asking it', async () => {
+    const { backend, template } = await createPublishedTemplate()
+    const telemetry = await seedTelemetry(backend, template)
+    const requests: Request[] = []
+    const client = frontendFetch(backend.app, requests)
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) =>
+      // How the backend's router answers a path it doesn't have.
+      String(input).includes('/canvas/')
+        ? new Response('404 Not Found', { status: 404 })
+        : client(input, init),
+    )
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:stored')
+    await getServer()
+    requests.length = 0
+    const read = () => getCanvasTile(3, { x: 0, y: 0 }, telemetry.hash)
+    await expect(read()).resolves.toEqual({ url: 'blob:stored', final: true })
+    vi.stubGlobal('fetch', client)
+    await expect(read()).resolves.toEqual({ url: 'blob:stored', final: true })
+    expect(requests.map(({ url }) => new URL(url).pathname)).toEqual(
+      Array(2).fill(`/v1/tiles/${telemetry.hash}`),
+    )
+  })
+
   it('reads when a template’s timelapse was frozen, which finishing it later doesn’t move', async () => {
     const { backend, template } = await createPublishedTemplate()
     vi.stubGlobal('fetch', frontendFetch(backend.app))
@@ -587,10 +640,6 @@ describe('frontend API client against the built backend', () => {
     expect(canvas.tiles).toContainEqual(
       expect.objectContaining({ tile: '0/0', hash: telemetry.hash }),
     )
-    await expect(tileImageUrl(telemetry.initialHash)).resolves.toBe('blob:boundary-canvas')
-    await expect(tileImageUrl(`archive:${telemetry.initialHash}`)).resolves.toBe(
-      'blob:boundary-canvas',
-    )
 
     await expect(getCanvas(-1)).rejects.toMatchObject({
       status: 400,
@@ -659,6 +708,5 @@ describe('frontend API client against the built backend', () => {
       samples: [],
       frames: [],
     })
-    await expect(tileImageUrl(`archive:${'b'.repeat(64)}`)).rejects.toMatchObject({ status: 404 })
   })
 })

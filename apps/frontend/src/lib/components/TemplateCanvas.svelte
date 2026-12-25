@@ -27,15 +27,18 @@ const rect = $derived.by(() => {
 let container = $state<HTMLDivElement | null>(null)
 let canvasElement = $state<HTMLCanvasElement | null>(null)
 let shownHeight = $state(0)
-/** Set once the card first nears the viewport; nothing loads or allocates before that. */
+/** Near the viewport. A card draws and loads only then; elsewhere it keeps its last drawing. */
+let near = $state(false)
+/** Set once the card first nears the viewport; nothing is allocated before that. */
 let seen = $state(false)
 
 $effect(() => {
   const element = container
-  if (element === null || seen) return
+  if (element === null) return
   const observer = new IntersectionObserver(
     (entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) seen = true
+      near = entries.at(-1)?.isIntersecting ?? false
+      seen ||= near
     },
     { rootMargin: '200px' },
   )
@@ -53,20 +56,23 @@ const scale = $derived(
 
 const draw = (): void => {
   const ctx = canvasElement?.getContext('2d') ?? null
-  if (ctx === null) return
+  if (ctx === null || !near || app.manifest === null) return
   images.draw(ctx, {
     layout,
     view: rect,
     scale,
     // The slippy zoom for the card's on-screen density rather than the rect's native resolution.
     basemapZoom: osmZoomFor(shownHeight / rect.height),
+    season: app.manifest.season,
     hashFor: (key) => app.canvas.get(key)?.hash,
-    overlayAlpha: 1,
   })
 }
 const images = new FrameImages(draw)
 
 $effect(draw)
+$effect(() => {
+  if (near) return () => images.leave()
+})
 </script>
 
 <div

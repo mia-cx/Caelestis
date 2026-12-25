@@ -9,13 +9,19 @@ import { mapAttributionStamp } from './attribution.js'
 import { type ReadMapTile, renderBasemap } from './basemap.js'
 import { encodeTimelapseGif, HISTORY_PLAYBACK_SECONDS } from './gif.js'
 import { SOCIAL_IMAGE_HEIGHT, SOCIAL_IMAGE_WIDTH } from './image.js'
-import type { PlaybackFrame } from './playback.js'
 import { readAhead } from './read-ahead.js'
 
 const MAX_FPS = 30
 const MAX_FRAMES = MAX_FPS * HISTORY_PLAYBACK_SECONDS
 const MAX_SOURCE_IMAGES = 4096
 const BACKGROUND = [27, 27, 32, 255]
+
+/** A tile's picture from `bucketStart`, in Unix seconds, until its next one. */
+export interface PlaybackFrame {
+  readonly bucketStart: number
+  readonly hash: string | undefined
+  readonly missing?: boolean
+}
 
 /** How many frames of history a capture of `tiles` tiles gets: fewer the more there is to decode. */
 export const frameLimit = (tiles: number): number =>
