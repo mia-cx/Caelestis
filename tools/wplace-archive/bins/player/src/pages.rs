@@ -421,6 +421,7 @@ impl Pages {
         // its slot holds the segment playing it only stands in, so it is brought to `t` only
         // in a frame that draws it: scrubbing re-uploaded it each frame unseen, three
         // quarters of all bytes written.
+        self.want_before(TOP_PAGE, t, loader);
         if !self.stands_by(TOP_PAGE, t) {
             self.resolve(TOP_PAGE, Some(0), t, loader, write);
             // Standing in, it holds up no page in view; in view, the grids count it.
@@ -808,7 +809,9 @@ impl Pages {
     /// requests what it lacks and what it plays next, and is wanted this frame; one standing
     /// in for a finer page (`None`) only draws what it has.
     fn resolve_now(&mut self, page: PageId, grid: Option<u8>, t: u64, loader: &mut Loader, write: &mut Write<'_>) -> Ready {
-        let (frame, lead, seq) = (self.frame, self.lead, self.wanted.len());
+        let (frame, seq) = (self.frame, self.wanted.len());
+        // The top page keeps the segment before too, for the first scrub back ([`Self::want_before`]).
+        let lead = if page == TOP_PAGE && self.lead == Lead::Opened { Lead::Still } else { self.lead };
         let entry = self.entries.entry(page).or_default();
         entry.touched = frame;
         if grid.is_some() && matches!(entry.index, Index::Failed(at) if due(at)) {
@@ -990,6 +993,18 @@ impl Pages {
             self.pools[pool(page)].used[slot as usize] = frame;
         }
         ready
+    }
+
+    /// Load the segment before the one `page` plays at `t` while the playhead rests: the first
+    /// scrub back from the newest moment then shows the whole canvas as it was, if coarsely,
+    /// rather than the newer picture until its own pages come in.
+    fn want_before(&mut self, page: PageId, t: u64, loader: &mut Loader) {
+        let Some(entry) = self.entries.get_mut(&page).filter(|_| self.lead.still()) else { return };
+        let Index::Ready(index) = &entry.index else { return };
+        let Some(before) = index.segment_at(t).and_then(|n| n.checked_sub(1)) else { return };
+        if matches!(entry.request(page, before, loader), Segment::Loading) {
+            self.wanted.push(((AHEAD, 0, self.wanted.len()), Job::Segment(page, before)));
+        }
     }
 
     /// Whether `page` is ready to stand in at `t` ([`Self::mirrors`]), kept so if it is.
