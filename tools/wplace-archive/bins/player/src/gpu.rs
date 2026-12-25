@@ -77,7 +77,7 @@ pub const PRESENT: u32 = 1 << 31;
 /// slot's layer of the pixel heat texture.
 const PIXEL_HEAT: u32 = 1 << 30;
 /// The bits of an entry naming how many levels up its stand-in is.
-const UP_MASK: u32 = 0xff << 16;
+pub(crate) const UP_MASK: u32 = 0xff << 16;
 /// Changed rows this close together are uploaded as one write.
 pub const JOIN_ROWS: u32 = 4;
 
