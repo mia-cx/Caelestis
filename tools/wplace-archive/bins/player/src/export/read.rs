@@ -96,8 +96,7 @@ impl AreaReader {
                 let Some(Segment::Ready(decoder)) = page.segments.get_mut(&n) else {
                     unreachable!("every page's segment is ready")
                 };
-                decoder.seek(t);
-                decoder.state()
+                decoder.state_at(t)
             });
             for row in y[0]..y[1] {
                 let to = (row - self.area.y[0]) as usize * stride
@@ -151,7 +150,7 @@ impl AreaReader {
             // Another segment starts from a keyframe, so every sample may differ.
             let last = last.and_then(|last| page.segments.remove(&last));
             let Some(Segment::Ready(decoder)) = page.segments.get_mut(&n) else { continue };
-            decoder.seek(t);
+            decoder.state_at(t);
             let blank = [0; 4];
             for i in 0..PAGE * PAGE {
                 let before = match &last {

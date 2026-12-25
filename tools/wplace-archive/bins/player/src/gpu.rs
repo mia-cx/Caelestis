@@ -13,13 +13,14 @@
 use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use bytemuck::{Pod, Zeroable};
 use eframe::{egui, egui_wgpu};
 use wpa_pyramid::{PAGE, PageId, TILE, sample_bytes};
 
 use crate::flash::Slot;
+use crate::kept::{Kept, Patch, Redraw, picture_size, strips};
 use crate::heat::{HEAT_SIDE, Heat, ramp_stops, srgb_to_linear};
 use crate::theme::Palette;
 use crate::trends::{CONTESTED_SUPPORT, HeatGrid};
@@ -78,8 +79,38 @@ pub const PRESENT: u32 = 1 << 31;
 const PIXEL_HEAT: u32 = 1 << 30;
 /// The bits of an entry naming how many levels up its stand-in is.
 const UP_MASK: u32 = 0xff << 16;
-/// Changed rows this close together are uploaded as one write.
+/// Changed rows this close together are uploaded as one write (used by flash and pixel heat).
 pub const JOIN_ROWS: u32 = 4;
+/// Vertical gap (in rows) within which nearby dirty spans may merge into one 2D upload area.
+const JOIN_AREA_Y: u32 = 8;
+/// Extra texel bytes we are willing to upload to avoid an additional `texSubImage3D` /
+/// `write_texture` call.
+const UPLOAD_CALL_OVERHEAD: usize = 1024;
+/// Cap on open 2D areas kept during clustering so worst-case clustering stays linear.
+const MAX_ACTIVE_AREAS: usize = 32;
+
+/// Patch of a page, in samples: `columns` of each of `rows`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Area {
+    pub columns: Range<u32>,
+    pub rows: Range<u32>,
+}
+
+impl Area {
+    /// `rows` whole.
+    pub fn rows(rows: Range<u32>) -> Self {
+        Self { columns: 0..PAGE, rows }
+    }
+
+    pub fn samples(&self) -> usize {
+        self.columns.len() * self.rows.len()
+    }
+
+    /// Tightly packed byte size of this area at `level`.
+    pub fn bytes(&self, level: u8) -> usize {
+        self.samples() * sample_bytes(level)
+    }
+}
 
 /// A page table entry: `page`'s samples are in `slot`, `up` levels above it (0: itself).
 pub fn entry(slot: u32, up: u8) -> u32 {
@@ -116,6 +147,7 @@ struct HeatView {
 #[derive(Clone, Copy, Default, Pod, Zeroable)]
 pub struct View {
     background: [f32; 4],
+    inv_strides: [f32; 4],
     origin: [f32; 2],
     size: [f32; 2],
     scale: f32,
@@ -132,6 +164,62 @@ pub struct View {
     heat: HeatView,
     ramp: [[f32; 4]; 5],
     grids: [Grid; 2],
+}
+
+impl View {
+    /// What an empty map draws into this target. The street map shows
+    /// through unpainted canvas, and a grid or heat can draw without art.
+    pub(crate) fn clear_color(&self, table: &[u32]) -> Option<[f32; 4]> {
+        if self.heat_mode != 0 || self.grid_alpha > 0.0 || table.iter().any(|&entry| entry != 0) {
+            return None;
+        }
+        Some(if self.background[3] == 0.0 {
+            [0.0; 4]
+        } else if self.srgb_target != 0 {
+            self.background
+        } else {
+            let [r, g, b, _] = self.background.map(crate::heat::linear_to_srgb);
+            [r, g, b, 1.0]
+        })
+    }
+
+    /// Whether changed samples flash, each frame another shade.
+    pub fn flashes(&self) -> bool {
+        self.flash != 0.0
+    }
+}
+
+/// How much of `map.wgsl` a pipeline holds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Variant {
+    /// Resident in-bounds trilinear colour levels (levels 1+) with no overlays.
+    MipsResident,
+    /// Resident in-bounds level 0 with no overlays.
+    IndexedResident,
+    /// The art of the levels above 0 (supports stand-ins and world edges).
+    #[default]
+    Mips,
+    /// The art of every level (supports stand-ins and world edges).
+    Plain,
+    /// Flashes, the heatmap and the tile grid too.
+    Full,
+}
+
+impl Variant {
+    pub const COUNT: usize = 5;
+
+    /// The values of `map.wgsl`'s overrides; `build.rs` translates it to GLSL with the same.
+    fn overrides(self) -> [(&'static str, f64); 3] {
+        let on = |on| f64::from(u8::from(on));
+        let (decorated, level_0, resident) = match self {
+            Self::MipsResident => (false, false, true),
+            Self::IndexedResident => (false, true, true),
+            Self::Mips => (false, false, false),
+            Self::Plain => (false, true, false),
+            Self::Full => (true, true, false),
+        };
+        [("decorated", on(decorated)), ("level_0", on(level_0)), ("resident", on(resident))]
+    }
 }
 
 /// What a frame draws over the map, and how opaque the map's art is. [`Default`] draws the
@@ -169,8 +257,8 @@ pub trait Map {
     fn set_see_through(&mut self, see_through: bool);
     /// Set the palette: index → sRGB RGBA with straight alpha, as in the manifest.
     fn set_palette(&self, palette: &[[u8; 4]]);
-    /// Write `rows` of `page`'s samples (`bytes`, whole rows) into `slot`.
-    fn write(&self, page: PageId, slot: u32, rows: Range<u32>, bytes: &[u8]);
+    /// Write `area` of `page`'s samples (`bytes`, tightly packed row-major) into `slot`.
+    fn write(&self, page: PageId, slot: u32, area: Area, bytes: &[u8]);
     /// Write `rows` of a level-0 slot's per-pixel heat ([`crate::pixels`]): a count per
     /// sample, whole rows.
     fn write_pixel_heat(&self, slot: u32, rows: Range<u32>, counts: &[u8]);
@@ -179,9 +267,17 @@ pub trait Map {
     /// Set this frame's view and page table (each grid's entries in turn, as `frame.grids`),
     /// and what it draws over the map. A heat grid's texels are uploaded when they changed.
     fn set_frame(&self, frame: &Frame, table: &[u32], overlay: Overlay<'_>);
-    /// Draws the frame set by [`Map::set_frame`] into `rect`; `None` while the map can't draw
-    /// yet (its shaders still compiling), when the caller asks for another frame.
+    /// Whether the map can draw, or never will: not while its shaders still compile.
+    fn ready(&self) -> bool {
+        true
+    }
+    /// Draws the frame set by [`Map::set_frame`] into `rect`; `None` until [`Map::ready`].
     fn paint(&self, rect: egui::Rect) -> Option<egui::PaintCallback>;
+    /// This frame leaves the map out, as Compare's divider at an edge does.
+    fn hidden(&self) {}
+    /// The frame about to be painted draws the map, with something of egui's over `parts` of it:
+    /// a canvas that keeps its pixels then stays as it is but for what is drawn.
+    fn covered(&self, _parts: Vec<Patch>) {}
     /// How many page slots each pool holds.
     fn slots(&self) -> Slots;
 }
@@ -208,6 +304,8 @@ pub struct FrameUniforms<'a> {
     pub heat: bool,
     /// The heat grid to upload: set when its texels aren't in the heat texture yet.
     pub upload: Option<&'a HeatGrid>,
+    /// The specialized shader variant safe for this frame.
+    pub variant: Variant,
 }
 
 impl Uniforms {
@@ -244,14 +342,18 @@ impl Uniforms {
         let tiles = frame.reference.map(|r| r / f64::from(TILE));
         let tile_pixels = f64::from(TILE) / frame.scale;
         let fade = ((tile_pixels - GRID_FROM_PIXELS) / (GRID_FULL_PIXELS - GRID_FROM_PIXELS)).clamp(0.0, 1.0);
+        let scale = frame.scale as f32;
+        let lod = frame.lod as f32;
+        let inv_stride = |i: usize| frame.grids.get(i).map_or(1.0, |g| 1.0 / (1u32 << g.level) as f32);
         let mut view = View {
             // Seen through, the background's colour stays but its alpha is 0: the shader then
             // leaves unpainted canvas transparent and matches its look over that colour.
             background: if self.see_through { [self.background[0], self.background[1], self.background[2], 0.0] } else { self.background },
+            inv_strides: [inv_stride(0), inv_stride(1), lod - lod.floor(), 0.0],
             origin: frame.origin.map(|v| v as f32),
             size: frame.size.map(|v| v as f32),
-            scale: frame.scale as f32,
-            lod: frame.lod as f32,
+            scale,
+            lod,
             srgb_target: u32::from(self.srgb_target),
             grid_alpha: if overlay.grid { (fade * GRID_OPACITY) as f32 } else { 0.0 },
             tile0: tiles.map(|t| (t - t.floor()) as f32),
@@ -313,8 +415,53 @@ impl Uniforms {
             };
             base += size[0] * size[1];
         }
-        FrameUniforms { view, table, heat: overlay.heat.is_some(), upload }
+        let variant = choose_variant(&view, &table, frame);
+        FrameUniforms { view, table, heat: overlay.heat.is_some(), upload, variant }
     }
+}
+
+/// Pick the narrowest shader [`Variant`] guaranteed to render `frame` identically.
+fn choose_variant(view: &View, table: &[u32], frame: &Frame) -> Variant {
+    if view.flashes() || view.heat_mode != 0 || view.grid_alpha > 0.0 {
+        return Variant::Full;
+    }
+    let grid_dense_and_covered = |g: &Grid, inv_stride: f32| -> bool {
+        if frame.size[0] <= 0.0 || frame.size[1] <= 0.0 || g.size[0] == 0 || g.size[1] == 0 {
+            return false;
+        }
+        let cells = (g.size[0] * g.size[1]) as usize;
+        let base = g.base as usize;
+        let Some(entries) = table.get(base..base + cells) else { return false };
+        if !entries.iter().all(|&e| (e & (PRESENT | UP_MASK)) == PRESENT) {
+            return false;
+        }
+        let max_px = [0, 1].map(|i| (frame.size[i] - 1.0).max(0.0).floor());
+        for (axis, &max_px) in max_px.iter().enumerate() {
+            let s_min = (f64::from(view.origin[axis]) + 0.5 * f64::from(view.scale)) * f64::from(inv_stride) + f64::from(g.offset[axis]);
+            let s_max = (f64::from(view.origin[axis]) + (max_px + 0.5) * f64::from(view.scale)) * f64::from(inv_stride) + f64::from(g.offset[axis]);
+            let limit = f64::from(g.size[axis] * PAGE);
+            if s_min < 1.5 || s_max > limit - 1.5 {
+                return false;
+            }
+        }
+        true
+    };
+    if view.lod <= 0.0 {
+        let fine = &view.grids[0];
+        if fine.level == 0 && grid_dense_and_covered(fine, view.inv_strides[0]) {
+            return Variant::IndexedResident;
+        }
+    } else {
+        let [fine, coarse] = &view.grids;
+        if fine.level > 0
+            && coarse.level > 0
+            && grid_dense_and_covered(fine, view.inv_strides[0])
+            && grid_dense_and_covered(coarse, view.inv_strides[1])
+        {
+            return Variant::MipsResident;
+        }
+    }
+    if view.grids[0].level == 0 { Variant::Plain } else { Variant::Mips }
 }
 
 /// `palette` (index → sRGB RGBA, straight alpha) as the shader reads it: linear light,
@@ -334,7 +481,11 @@ pub fn palette_colours(palette: &[[u8; 4]]) -> Vec<[f32; 4]> {
 /// The map drawn with wgpu. Every handle is shared, so a clone draws into the same slots.
 #[derive(Clone)]
 pub struct MapGpu {
-    pipeline: wgpu::RenderPipeline,
+    /// By [`Variant`], each made when first drawn with.
+    pipelines: Arc<[OnceLock<wgpu::RenderPipeline>; Variant::COUNT]>,
+    shader: wgpu::ShaderModule,
+    pipeline_layout: wgpu::PipelineLayout,
+    variant: Arc<Mutex<Variant>>,
     /// The map's bindings without and with the heatmap's textures, then the same with the
     /// flashes', each made when first drawn with ([`MapGpu::bind_group`]).
     bind_groups: Arc<[OnceLock<wgpu::BindGroup>; 4]>,
@@ -355,6 +506,49 @@ pub struct MapGpu {
     view: wgpu::Buffer,
     table: wgpu::Buffer,
     uniforms: Uniforms,
+    target: wgpu::TextureFormat,
+    /// Copy pipeline for `copy.wgsl`, built once and reused across window resizes.
+    copy_pipeline: Arc<OnceLock<wgpu::RenderPipeline>>,
+    picture: Arc<Mutex<Picture>>,
+}
+
+/// The map's picture kept between frames (see `kept.rs`).
+#[derive(Default)]
+struct Picture {
+    kept: Kept,
+    size: [u32; 2],
+    /// Made when first drawn into, and anew for another size.
+    texture: Option<PictureTexture>,
+    /// Whether this frame copies the picture to the canvas rather than drawing the map there.
+    copies: bool,
+}
+
+struct PictureTexture {
+    size: [u32; 2],
+    view: wgpu::TextureView,
+    bind_group: wgpu::BindGroup,
+}
+
+impl PictureTexture {
+    fn new(device: &wgpu::Device, format: wgpu::TextureFormat, copy: &wgpu::RenderPipeline, size: [u32; 2]) -> Self {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("kept picture"),
+            size: wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&Default::default());
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("kept picture"),
+            layout: &copy.get_bind_group_layout(0),
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) }],
+        });
+        Self { size, view, bind_group }
+    }
 }
 
 /// The heatmap's textures, about 100 MB.
@@ -448,33 +642,11 @@ impl MapGpu {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("map"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: target,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-        Self {
-            pipeline,
+        let map = Self {
+            pipelines: Arc::default(),
+            shader,
+            pipeline_layout,
+            variant: Arc::default(),
             bind_groups: Arc::default(),
             stand_ins,
             indexed,
@@ -489,7 +661,71 @@ impl MapGpu {
             view,
             table,
             uniforms: Uniforms::new(target.is_srgb(), theme),
-        }
+            target,
+            copy_pipeline: Arc::default(),
+            picture: Arc::default(),
+        };
+        // The first flash fades in half a second: too short to compile for then.
+        map.pipeline_of(Variant::Full);
+        map
+    }
+
+    fn copy_pipeline(&self) -> &wgpu::RenderPipeline {
+        self.copy_pipeline.get_or_init(|| {
+            let shader = self.device.create_shader_module(wgpu::include_wgsl!("copy.wgsl"));
+            self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("copy the kept picture"),
+                layout: None,
+                vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(self.target.into())],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        })
+    }
+
+    /// The pipeline of the last frame set.
+    fn pipeline(&self) -> &wgpu::RenderPipeline {
+        self.pipeline_of(*self.variant.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    fn pipeline_of(&self, variant: Variant) -> &wgpu::RenderPipeline {
+        self.pipelines[variant as usize].get_or_init(|| {
+            let compilation_options = wgpu::PipelineCompilationOptions { constants: &variant.overrides(), ..Default::default() };
+            self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("map"),
+                layout: Some(&self.pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &self.shader,
+                    entry_point: Some("vs"),
+                    compilation_options: compilation_options.clone(),
+                    buffers: &[],
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &self.shader,
+                    entry_point: Some("fs"),
+                    compilation_options,
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: self.target,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        })
     }
 
     /// The heatmap's textures, made the first time they are asked for.
@@ -514,11 +750,79 @@ impl MapGpu {
         })
     }
 
-    /// Draw the frame set by [`Map::set_frame`].
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
-        pass.set_pipeline(&self.pipeline);
+    fn picture(&self) -> std::sync::MutexGuard<'_, Picture> {
+        self.picture.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Bring the kept picture to the frame set by [`Map::set_frame`], if it is drawn from it:
+    /// before the pass that [draws](MapGpu::draw) it.
+    pub fn refresh(&self, encoder: &mut wgpu::CommandEncoder) {
+        let mut picture = self.picture();
+        let picture = &mut *picture;
+        let redraw = picture.kept.take();
+        picture.copies = redraw != Redraw::Direct;
+        let (parts, load) = match (redraw, picture.kept.clear) {
+            (Redraw::Direct, _) => return,
+            (Redraw::Parts(parts), _) if parts.is_empty() => return,
+            (_, Some(color)) => {
+                let [r, g, b, a] = color.map(f64::from);
+                (Vec::new(), wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }))
+            }
+            (Redraw::Parts(parts), _) => (parts, wgpu::LoadOp::Load),
+            (Redraw::Whole, _) => (vec![[0, 0, picture.size[0], picture.size[1]]], wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)),
+        };
+        let texture = match &mut picture.texture {
+            Some(texture) if texture.size == picture.size => texture,
+            other => other.insert(PictureTexture::new(&self.device, self.target, self.copy_pipeline(), picture.size)),
+        };
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("kept picture"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &texture.view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
+            })],
+            ..Default::default()
+        });
+        if !parts.is_empty() {
+            self.draw_map(&mut pass, parts);
+        }
+    }
+
+    /// Draw the frame set by [`Map::set_frame`] into `clip`, once [`MapGpu::refresh`] has run
+    /// for it.
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, clip: Patch) {
+        let picture = self.picture();
+        match &picture.texture {
+            Some(texture) if picture.copies => {
+                pass.set_pipeline(self.copy_pipeline());
+                pass.set_bind_group(0, &texture.bind_group, &[]);
+                pass.draw(0..3, 0..1);
+            }
+            _ => self.draw_map(pass, vec![clip]),
+        }
+    }
+
+    /// Draws the pixels of the map in `parts` of the pass's target.
+    fn draw_map(&self, pass: &mut wgpu::RenderPass<'_>, parts: Vec<Patch>) {
+        pass.set_pipeline(self.pipeline());
         pass.set_bind_group(0, self.bind_group(), &[]);
-        pass.draw(0..3, 0..1);
+        for [x, y, width, height] in parts.into_iter().flat_map(strips) {
+            pass.set_scissor_rect(x, y, width, height);
+            pass.draw(0..3, 0..1);
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn variant(&self) -> Variant {
+        *self.variant.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_variant(&self, variant: Variant) {
+        *self.variant.lock().unwrap_or_else(PoisonError::into_inner) = variant;
+        self.picture().kept.spoil();
     }
 }
 
@@ -532,25 +836,28 @@ impl Map for MapGpu {
     }
 
     fn set_palette(&self, palette: &[[u8; 4]]) {
+        self.picture().kept.spoil();
         self.queue.write_buffer(&self.palette, 0, bytemuck::cast_slice(&palette_colours(palette)));
     }
 
-    fn write(&self, page: PageId, slot: u32, rows: Range<u32>, bytes: &[u8]) {
+    fn write(&self, page: PageId, slot: u32, area: Area, bytes: &[u8]) {
+        self.picture().kept.wrote((usize::from(page.level > 0), slot), area.clone());
         let texture = if page.level == 0 { &self.indexed } else { &self.color };
+        let width = area.columns.len() as u32;
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture,
                 mip_level: 0,
-                origin: wgpu::Origin3d { x: 0, y: rows.start, z: slot },
+                origin: wgpu::Origin3d { x: area.columns.start, y: area.rows.start, z: slot },
                 aspect: wgpu::TextureAspect::All,
             },
             bytes,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(PAGE * sample_bytes(page.level) as u32),
+                bytes_per_row: Some(width * sample_bytes(page.level) as u32),
                 rows_per_image: None,
             },
-            wgpu::Extent3d { width: PAGE, height: rows.len() as u32, depth_or_array_layers: 1 },
+            wgpu::Extent3d { width, height: area.rows.len() as u32, depth_or_array_layers: 1 },
         );
     }
 
@@ -559,7 +866,9 @@ impl Map for MapGpu {
         if uniforms.heat {
             self.heat();
         }
+        let mut picture = self.picture();
         if let Some(grid) = uniforms.upload {
+            picture.kept.spoil();
             let [width, height] = grid.size();
             for (layer, texels) in grid.texels.iter().enumerate() {
                 self.queue.write_texture(
@@ -575,13 +884,19 @@ impl Map for MapGpu {
                 );
             }
         }
-        self.queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&uniforms.view));
-        if !uniforms.table.is_empty() {
+        let (view_changed, table_changed) = picture.kept.set(frame, &uniforms.view, &uniforms.table);
+        picture.size = picture_size(frame);
+        *self.variant.lock().unwrap_or_else(PoisonError::into_inner) = uniforms.variant;
+        if view_changed {
+            self.queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&uniforms.view));
+        }
+        if table_changed && !uniforms.table.is_empty() {
             self.queue.write_buffer(&self.table, 0, bytemuck::cast_slice(&uniforms.table));
         }
     }
 
     fn write_pixel_heat(&self, slot: u32, rows: Range<u32>, counts: &[u8]) {
+        self.picture().kept.spoil();
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: &self.heat().pixel_heat,
@@ -626,8 +941,21 @@ impl Map for MapGpu {
 struct MapPaint(MapGpu);
 
 impl egui_wgpu::CallbackTrait for MapPaint {
-    fn paint(&self, _info: egui::PaintCallbackInfo, pass: &mut wgpu::RenderPass<'static>, _resources: &egui_wgpu::CallbackResources) {
-        self.0.draw(pass);
+    fn prepare(
+        &self,
+        _device: &wgpu::Device,
+        _queue: &wgpu::Queue,
+        _screen: &egui_wgpu::ScreenDescriptor,
+        encoder: &mut wgpu::CommandEncoder,
+        _resources: &mut egui_wgpu::CallbackResources,
+    ) -> Vec<wgpu::CommandBuffer> {
+        self.0.refresh(encoder);
+        Vec::new()
+    }
+
+    fn paint(&self, info: egui::PaintCallbackInfo, pass: &mut wgpu::RenderPass<'static>, _resources: &egui_wgpu::CallbackResources) {
+        let clip = info.clip_rect_in_pixels();
+        self.0.draw(pass, [clip.left_px, clip.top_px, clip.width_px, clip.height_px].map(|v| v as u32));
     }
 }
 
@@ -662,25 +990,114 @@ fn bind_group(
     })
 }
 
-/// The writes that carry `ranges` (bytes) of `state` (a page at `level`) to its slot: the
-/// rows they touch, joined when close together, with those rows' bytes.
-pub fn uploads<'a>(
-    ranges: &[Range<u32>],
-    level: u8,
-    state: &'a [u8],
-) -> impl Iterator<Item = (Range<u32>, &'a [u8])> + 'a {
-    let row = PAGE * sample_bytes(level) as u32;
-    let mut joined: Vec<Range<u32>> = Vec::new();
-    for range in ranges {
-        let rows = range.start / row..range.end.div_ceil(row);
-        match joined.last_mut() {
-            Some(last) if rows.start <= last.end + JOIN_ROWS => last.end = last.end.max(rows.end),
-            _ => joined.push(rows),
+/// Cluster `ranges` (sorted, disjoint byte ranges of whole samples at `level`) into tight 2D
+/// areas to upload, splitting row-wrapping runs cleanly and merging nearby spans when the extra
+/// bytes cost less than [`UPLOAD_CALL_OVERHEAD`]. Level-0 columns are 4-pixel aligned so row
+/// byte lengths always match WebGL2's default 4-byte unpack alignment with zero GL state calls.
+pub fn upload_areas(ranges: &[Range<u32>], level: u8) -> Vec<Area> {
+    let sample = sample_bytes(level);
+    let sample_u32 = sample as u32;
+    let align_x = |x0: u32, x1: u32| -> (u32, u32) {
+        if level == 0 { (x0 & !3, (x1 + 3) & !3) } else { (x0, x1) }
+    };
+    #[derive(Clone, Copy)]
+    struct Box2d {
+        x0: u32,
+        x1: u32,
+        y0: u32,
+        y1: u32,
+    }
+    impl Box2d {
+        fn area(self) -> usize {
+            ((self.x1 - self.x0) * (self.y1 - self.y0)) as usize
+        }
+        fn into_area(self) -> Area {
+            Area { columns: self.x0..self.x1, rows: self.y0..self.y1 }
         }
     }
-    joined
-        .into_iter()
-        .map(move |rows| (rows.clone(), &state[(rows.start * row) as usize..(rows.end * row) as usize]))
+    let mut active: Vec<Box2d> = Vec::new();
+    let mut done: Vec<Area> = Vec::new();
+    let mut push_span = |sy0: u32, sy1: u32, sx0: u32, sx1: u32| {
+        let (sx0, sx1) = align_x(sx0, sx1);
+        let mut i = 0;
+        while i < active.len() {
+            if active[i].y1 + JOIN_AREA_Y < sy0 {
+                done.push(active.swap_remove(i).into_area());
+            } else {
+                i += 1;
+            }
+        }
+        let span_bytes = ((sx1 - sx0) * (sy1 - sy0)) as usize * sample;
+        let mut best: Option<(usize, usize)> = None;
+        for (idx, r) in active.iter().enumerate() {
+            let ux0 = r.x0.min(sx0);
+            let ux1 = r.x1.max(sx1);
+            let uy0 = r.y0.min(sy0);
+            let uy1 = r.y1.max(sy1);
+            let union_bytes = ((ux1 - ux0) * (uy1 - uy0)) as usize * sample;
+            let separate_bytes = r.area() * sample + span_bytes;
+            let extra = union_bytes.saturating_sub(separate_bytes);
+            if extra <= UPLOAD_CALL_OVERHEAD && best.is_none_or(|(_, b)| extra < b) {
+                best = Some((idx, extra));
+            }
+        }
+        if let Some((idx, _)) = best {
+            let r = &mut active[idx];
+            r.x0 = r.x0.min(sx0);
+            r.x1 = r.x1.max(sx1);
+            r.y0 = r.y0.min(sy0);
+            r.y1 = r.y1.max(sy1);
+        } else {
+            if active.len() >= MAX_ACTIVE_AREAS
+                && let Some((oldest, _)) = active.iter().enumerate().min_by_key(|(_, r)| r.y1)
+            {
+                done.push(active.swap_remove(oldest).into_area());
+            }
+            active.push(Box2d { x0: sx0, x1: sx1, y0: sy0, y1: sy1 });
+        }
+    };
+    for range in ranges {
+        let s0 = range.start / sample_u32;
+        let s1 = range.end.div_ceil(sample_u32);
+        if s0 >= s1 {
+            continue;
+        }
+        let (y0, x0) = (s0 / PAGE, s0 % PAGE);
+        let (y1, x1) = ((s1 - 1) / PAGE, (s1 - 1) % PAGE + 1);
+        if y0 == y1 {
+            push_span(y0, y0 + 1, x0, x1);
+        } else if x0 == 0 && x1 == PAGE {
+            push_span(y0, y1 + 1, 0, PAGE);
+        } else {
+            push_span(y0, y0 + 1, x0, PAGE);
+            if y0 + 1 < y1 {
+                push_span(y0 + 1, y1, 0, PAGE);
+            }
+            push_span(y1, y1 + 1, 0, x1);
+        }
+    }
+    done.extend(active.into_iter().map(Box2d::into_area));
+    done
+}
+
+/// Tightly packed row-major bytes of `area` from `state` (a full page at `level`). Zero-copy
+/// for full-width or single-row areas; packs narrow multi-row areas into `scratch`.
+pub fn pack_area<'a>(area: &Area, level: u8, state: &'a [u8], scratch: &'a mut Vec<u8>) -> &'a [u8] {
+    let sample = sample_bytes(level);
+    let width = area.columns.len();
+    let height = area.rows.len();
+    if width == PAGE as usize || height == 1 {
+        let start = (area.rows.start * PAGE + area.columns.start) as usize * sample;
+        return &state[start..start + area.bytes(level)];
+    }
+    let row_bytes = width * sample;
+    scratch.clear();
+    scratch.reserve(area.bytes(level));
+    for y in area.rows.clone() {
+        let at = (y * PAGE + area.columns.start) as usize * sample;
+        scratch.extend_from_slice(&state[at..at + row_bytes]);
+    }
+    scratch.as_slice()
 }
 
 #[cfg(test)]
@@ -729,6 +1146,48 @@ mod tests {
             assert!(color <= slots.color || slots.color == Slots::MAX.color, "{size:?}: {most:?} in {slots:?}");
             assert_eq!(slots.indexed < Slots::MAX.indexed && slots.color < Slots::MAX.color, below_max, "{size:?}: {slots:?}");
             eprintln!("{size:?}: most {most:?}, slots {slots:?}");
+        }
+    }
+
+    /// Scattered, clustered, and row-wrapping dirty ranges produce 4-byte-aligned tight 2D areas
+    /// whose packed bytes reproduce the target page exactly with far fewer uploaded bytes.
+    #[test]
+    fn upload_areas_cover_changes_with_tight_aligned_boxes() {
+        for level in [0u8, 1] {
+            let sample = sample_bytes(level);
+            let mut before = vec![0u8; (PAGE * PAGE) as usize * sample];
+            let mut after = before.clone();
+            let mut ranges = Vec::new();
+            for y in 200..206 {
+                let start = (y * PAGE + 100) as usize * sample;
+                let end = start + 6 * sample;
+                after[start..end].fill(42);
+                ranges.push(start as u32..end as u32);
+            }
+            for &px in &[500 * PAGE + 10, 500 * PAGE + 900, 700 * PAGE + 998] {
+                let len = if px % PAGE == 998 { 5 } else { 1 };
+                let start = px as usize * sample;
+                let end = start + len * sample;
+                after[start..end].fill(99);
+                ranges.push(start as u32..end as u32);
+            }
+            let areas = upload_areas(&ranges, level);
+            let mut total_bytes = 0;
+            let mut scratch = Vec::new();
+            for area in &areas {
+                assert!(area.columns.end <= PAGE && area.rows.end <= PAGE, "{area:?}");
+                assert_eq!((area.columns.len() * sample) % 4, 0, "4-byte row alignment: {area:?}");
+                let bytes = pack_area(area, level, &after, &mut scratch);
+                assert_eq!(bytes.len(), area.bytes(level));
+                total_bytes += bytes.len();
+                let row_bytes = area.columns.len() * sample;
+                for (y, row) in area.rows.clone().zip(bytes.chunks_exact(row_bytes)) {
+                    let at = (y as usize * PAGE as usize + area.columns.start as usize) * sample;
+                    before[at..at + row_bytes].copy_from_slice(row);
+                }
+            }
+            assert_eq!(before, after, "level {level} reconstructed state mismatch");
+            assert!(total_bytes < PAGE as usize * sample, "level {level} uploaded {total_bytes} bytes");
         }
     }
 }
