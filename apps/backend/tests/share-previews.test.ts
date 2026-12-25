@@ -13,7 +13,10 @@ import { publishMuseum, serveMuseum, snapshotMs, tilePixels } from './support/mu
 const tile = { x: 70, y: 3 }
 const DAY = 24 * 100
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
 
 const picture = async (size: number, colour: number) =>
   new Response(
@@ -33,6 +36,10 @@ it('publishes a share GIF from the archive and the live canvas, with no stored t
       tiles: [{ tile, segments: [[[snapshotMs(DAY + 30), tilePixels(6)]]] }],
     },
   })
+  // The renderer pauses before it tries a failed read again. Nothing here gains from waiting.
+  const startTimer = globalThis.setTimeout
+  vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void) =>
+    startTimer(run, 0)) as typeof setTimeout)
   let archiveFailures = 1
   vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
     const request = new Request(input, init)
