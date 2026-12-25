@@ -52,11 +52,24 @@ fn profile(log: &mut AllianceLog, dir: &Path, at: u64, id: u32, name: &str, lati
     profile_of(log, dir, at, id, name, latitude, 3);
 }
 
+/// A canvas of 8 pixels with one of them painted in `colour`.
+fn canvas(colour: [u8; 4]) -> Vec<u8> {
+    let mut png = Vec::new();
+    let mut encoder = png::Encoder::new(&mut png, 4, 2);
+    encoder.set_color(png::ColorType::Rgba);
+    let pixels = [[0; 20].as_slice(), &colour, &[0; 8]].concat();
+    encoder.write_header().unwrap().write_image_data(&pixels).unwrap();
+    png
+}
+
 /// A profile with its picture at `version`, whose bytes differ by version.
 fn profile_of(log: &mut AllianceLog, dir: &Path, at: u64, id: u32, name: &str, latitude: Option<f64>, version: u64) {
     let png = |kind: &str| [b"\x89PNG\r\n\x1a\n".as_slice(), kind.as_bytes(), &id.to_be_bytes(), &[version as u8]].concat();
     let stored = |kind| Some(Image { v: version, hash: store_image(dir, &png(kind)).unwrap().unwrap() });
-    let images = Images { picture: stored("picture"), banner: None, canvas: latitude.and_then(|_| stored("canvas")) };
+    // Repainted every day, but for alliance 8's, which stays blank.
+    let paint = if id == 8 { [0; 4] } else { [id as u8, version as u8, (at / DAY) as u8, 255] };
+    let canvas = store_image(dir, &canvas(paint)).unwrap().unwrap();
+    let images = Images { picture: stored("picture"), banner: None, canvas: latitude.map(|_| Image { v: version, hash: canvas }) };
     let profile = json!({
         "id": id, "name": name, "description": "We **paint**.\n\nJoin!", "descriptionMode": "markdown", "pixelsPainted": 1_000 + at % 1_000,
         "members": 4, "createdAt": "2025-08-01T00:00:00.5Z", "avatarSeed": format!("seed-{id}"), "pictureVersionId": version,
@@ -78,6 +91,11 @@ fn record(dir: &Path) {
     answer(&mut log, Board::Worldwide { kind: "country", period: "month" }, morning, &[json!({"id": 75, "pixelsPainted": 80})]);
     let region = json!({"id": 4212, "name": "Paris", "number": 3, "countryId": 75, "cityId": 9, "pixelsPainted": 70, "lastLatitude": 1.5});
     answer(&mut log, Board::Worldwide { kind: "region", period: "all-time" }, morning, &[region]);
+    // The first round is complete a second later.
+    let own = ["player/today", "alliance/week", "country/month", "region/all-time/0"];
+    for board in Board::worldwide().filter(|board| !own.contains(&board.to_string().as_str())) {
+        answer(&mut log, board, morning + SECOND, &[]);
+    }
     answer(&mut log, Board::RegionPlayers(RegionId(4212)), morning + 2 * MINUTE, &[player(2, 5)]);
     answer(&mut log, Board::RegionAlliances(RegionId(4212)), morning + 2 * MINUTE, &[]);
     let mut linked = player(4, 9);
@@ -168,8 +186,10 @@ fn only_listed_fields_are_published() {
     for private in ["PRIVATE", "discord", "https:", "\"v\""] {
         assert!(!published.contains(private), "{private}");
     }
-    // The headquarters' canvases are recorded, and stay private too.
-    assert!(objects.values().all(|bytes| !bytes.windows(6).any(|part| part == b"canvas")));
+    // A canvas is published as it was recorded, unless nothing is painted on it.
+    let painted = canvas([7, 3, ((RESET + 7) / DAY) as u8, 255]);
+    assert!(objects.values().any(|bytes| *bytes == painted));
+    assert!(objects.values().all(|bytes| *bytes != canvas([0; 4])));
 
     let fixture = Path::new(FIXTURE);
     let files: BTreeMap<_, _> = objects.iter().map(|(key, bytes)| (key.strip_prefix("rankings/").unwrap(), bytes)).collect();
@@ -311,4 +331,58 @@ fn a_late_picture_joins_what_was_published_without_it() {
     assert_eq!(manifest(), serde_json::from_slice(&fresh.objects()["rankings/manifest.json"]).unwrap());
     assert_ne!(manifest().days["2026-12-25"].world, before.days["2026-12-25"].world);
     assert!(manifest().days["2026-12-25"].lacks.is_empty());
+}
+
+/// Proves the start is the first moment with something to show: every worldwide board, though the
+/// first round missed one, and the headquarters, though a profile came before them.
+#[test]
+fn the_start_has_something_to_show() {
+    let (dir, bucket) = (TempDir::new().unwrap(), MockBucket::new());
+    let mut running = publisher(dir.path(), &bucket, KEEP);
+    let mut start = || {
+        bucket.runtime.block_on(running.tick()).unwrap();
+        let manifest: Manifest = serde_json::from_slice(&bucket.objects()["rankings/manifest.json"]).unwrap();
+        (manifest.start.boards, manifest.start.alliances)
+    };
+    let mut boards = Log::open(dir.path(), RESET).unwrap();
+    let mut alliances = AllianceLog::open(dir.path(), RESET).unwrap();
+    for (board, second) in Board::worldwide().zip(1..).filter(|(board, _)| *board != PLAYERS) {
+        answer(&mut boards, board, RESET + second * SECOND, &[]);
+    }
+    end_sweep(&mut boards, RESET);
+    profile(&mut alliances, dir.path(), RESET, 7, "Seven", Some(0.0));
+    alliances.flush().unwrap();
+    assert_eq!(start(), (None, None));
+
+    // The missed board is asked again, and the next round comes after.
+    for minute in [1, 15] {
+        answer(&mut boards, PLAYERS, RESET + minute * MINUTE, &[]);
+    }
+    end_sweep(&mut boards, RESET + 15 * MINUTE);
+    for hour in [1, 2] {
+        alliances.sweep(RESET + hour * HOUR, 5, 1, BTreeMap::from([pin(7, "Seven", 0.0)])).unwrap();
+    }
+    assert_eq!(start(), (Some(RESET + MINUTE), Some(RESET + HOUR)));
+}
+
+/// Proves a new record of an alliance uploads only the pictures that changed, after a restart too.
+#[test]
+fn an_unchanged_picture_is_uploaded_once() {
+    let (dir, bucket) = (TempDir::new().unwrap(), MockBucket::new());
+    record(dir.path());
+    let mut running = publisher(dir.path(), &bucket, KEEP);
+    bucket.runtime.block_on(running.tick()).unwrap();
+    let mut log = AllianceLog::open(dir.path(), RESET + HOUR).unwrap();
+    let mut pictures = |publisher: &mut Publisher, at: u64| {
+        profile(&mut log, dir.path(), at, 7, "Seven", Some(45.0));
+        log.flush().unwrap();
+        bucket.take_requests();
+        bucket.runtime.block_on(publisher.tick()).unwrap();
+        let puts = bucket.take_requests().into_iter().filter(|(op, _)| *op == Op::Put);
+        puts.filter(|(_, key)| key.contains("pictures")).count()
+    };
+    assert_eq!(pictures(&mut running, RESET + HOUR), 0);
+    assert_eq!(pictures(&mut publisher(dir.path(), &bucket, KEEP), RESET + 2 * HOUR), 0);
+    // The next day its canvas is repainted.
+    assert_eq!(pictures(&mut publisher(dir.path(), &bucket, KEEP), RESET + DAY), 1);
 }

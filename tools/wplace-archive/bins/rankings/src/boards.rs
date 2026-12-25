@@ -74,8 +74,7 @@ type Answers = Vec<(u64, Vec<(u32, u64)>)>;
 pub struct Records {
     /// How much of the file is in here.
     pub read: u64,
-    /// The first and the newest answer's time.
-    pub start: Option<u64>,
+    /// The newest answer's time.
     pub end: u64,
     boards: BTreeMap<String, Answers>,
     entrants: Vec<Entrant>,
@@ -95,11 +94,16 @@ impl Records {
             let kind = kind(&board);
             let rows = rows.into_iter().map(|row| (self.number(entrant(kind, &row)), row.pixels_painted)).collect();
             self.boards.entry(board).or_default().push((at, rows));
-            self.start = self.start.into_iter().chain([at]).min();
             self.end = self.end.max(at);
             Ok(true)
         })?;
         Ok(())
+    }
+
+    /// From when on every worldwide board had an answer, if each has one.
+    pub fn complete(&self) -> Option<u64> {
+        let first = |board| self.boards.get(board)?.iter().map(|(at, _)| *at).min();
+        WORLD.into_iter().map(first).collect::<Option<Vec<_>>>()?.into_iter().max()
     }
 
     fn number(&mut self, entrant: Entrant) -> u32 {

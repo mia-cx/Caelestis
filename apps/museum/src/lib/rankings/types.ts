@@ -45,7 +45,10 @@ export type Alliance = {
   picture?: string
   banner?: string
   seed?: string
-  headquarters?: { at: [x: number, y: number] }
+  /** `at` is where its pin stands on the world map, in canvas pixels. `image` is the headquarters
+   * itself: a canvas of the alliance's own, apart from the world map, as last recorded. Without
+   * one, nothing was painted there. */
+  headquarters?: { at: [x: number, y: number]; image?: string }
   /** When this was recorded, in Unix milliseconds. */
   recorded: number
 }

@@ -11,7 +11,7 @@ import type { Alliance, BoardKind, Headquarters, Period, Ranking, Rankings, Row 
 /** Consecutive chunks of a pack: chunk `n` is its bytes `at[n]` to `at[n + 1]`. */
 type Part = { pack: string; at: number[] }
 type Manifest = {
-  /** The first record's time, without one before there is any. */
+  /** The first moment of each with something to show; none before there is one. */
   start: { boards?: number; alliances?: number }
   /** The newest record's time. */
   end: number
@@ -65,6 +65,7 @@ type Profile = [
   picture: string,
   banner: string,
   headquarters: [x: number, y: number] | null,
+  image: string,
 ]
 /** An alliance's profiles, and its records; -1 for a profile once it ended. */
 type History = [
@@ -218,7 +219,7 @@ const same = (a: Pin, b: Pin) => a === b || a.every((field, i) => i === 7 || fie
 
 function allianceOf(
   id: number,
-  [name, description, created, seed, picture, banner, at]: Profile,
+  [name, description, created, seed, picture, banner, at, image]: Profile,
   [recorded, , pixels, members]: History[1][number],
 ): Alliance {
   return {
@@ -230,7 +231,7 @@ function allianceOf(
     created,
     ...face(picture, seed),
     ...(banner && { banner: pictureUrl(banner) }),
-    ...(at && { headquarters: { at } }),
+    ...(at && { headquarters: { at, ...(image && { image: pictureUrl(image) }) } }),
     recorded,
   }
 }

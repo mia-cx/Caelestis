@@ -5688,6 +5688,7 @@ dependencies = [
  "futures",
  "humantime",
  "object_store",
+ "png",
  "pulldown-cmark",
  "serde",
  "serde_json",

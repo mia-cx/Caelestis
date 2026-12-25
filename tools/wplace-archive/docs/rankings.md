@@ -10,13 +10,14 @@ Only the fields named by the row types in `bins/rankings/src/boards.rs` and `all
 
 - of a player: id, name, picture, seed, alliance, flag and pixels
 - of an alliance: id, name, picture, banner, seed, description as plain text, when it was made,
-  pixels, members, its headquarters' place
+  pixels, members, its headquarters' place and canvas
 - of a country or region: id, name, country and pixels
 
 A field missing there stays private, so one Wplace adds later does too. Discord names, IDs and
-invites, name cosmetics and picture frames are never read. Headquarters canvases are recorded, but
-not published: the museum shows the map around a headquarters instead. A player's picture that
-Wplace gives as a link, or as anything but a PNG, is left out, and the row keeps its seed.
+invites, name cosmetics and picture frames are never read. A headquarters canvas is published as
+recorded, pixel for pixel, unless every pixel is transparent: then nothing is painted on it. A
+player's picture that Wplace gives as a link, or as anything but a PNG, is left out, and the row
+keeps its seed.
 
 ## Files
 
@@ -25,7 +26,7 @@ Everything is under `rankings/` in the bucket:
 ```text
 manifest.json          names everything else; the only file that changes
 packs/<hash>.pack      chunks one after the other, named for their content
-pictures/<hash>.png    players' and alliances' pictures, and alliances' banners
+pictures/<hash>.png    players' and alliances' pictures, banners and headquarters canvases
 ```
 
 A chunk is gzipped JSON, read by byte range. Times are Unix milliseconds, places are canvas
@@ -36,8 +37,9 @@ recorded.
 // manifest.json. A part is a pack and where its chunks begin and end: chunk n is at[n]..at[n+1].
 {
   "format": 1,
-  "start": {"boards": 1798189200000, "alliances": 1788048000000}, // the first record of each,
-                                                     // left out while there is none
+  // The first moment each has something to show: when every worldwide board had been answered, and
+  // the first sweep of the headquarters. Left out until then.
+  "start": {"boards": 1798159653656, "alliances": 1788089271000},
   "end": 1798261200000,                              // the newest record
   "days": {"2026-12-26": {
     "world": {"pack": "…", "at": [0, 5180, …]},       // 16 chunks: player, alliance, country and
@@ -47,7 +49,7 @@ recorded.
   "months": {"2026-12": {"pack": "…", "at": [0, …]}}, // the headquarters, then 128 buckets of
                                                      // alliances, by id modulo 128
   "read": {"days/2026-12-26": 638162},               // the publisher's own: its progress, and
-  "unusable": ["…"]                                  // the players' pictures it left out
+  "unusable": ["…"]                                  // images it left out
 }
 ```
 
@@ -104,5 +106,5 @@ So after the manifest, a first board takes one request, a region two, and moving
 none. Publishing a full day takes 2 seconds and 180 MB of memory.
 
 Packs, manifests and listings come to about 20,000 writes a month, plus one per new picture. R2's
-first million a month are free. A month adds about 0.2 GB: 130 MB of boards, and players' pictures
-at about 400 bytes each.
+first million a month are free. A month adds about 0.8 GB: 0.6 GB of headquarters canvases, of
+which about 560 change a day, 130 MB of boards, and players' pictures at about 400 bytes each.

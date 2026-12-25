@@ -70,13 +70,13 @@ it('has no rankings while none are published', async () => {
 
 it('says when the first of each was recorded', async () => {
   expect(rankings.start).toEqual({
-    boards: RESET - 15 * HOUR,
+    boards: RESET - 15 * HOUR + SECOND,
     alliances: RESET - 30 * 24 * HOUR,
   })
   const { start, ...rest } = JSON.parse(await readFile(`${PUBLISHED}manifest.json`, 'utf8'))
   manifest = JSON.stringify({ ...rest, start: { boards: start.boards } })
   expect((await openRankings())?.start).toEqual({
-    boards: RESET - 15 * HOUR,
+    boards: RESET - 15 * HOUR + SECOND,
     alliances: Infinity,
   })
 })
@@ -202,7 +202,7 @@ describe('alliances', () => {
       recorded: NOVEMBER + 9,
       description: 'We paint.\nJoin!',
     })
-    expect(before?.headquarters).toEqual({ at: [1_536_000, expect.any(Number)] })
+    expect(before?.headquarters).toEqual({ at: [1_536_000, expect.any(Number)], image: picture })
     const after = await rankings.alliance(9, RESET + HOUR)
     expect(after).toMatchObject({
       members: 4,
@@ -211,6 +211,19 @@ describe('alliances', () => {
     })
     expect(after?.headquarters).toBeUndefined()
     expect((await rankings.alliance(8, RESET + HOUR))?.name).toBe('Huit')
+  })
+
+  it('has its headquarters canvas as it was, and none while nothing is painted', async () => {
+    const canvas = async (id: number, t: number) =>
+      (await rankings.alliance(id, t))?.headquarters?.image
+    const before = await canvas(7, RESET - 1)
+    expect(before).toEqual(picture)
+    expect(await canvas(7, RESET + HOUR)).toEqual(picture)
+    expect(await canvas(7, RESET + HOUR)).not.toBe(before)
+    expect(await rankings.alliance(8, RESET + HOUR)).toMatchObject({
+      headquarters: { at: expect.any(Array) },
+    })
+    expect(await canvas(8, RESET + HOUR)).toBeUndefined()
   })
 
   it('has none before its first record, once it ended, or never recorded', async () => {

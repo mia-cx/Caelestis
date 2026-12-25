@@ -39,12 +39,14 @@ pub struct Manifest {
     /// How many bytes of each file of records are published. This and what follows is for the
     /// publisher alone.
     pub read: BTreeMap<String, u64>,
-    /// Players' pictures that can't be published, by hash: Wplace sent a link, or no PNG.
+    /// Images left out, by hash: players' pictures that Wplace gave as a link or that are no PNG,
+    /// and headquarters canvases with nothing painted on them.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub unusable: BTreeSet<String>,
 }
 
-/// When the first record of each kind was made, in Unix milliseconds; `None` before there is one.
+/// The first moment of each kind with something to show, in Unix milliseconds: when every
+/// worldwide board had been answered, and the first sweep of the headquarters. `None` until then.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 pub struct Start {
     #[serde(skip_serializing_if = "Option::is_none")]

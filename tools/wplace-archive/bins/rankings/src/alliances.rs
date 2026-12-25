@@ -77,6 +77,8 @@ struct Profile {
     at: Option<[u32; 2]>,
     picture: String,
     banner: String,
+    /// The headquarters' canvas; none while nothing is painted on it.
+    canvas: String,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -127,8 +129,7 @@ pub struct Alliances {
     dir: PathBuf,
     /// How much of each file is in here.
     pub read: BTreeMap<String, u64>,
-    /// The first and the newest record's time.
-    pub start: Option<u64>,
+    /// The newest record's time.
     pub end: u64,
     records: BTreeMap<u32, Vec<Record>>,
     profiles: Table<Profile>,
@@ -140,6 +141,8 @@ pub struct Alliances {
     images: HashMap<String, bool>,
     /// Images to upload, and the earliest time of a record that isn't published.
     pub new_images: BTreeSet<String>,
+    /// Images left out: those the manifest says, and canvases found blank since.
+    pub blank: BTreeSet<String>,
     pub changed_from: Option<u64>,
     /// The first version of each alliance's picture that turned up since the last publish.
     pub new_pictures: HashMap<u32, u64>,
@@ -150,7 +153,6 @@ impl Alliances {
         Self {
             dir: dir.to_owned(),
             read: BTreeMap::new(),
-            start: None,
             end: 0,
             records: BTreeMap::new(),
             profiles: Table::new(),
@@ -159,6 +161,7 @@ impl Alliances {
             pictures: HashMap::new(),
             images: HashMap::new(),
             new_images: BTreeSet::new(),
+            blank: BTreeSet::new(),
             changed_from: None,
             new_pictures: HashMap::new(),
         }
@@ -167,6 +170,7 @@ impl Alliances {
     /// Read what the records gained since the last call. Those past what `manifest` published
     /// count as new.
     pub fn update(&mut self, manifest: &Manifest) -> anyhow::Result<()> {
+        self.blank.extend(manifest.unusable.iter().cloned());
         for (name, path, len) in records(&self.dir, ALLIANCES_DIR)? {
             let from = self.read.get(&name).copied().unwrap_or(0);
             let published = manifest.read.get(&name).copied().unwrap_or(0);
@@ -221,6 +225,8 @@ impl Alliances {
                     image.map(|image| image.hash).filter(|hash| self.stored(hash, new)).unwrap_or_default()
                 };
                 let (picture, banner) = (hash(images.picture), hash(images.banner));
+                let canvas = images.canvas.filter(|canvas| !self.is_blank(&canvas.hash, new)).map(|canvas| canvas.hash);
+                let canvas = canvas.filter(|canvas| self.stored(canvas, new)).unwrap_or_default();
                 let created = milliseconds(&profile.created_at)?;
                 let (pixels, members) = (profile.pixels_painted, profile.members);
                 let profile = self.profiles.number(Profile {
@@ -231,6 +237,7 @@ impl Alliances {
                     at: profile.headquarters.map(|at| pixel(at.latitude, at.longitude)),
                     picture,
                     banner,
+                    canvas,
                 });
                 self.records.entry(alliance).or_default().push(Record { at, profile: Some(profile), pixels, members });
                 at
@@ -241,7 +248,6 @@ impl Alliances {
             }
             Line::Gap { .. } => return Ok(()),
         };
-        self.start = self.start.into_iter().chain([at]).min();
         self.end = self.end.max(at);
         if new {
             self.changed_from = Some(self.changed_from.map_or(at, |from| from.min(at)));
@@ -249,16 +255,32 @@ impl Alliances {
         Ok(())
     }
 
-    /// Whether the image `hash` is among the records, so it can be published.
+    /// When the headquarters were first swept.
+    pub fn start(&self) -> Option<u64> {
+        self.sweeps.iter().map(|sweep| sweep.at).min()
+    }
+
+    /// Whether nothing is painted on the canvas `hash`. Each is only looked at once, while new;
+    /// the manifest remembers the blank ones, which are the same few images again and again.
+    fn is_blank(&mut self, hash: &str, new: bool) -> bool {
+        let unseen = new && !self.blank.contains(hash) && !self.images.contains_key(hash);
+        if unseen && fs::read(image_path(&self.dir, hash)).is_ok_and(|png| !is_painted(&png)) {
+            self.blank.insert(hash.to_owned());
+        }
+        self.blank.contains(hash)
+    }
+
+    /// Whether the image `hash` is among the records, so it can be published. It is uploaded when
+    /// first named by a line that isn't published: most name the same image as the day before.
     fn stored(&mut self, hash: &str, new: bool) -> bool {
-        let there = *self.images.entry(hash.to_owned()).or_insert_with(|| {
-            let there = image_path(&self.dir, hash).exists();
-            if !there {
-                eprintln!("image {hash} is missing from the records; publishing without it");
-            }
-            there
-        });
-        if there && new {
+        if let Some(there) = self.images.get(hash) {
+            return *there;
+        }
+        let there = image_path(&self.dir, hash).exists();
+        self.images.insert(hash.to_owned(), there);
+        if !there {
+            eprintln!("image {hash} is missing from the records; publishing without it");
+        } else if new {
             self.new_images.insert(hash.to_owned());
         }
         there
@@ -296,7 +318,7 @@ impl Alliances {
         let from = late.map(|(from, ..)| *from).min().map_or(from, |late| late.min(from));
         let times = self.records.values().flatten().map(|record| record.at).chain(self.sweeps.iter().map(|sweep| sweep.at));
         let months: BTreeSet<_> = times.filter(|at| *at >= from).map(month).collect();
-        let since = self.sweeps.iter().map(|sweep| sweep.at).min();
+        let since = self.start();
         months.into_iter().map(|month| {
             let span = span(&month)?;
             let (mut pack, mut at) = (Pack::default(), vec![0]);
@@ -328,9 +350,9 @@ impl Alliances {
             json!([record.at, profile, record.pixels, record.members])
         }).collect();
         let profiles: Vec<_> = profiles.values.into_iter().map(|profile| {
-            let Profile { name, description, created, seed, at, picture, banner } = &self.profiles.values[profile as usize];
+            let Profile { name, description, created, seed, at, picture, banner, canvas } = &self.profiles.values[profile as usize];
             let seed = if picture.is_empty() { seed } else { "" };
-            json!([name, description, created, seed, picture, banner, at])
+            json!([name, description, created, seed, picture, banner, at, canvas])
         }).collect();
         (!rows.is_empty()).then(|| json!([profiles, rows]))
     }
@@ -385,6 +407,20 @@ struct Stays {
     /// When the first sweep ever was; nothing is known before.
     since: u64,
     headquarters: Vec<Value>,
+}
+
+/// Whether any pixel of `png` isn't transparent. One that can't be read has none to show.
+fn is_painted(png: &[u8]) -> bool {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(png));
+    decoder.set_transformations(png::Transformations::ALPHA | png::Transformations::STRIP_16);
+    let Ok(mut reader) = decoder.read_info() else { return false };
+    let pixel = reader.output_color_type().0.samples();
+    while let Ok(Some(row)) = reader.next_row() {
+        if row.data().chunks_exact(pixel).any(|pixel| pixel[pixel.len() - 1] != 0) {
+            return true;
+        }
+    }
+    false
 }
 
 /// `2026-12`.
