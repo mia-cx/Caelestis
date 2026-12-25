@@ -41,10 +41,24 @@ export const contributionPainters = (days: readonly ContributionDay[]): Contribu
     .map(({ wplaceUserId, displayName, placed }) => ({ wplaceUserId, displayName, placed }))
 }
 
+/** What the server answered, and the scope it answered for. */
+interface Answers {
+  readonly scope: string
+  readonly contributions: readonly ContributionDay[] | null
+  readonly leaderboard: readonly LeaderboardEntry[] | null
+}
+
 /** Contributions and the leaderboard for a scope: streamed on a live connection, polled otherwise. */
 export class Community {
-  contributions = $state<readonly ContributionDay[] | null>(null)
-  leaderboard = $state<readonly LeaderboardEntry[] | null>(null)
+  readonly #scope: StatsScope
+  #held = $state.raw<Answers | null>(null)
+  /**
+   * The answers for the scope on screen. Derived rather than cleared by an effect: an effect runs
+   * after the panel began to draw the new scope, and the panel's lists then read the cleared value.
+   */
+  readonly #answers = $derived(this.#held?.scope === this.#scopeKey ? this.#held : null)
+  readonly contributions = $derived(this.#answers?.contributions ?? null)
+  readonly leaderboard = $derived(this.#answers?.leaderboard ?? null)
   /** Everyone in the contributions: the heatmap's painter filter lists them. */
   readonly painters = $derived(contributionPainters(this.contributions ?? []))
   /** Whose contributions the heatmap shows, by Wplace id; null is everyone. */
@@ -57,16 +71,25 @@ export class Community {
   )
 
   constructor(scope: StatsScope) {
+    this.#scope = scope
     const app = useApp()
     let loadedScope: string | undefined
     $effect(() => {
       const templateIds = scope.templateIds
       if (templateIds.length === 0) return
-      this.contributions = null
-      this.leaderboard = null
-      if (loadedScope !== scope.key) {
-        loadedScope = scope.key
+      const { key } = scope
+      if (loadedScope !== key) {
+        loadedScope = key
         this.painter = null
+      }
+      const hold = (answers: Partial<Omit<Answers, 'scope'>>): void => {
+        const held = untrack(() => this.#answers)
+        this.#held = {
+          contributions: held?.contributions ?? null,
+          leaderboard: held?.leaderboard ?? null,
+          ...answers,
+          scope: key,
+        }
       }
       if (app.live) {
         return app.subscribeDashboard(
@@ -76,8 +99,10 @@ export class Community {
             leaderboardLimit: LEADERBOARD_LIMIT,
           },
           (snapshot) => {
-            this.contributions = snapshot.contributions.days
-            this.leaderboard = snapshot.leaderboard.entries
+            hold({
+              contributions: snapshot.contributions.days,
+              leaderboard: snapshot.leaderboard.entries,
+            })
           },
         )
       }
@@ -90,10 +115,10 @@ export class Community {
         pending = true
         void Promise.all([
           getContributions(templateIds, now - CONTRIBUTION_SECONDS, now).then((response) => {
-            if (!cancelled) this.contributions = response.days
+            if (!cancelled) hold({ contributions: response.days })
           }),
           getLeaderboard(season, { templateIds, limit: LEADERBOARD_LIMIT }).then((response) => {
-            if (!cancelled) this.leaderboard = response.entries
+            if (!cancelled) hold({ leaderboard: response.entries })
           }),
         ])
           // A failed poll keeps the last answer; the next tick asks again.
@@ -106,5 +131,9 @@ export class Community {
         cancelled = true
       }
     })
+  }
+
+  get #scopeKey(): string {
+    return this.#scope.key
   }
 }
