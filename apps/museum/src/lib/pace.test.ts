@@ -64,11 +64,11 @@ it('starts no frame before the last has finished once they are slow, and rests h
   expect(paced.length * 100).toBeGreaterThan(span / 3)
 })
 
-it('waits no longer than a frame takes and a quarter of a second, and recovers at once', async () => {
+it('waits no longer than a frame takes and 150 ms, and recovers at once', async () => {
   // Seconds of a machine busy with other programs: frames of 20 to 1,500 ms, in no order.
   const spell = Array.from({ length: 30 }, (_, i) => 20 + ((i * 7919) % 1480))
   const frames = await drawFor(60_000, (frame) => spell[frame] ?? 5)
-  const REST_MS = 250
+  const REST_MS = 150
   for (const [i, { start, end }] of frames.entries()) {
     const next = frames[i + 1]
     // The refresh it lands on, and the timers' own steps.
@@ -100,11 +100,52 @@ it('draws on when a frame is never told finished, or a drawing breaks', async ()
     await vi.advanceTimersByTimeAsync(30_000)
     return frames
   }
-  // It gives up on each after two seconds, and rests a quarter.
+  // It gives up on each after two seconds.
   expect(await drawn(() => () => false)).toBeGreaterThanOrEqual(12)
   expect(await drawn(broken)).toBeGreaterThan(1000)
   expect(await drawn(() => broken)).toBeGreaterThan(1000)
   vi.unstubAllGlobals()
+})
+
+it('rests on a screen too slow to tell by its refreshes', async () => {
+  // Each refresh finds 32 ms of work just finished.
+  const frames = await drawFor(4000, () => 32, 34)
+  const busy = frames.length * 32
+  expect(busy).toBeLessThanOrEqual(4000 * 0.55)
+})
+
+it('shows more frames than drawing the whole view each time, while pages keep landing', async () => {
+  // Every tenth frame a page lands, redrawn over the eight after it (`kept.rs`).
+  const [quick, piece] = [20, 60]
+  const paced = await drawFor(20_000, (frame) => quick + (frame % 10 < 8 ? piece : 0))
+  const whole = 20_000 / (quick + 8 * piece)
+  expect(paced.length).toBeGreaterThan(3 * whole)
+  // The first few tell it that frames are slow.
+  const known = paced.slice(3)
+  const gaps = known.slice(1).map(({ start }, i) => start - (known[i]?.start ?? 0))
+  expect(Math.max(...gaps)).toBeLessThanOrEqual(2 * (quick + piece) + 3 * REFRESH)
+})
+
+it('skips a callback that another in the same refresh cancels', async () => {
+  const native = {
+    requestAnimationFrame: (callback: FrameRequestCallback) =>
+      Number(setTimeout(() => callback(performance.now()), REFRESH)),
+    cancelAnimationFrame: () => {},
+  }
+  const { requestAnimationFrame, cancelAnimationFrame } = pacedFrames(native, [])
+  // As MapLibre does when the player moves its camera: it draws at once, and cancels the
+  // redraw it had asked for.
+  const redraw = vi.fn()
+  let pending = 0
+  requestAnimationFrame(() => cancelAnimationFrame(pending))
+  pending = requestAnimationFrame(redraw)
+  const later = vi.fn()
+  requestAnimationFrame(() => requestAnimationFrame(later))
+  await vi.advanceTimersByTimeAsync(REFRESH + 1)
+  expect(redraw).not.toHaveBeenCalled()
+  expect(later).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(REFRESH + 1)
+  expect(later).toHaveBeenCalledOnce()
 })
 
 it('drops a callback cancelled before its frame', async () => {

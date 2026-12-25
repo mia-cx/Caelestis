@@ -6,15 +6,15 @@
  * It stands in for the page's `requestAnimationFrame`, which the player, the street map and the
  * interface all draw from. Once frames take longer than a 60 Hz screen shows them, none starts
  * before the graphics chip has finished the last one, and each is followed by a rest: as long as
- * the frame itself once they take twice that, up to a quarter of a second. A machine that keeps up draws as it would without.
+ * the frame itself once they take twice that, up to 150 ms. A machine that keeps up draws as it would without.
  * Playback runs by the clock, so it then shows fewer frames at the same speed.
  */
 
 /** The longest a frame may take without a rest after it, in milliseconds. */
 const SMOOTH_MS = 1000 / 60
-/** The longest rest, in milliseconds. A frame longer than this is mostly waiting for other
- * programs on a busy machine, which have had their turn already. */
-const MOST_REST_MS = 250
+/** The longest rest, in milliseconds: one a visitor doesn't read as a hang. The player keeps its
+ * frames short, so a longer one was mostly waiting for other programs, which had their turn. */
+const MOST_REST_MS = 150
 /** How long to wait to hear that a frame is finished, in milliseconds: a graphics device that
  * was lost may never say. */
 const MOST_WAIT_MS = 2000
@@ -51,7 +51,7 @@ type Frames = Pick<Window, 'requestAnimationFrame' | 'cancelAnimationFrame'>
 /** `requestAnimationFrame` and its cancel, running what they are asked for in frames of
  * `native`'s as `drawings` allow. */
 export function pacedFrames(native: Frames, drawings: Iterable<Drawing>): Frames {
-  let waiting = new Map<number, FrameRequestCallback>()
+  const waiting = new Map<number, FrameRequestCallback>()
   let handle = FIRST_HANDLE
   /** A frame is asked for, waits for one before it, or rests. */
   let held = false
@@ -73,12 +73,8 @@ export function pacedFrames(native: Frames, drawings: Iterable<Drawing>): Frames
   const settle = () => {
     const drawn = unfinished.length
     for (let frame = unfinished[0]; frame; frame = unfinished[0]) {
-      // Finished when first asked, only its script can have been slow.
-      if (!frame.late && isFinished(frame)) frame.took = frame.script
-      if (frame.took === undefined) {
-        if (!frame.late) watch(frame, before)
-        break
-      }
+      ask(frame, before)
+      if (frame.took === undefined) break
       before = unfinished.shift()
       const wasSlow = usual > SMOOTH_MS
       usual = Math.min(frame.took, last)
@@ -100,11 +96,12 @@ export function pacedFrames(native: Frames, drawings: Iterable<Drawing>): Frames
       return next()
     }
     const began = performance.now()
-    const callbacks = waiting
-    waiting = new Map()
-    for (const callback of callbacks.values()) {
+    // Those asked for by now, but for any another of them cancels first.
+    for (const id of [...waiting.keys()]) {
+      const callback = waiting.get(id)
+      waiting.delete(id)
       try {
-        callback(now)
+        callback?.(now)
       } catch (error) {
         reportError(error)
       }
@@ -119,7 +116,10 @@ export function pacedFrames(native: Frames, drawings: Iterable<Drawing>): Frames
       }
     }
     if (marks.length) {
-      unfinished.push({ marks, began, script: performance.now() - began })
+      const frame: Frame = { marks, began, script: performance.now() - began }
+      unfinished.push(frame)
+      // Where refreshes come further apart, the next one is too late to tell a slow frame.
+      after(SMOOTH_MS - frame.script).then(() => ask(frame, before))
     }
     next()
   }
@@ -146,9 +146,15 @@ function isFinished(frame: Frame): boolean {
   }
 }
 
-/** Notes when `frame` finishes, between the page's other work. Its time starts once `before`,
- * the frame it may have queued behind, was finished. */
-async function watch(frame: Frame, before?: Frame) {
+/** Notes whether `frame` is finished, or else when it does, between the page's other work. Its
+ * time starts once `before`, the frame it may have queued behind, was finished. */
+async function ask(frame: Frame, before?: Frame) {
+  if (frame.late || frame.took !== undefined) return
+  if (isFinished(frame)) {
+    // Finished when first asked, only its script can have been slow.
+    frame.took = frame.script
+    return
+  }
   frame.late = true
   do await after(0)
   while (!isFinished(frame) && performance.now() - frame.began < MOST_WAIT_MS)
