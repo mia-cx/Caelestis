@@ -181,14 +181,9 @@ type Candidates = readonly [Candidate, ...Candidate[]]
 
 const suffix = (id: number): string => String(id).padStart(10, '0')
 const tilePrefix = (version: string, tile: TileCoord): string => `tile:${version}:${tileKey(tile)}:`
+/** Finished artwork counts up to its finish, even if its timelapse was frozen before. */
 const cutoff = (template: TemplateRecord, now: number): number =>
-  Math.floor(
-    Math.min(
-      now,
-      template.finishedAt ?? now,
-      template.timelapseFrozen ? (template.timelapseFrozenAt ?? template.updatedAt) : now,
-    ) / 1_000,
-  )
+  Math.floor(Math.min(now, template.finishedAt ?? template.timelapseFrozenAt ?? now) / 1_000)
 const historyEnd = (template: TemplateRecord, firstLive: number | null, now: number): number =>
   Math.min(cutoff(template, now), firstLive === null ? Infinity : firstLive - 1)
 

@@ -25,7 +25,6 @@ it('places only the tiles the server captures for each template, once each', () 
   expect(new Set(keys)).toEqual(
     new Set(planTimelapseTiles([near.bbox, overlapping.bbox, far.bbox]).map(tileKey)),
   )
-  expect(layout.tiles.find((tile) => tile.key === '10/10')?.templates).toEqual([near, overlapping])
   // Each placement draws its tile where that tile sits in the world.
   for (const tile of layout.tiles)
     expect(tileKey({ x: tile.x / 1_000, y: tile.y / 1_000 })).toBe(tile.key)
@@ -85,7 +84,6 @@ it('draws a tile at both ends when captures span every longitude', () => {
 
   const cut = layout.tiles.filter((tile) => tile.key === '0/0')
   expect(cut.map((tile) => tile.x)).toEqual([0, WORLD_PIXELS])
-  expect(cut[1]?.templates).toEqual([seam])
 })
 
 it('keeps decoded images within the pixel budget, dropping the least recently used', async () => {

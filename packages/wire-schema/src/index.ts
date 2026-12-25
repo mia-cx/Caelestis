@@ -844,6 +844,7 @@ export const Template = Schema.Struct({
   finished: Schema.Boolean,
   finishedAt: Schema.NullOr(Millis),
   timelapseFrozen: Schema.Boolean,
+  timelapseFrozenAt: Schema.optionalKey(Millis),
   createdAt: Millis,
   /**
    * When anything last changed, including things that leave the chunks alone.
@@ -881,6 +882,7 @@ const SurfaceTemplate = Schema.Struct({
   finished: Schema.Boolean,
   finishedAt: Schema.NullOr(Millis),
   timelapseFrozen: Schema.Boolean,
+  timelapseFrozenAt: Schema.optionalKey(Millis),
   createdAt: Millis,
   updatedAt: Millis,
 })

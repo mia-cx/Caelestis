@@ -39,7 +39,6 @@ import {
   getServer,
   getStatus,
   getTemplateProgressHistory,
-  getTileHistory,
   serverAssetUrl,
   tileImageUrl,
   writeConnection,
@@ -497,6 +496,34 @@ describe('frontend API client against the built backend', () => {
     // Seeding 181 templates and replaying every one twice takes seconds, not a flaky wait.
   }, 30_000)
 
+  it('reads when a template’s timelapse was frozen, which finishing it later doesn’t move', async () => {
+    const { backend, template } = await createPublishedTemplate()
+    vi.stubGlobal('fetch', frontendFetch(backend.app))
+    const patchAt = async (at: number, change: Record<string, boolean>) => {
+      vi.mocked(Date.now).mockReturnValue(at)
+      const response = await backend.app.fetch(
+        authorized(`/admin/templates/${template.templateId}`, { method: 'PATCH', ...json(change) }),
+      )
+      expect(response.status).toBe(200)
+      return (await getManifest(3)).templates[0]
+    }
+    const monday = fixtureNow * 1_000
+    const friday = monday + 4 * 86_400_000
+    const [frozen, finished] = [{ timelapseFrozen: true }, { finished: true }]
+    expect(await patchAt(monday, frozen)).toMatchObject({ ...frozen, timelapseFrozenAt: monday })
+    expect(await patchAt(friday, frozen)).toMatchObject({ ...frozen, timelapseFrozenAt: monday })
+    expect(await patchAt(friday, finished)).toMatchObject({
+      finishedAt: friday,
+      timelapseFrozenAt: monday,
+    })
+
+    const thawed = await patchAt(friday, { finished: false, timelapseFrozen: false })
+    expect(thawed).toMatchObject({ finishedAt: null, timelapseFrozen: false })
+    expect(thawed).not.toHaveProperty('timelapseFrozenAt')
+    // Finishing one that isn't frozen freezes it then.
+    expect(await patchAt(friday, finished)).toMatchObject({ timelapseFrozenAt: friday })
+  })
+
   it('reads populated telemetry from real canvas and paint reports', async () => {
     const { backend, template } = await createPublishedTemplate()
     const telemetry = await seedTelemetry(backend, template)
@@ -514,7 +541,6 @@ describe('frontend API client against the built backend', () => {
       contributions,
       leaderboard,
       canvas,
-      tiles,
     ] = await Promise.all([
       getStatus(3),
       getAlarms(3),
@@ -525,7 +551,6 @@ describe('frontend API client against the built backend', () => {
       getContributions(templateIds, range.from, range.to),
       getLeaderboard(3, { templateIds, from: range.from, to: range.to, limit: 10 }),
       getCanvas(3),
-      getTileHistory(0, 0, 3, range.from, range.to),
     ])
 
     expect(status.templates).toContainEqual(
@@ -562,15 +587,14 @@ describe('frontend API client against the built backend', () => {
     expect(canvas.tiles).toContainEqual(
       expect.objectContaining({ tile: '0/0', hash: telemetry.hash }),
     )
-    expect(tiles.frames).toContainEqual(expect.objectContaining({ hash: telemetry.hash }))
     await expect(tileImageUrl(telemetry.initialHash)).resolves.toBe('blob:boundary-canvas')
     await expect(tileImageUrl(`archive:${telemetry.initialHash}`)).resolves.toBe(
       'blob:boundary-canvas',
     )
 
-    await expect(getTileHistory(-1, 0, 3, range.from, range.to)).rejects.toMatchObject({
+    await expect(getCanvas(-1)).rejects.toMatchObject({
       status: 400,
-      message: 'tile coordinates must be on the canvas',
+      message: 'season must be a non-negative integer',
     } satisfies Partial<ApiError>)
   })
 
@@ -621,19 +645,12 @@ describe('frontend API client against the built backend', () => {
     )
     expect(renamed.status).toBe(200)
     vi.stubGlobal('fetch', frontendFetch(backend.app))
-    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:archive-frame')
 
     await expect(getServer()).resolves.toMatchObject({ name: 'Boundary server' })
     await expect(getArchiveHistory(archiveTemplateId, archiveVersionId)).resolves.toMatchObject({
       basis: { templateId: archiveTemplateId, versionId: archiveVersionId },
       samples: [{ snapshotId: archiveSnapshot.id, correct: 1, mismatched: 0, total: 1 }],
     })
-    const frames = await getArchiveHistory(archiveTemplateId, archiveVersionId, { x: 0, y: 0 })
-    expect(frames.frames).toHaveLength(1)
-    const hash = frames.frames[0]?.hash
-    if (hash === null || hash === undefined)
-      throw new Error('Archive importer did not persist a frame')
-    await expect(tileImageUrl(`archive:${hash}`)).resolves.toBe('blob:archive-frame')
     await expect(
       getArchiveHistory('01890f3e-7b2c-7abc-8def-012345678901', template.versionId),
     ).resolves.toEqual({

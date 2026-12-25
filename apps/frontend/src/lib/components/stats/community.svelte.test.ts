@@ -4,6 +4,7 @@ import { DAY_SECONDS, millis, seconds } from '@caelestis/shared'
 import { flushSync, mount, unmount } from 'svelte'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { AppState } from '#lib/state/app.svelte.js'
+import { historyPeriod } from '#lib/timelapse.js'
 import { appState, template } from '../../../tests/fixtures'
 
 vi.mock('#lib/api/client.js', () => ({
@@ -27,14 +28,19 @@ vi.mock('#lib/state/app.svelte.js', async (original) => ({
   useApp: () => fixture.app,
 }))
 
+import { ProgressReads } from './progress-reads.svelte.js'
 import StatsPanel from './StatsPanel.svelte'
+import { StatsScope } from './stats-scope.svelte.js'
 
 type DashboardSnapshot = Parameters<Parameters<AppState['subscribeDashboard']>[1]>[0]
 
 let mounted: ReturnType<typeof mount> | null = null
+let endPage: (() => void) | null = null
 afterEach(async () => {
   if (mounted) await unmount(mounted)
   mounted = null
+  endPage?.()
+  endPage = null
   vi.useRealTimers()
 })
 
@@ -65,19 +71,39 @@ it('switches folder after its contributions have loaded', async () => {
     } as unknown as DashboardSnapshot)
     await settle()
   }
-  const folder = (id: string) => [template({ id, createdAt: millis(today * 1_000) })]
-  const props = $state({
-    templates: folder('a'),
-    progress: { completed: 1, mismatched: 0, unpainted: 3, known: 4, total: 4 },
-    captureRange: { from: today - DAY_SECONDS, to: today },
+  const folder = (id: string, days: number) => [
+    template({ id, createdAt: millis((today - days * DAY_SECONDS) * 1_000) }),
+  ]
+  let templates = $state.raw(folder('a', 1))
+  // The page owns the scope and its progress reads, and derives the graph's period from them.
+  endPage = $effect.root(() => {
+    const scope = new StatsScope(() => templates)
+    const reads = new ProgressReads(scope)
+    const period = $derived(
+      reads.history === null
+        ? undefined
+        : historyPeriod(templates, reads.archiveSamples, scope.clock.now),
+    )
+    mounted = mount(StatsPanel, {
+      target: document.body,
+      props: {
+        scope,
+        reads,
+        progress: { completed: 1, mismatched: 0, unpainted: 3, known: 4, total: 4 },
+        get period() {
+          return period
+        },
+      },
+    })
   })
-  mounted = mount(StatsPanel, { target: document.body, props })
   await settle()
   await answer('a', 31)
   expect(painted(31)).toHaveLength(1)
   expect(document.querySelector('td')).not.toBeNull()
+  expect(document.querySelector('svg[role="img"]')).not.toBeNull()
 
-  props.templates = folder('b')
+  // Its dates differ, so the graph's axis changes too.
+  templates = folder('b', 9)
   flushSync()
   await settle()
   // The last folder's numbers never stand in for the next one's.
@@ -86,4 +112,5 @@ it('switches folder after its contributions have loaded', async () => {
 
   await answer('b', 47)
   expect(painted(47)).toHaveLength(1)
+  expect(document.querySelector('svg[role="img"]')).not.toBeNull()
 })

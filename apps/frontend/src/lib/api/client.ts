@@ -27,7 +27,6 @@ import {
   scopeHistoryRequest,
   serverAssetPath,
   type TemplateProgressHistoryResponse,
-  type TileHistoryResponse,
   tileImagePath,
   uuidV7,
 } from '@caelestis/shared'
@@ -390,15 +389,6 @@ export const getLeaderboard = (
 export const getCanvas = (season: number): Promise<CanvasTilesResponse> =>
   json(`/telemetry/canvas?season=${season}`)
 
-export const getTileHistory = (
-  x: number,
-  y: number,
-  season: number,
-  from: number,
-  to: number,
-): Promise<TileHistoryResponse> =>
-  json(`/telemetry/tiles/${x}/${y}/history?season=${season}&from=${from}&to=${to}`)
-
 /**
  * `/chunks` and `/tiles` require a bearer token, which an `<img src>` cannot carry, so an image is
  * fetched as a blob behind an object URL. The caller owns the URL; `render.ts` caches the decoded
@@ -406,6 +396,10 @@ export const getTileHistory = (
  */
 const loadImageUrl = async (path: string): Promise<string> =>
   URL.createObjectURL(await (await request(path)).blob())
+
+/** A stored template chunk's PNG. */
+export const getChunk = async (hash: string): Promise<Blob> =>
+  (await request(`/chunks/${hash}`)).blob()
 
 export const chunkImageUrl = (hash: string): Promise<string> => loadImageUrl(`/chunks/${hash}`)
 export const tileImageUrl = (hash: string): Promise<string> =>
@@ -415,15 +409,9 @@ export const tileImageUrl = (hash: string): Promise<string> =>
 export const getArchiveHistory = async (
   templateId: string,
   version: string,
-  tile?: { x: number; y: number },
 ): Promise<ArchiveHistory> => {
-  const query = new URLSearchParams({ version })
-  if (tile !== undefined) {
-    query.set('x', String(tile.x))
-    query.set('y', String(tile.y))
-  }
   try {
-    return await json(`/archive/templates/${templateId}?${query}`)
+    return await json(`/archive/templates/${templateId}?${new URLSearchParams({ version })}`)
   } catch (error) {
     if (error instanceof ApiError && error.status === 404)
       return { source: 'eralyon', basis: null, samples: [], frames: [] }

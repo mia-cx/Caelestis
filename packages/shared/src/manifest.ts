@@ -204,6 +204,8 @@ export interface Template {
   readonly finishedAt: Millis | null
   /** Whether decay must preserve the archived portion of this timelapse. */
   readonly timelapseFrozen: boolean
+  /** When the timelapse was frozen. Absent while it isn't, and on servers predating this field. */
+  readonly timelapseFrozenAt?: Millis
   readonly createdAt: Millis
   /**
    * When anything about this template last changed — pixels, name, parent, or published state.

@@ -2,7 +2,7 @@
 import { type HistoryBucket, seconds } from '@caelestis/shared'
 import { flushSync, mount, unmount } from 'svelte'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import ProgressPaceChart from './ProgressPaceChart.svelte'
+import ProgressPaceChart, { type PlayheadDrag } from './ProgressPaceChart.svelte'
 import { PaceSelection } from './pace-selection.svelte'
 
 let mounted: ReturnType<typeof mount> | null = null
@@ -46,7 +46,11 @@ const bucket = (bucketStart: number): HistoryBucket => ({
 })
 
 const mountThreeDays = (
-  links: { playhead?: number | null; onSeek?: (t: number) => void } = {},
+  links: {
+    playhead?: number | null
+    onSeek?: (t: number) => void
+    onScrub?: () => PlayheadDrag
+  } = {},
 ): void => {
   mounted = mount(ProgressPaceChart, {
     target: document.body,
@@ -169,8 +173,8 @@ describe('timelapse playhead', () => {
     ['mouse', 8],
     ['touch', 18],
   ])('scrubs instead of zooming when a %s drag starts on the playhead', (pointerType, offset) => {
-    const onSeek = vi.fn()
-    mountThreeDays({ playhead: DAY, onSeek })
+    const [onSeek, move, end] = [vi.fn(), vi.fn(), vi.fn()]
+    mountThreeDays({ playhead: DAY, onSeek, onScrub: () => ({ move, end, cancel: vi.fn() }) })
     const plot = chart()
 
     press(plot, { clientX: px(DAY) + offset, pointerType })
@@ -179,7 +183,9 @@ describe('timelapse playhead', () => {
     drag(px(2 * DAY), { pointerType })
     release(px(2 * DAY), { pointerType })
 
-    const times = onSeek.mock.calls.map(([t]) => t)
+    expect(onSeek).not.toHaveBeenCalled()
+    expect(end).toHaveBeenCalledOnce()
+    const times = move.mock.calls.map(([t]) => t)
     expect(times).toHaveLength(2)
     expect(times[0]).toBeCloseTo(1.5 * DAY, 5)
     expect(times[1]).toBeCloseTo(2 * DAY, 5)
@@ -188,8 +194,8 @@ describe('timelapse playhead', () => {
   })
 
   it('zooms when the drag starts just beyond the playhead grab zone', () => {
-    const onSeek = vi.fn()
-    mountThreeDays({ playhead: DAY, onSeek })
+    const [onSeek, onScrub] = [vi.fn(), vi.fn()]
+    mountThreeDays({ playhead: DAY, onSeek, onScrub })
     const plot = chart()
 
     press(plot, { clientX: px(DAY) + 12, pointerType: 'mouse' })
@@ -197,6 +203,7 @@ describe('timelapse playhead', () => {
     release(px(2 * DAY), { pointerType: 'mouse' })
 
     expect(onSeek).not.toHaveBeenCalled()
+    expect(onScrub).not.toHaveBeenCalled()
     expect(gripValue('tail')).toBe(2 * DAY)
   })
 

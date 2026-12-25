@@ -18,6 +18,9 @@ export const DEV_TUNNEL_HOST = 'caelestis-dev-frontend.mia.cx'
 export const READ_PROXY = '/api'
 export const LIVE_PATH = '/telemetry/live'
 
+/** Wplace Museum, whose player the timelapse embeds. */
+export const MUSEUM_URL = 'https://wplace.museum'
+
 /** The DaisyUI theme names. app.css declares them too, since CSS cannot import. */
 export const THEMES = { light: 'caelestis', dark: 'caelestis-dark' } as const
 

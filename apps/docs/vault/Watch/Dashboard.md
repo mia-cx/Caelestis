@@ -24,16 +24,21 @@ To share a template or folder, copy the page's address. Discord shows a preview 
 
 ## Watch a timelapse
 
-1. Open a template or folder. Zoom into the map and drag **Template overlay** to compare the target with what's on the map.
-2. Press play below the map. Choose a speed, or under **Whole history in** choose **10 s**, **30 s** or **1 min** to play everything in that time.
-3. Drag the timeline to jump to a date. You can also click the **Progress & pace** graph, or drag the line on it, to move the map to that moment.
-4. Drag the timeline to its end to see the latest map. It shows **live**, or **current** for a finished template. A frozen template's timeline ends where it was frozen.
+The timelapse plays [Wplace Museum](World-timelapse)'s recording of the map around the artwork, from the start of its history to now, or to when it was finished.
+
+1. Open a template or folder. Drag the map to move it, and zoom with the buttons, or with the wheel while holding Ctrl or ⌘. On a touch screen, use two fingers. A folder opens where most of its artwork is.
+2. Drag **Template overlay** to compare the target with what's on the map.
+3. Press play below the map, or click the map. Choose a speed, or under **Whole history in** choose **10 s**, **30 s** or **1 min** to play everything in that time.
+4. Drag the timeline to jump to a date. You can also click the **Progress & pace** graph, or drag the line on it, to move the map to that moment.
+5. Drag the timeline to its end to see the newest recording. The museum runs up to an hour behind Wplace, so the time beside the timeline is when that picture was taken. A frozen template's timeline ends where it was frozen, while its graph carries on.
 
 ![The speed menu open above the timelapse controls, with speed presets and Whole history in 10 s, 30 s and 1 min.](images/dashboard/timelapse.png)
 
 ![A folder timelapse paused on 31 October, with the progress chart's playhead at the same point.](images/dashboard/timelapse-playhead.png)
 
-If a template moved or shrank, its timelapse still shows the map from its earlier [backfill](Manage-a-templates-history#backfill-a-template-or-folder), and the graph covers those frames too.
+If a template moved nearby after a [backfill](Manage-a-templates-history#backfill-a-template-or-folder), the timelapse opens on both places.
+
+The museum records Wplace's main map only, so a server for a Wplace event shows the graph without a timelapse. If the museum can't be reached, click **Try again**.
 
 ## Read progress and pace
 
