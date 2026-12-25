@@ -2,6 +2,7 @@ import {
   BLANK,
   type ChunkRect,
   chunkRect,
+  decodeMismatchMask,
   decodePng,
   decodeWplaceIndexedPng,
   encodeMismatchMask,
@@ -98,6 +99,11 @@ export const classifyChunk = (
       counts[slot] = (counts[slot] as number) + 1
     }
   }
+  return { ...tally(counts), classifications }
+}
+
+/** Totals and per-colour counts from pixel counts by wanted palette index and class. */
+const tally = (counts: Uint32Array): Omit<ChunkClassification, 'classifications'> => {
   let correct = 0
   let wrong = 0
   let blank = 0
@@ -113,7 +119,7 @@ export const classifyChunk = (
     blank += missing
     colours.push({ index, correct: matched, wrong: mismatched, blank: missing, total })
   }
-  return { correct, wrong, blank, colours, classifications }
+  return { correct, wrong, blank, colours }
 }
 
 export type ClassificationTarget = Pick<
@@ -190,7 +196,7 @@ export const decodeCanvasBytes = async (hash: string, bytes: Uint8Array): Promis
     () => decodeCanvas(bytes),
     imageBytes,
   )
-  // A concurrent read of a missing stored blob resolves null; these bytes are still decodable.
+  // A concurrent look for a stored image finds none and resolves null; these bytes still decode.
   return (image ?? (await decodeCanvas(bytes))).indices
 }
 
@@ -199,41 +205,21 @@ interface CanvasPorts {
   readonly sql: Pick<TileBlobStore, 'readTileBlob'>
 }
 
-/** A stored canvas, or null when the server doesn't have it. Rejects when it can't be read. */
+/** A canvas image from when servers stored them, or null. Rejects when it is there but unreadable. */
 export const loadDecodedCanvas = async (
   ports: CanvasPorts,
   hash: string,
-  /** Null for a known legacy object, omitted when the physical key still needs a lookup. */
-  blobKey?: string | null,
 ): Promise<Uint8Array | null> => {
   const image = await memoize(
     decodedImages,
     `canvas:${hash}`,
     async () => {
-      const bytes =
-        blobKey === undefined
-          ? await readTileBlob(ports, hash)
-          : await ports.blobs.get('tiles', blobKey ?? hash)
+      const bytes = await readTileBlob(ports, hash)
       return bytes === null ? null : decodeCanvas(bytes)
     },
     imageBytes,
   )
   return image?.indices ?? null
-}
-
-/** `loadDecodedCanvas`, with a canvas that can't be read as good as absent. */
-export const readDecodedCanvas = async (
-  ports: CanvasPorts,
-  hash: string,
-  blobKey?: string | null,
-): Promise<Uint8Array | null> => {
-  try {
-    return await loadDecodedCanvas(ports, hash, blobKey)
-  } catch (error) {
-    // A corrupt stored canvas reads as unobserved, so one bad blob cannot fail a whole replay.
-    console.error(`stored canvas ${hash} is unreadable`, error)
-    return null
-  }
 }
 
 export const readDecodedChunk = (
@@ -272,6 +258,11 @@ export const classificationKey = (
   canvasHash,
 })
 
+const classificationBytes = (value: Classification | null): number =>
+  value === null
+    ? 0
+    : value.mask.byteLength + STATUS_BYTES + value.colours.length * COLOUR_ENTRY_BYTES
+
 /** Classify one target against a decoded canvas, sharing identical work across callers. */
 export const classifyTarget = async (
   ports: { readonly blobs: BlobStore },
@@ -300,39 +291,63 @@ export const classifyTarget = async (
         mask: encodeMismatchMask(chunk.rect, classifications),
       }
     },
-    (value) =>
-      value === null
-        ? 0
-        : value.mask.byteLength + STATUS_BYTES + value.colours.length * COLOUR_ENTRY_BYTES,
+    classificationBytes,
   )
   ingestTimings.count(computed ? 'classification.computed' : 'classification.shared')
   return classified
 }
 
+/** The counts a stored mask holds, read back against the artwork it was made from. */
+const classificationFromMask = (chunk: Uint8Array, bytes: Uint8Array): Classification | null => {
+  const mask = decodeMismatchMask(bytes)
+  if (mask === null || mask.width * mask.height !== chunk.length) return null
+  const { packed } = mask
+  const counts = new Uint32Array(INDEX_SPACE * CLASSES)
+  for (let at = 0; at < chunk.length; at += 1) {
+    const wanted = chunk[at] as number
+    if (wanted === TRANSPARENT_INDEX) continue
+    const slot = wanted * CLASSES + (((packed[at >> 2] as number) >> ((at & 3) * 2)) & 3)
+    counts[slot] = (counts[slot] as number) + 1
+  }
+  return { ...tally(counts), mask: bytes }
+}
+
 /**
- * The encoded mismatch mask of one target against the stored canvas `canvasHash`: the mask kept
- * when that canvas was observed, or one rebuilt from its stored image. Null when neither exists,
- * as for artwork published after the canvas was last observed and whose image is gone.
+ * How a target compares with a canvas the server has seen before, without the canvas itself: from
+ * the mask kept when it was observed or, for an observation from when servers stored images, from
+ * that image. `undefined` when neither says, as for artwork newer than the observation or artwork
+ * that can't be read: then only the canvas's own bytes prove it was ever there.
  */
-export const readClassificationMask = async (
-  ports: Parameters<typeof readDecodedCanvas>[0],
+export const recallClassification = async (
+  ports: CanvasPorts,
   target: ClassificationTarget,
   canvasHash: string,
-  /** As for `readDecodedCanvas`. */
-  blobKey?: string | null,
-): Promise<Uint8Array | null> => {
+): Promise<Classification | undefined> => {
   const key = classificationKey(target, canvasHash)
+  const cacheKey = mismatchArtifactKey(key)
   // A classification that failed belongs to that report; this one looks further.
-  const shared = await sharedClassifications.get(mismatchArtifactKey(key))?.catch(() => null)
-  if (shared) return shared.mask
-  const stored = await readMismatchArtifact(ports.blobs, key)
-  if (stored !== null) return stored
-  const canvas = await readDecodedCanvas(ports, canvasHash, blobKey)
-  const rebuilt = canvas && (await classifyTarget(ports, target, canvas, canvasHash))
-  if (!rebuilt) return null
+  const shared = await sharedClassifications.get(cacheKey)?.catch(() => null)
+  if (shared) return shared
+  const [chunk, mask] = await Promise.all([
+    readTargetChunk(ports, target),
+    readMismatchArtifact(ports.blobs, key),
+  ])
+  if (chunk === null) return undefined
+  const recalled = mask && classificationFromMask(chunk.indices, mask)
+  if (recalled) {
+    sharedClassifications.set(cacheKey, Promise.resolve(recalled), classificationBytes(recalled))
+    return recalled
+  }
+  const canvas = await loadDecodedCanvas(ports, canvasHash).catch((error: unknown) => {
+    console.error(`stored canvas ${canvasHash} is unreadable`, error)
+    return null
+  })
+  if (canvas === null) return undefined
+  const rebuilt = await classifyTarget(ports, target, canvas, canvasHash)
+  if (rebuilt === null) return undefined
   // The caller has its answer either way; a mask that wasn't kept is rebuilt next time.
   await storeMismatchArtifacts(ports.blobs, [{ key, bytes: rebuilt.mask }]).catch(
     (error: unknown) => console.error('failed to store rebuilt mismatch mask', error),
   )
-  return rebuilt.mask
+  return rebuilt
 }

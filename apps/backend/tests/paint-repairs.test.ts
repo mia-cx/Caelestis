@@ -9,6 +9,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { hashToken } from '../src/auth/tokens.js'
 import { fetchCanvasTiles } from '../src/telemetry/fetcher.js'
 import { authorized, createTestBackend } from './support/backend.js'
+import { forgetMemory } from './support/memory.js'
 
 type Backend = Awaited<ReturnType<typeof createTestBackend>>
 
@@ -71,6 +72,7 @@ const reportTile = async (
     }),
   )
   expect(response.ok).toBe(true)
+  return { bytes: canvas, hash: await sha256Hex(canvas) }
 }
 
 const paint = async ({ app }: Backend, row: readonly number[]) => {
@@ -111,23 +113,9 @@ const credit = async ({ app }: Backend, templateId: string) => {
   return entries.map(({ placed, correct, repairs }) => ({ placed, correct, repairs }))
 }
 
-let jumps = 0
-/**
- * Move past the few minutes the server keeps images and masks in memory. Tests share that memory, so
- * each jump lands past the last one's too.
- */
-const forgetMemory = () => {
-  const later = Date.now() + ++jumps * 10 * 60_000
-  vi.spyOn(Date, 'now').mockImplementation(() => later)
-}
-
-/** Remove what the server remembers of a tile's image, in memory and stored. */
-const forgetImages = async ({ blobs }: Backend) => {
-  forgetMemory()
-  const { keys } = await blobs.list('tiles', { limit: 10 })
-  expect(keys.length).toBeGreaterThan(0)
-  await blobs.delete('tiles', keys)
-}
+/** Store a canvas image as servers did before they kept masks only. */
+const keepImage = ({ blobs }: Backend, { bytes, hash }: Awaited<ReturnType<typeof reportTile>>) =>
+  blobs.put('tiles', hash, bytes)
 
 it.each(['with', 'without'])(
   'counts the same repairs on every template of a tile %s its stored image',
@@ -137,8 +125,9 @@ it.each(['with', 'without'])(
     // Overlaps the last three pixels, wanting 1 where the other wants 2.
     const overlapping = await create(server, WANTED.length - 3, [1, 1, 1])
     const overlappingPaint = await create(server, WANTED.length - 3, [_, 2, 2])
-    await reportTile(server, CANVAS)
-    if (image === 'without') await forgetImages(server)
+    const canvas = await reportTile(server, CANVAS)
+    if (image === 'with') await keepImage(server, canvas)
+    forgetMemory()
     await paint(server, PAINTED)
     // Repaired: 1 over a 2 where 1 is wanted, and 2 over a 1 where 2 is wanted.
     expect(await credit(server, whole)).toEqual([{ placed: 12, correct: 6, repairs: 2 }])
@@ -155,9 +144,9 @@ it.each([
   async ({ image, repairs }) => {
     const server = await createTestBackend()
     const templateId = await create(server, 0, [1, 1])
-    await reportTile(server, [2, _])
-    if (image === 'without') await forgetImages(server)
-    else forgetMemory()
+    const canvas = await reportTile(server, [2, _])
+    if (image === 'with') await keepImage(server, canvas)
+    forgetMemory()
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
     const get = server.blobs.get.bind(server.blobs)
     vi.spyOn(server.blobs, 'get').mockImplementation(async (namespace, key) => {
@@ -178,13 +167,14 @@ it.each([
   async ({ image, repairs }) => {
     const server = await createTestBackend()
     const templateId = await create(server, 0, [2, 2])
-    await reportTile(server, [2, _])
+    const canvas = await reportTile(server, [2, _])
     const update = await artwork([1, 1], { originX: '0', originY: '0' })
     const response = await server.app.fetch(
       authorized(`/admin/templates/${templateId}/versions`, update),
     )
     expect(response.status).toBe(201)
-    if (image === 'without') await forgetImages(server)
+    if (image === 'with') await keepImage(server, canvas)
+    forgetMemory()
     await paint(server, [1, 1])
     expect(await credit(server, templateId)).toEqual([{ placed: 2, correct: 2, repairs }])
   },
@@ -206,7 +196,7 @@ it("counts repairs of a draft on a tile last reported by someone who can't see i
   // The draft shows no progress for it, to administrators either.
   const statuses = await server.sql.readTemplateStatuses(3, true)
   expect(statuses.map(({ templateId }) => templateId)).toEqual([shown])
-  await forgetImages(server)
+  forgetMemory()
   await paint(server, [3, 3])
   expect(await credit(server, draft)).toEqual([{ placed: 2, correct: 2, repairs: 1 }])
 })
@@ -222,7 +212,7 @@ it("counts repairs on every template of a tile the server's own scan recorded, h
     season: 3,
     fetchImpl: async () => new Response(new Uint8Array(canvas)),
   })
-  await forgetImages(server)
+  forgetMemory()
   await paint(server, [1, 1])
   for (const templateId of templates)
     expect(await credit(server, templateId)).toEqual([{ placed: 2, correct: 2, repairs: 1 }])
@@ -231,7 +221,8 @@ it("counts repairs on every template of a tile the server's own scan recorded, h
 it('stores a mask again when the stored one turns out damaged', async () => {
   const server = await createTestBackend()
   await create(server, 0, [1, 1])
-  await reportTile(server, [2, _])
+  // Only an image from an older server can say what the mask was.
+  await keepImage(server, await reportTile(server, [2, _]))
   const { keys } = await server.blobs.list('derived', { limit: 10 })
   const [mask] = keys
   if (keys.length !== 1 || mask === undefined) throw new Error('expected one stored mask')

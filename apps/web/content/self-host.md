@@ -24,7 +24,7 @@ The [self-hosting guide](/docs/run-a-server/self-hosting/) compares all the setu
 
 ## What you need
 
-- For **Docker Compose** you need a machine with Docker, the Compose plugin and Git, plus disk space for the database, artwork and tile history.
+- For **Docker Compose** you need a machine with Docker, the Compose plugin and Git, plus disk space for the database and artwork.
 - For **Cloudflare** you need an account with Workers, D1, R2 and Analytics Engine, plus Git, Node.js and pnpm. The daily share GIFs for Discord previews need the Workers Paid plan.
 - For **Kubernetes** you need an existing cluster, kubectl and Helm, a PostgreSQL database and an S3-compatible bucket.
 - To reach a Docker or Kubernetes server **from another machine**, you need an HTTPS address behind a reverse proxy or ingress that forwards WebSockets.

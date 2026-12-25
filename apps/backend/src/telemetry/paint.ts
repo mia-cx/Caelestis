@@ -23,7 +23,7 @@ import { type StorageError, storage } from '../runtime/errors.js'
 import { bestEffort } from '../status-read-model/port.js'
 import type { TemplateStore } from '../templates/store.js'
 import type { TileBlobStore } from './blobs/store.js'
-import { readClassificationMask, readTargetChunk } from './classification.js'
+import { readTargetChunk, recallClassification } from './classification.js'
 import { type PainterTelemetryBucket, painterBucketResolution } from './history/ladder.js'
 import type { HistoryStore, MissedPixel, PaintMiss } from './history/store.js'
 import { rescorePaintMisses } from './rescore.js'
@@ -41,16 +41,16 @@ const MISSED_PIXELS_PER_ROW = 4_096
  * or image, says nothing about what was there, so it counts no repairs.
  */
 const countRepairs = async (
-  ports: Parameters<typeof readClassificationMask>[0],
+  ports: Parameters<typeof recallClassification>[0],
   target: PaintTarget,
   pixels: readonly { readonly x: number; readonly y: number }[],
 ): Promise<number> => {
-  const { canvasHash, blobKey } = target
+  const { canvasHash } = target
   if (canvasHash === null || pixels.length === 0) return 0
-  const bytes = await ingestTimings.timed('paint', 'latestTile', () =>
-    readClassificationMask(ports, target, canvasHash, blobKey),
+  const recalled = await ingestTimings.timed('paint', 'latestTile', () =>
+    recallClassification(ports, target, canvasHash),
   )
-  const mask = bytes === null ? null : decodeMismatchMask(bytes)
+  const mask = recalled ? decodeMismatchMask(recalled.mask) : null
   if (mask === null) {
     ingestTimings.count('repairs.unknown')
     return 0

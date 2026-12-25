@@ -105,8 +105,7 @@ export class RelationalTileStore extends RelationalStore implements TileStore {
         WITH painted AS (SELECT ${jsonField('x')} AS x, ${jsonField('y')} AS y FROM ${jsonEach})
         SELECT t.id AS "templateId", v.id AS "versionId", p.x AS "tileX", p.y AS "tileY", chunk.hash,
           v.min_x AS "minX", v.min_y AS "minY", v.max_x AS "maxX", v.max_y AS "maxY",
-          canvas.sha256 AS "canvasHash",
-          (SELECT MIN(blob_key) FROM tile_blob_objects WHERE sha256 = canvas.sha256 AND state = 'active') AS "blobKey"
+          canvas.sha256 AS "canvasHash"
         FROM painted AS p
         CROSS JOIN version_tiles AS chunk
         CROSS JOIN template_versions AS v
@@ -125,9 +124,7 @@ export class RelationalTileStore extends RelationalStore implements TileStore {
     return targets
   }
 
-  commitTileObservation(
-    commit: TileObservationCommitRequest,
-  ): Promise<TileObservationCommit | null> {
+  commitTileObservation(commit: TileObservationCommitRequest): Promise<TileObservationCommit> {
     return commitTileObservation(this.client, this.syntax, commit)
   }
 

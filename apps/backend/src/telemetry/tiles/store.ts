@@ -23,7 +23,6 @@ export interface TelemetryTarget extends ManifestTileRecord {
 export interface PaintTarget extends ManifestTileRecord {
   readonly bbox: PixelBounds
   readonly canvasHash: string | null
-  readonly blobKey: string | null
 }
 
 export interface TileObservation {
@@ -114,10 +113,8 @@ export interface TemplateTileStatusChange {
   readonly previousTemplateObservedAt: Millis
 }
 
-/** One observation to record against the blob reservation that holds its bytes. */
+/** One observation to record, whose masks are stored already. */
 export interface TileObservationCommitRequest {
-  readonly reservationId: string
-  readonly now: Millis
   readonly observation: TileObservation
   readonly statuses: readonly TemplateTileStatusRecord[]
   /** Drafts on the tile that the reporter cannot see: their counts are kept, their status is not. */
@@ -183,12 +180,10 @@ export interface TileStore {
   ): Promise<readonly TileCoord[]>
 
   /**
-   * Record an observation in one atomic batch: verify its blob reservation and activate the object,
-   * then write raw history, the current canvas generation, template statuses, measurements, alarm
-   * evidence for authoritative fetches, and the projection revision. Null means the reservation
-   * expired or a deletion fence won first; nothing was recorded.
+   * Record an observation in one atomic batch: raw history, the current canvas generation, template
+   * statuses, measurements, alarm evidence for authoritative fetches, and the projection revision.
    */
-  commitTileObservation(commit: TileObservationCommitRequest): Promise<TileObservationCommit | null>
+  commitTileObservation(commit: TileObservationCommitRequest): Promise<TileObservationCommit>
 
   /**
    * The latest accepted observation of every observed tile in a season, ordered by x then y.
@@ -204,7 +199,7 @@ export interface TileStore {
    */
   readTileHistory(query: TileHistoryQuery): Promise<readonly TileHistoryFrame[]>
 
-  /** Fold the SQL history for one touched tile. Physical blob GC needs a separately safe protocol. */
+  /** Fold the SQL history for one touched tile. */
   foldTileHistory(season: number, tile: TileCoord, now: Seconds): Promise<void>
 
   readTemplateStatuses(

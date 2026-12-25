@@ -46,14 +46,14 @@ export const openPortableServer = async (
     SEASON: String(SEASON),
     ...options.env,
   })
-  const runtime = await openNodeRuntime(
-    options.config?.(base) ?? base,
-    options.objects ?? new FilesystemObjectStorage(join(directory, 'objects')),
-    { onOwnershipLost() {} },
-  )
+  const objects = options.objects ?? new FilesystemObjectStorage(join(directory, 'objects'))
+  const runtime = await openNodeRuntime(options.config?.(base) ?? base, objects, {
+    onOwnershipLost() {},
+  })
   const fetch: Fetch = async (input, init) => runtime.app.fetch(new Request(input, init))
   return {
     runtime,
+    objects,
     fetch,
     api: 'https://portable.test/v1',
     close: async () => {

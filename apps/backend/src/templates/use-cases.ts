@@ -358,7 +358,7 @@ export const readTemplateRecipe = (versionId: string, includeUnpublished: boolea
 
 /**
  * A blob's bytes. Chunks and sources that only unpublished templates name answer 404 unless
- * `includeUnpublished`, the same as if they were absent; mirrored canvas tiles are always public.
+ * `includeUnpublished`, the same as if they were absent. Canvas images from when servers stored them are always public.
  */
 export const readBlob = (
   namespace: 'chunks' | 'sources' | 'tiles',

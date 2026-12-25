@@ -14,7 +14,7 @@ A server keeps its data in two stores, and a backup needs both from the same mom
 | Store | Holds |
 | --- | --- |
 | Database | Templates, folders, progress, access tokens and scheduled work. |
-| Objects | Artwork, tile history and share images. |
+| Objects | Artwork, mismatch markers, share images, and any map images an older release stored. |
 
 Also keep your deployment settings, such as `.env`, the Helm values and Secrets, or the Wrangler configs, somewhere private and out of Git. A restore needs the same tokens.
 

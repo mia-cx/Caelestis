@@ -132,7 +132,6 @@ separate [Chromium boundary checks](browser-evidence.md); there are no CSS-class
 | `scripts/dev-tunnel.mjs` | Integration (extended) | Explicit development/deployment/benchmark command; verified with isolated runtime/stack acceptance when relevant. No source-text assertions or live infrastructure in default suite. |
 | `scripts/enable-stack-ci-gate.mjs` | Integration (extended) | Explicit development/deployment/benchmark command; verified with isolated runtime/stack acceptance when relevant. No source-text assertions or live infrastructure in default suite. |
 | `scripts/osm-tiles.mjs` | Integration | Real binary/template input through recount or GIF output; external HTTP/storage controlled at boundary. |
-| `scripts/recount-progress.mjs` | Integration | Real binary/template input through recount or GIF output; external HTTP/storage controlled at boundary. |
 | `scripts/runtime-benchmark/kubernetes.mjs` | Integration | Resource accounting and cleanup only affect owned resources; injected CLI boundary cannot delete replaced references. |
 | `scripts/runtime-benchmark/miniflare-server.mjs` | Integration (extended) | Explicit development/deployment/benchmark command; verified with isolated runtime/stack acceptance when relevant. No source-text assertions or live infrastructure in default suite. |
 | `scripts/runtime-benchmark/run.mjs` | Integration (extended) | Explicit development/deployment/benchmark command; verified with isolated runtime/stack acceptance when relevant. No source-text assertions or live infrastructure in default suite. |

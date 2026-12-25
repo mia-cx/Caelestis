@@ -30,15 +30,17 @@ import { evaluateAlarms } from './alarms/evaluate.js'
 import type { AlarmStore } from './alarms/store.js'
 import type { TileBlobStore } from './blobs/store.js'
 import {
+  type Classification,
+  type ClassificationTarget,
   classificationKey,
   classifyTarget,
   decodeCanvasBytes,
   InvalidTileError,
+  recallClassification,
 } from './classification.js'
 import { storeMismatchArtifacts } from './derived-artifacts.js'
 import type { HistoryStore } from './history/store.js'
 import { foldTileHistoryThrottled } from './history-fold-throttle.js'
-import { reserveTileBlob, reserveTileBlobUpload, storeTileBlob } from './tile-blobs.js'
 import type { TemplateTileStatusRecord, TileObservation, TileStore } from './tiles/store.js'
 import { MAX_CANVAS_TILE_BYTES } from './wplace-tile.js'
 
@@ -163,19 +165,21 @@ const statusValue = (status: TemplateTileStatusRecord) => ({
  * Records even with zero covering templates. Reporter paths refuse or ignore an uncovered tile
  * first, but the fetcher deliberately mirrors planned 16:9 context tiles no template covers, for
  * the timelapse viewer.
+ *
+ * `classify` compares the canvas with one template, as null when its artwork can't be read, or
+ * `undefined` when nothing says how they compare. Then nothing is recorded and this resolves to
+ * false, unless only drafts the reporter can't see are unknown: those just go without a mask.
  */
 const recordObservation = async (
   ports: IngestStores,
   metadata: TileMetadata,
-  bytes: Uint8Array,
-  reservationId: string,
+  classify: (target: ClassificationTarget) => Promise<Classification | null | undefined>,
   source: ObservationSource,
   sink: ProjectionSink,
-): Promise<void> => {
+): Promise<boolean> => {
   const authoritative = source === 'mirror'
   const timed = <Value>(stage: IngestStage, run: () => Promise<Value>) =>
     ingestTimings.timed(source, stage, run)
-  const canvas = await timed('decode', () => decodeCanvasBytes(metadata.hash, bytes))
   const prepared = await timed('prepare', () =>
     ports.statusReadModel.prepareTileGenerationCommit(metadata.season, metadata.tile),
   )
@@ -184,24 +188,24 @@ const recordObservation = async (
       ports.statusReadModel.finishTileGenerationCommit(metadata.season, metadata.tile, prepared),
     )
   const observedAtMs = millis(metadata.observedAt * 1_000)
-  const { targets, committed } = await (async () => {
+  const recorded = await (async () => {
     try {
       // Coverage is read after the prepare above, so a template published, replaced, or removed
-      // while the caller reserved and stored bytes is classified against its current state.
+      // while the caller read the tile is classified against its current state.
       const covering = await timed('targets', () =>
         ports.sql.listTelemetryTargets(metadata.season, metadata.tile, true),
       )
       const targets = covering.filter((target) => target.published || metadata.includeUnpublished)
-      const classified = (
-        await timed('classify', () =>
-          Promise.all(
-            covering.map(async (target) => {
-              const classification = await classifyTarget(ports, target, canvas, metadata.hash)
-              return classification === null ? [] : [{ target, classification }]
-            }),
-          ),
-        )
-      ).flat()
+      const compared = await timed('classify', () =>
+        Promise.all(
+          covering.map(async (target) => ({ target, classification: await classify(target) })),
+        ),
+      )
+      if (compared.some((one) => one.classification === undefined && targets.includes(one.target)))
+        return null
+      const classified = compared.flatMap(({ target, classification }) =>
+        classification ? [{ target, classification }] : [],
+      )
       await timed('masks', () =>
         storeMismatchArtifacts(
           ports.blobs,
@@ -243,8 +247,6 @@ const recordObservation = async (
         (targets.length === 0 || targets.some((target) => !target.finished))
       const committed = await timed('commit', () =>
         ports.sql.commitTileObservation({
-          reservationId,
-          now: millis(Date.now()),
           observation,
           statuses,
           hidden,
@@ -253,15 +255,17 @@ const recordObservation = async (
           includeUnpublished: metadata.includeUnpublished,
         }),
       )
-      if (!committed) {
-        throw new Error(`tile blob reservation expired before ${metadata.hash} could be recorded`)
-      }
       return { targets, committed }
     } catch (error) {
       await finishPrepared()
       throw error
     }
   })()
+  if (recorded === null) {
+    await finishPrepared()
+    return false
+  }
+  const { targets, committed } = recorded
   const visibleToPublic = targets.some((target) => target.published)
   await timed('projection', async () => {
     if (committed.current === null) {
@@ -336,6 +340,7 @@ const recordObservation = async (
     )
     ingestTimings.count(`historyFold.${outcome}`)
   })
+  return true
 }
 
 /** Refuse bytes that are empty, oversized, or not the content their hash names. */
@@ -347,27 +352,24 @@ const checkTileBytes = async (bytes: Uint8Array, hash: string): Promise<void> =>
   if (actual !== hash) throw new InvalidTileError('tile bytes do not match their sha256')
 }
 
-/** Store new bytes once, then record them; a failure releases the reservation for GC. */
-const storeAndRecord = async (
+/** Record a tile from its bytes, which are classified and then gone. */
+const recordTile = async (
   ports: IngestStores,
   metadata: TileMetadata,
   bytes: Uint8Array,
   source: ObservationSource,
   sink: ProjectionSink,
 ): Promise<void> => {
-  const reservation = await ingestTimings.timed(source, 'reserve', () =>
-    reserveTileBlobUpload(ports, metadata.hash),
+  const canvas = await ingestTimings.timed(source, 'decode', () =>
+    decodeCanvasBytes(metadata.hash, bytes),
   )
-  try {
-    // Many reporters upload one fresh hash inside the same commit window. The generation's object
-    // holds the bytes once; the reservation keeps GC away, so only the observation still needs
-    // recording for each of them.
-    await ingestTimings.timed(source, 'blobPut', () => storeTileBlob(ports, reservation, bytes))
-    await recordObservation(ports, metadata, bytes, reservation.id, source, sink)
-  } catch (error) {
-    await ports.sql.releaseTileBlobReservation(reservation.id)
-    throw error
-  }
+  await recordObservation(
+    ports,
+    metadata,
+    (target) => classifyTarget(ports, target, canvas, metadata.hash),
+    source,
+    sink,
+  )
 }
 
 const uploadTilePromise = async (
@@ -384,7 +386,7 @@ const uploadTilePromise = async (
   const sink = createProjectionSink(ports.statusReadModel)
   let changes: ReadonlyMap<number, StatusProjectionChange> = new Map()
   try {
-    await storeAndRecord(ports, metadata, bytes, 'upload', sink)
+    await recordTile(ports, metadata, bytes, 'upload', sink)
   } finally {
     // A commit followed by a failure still owes its projection.
     changes = await sink.flush()
@@ -392,11 +394,10 @@ const uploadTilePromise = async (
   return changes.get(metadata.season) ?? null
 }
 
-export type MirrorOutcome = 'stored' | 'unchanged'
-
 /**
- * Record one tile the server fetched, sized, and hashed itself. Bytes the latest observation
- * already holds are reclassified only; new bytes are stored. Its projection waits in `sink`.
+ * Record one tile the server fetched, sized, and hashed itself. A canvas the latest observation
+ * already showed is compared with the current artwork again, without a history entry. Its
+ * projection waits in `sink`.
  */
 export const mirrorTile = async (
   ports: IngestStores,
@@ -404,24 +405,16 @@ export const mirrorTile = async (
   bytes: Uint8Array,
   latestHash: string | null,
   sink: ProjectionSink,
-): Promise<MirrorOutcome> => {
-  if (latestHash !== metadata.hash) {
-    await storeAndRecord(ports, metadata, bytes, 'mirror', sink)
-    return 'stored'
-  }
-  // The latest observation already holds these bytes: reclassify them against current artwork
-  // without another object write or history entry.
-  const held = await reserveTileBlob(ports, metadata.hash)
-  if (held === null) throw new Error(`authoritative tile blob ${metadata.hash} is unavailable`)
-  await recordObservation(
+): Promise<'changed' | 'unchanged'> => {
+  const changed = latestHash !== metadata.hash
+  await recordTile(
     ports,
-    { ...metadata, recordHistory: false },
+    changed ? metadata : { ...metadata, recordHistory: false },
     bytes,
-    held.reservation.id,
     'mirror',
     sink,
   )
-  return 'unchanged'
+  return changed ? 'changed' : 'unchanged'
 }
 
 const ingestStores = Effect.gen(function* () {
@@ -462,7 +455,7 @@ export interface TileOffers {
 export interface TileOfferResult {
   /** Tiles whose bytes the server needs uploaded. */
   readonly wanted: readonly string[]
-  /** Tiles already current, or recorded now from bytes the server held. */
+  /** Tiles already current, or recorded now from how they compared before. */
   readonly acknowledged: readonly string[]
   /** Tiles no visible template covers. */
   readonly rejected: readonly string[]
@@ -480,7 +473,10 @@ const CACHE_UNANSWERED: Pick<
   'acknowledgedDeliveryIds' | 'cacheOutcome' | 'coverageToken'
 > = { acknowledgedDeliveryIds: [], cacheOutcome: 'miss', coverageToken: null }
 
-/** Record an offer at once when the content-addressed bytes already exist. */
+/**
+ * Record an offer without its upload when the server has compared this very canvas with every
+ * template the reporter can see on the tile. Otherwise it wants the bytes.
+ */
 const offerTilePromise = async (
   ports: IngestStores,
   metadata: TileMetadata,
@@ -489,16 +485,21 @@ const offerTilePromise = async (
   const targets = await ingestTimings.timed('offer', 'targets', () =>
     ports.sql.listTelemetryTargets(metadata.season, metadata.tile, metadata.includeUnpublished),
   )
-  if (targets.length === 0) return 'ignored'
-  const held = await ingestTimings.timed('offer', 'reserve', () =>
-    reserveTileBlob(ports, metadata.hash),
+  const [first] = targets
+  if (first === undefined) return 'ignored'
+  // Most offers show a canvas nobody has reported yet, which the first template already tells.
+  if ((await recallClassification(ports, first, metadata.hash)) === undefined) return 'wanted'
+  const recorded = await recordObservation(
+    ports,
+    metadata,
+    (target) => recallClassification(ports, target, metadata.hash),
+    'offer',
+    sink,
   )
-  if (held === null) return 'wanted'
-  await recordObservation(ports, metadata, held.bytes, held.reservation.id, 'offer', sink)
-  return 'recorded'
+  return recorded ? 'recorded' : 'wanted'
 }
 
-/** Decide which offered tiles the server needs, recording tiles whose bytes it already holds. */
+/** Decide which offered tiles the server needs, recording those it has seen before. */
 export const offerTiles = (
   batch: TileOffers,
 ): Effect.Effect<TileOfferResult, IngestError, IngestServices> =>

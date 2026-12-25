@@ -21,8 +21,6 @@ export type IngestStage =
   | 'retry'
   | 'hash'
   | 'targets'
-  | 'reserve'
-  | 'blobPut'
   | 'decode'
   | 'prepare'
   | 'classify'

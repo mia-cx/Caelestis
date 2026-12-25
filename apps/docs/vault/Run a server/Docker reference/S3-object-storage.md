@@ -2,7 +2,7 @@
 title: S3 object storage
 ---
 
-Store your Docker server's artwork, tile history and share images in an S3-compatible bucket: a local RustFS service on the same host, or a bucket at a provider. S3 works with SQLite, PostgreSQL and CNPG.
+Store your Docker server's artwork, mismatch markers and share images in an S3-compatible bucket: a local RustFS service on the same host, or a bucket at a provider. S3 works with SQLite, PostgreSQL and CNPG.
 
 Choose before you import any artwork. Switching storage later starts an empty store and doesn't copy your objects.
 
