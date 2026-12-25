@@ -61,8 +61,6 @@ export type ExportPlan = {
   frames: number
   /** About how long an animation plays, its pauses on the first and last frame included. */
   seconds: number
-  /** A rough file size. */
-  bytes: number
   /** Why these settings can't be exported. */
   error: string | null
 }

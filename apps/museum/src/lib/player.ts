@@ -81,6 +81,8 @@ export type Credit = {
 
 /** What the player shows. */
 export type View = {
+  /** Where the timelapses on the timeline are, oldest first: what an export reads. */
+  sources: string[]
   lat: number
   lng: number
   zoom: number
@@ -169,7 +171,7 @@ export type Player = {
   /** Shows the control bar below the map, or hides it and gives the map the whole canvas. */
   setBar: (shown: boolean) => void
   /** What exporting with `settings` gives: the levels and upscales offered, the output size,
-   * its frame times, a rough file size, and why it can't be exported. */
+   * its frame times, about how long it plays, and why it can't be exported. */
   exportPlan: (settings: ExportSettings, creditHeight?: number) => ExportPlan
   /**
    * Exports the selection: resolves to the file, or rejects with why not (also when
@@ -191,6 +193,24 @@ export type Player = {
   ) => Promise<Uint8Array>
   /** Stops the export under way; its promise rejects. */
   cancelExport: () => void
+  /**
+   * Measures the file `exportArea` would make of the same settings, street map and credit from
+   * the timelapses at `sources` (`View.sources`): resolves to about its size in bytes. It takes
+   * its thread whole, so it runs in a worker (measure.ts).
+   *
+   * An MP4 resolves to 0, as the page encodes and counts it (`measureMp4` in mp4.ts): `onFrame`
+   * gets frames as RGBA, whether to encode each whole rather than from the one before, and how
+   * many frames its bytes count for, whenever `isReady` returns true.
+   */
+  measureFile: (
+    settings: ExportSettings,
+    sources: string[],
+    basemap: Uint8Array | undefined,
+    credit: Uint8Array | undefined,
+    creditWidth: number,
+    onFrame?: (rgba: Uint8Array, whole: boolean, counts: number) => void,
+    isReady?: () => boolean,
+  ) => Promise<number>
 }
 
 /** Loads the player from static/, as wasm-bindgen wrote it, so type checks don't need the

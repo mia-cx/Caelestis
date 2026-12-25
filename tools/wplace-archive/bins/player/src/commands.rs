@@ -78,6 +78,8 @@ pub const CANCELLED: &str = "The export was cancelled.";
 /// What the player shows, as the page reads it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct View {
+    /// Where the timelapses on the timeline are, oldest first: what an export reads.
+    pub sources: Vec<String>,
     pub place: Place,
     /// The playback time and the newest moment published, in Unix milliseconds.
     pub t: f64,

@@ -64,6 +64,7 @@
   import type { ExportPreset } from './export-link.ts'
   import { dayBefore, EMBED_MAP, embedCode } from './embed.ts'
   import { type Codec, createMp4, encodesMp4, type Mp4, videoCodecs, type VideoQuality } from './mp4.ts'
+  import { measureFile } from './measure.ts'
   import { displayedSecond, formatMoment, formatSpan, loopSpeed, type Span } from './permalink.ts'
   import { CARD_SIZE, warmPreview } from './preview.ts'
   import type { Player, View } from './player.ts'
@@ -139,9 +140,6 @@
     { value: 'high', name: m.export_quality_high() },
     { value: 'very-high', name: m.export_quality_highest() },
   ])
-  /** Roughly how large a quality's or codec's MP4 is beside the best H.264. */
-  const VIDEO_BYTES: Record<VideoQuality, number> = { low: 0.4, medium: 0.45, high: 0.9, 'very-high': 1 }
-  const CODEC_BYTES: Record<Codec, number> = { avc: 1, hevc: 0.85, av1: 0.85 }
   /** The smallest length in seconds and speed in times real time a timelapse takes. */
   const MIN_AMOUNT = { seconds: 0.1, speed: 1 }
   /** The height kept free under the panel's top, for it with a section or two open: opening one
@@ -149,6 +147,8 @@
   const PANEL_HEIGHT = 620
   /** How long a copy button says it copied. */
   const COPIED_MS = 1500
+  /** How long the settings stay as they are before their file is measured. */
+  const SETTLED_MS = 300
 
   // Starts on Share, from what the player shows: its moment, the timeline's window, its level;
   // or on Download, from what a link asks for. Both modes share the selection's time, so
@@ -229,11 +229,39 @@
   const streetCredit = $derived(look && !tooLarge ? planCredit(width, true) : undefined)
   const banner = $derived((streetMap && streetCredit) || (kind === 'timelapse' ? planCredit(width, false) : undefined))
   const plan = $derived(player.exportPlan(settings, banner?.height))
-  /** The player plans an MP4 as the best H.264. */
-  const bytes = $derived(plan.bytes * (format === 'mp4' ? VIDEO_BYTES[quality] * CODEC_BYTES[codec] : 1))
   /** MP4 isn't among the formats of a browser that can't make one, though a link can ask for it. */
   const formatName = $derived(FORMATS[kind].find((f) => f.value === format)?.name ?? 'MP4')
   const encodes = $derived(format !== 'mp4' || !!codecs?.includes(codec))
+  /** The look of the street map in the file, if it has one. */
+  const streets = $derived(streetMap && streetCredit ? look : undefined)
+  /** All that decides the file Download makes, as one value to tell files apart by; none while
+   * there is no file to make. */
+  const file = $derived(
+    mode === 'download' && !plan.error && encodes
+      ? JSON.stringify([settings, streets, format === 'mp4' && [codec, quality, theme], view.sources])
+      : undefined,
+  )
+  /** The size last measured, in bytes, and the file it is of. */
+  let measured = $state.raw<{ file: string; bytes: number }>()
+  const bytes = $derived(measured?.file === file ? measured?.bytes : undefined)
+  const exporting = $derived(!!progress)
+  $effect(() => {
+    const measuring = file
+    if (!measuring || exporting || bytes !== undefined) return
+    const stop = new AbortController()
+    const settled = setTimeout(async () => {
+      try {
+        measured = { file: measuring, bytes: await measure(stop.signal) }
+      } catch (reason) {
+        // The panel then shows no size. Download says why there is no file.
+        if (!stop.signal.aborted) console.warn('The file couldn’t be measured.', reason)
+      }
+    }, SETTLED_MS)
+    return () => {
+      clearTimeout(settled)
+      stop.abort()
+    }
+  })
 
   /** A UTC moment as the panel's summaries write it. */
   const readable = (t: number) => toUtcInput(displayedSecond(t)).replace('T', ' ')
@@ -374,6 +402,34 @@
     copiedTimer = setTimeout(() => (copied = undefined), COPIED_MS)
   }
 
+  /** The street map last drawn, which measuring and Download share. */
+  let drawn: { of: string; map: ReturnType<typeof renderStreetMap> } | undefined
+  function drawStreets(...asked: Parameters<typeof renderStreetMap>) {
+    const of = JSON.stringify(asked)
+    if (drawn?.of !== of) {
+      const map = renderStreetMap(...asked)
+      drawn = { of, map }
+      // One that failed is drawn again the next time.
+      map.catch(() => {
+        if (drawn?.map === map) drawn = undefined
+      })
+    }
+    return drawn.map
+  }
+
+  /** Resolves to about how many bytes Download's file takes. */
+  async function measure(signal: AbortSignal): Promise<number> {
+    const { width, height, samples } = plan
+    // A worker takes no reactive state.
+    const asked = $state.snapshot(settings)
+    const credit = banner?.draw()
+    // A worker has no page to resolve the timelapses' paths against.
+    const sources = view.sources.map((source) => new URL(source, location.href).href)
+    const video = asked.format === 'mp4' ? { width, height, background: BACKGROUNDS[theme], codec, quality, fps: chosenFps } : undefined
+    const basemap = streets && (await drawStreets(samples, asked.level, streets))
+    return measureFile({ settings: asked, sources, basemap, credit, video }, signal)
+  }
+
   async function run() {
     error = undefined
     cancelling = false
@@ -382,7 +438,7 @@
     const { width, height, samples } = plan
     const asked = settings
     const name = fileName(rect, time, format)
-    const streets = streetMap && streetCredit ? look : undefined
+    const under = streets
     const background = BACKGROUNDS[theme]
     let mp4: Mp4 | undefined
     try {
@@ -391,7 +447,7 @@
         if (!(await encodesMp4(codec, width, height))) throw new Error(m.export_video_too_large())
         mp4 = await createMp4(width, height, background, { codec, quality }, player.cancelExport)
       }
-      const basemap = streets && (await renderStreetMap(samples, asked.level, streets))
+      const basemap = under && (await drawStreets(samples, asked.level, under))
       // Cancelled while getting ready, before the player had an export to stop.
       if (cancelling) return
       const exported = player.exportArea(
@@ -690,7 +746,7 @@
           {#if kind === 'timelapse'}
             {m.export_plays({ duration: formatDuration(plan.seconds) })} · {m.export_frames({ count: number(plan.frames) })}<br />
           {/if}
-          {number(plan.width)} × {number(plan.height)} px · {formatBytes(bytes)}
+          {number(plan.width)} × {number(plan.height)} px{#if bytes !== undefined}&nbsp;· {formatBytes(bytes)}{/if}
         </p>
         {#if error || plan.error}<p class="error" role="alert">{error ?? plan.error}</p>{/if}
         <button class="primary caelestis-bevel" disabled={!!plan.error || !encodes} onclick={run}>{m.export_download({ format: formatName })}</button>
