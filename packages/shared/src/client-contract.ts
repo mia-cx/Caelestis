@@ -66,17 +66,6 @@ export const parseLiveCredentialProtocol = (protocol: string): string | null => 
   }
 }
 
-const ARCHIVE_TILE_PREFIX = 'archive:'
-
-/** Names an archived tile image so it shares one hash space with live tile captures. */
-export const archiveTileHash = (hash: string): string => `${ARCHIVE_TILE_PREFIX}${hash}`
-
-/** The API path, without a leading slash, that serves a live or archived tile image by hash. */
-export const tileImagePath = (hash: string): string =>
-  hash.startsWith(ARCHIVE_TILE_PREFIX)
-    ? `archive/tiles/${hash.slice(ARCHIVE_TILE_PREFIX.length)}`
-    : `tiles/${hash}`
-
 /** Seconds a server may answer with the same live tile picture before asking Wplace again. */
 export const LIVE_TILE_SECONDS = 5
 

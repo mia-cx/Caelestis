@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest'
 import { template } from '../tests/fixtures'
 
 const chunkImageUrl = vi.hoisted(() => vi.fn(async (hash: string) => `blob:${hash}`))
-vi.mock('#lib/api/client.js', () => ({ chunkImageUrl, tileImageUrl: chunkImageUrl }))
+vi.mock('#lib/api/client.js', () => ({ chunkImageUrl }))
 
 import { chunkImage, timelapseLayout } from './render'
 

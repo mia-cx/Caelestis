@@ -455,16 +455,16 @@ it('opens on both places of a template that moved nearby', async () => {
 it('keeps a paused viewer’s place when the progress window ends', async () => {
   fixture.app.manifest = manifest({
     season: 0,
-    templates: [{ ...template, progressWindow: { start: null, end: seconds(start + 7_800) } }],
+    templates: [{ ...template, progressWindow: { start: null, end: seconds(start + 7_260) } }],
   })
   await show()
   clickChart(start + 200)
-  await vi.advanceTimersByTimeAsync(660_000)
+  await vi.advanceTimersByTimeAsync(90_000)
   flushSync()
   expect(museum.sent('span').at(-1)).toEqual({
     type: 'span',
     start: start * 1_000,
-    end: (start + 7_799) * 1_000,
+    end: (start + 7_259) * 1_000,
   })
   expect(museum.embed.state).toMatchObject({ time: (start + 200) * 1_000, playing: false })
   expect(position()).toBe(200)

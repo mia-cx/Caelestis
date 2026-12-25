@@ -11,7 +11,9 @@ import {
   WORLD_PIXELS,
 } from '@caelestis/shared'
 import { osmSpan } from '@caelestis/social'
-import { chunkImageUrl, tileImageUrl } from '#lib/api/client.js'
+import { chunkImageUrl } from '#lib/api/client.js'
+import { ShownTiles } from '#lib/canvas-tiles.js'
+import { loadImage } from '#lib/image.js'
 
 interface TilePlacement {
   readonly key: TileKey
@@ -63,34 +65,13 @@ const evictImages = (): void => {
   }
 }
 
-const loadImage = (url: Promise<string>, cors = false): Promise<HTMLImageElement> =>
-  url.then(
-    (src) =>
-      new Promise((resolve, reject) => {
-        const image = new Image()
-        // CORS-clean, so drawing a basemap tile never taints the canvas.
-        if (cors) image.crossOrigin = 'anonymous'
-        image.onload = () => {
-          // The decoded image stays drawable; only the blob behind an authenticated read is freed.
-          if (src.startsWith('blob:')) URL.revokeObjectURL(src)
-          resolve(image)
-        }
-        image.onerror = () => {
-          if (src.startsWith('blob:')) URL.revokeObjectURL(src)
-          reject(new Error(`image failed to load: ${src}`))
-        }
-        image.src = src
-      }),
-  )
-
 /**
  * Load an image once and share it while it stays among the most recently used. `FrameImages` holds
  * what a drawing keeps using, so eviction only costs a later reload.
  */
 const cachedImage = (
   cacheKey: string,
-  url: () => Promise<string>,
-  cors = false,
+  load: () => Promise<HTMLImageElement>,
 ): Promise<HTMLImageElement> => {
   const hit = imageCache.get(cacheKey)
   if (hit !== undefined) {
@@ -99,7 +80,7 @@ const cachedImage = (
     return hit.image
   }
   const entry: CachedImage = {
-    image: loadImage(url(), cors).then(
+    image: load().then(
       (image) => {
         if (imageCache.get(cacheKey) === entry) {
           entry.pixels = image.naturalWidth * image.naturalHeight
@@ -119,11 +100,8 @@ const cachedImage = (
   return entry.image
 }
 
-const tileImage = (hash: string): Promise<HTMLImageElement> =>
-  cachedImage(`tile:${hash}`, () => tileImageUrl(hash))
-
 export const chunkImage = (hash: string): Promise<HTMLImageElement> =>
-  cachedImage(`chunk:${hash}`, () => chunkImageUrl(hash))
+  cachedImage(`chunk:${hash}`, async () => loadImage(await chunkImageUrl(hash)))
 
 /** Destination rectangle for one slippy-map tile in canvas-pixel coordinates. */
 const osmTileDrawRect = (
@@ -142,10 +120,8 @@ const osmTileDrawRect = (
 })
 
 const osmImage = (z: number, x: number, y: number): Promise<HTMLImageElement> =>
-  cachedImage(
-    `osm:${z}/${x}/${y}`,
-    () => Promise.resolve(`https://tile.openstreetmap.org/${z}/${x}/${y}.png`),
-    true,
+  cachedImage(`osm:${z}/${x}/${y}`, () =>
+    loadImage(`https://tile.openstreetmap.org/${z}/${x}/${y}.png`, { cors: true }),
   )
 
 /** One chunk's draw position in world (canvas-pixel) coordinates. */
@@ -273,15 +249,13 @@ export const timelapseLayout = (
 /**
  * The decoded images one drawing uses, and when to draw again. A drawing asks for each image
  * synchronously; one that is not decoded yet starts loading and asks for the next drawing once it
- * is. Each drawing keeps only the images it used, so panning and scrubbing release what scrolled
- * away.
+ * is. Each drawing keeps only the images it used.
  */
 export class FrameImages {
   #held = new Map<string, HTMLImageElement>()
   #drawn = new Map<string, HTMLImageElement>()
   readonly #pending = new Set<string>()
-  /** Last decoded observation per tile, independent of the frame being drawn. */
-  readonly #presented = new Map<TileKey, HTMLImageElement>()
+  readonly #tiles = new ShownTiles(() => this.invalidate())
 
   readonly #redraw: () => void
   #queued = false
@@ -293,8 +267,8 @@ export class FrameImages {
 
   /**
    * Ask for a drawing. Requests before it runs share one. A microtask, not requestAnimationFrame:
-   * rAF never fires in an occluded tab, so a zoom or a scrub done while the window is covered
-   * would silently draw nothing.
+   * rAF never fires in an occluded tab, so an image that loads while the window is covered would
+   * silently draw nothing.
    */
   invalidate(): void {
     if (this.#queued) return
@@ -318,11 +292,16 @@ export class FrameImages {
           this.#held.set(key, image)
           this.invalidate()
         })
-        // A failed image stays undrawn: the basemap or the last observation shows through.
+        // A failed image stays undrawn.
         .catch(() => {})
         .finally(() => this.#pending.delete(key))
     }
     return null
+  }
+
+  /** The drawing went off screen, so its canvas tiles stop loading until the next drawing. */
+  leave(): void {
+    this.#tiles.leave()
   }
 
   /**
@@ -336,15 +315,16 @@ export class FrameImages {
       view,
       scale,
       basemapZoom,
+      season,
       hashFor,
-      overlayAlpha,
     }: {
       readonly layout: TimelapseLayout
       readonly view: CanvasRect
       readonly scale: number
       readonly basemapZoom: number
+      readonly season: number
+      /** The newest hash heard for a tile. One nobody has observed isn't drawn. */
       readonly hashFor: (key: TileKey) => string | undefined
-      readonly overlayAlpha: number
     },
   ): void {
     ctx.setTransform(1, 0, 0, 1, 0, 0)
@@ -373,31 +353,14 @@ export class FrameImages {
     // wplace's own answer to moiré, measured off its GL calls: LINEAR below 1:1, NEAREST above.
     ctx.imageSmoothingEnabled = scale < 1
     for (const tile of layout.tiles) {
-      if (
-        tile.x + TILE_SIZE < view.x ||
-        tile.x > view.x + view.width ||
-        tile.y + TILE_SIZE < view.y ||
-        tile.y > view.y + view.height
-      )
-        continue
       const hash = hashFor(tile.key)
-      if (hash === undefined) continue
-      const loaded = this.#get(`tile:${hash}`, () => tileImage(hash))
-      if (loaded !== null) this.#presented.set(tile.key, loaded)
-      // A requested frame shows only once decoded. Pending, missing and failed images keep the last
-      // valid observation instead of exposing the basemap as a false blank. An undefined hash means
-      // the selected time predates this tile's first observation, so nothing later leaks back.
-      const image = loaded ?? this.#presented.get(tile.key)
-      if (image !== undefined) ctx.drawImage(image, tile.x, tile.y)
+      const image = hash === undefined ? null : this.#tiles.get(season, tile.key, hash)
+      if (image !== null) ctx.drawImage(image, tile.x, tile.y)
     }
 
-    if (overlayAlpha > 0) {
-      ctx.globalAlpha = overlayAlpha
-      for (const chunk of layout.chunks) {
-        const image = this.#get(`chunk:${chunk.hash}`, () => chunkImage(chunk.hash))
-        if (image !== null) ctx.drawImage(image, chunk.x, chunk.y)
-      }
-      ctx.globalAlpha = 1
+    for (const chunk of layout.chunks) {
+      const image = this.#get(`chunk:${chunk.hash}`, () => chunkImage(chunk.hash))
+      if (image !== null) ctx.drawImage(image, chunk.x, chunk.y)
     }
     this.#held = this.#drawn
   }
