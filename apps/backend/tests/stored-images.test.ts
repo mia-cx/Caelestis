@@ -114,6 +114,14 @@ it('still uses and serves the images an older server stored, and stores no more'
     .bind(key, old.hash)
     .run()
   forgetMemory()
+  // An upload of an image it already had, which never finished.
+  await server.connection
+    .prepare(
+      `INSERT INTO tile_blob_objects (blob_key, sha256, state, discovered_at_ms, delete_attempts)
+       VALUES (?, ?, 'uploading', 1, 0)`,
+    )
+    .bind(`${bare.hash}/${crypto.randomUUID()}`, bare.hash)
+    .run()
   expect(await offer(server, 0, old.hash)).toBe('acknowledged')
   await upload(server, 0, recent)
   await portableJobs(server, { season: SEASON }, async () => {}).gc()

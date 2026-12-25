@@ -11,6 +11,8 @@ export const readTileBlob = async (
   hash: string,
 ): Promise<Uint8Array | null> => {
   const object = await ports.sql.readTileBlob(hash)
-  // The oldest images were stored under their bare hash, before objects were registered.
-  return ports.blobs.get('tiles', object?.blobKey ?? hash)
+  const registered = object && (await ports.blobs.get('tiles', object.blobKey))
+  // The oldest images lie under their bare hash, unregistered. One may have been registered since by
+  // an upload that never finished, whose own key holds nothing.
+  return registered ?? (object?.blobKey === hash ? null : ports.blobs.get('tiles', hash))
 }
