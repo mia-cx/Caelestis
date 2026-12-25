@@ -57,7 +57,7 @@ const EXPORT_BUDGET: std::time::Duration = std::time::Duration::from_millis(25);
 
 /// Seconds of viewing one frame moves playback on at most: the first frame after the browser
 /// stopped drawing (a hidden tab, an embed scrolled away) carries on where playback was.
-const MAX_STEP: f64 = 0.25;
+const MAX_STEP: f64 = 1.0;
 
 /// The embedded view the page's basemap shows in.
 fn basemap_id() -> Id {
@@ -855,6 +855,7 @@ impl eframe::App for PlayerApp {
     /// Tells the maps what egui draws over them, and shows the page's basemap where egui put
     /// its embedded view, or hides it.
     fn output_hook(&mut self, ctx: &egui::Context, output: &mut egui::FullOutput) {
+        commands::count_frame();
         if let Some(map) = self.map_drawn {
             let over = drawn_over(map, &output.shapes, output.pixels_per_point);
             if let Some(pinned) = &self.pinned {

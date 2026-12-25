@@ -6,6 +6,7 @@ import * as m from '@caelestis/i18n/messages'
  */
 
 import type { ExportPlan, ExportSettings } from './export.ts'
+import { markPromise, markWebgl, pace } from './pace.ts'
 import type { Theme, UiStyle } from './theme.ts'
 
 const PLAYER = `${__PLAYER__}/wpa_player.js`
@@ -159,6 +160,10 @@ export type Player = {
   /** Called synchronously in each frame the view changes. */
   onView: (callback: (view: View) => void) => void
   view: () => View | undefined
+  /** How many frames it has drawn. */
+  frames: () => number
+  /** Resolves once WebGPU has finished every frame drawn; nothing when it draws with WebGL2. */
+  finished: () => Promise<void> | undefined
   /** Shows `element` under the canvas, placed over the map by the player; none hides it. */
   setBasemap: (element: HTMLElement | undefined) => void
   /** `theme`'s heat ramp stops, low to high, as sRGB hex; blend them in linear light. */
@@ -214,11 +219,28 @@ export type Player = {
 }
 
 /** Loads the player from static/, as wasm-bindgen wrote it, so type checks don't need the
- * Rust build. */
+ * Rust build. Once started, the page's frames are paced by how fast it draws. */
 export async function loadPlayer(): Promise<Player> {
   const module: Player = await import(/* @vite-ignore */ PLAYER)
   await module.default()
-  return module
+  return {
+    ...module,
+    async start(canvas, ...options) {
+      await module.start(canvas, ...options)
+      let seen = 0
+      pace({
+        drew() {
+          const before = seen
+          seen = module.frames()
+          return seen !== before
+        },
+        mark() {
+          const finished = module.finished()
+          return finished ? markPromise(finished) : markWebgl(canvas)
+        },
+      })
+    },
+  }
 }
 
 /** The player's `start` rejects with `no graphics:` when neither WebGPU nor WebGL2 can draw
