@@ -40,6 +40,8 @@ export const composeBackend = (host: HostBindings, config: ServerConfig) => {
   const context = makeBackendContext(stores.blobs, stores.sql, statusReadModel, {
     presence: presenceRoom,
     liveSync: { connect: host.connectLive },
+    // Looked up per call, so a test that replaces fetch reaches this one too.
+    wplaceFetch: (...request) => globalThis.fetch(...request),
     backfill,
     museum: new MuseumArchive(config.museumArchiveUrl),
   })

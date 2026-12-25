@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { encodeIndexedPng, liveTilePath } from '@caelestis/shared'
-import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { LIVE_CAPABILITIES } from '../../src/live/session.js'
 import { ARCHIVE_ADMIN } from '../support/archive.js'
 import { bundleWorker, openCloudflare } from '../support/cloudflare.js'
@@ -80,6 +80,9 @@ describe('Cloudflare Worker composition', { timeout: 120_000 }, () => {
       body,
     })
     expect(created.status).toBe(201)
+    // The server reads the tile once itself, for the new template's progress.
+    await vi.waitFor(() => expect(asked).toHaveLength(1))
+    asked.length = 0
     const url = `${cloudflare.api}/${liveTilePath(0, { x: 5, y: 7 })}`
     const responses = await Promise.all(
       Array.from({ length: 8 }, () => cloudflare.fetch(url, { headers: admin })),
