@@ -227,3 +227,17 @@ it("counts repairs on every template of a tile the server's own scan recorded, h
   for (const templateId of templates)
     expect(await credit(server, templateId)).toEqual([{ placed: 2, correct: 2, repairs: 1 }])
 })
+
+it('stores a mask again when the stored one turns out damaged', async () => {
+  const server = await createTestBackend()
+  await create(server, 0, [1, 1])
+  await reportTile(server, [2, _])
+  const { keys } = await server.blobs.list('derived', { limit: 10 })
+  const [mask] = keys
+  if (keys.length !== 1 || mask === undefined) throw new Error('expected one stored mask')
+  const stored = await server.blobs.get('derived', mask)
+  await server.blobs.put('derived', mask, new Uint8Array([1]))
+  forgetMemory()
+  await paint(server, [1, 1])
+  expect(await server.blobs.get('derived', mask)).toEqual(stored)
+})

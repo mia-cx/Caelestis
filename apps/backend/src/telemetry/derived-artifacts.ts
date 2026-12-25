@@ -22,6 +22,13 @@ export const mismatchArtifactKey = ({
   `mismatches/templates/${templateId}/versions/${versionId}/tiles/${tile.x}/${tile.y}/canvas/${canvasHash}.cmm`
 
 /**
+ * Masks this process has stored, by key, or is storing. Reporters often see one canvas at the same
+ * moment, and share a single write. Forgetting one costs a repeated write of the same bytes.
+ * Module scope, because concurrent requests in one Worker isolate share nothing else.
+ */
+const storedMasks = new BoundedCache<Promise<true>>({ maxEntries: 4_096 })
+
+/**
  * A stored mismatch mask, or null when it is missing, does not decode, or cannot be read. A mask is
  * a derived copy, so a failed read is logged and never fails the work that wanted it.
  */
@@ -33,18 +40,14 @@ export const readMismatchArtifact = async (
     console.error('failed to read derived mismatch artifact', error)
     return null
   })
-  return bytes !== null && decodeMismatchMask(bytes) !== null ? bytes : null
+  if (bytes !== null && decodeMismatchMask(bytes) !== null) return bytes
+  // Whatever this process stored under the key is gone or damaged, so the next one is written.
+  storedMasks.delete(mismatchArtifactKey(key))
+  return null
 }
 
 /** A mask is a few bytes to a quarter megabyte, so many can be on their way at once. */
 const MASK_WRITES_AT_ONCE = 8
-
-/**
- * Masks this process has stored, by key, or is storing. Reporters often see one canvas at the same
- * moment, and share a single write. Forgetting one costs a repeated write of the same bytes.
- * Module scope, because concurrent requests in one Worker isolate share nothing else.
- */
-const storedMasks = new BoundedCache<Promise<true>>({ maxEntries: 4_096 })
 
 const storeMask = (blobs: BlobStore, key: string, bytes: Uint8Array): Promise<true> =>
   memoize(
