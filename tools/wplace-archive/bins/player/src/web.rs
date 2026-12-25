@@ -504,13 +504,16 @@ async fn webgpu(canvas: &web_sys::HtmlCanvasElement, setup: &WgpuSetupCreateNew)
 }
 
 /// Makes `canvas`'s WebGL2 context, which eframe then gets back: without the multisampling,
-/// depth and stencil buffers a context has by default, which the player never uses. If the
+/// depth and stencil buffers a context has by default, which the player never uses, and
+/// keeping its pixels between frames. If the
 /// browser loses it, the map stops ([`crate::gl::LOST`]) and the page says so.
 fn claim_webgl2(canvas: &web_sys::HtmlCanvasElement) {
     let attributes = web_sys::WebGlContextAttributes::new();
     attributes.set_antialias(false);
     attributes.set_depth(false);
     attributes.set_stencil(false);
+    // The map redraws only what changed while its view holds still (`kept.rs`).
+    attributes.set_preserve_drawing_buffer(true);
     // Without WebGL2 eframe's own request fails too, and says so.
     let _ = canvas.get_context_with_context_options("webgl2", &attributes);
     let lost = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(|| {

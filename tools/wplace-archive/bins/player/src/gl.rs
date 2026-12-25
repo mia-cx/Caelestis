@@ -1,8 +1,8 @@
 //! The map drawn with WebGL2, for browsers without WebGPU: `map.wgsl` translated to GLSL by
 //! `build.rs`, drawn straight into the canvas from egui's glow painter. wgpu's own WebGL2
 //! back-end renders each frame offscreen and copies it to the canvas, and replays every
-//! command through hundreds of GL calls; this draws in about fifteen. While the view holds
-//! still it redraws only what changed, into a texture it copies to the canvas (`kept.rs`).
+//! command through hundreds of GL calls; this draws in about fifteen. The canvas keeps
+//! its pixels, so while the view holds still only what changed is drawn again (`kept.rs`).
 
 use std::cell::Cell;
 use std::ops::Range;
@@ -16,7 +16,7 @@ use wpa_pyramid::{PAGE, PageId, sample_bytes};
 use crate::flash::Slot;
 use crate::gpu::{Area, MAX_ENTRIES, Map, Overlay, Slots, Uniforms, View, palette_colours};
 use crate::heat::HEAT_SIDE;
-use crate::kept::{Kept, Redraw};
+use crate::kept::{Kept, Patch};
 use crate::theme::Palette;
 use crate::view::Frame;
 
@@ -73,84 +73,39 @@ impl Bindings {
     }
 }
 
-/// Draws the map into the viewport and scissor set.
-unsafe fn draw(gl: &glow::Context) {
-    unsafe { gl.draw_arrays(glow::TRIANGLES, 0, 3) }
-}
 
-/// The map's picture kept between frames (see `kept.rs`).
+/// The map's picture on the canvas, which keeps its pixels between frames (see `kept.rs`).
 #[derive(Default)]
 struct Picture {
     kept: Kept,
-    /// The texture, the framebuffer that draws into it, and its size: made when first drawn
-    /// into, and anew for another size.
-    target: Option<(glow::Texture, glow::Framebuffer, [i32; 2])>,
+    /// The canvas's size and the part of it the map last drew in: another size empties the
+    /// canvas, and Compare's divider uncovers more of the map.
+    drawn_in: ([u32; 2], [i32; 4]),
 }
 
 impl Picture {
-    /// Draws the map into the viewport and scissor egui set for the callback: straight, or
-    /// from the kept picture once that is up to date.
-    unsafe fn paint(&mut self, gl: &glow::Context, bindings: &Bindings, info: &egui::PaintCallbackInfo) {
-        unsafe { bindings.bind(gl) };
-        let redraw = self.kept.take();
-        if redraw == Redraw::Direct {
-            return unsafe { draw(gl) };
-        }
+    /// Draws what changed in the map into the viewport and scissor egui set for the callback.
+    unsafe fn paint(&mut self, gl: &glow::Context, info: &egui::PaintCallbackInfo) {
         let (at, clip) = (info.viewport_in_pixels(), info.clip_rect_in_pixels());
-        let [width, height] = [at.width_px, at.height_px];
-        unsafe {
-            let resized = self.target.is_none_or(|(.., size)| size != [width, height]);
-            if resized {
-                self.delete(gl);
-                self.target = picture_target(gl, [width, height]);
-            }
-            // Without a framebuffer, as on a lost context, there is nothing to keep it in.
-            let Some((_, framebuffer, _)) = self.target else {
-                return draw(gl);
-            };
-            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(framebuffer));
-            gl.viewport(0, 0, width, height);
-            match redraw {
-                Redraw::Parts(parts) if !resized => {
-                    for [x, y, w, h] in parts.into_iter().map(|part| part.map(|v| v as i32)) {
-                        // GL counts rows from the bottom.
-                        gl.scissor(x, height - y - h, w, h);
-                        draw(gl);
-                    }
-                }
-                _ => {
-                    gl.scissor(0, 0, width, height);
-                    draw(gl);
+        let drawn_in = (info.screen_size_px, [clip.left_px, clip.from_bottom_px, clip.width_px, clip.height_px]);
+        if std::mem::replace(&mut self.drawn_in, drawn_in) != drawn_in {
+            self.kept.spoil();
+        }
+        let Some(parts) = self.kept.take_canvas() else {
+            return unsafe { gl.draw_arrays(glow::TRIANGLES, 0, 3) };
+        };
+        for [x, y, width, height] in parts.into_iter().map(|part| part.map(|v| v as i32)) {
+            // GL counts rows from the bottom.
+            let (x, y) = (at.left_px + x, at.from_bottom_px + at.height_px - y - height);
+            let (left, right) = (x.max(clip.left_px), (x + width).min(clip.left_px + clip.width_px));
+            let (bottom, top) = (y.max(clip.from_bottom_px), (y + height).min(clip.from_bottom_px + clip.height_px));
+            if left < right && bottom < top {
+                unsafe {
+                    gl.scissor(left, bottom, right - left, top - bottom);
+                    gl.draw_arrays(glow::TRIANGLES, 0, 3);
                 }
             }
-            gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, None);
-            gl.scissor(clip.left_px, clip.from_bottom_px, clip.width_px, clip.height_px);
-            let (left, bottom) = (at.left_px, at.from_bottom_px);
-            gl.blit_framebuffer(0, 0, width, height, left, bottom, left + width, bottom + height, glow::COLOR_BUFFER_BIT, glow::NEAREST);
-            gl.bind_framebuffer(glow::READ_FRAMEBUFFER, None);
         }
-    }
-
-    unsafe fn delete(&mut self, gl: &glow::Context) {
-        if let Some((texture, framebuffer, _)) = self.target.take() {
-            unsafe {
-                gl.delete_framebuffer(framebuffer);
-                gl.delete_texture(texture);
-            }
-        }
-    }
-}
-
-/// A texture of `size` in the canvas's own format, and a framebuffer drawing into it.
-unsafe fn picture_target(gl: &glow::Context, size: [i32; 2]) -> Option<(glow::Texture, glow::Framebuffer, [i32; 2])> {
-    unsafe {
-        let texture = gl.create_texture().ok()?;
-        gl.bind_texture(glow::TEXTURE_2D, Some(texture));
-        gl.tex_storage_2d(glow::TEXTURE_2D, 1, glow::RGBA8, size[0], size[1]);
-        let framebuffer = gl.create_framebuffer().ok()?;
-        gl.bind_framebuffer(glow::FRAMEBUFFER, Some(framebuffer));
-        gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(texture), 0);
-        Some((texture, framebuffer, size))
     }
 }
 
@@ -183,7 +138,6 @@ impl Drop for MapGl {
             }
             self.gl.delete_vertex_array(bindings.vertex_array);
             self.gl.delete_program(bindings.program);
-            self.picture().delete(&self.gl);
         }
     }
 }
@@ -423,10 +377,20 @@ impl Map for MapGl {
             // A broken program has nothing to wait for: it draws nothing, and asks no frames.
             if program == Program::Linked {
                 // SAFETY: egui runs the callback on the context's thread.
-                unsafe { picture.lock().unwrap_or_else(PoisonError::into_inner).paint(painter.gl(), &bindings, &info) }
+                unsafe {
+                    bindings.bind(painter.gl());
+                    picture.lock().unwrap_or_else(PoisonError::into_inner).paint(painter.gl(), &info);
+                }
             }
         };
         Some(egui::PaintCallback { rect, callback: Arc::new(egui_glow::CallbackFn::new(draw)) })
+    }
+
+    fn covered(&self, parts: Vec<Patch>) {
+        self.picture().kept.cover(parts);
+        // SAFETY: as in `new`. The clear before egui paints writes nothing then, and egui turns
+        // writing back on right after it.
+        unsafe { self.gl.color_mask(false, false, false, false) };
     }
 
     fn slots(&self) -> Slots {

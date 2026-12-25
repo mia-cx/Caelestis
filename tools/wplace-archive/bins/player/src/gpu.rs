@@ -20,7 +20,7 @@ use eframe::{egui, egui_wgpu};
 use wpa_pyramid::{PAGE, PageId, TILE, sample_bytes};
 
 use crate::flash::Slot;
-use crate::kept::{Kept, Redraw, picture_size};
+use crate::kept::{Kept, Patch, Redraw, picture_size};
 use crate::heat::{HEAT_SIDE, Heat, ramp_stops, srgb_to_linear};
 use crate::theme::Palette;
 use crate::trends::{CONTESTED_SUPPORT, HeatGrid};
@@ -85,7 +85,7 @@ pub const JOIN_ROWS: u32 = 4;
 /// places, and whole rows between two of them would be mostly unchanged.
 const JOIN_COLUMNS: u32 = 128;
 
-/// Part of a page, in samples: `columns` of each of `rows`.
+/// Patch of a page, in samples: `columns` of each of `rows`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Area {
     pub columns: Range<u32>,
@@ -218,6 +218,9 @@ pub trait Map {
     /// Draws the frame set by [`Map::set_frame`] into `rect`; `None` while the map can't draw
     /// yet (its shaders still compiling), when the caller asks for another frame.
     fn paint(&self, rect: egui::Rect) -> Option<egui::PaintCallback>;
+    /// The frame about to be painted draws the map, with something of egui's over `parts` of it:
+    /// a canvas that keeps its pixels then stays as it is but for what is drawn.
+    fn covered(&self, _parts: Vec<Patch>) {}
     /// How many page slots each pool holds.
     fn slots(&self) -> Slots;
 }

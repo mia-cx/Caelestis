@@ -2,14 +2,14 @@
 //!
 //! Playback changes about 1% of the view a frame, and often nothing, yet the control bar's
 //! playhead moves, so the canvas is drawn anew each frame. Filtering the pyramid for every
-//! pixel each time was nine tenths of a frame's GPU time. While the view holds still, the
-//! renderer draws the map into a texture instead, there redraws only the pixels that filter
-//! a sample written since, and copies the texture to the canvas.
+//! pixel each time was nine tenths of a frame's GPU time. While the view holds still, only
+//! the pixels that filter a sample written since are drawn again.
 //!
-//! A frame whose view differs from the last one's (a moving camera, a fading flash, a
-//! heatmap counting on) draws straight to the canvas: a copy would only add to its cost.
-//!
-//! This decides what to draw; `gpu.rs` and `gl.rs` each hold the texture and draw into it.
+//! WebGL2's canvas keeps its pixels from frame to frame (`web.rs` asks for it), so `gl.rs`
+//! draws those straight onto it, and what egui drew over the map a frame ago. WebGPU's is
+//! empty each frame, so `gpu.rs` keeps a texture and copies it to the canvas; but a frame
+//! whose view differs from the last one's (a moving camera, a fading flash, a heatmap
+//! counting on) draws straight to the canvas, as the copy would only add to its cost.
 
 use wpa_pyramid::PAGE;
 
@@ -18,14 +18,14 @@ use crate::gpu::{Area, View};
 use crate::view::Frame;
 
 /// Pixels of the drawing area to redraw: `[left, top, width, height]`.
-pub type Part = [u32; 4];
+pub type Patch = [u32; 4];
 
 /// Redraws at most this many parts one by one; more of them redraw the whole picture.
 const MAX_PARTS: usize = 256;
 /// Pixels added around a part, for the GPU's f32 rounding other than this module's f64.
 const SLACK: f64 = 1.0;
 
-/// How to draw a frame.
+/// How to draw a frame on a canvas that starts empty.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Redraw {
     /// Straight to the canvas.
@@ -33,7 +33,7 @@ pub enum Redraw {
     /// The whole picture into the texture, then copy it.
     Whole,
     /// These parts of the picture into the texture, then copy it all.
-    Parts(Vec<Part>),
+    Parts(Vec<Patch>),
 }
 
 #[derive(Default)]
@@ -45,9 +45,11 @@ pub struct Kept {
     written: Vec<(Slot, Area)>,
     /// The view is the last frame's.
     still: bool,
-    /// The texture holds the frame, but for `parts`.
+    /// The texture, or the canvas, holds the frame, but for `parts`.
     drawn: bool,
-    parts: Vec<Part>,
+    parts: Vec<Patch>,
+    /// Where egui draws over the map on the canvas: in this frame, and in the last one drawn.
+    covered: [Vec<Patch>; 2],
 }
 
 impl Kept {
@@ -122,6 +124,39 @@ impl Kept {
         let parts = std::mem::take(&mut self.parts);
         if std::mem::replace(&mut self.drawn, true) { Redraw::Parts(parts) } else { Redraw::Whole }
     }
+}
+
+impl Kept {
+    /// egui draws over `parts` of the map in this frame.
+    pub fn cover(&mut self, parts: Vec<Patch>) {
+        self.covered[0] = joined(parts);
+    }
+
+    /// The parts to draw again, on a canvas that kept the last frame; `None` for all of it.
+    /// The caller draws them: the canvas then holds the last frame set.
+    pub fn take_canvas(&mut self) -> Option<Vec<Patch>> {
+        let mut parts = std::mem::take(&mut self.parts);
+        // What egui drew there goes, and what it draws now starts from the bare map.
+        let [now, last] = &mut self.covered;
+        parts.extend(joined(last.iter().chain(&*now).copied()));
+        last.clone_from(now);
+        std::mem::replace(&mut self.drawn, true).then_some(parts)
+    }
+}
+
+/// `parts` with those that overlap joined: a tooltip's shadow, frame and text are one part.
+fn joined(parts: impl IntoIterator<Item = Patch>) -> Vec<Patch> {
+    let mut joined: Vec<Patch> = Vec::new();
+    for [mut left, mut top, width, height] in parts {
+        let (mut right, mut bottom) = (left + width, top + height);
+        // One joined to it may reach another in turn.
+        while let Some(i) = joined.iter().position(|&[x, y, w, h]| x < right && left < x + w && y < bottom && top < y + h) {
+            let [x, y, w, h] = joined.swap_remove(i);
+            (left, top, right, bottom) = (left.min(x), top.min(y), right.max(x + w), bottom.max(y + h));
+        }
+        joined.push([left, top, right - left, bottom - top]);
+    }
+    joined
 }
 
 /// The drawing area's size in whole pixels, as egui rounds its viewport.
