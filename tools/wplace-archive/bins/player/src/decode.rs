@@ -71,13 +71,13 @@ mod web {
     use std::cell::RefCell;
     use std::collections::{HashMap, VecDeque};
 
-    use js_sys::{Object, Reflect, Uint8Array};
+    use js_sys::{Object, Reflect, Uint8Array, Uint32Array};
     use wasm_bindgen::prelude::*;
-    use wpa_codec::Parts;
+    use wpa_codec::{Parts, RawDecoder};
 
     use super::*;
 
-    /// Bytes of decoded segments a frame copies in and opens on the page's thread: about two
+    /// Bytes of decoded segments a frame copies in on the page's thread: about two
     /// colour pages, a few milliseconds.
     const SETTLE_BUDGET: usize = 8 << 20;
 
@@ -93,8 +93,9 @@ export function cores() {
 export function spawn(receive) {
   const glue = new URL('../../wpa_player.js', import.meta.url).href
   const compiled = globalThis.__wpaWasm
-  const source = `import init, { decode_parts } from ${JSON.stringify(glue)}
+  const source = `import init, { decode_segment } from ${JSON.stringify(glue)}
 let ready = ${compiled ? 'null' : 'init()'}
+let cachedPalette = new Uint8Array(0)
 const watch = (p) => p.catch((error) => postMessage({ failed: true, error: String(error) }))
 if (ready) watch(ready)
 onmessage = async ({ data }) => {
@@ -108,11 +109,27 @@ onmessage = async ({ data }) => {
     watch(ready)
     return
   }
-  const { id, bytes, palette } = data
+  if (data.palette) {
+    cachedPalette = new Uint8Array(data.palette)
+  }
+  const { id, bytes } = data
   try {
     await (ready ??= init())
-    const { sample, keyframe, events } = await decode_parts(new Uint8Array(bytes), new Uint8Array(palette))
-    postMessage({ id, sample, keyframe: keyframe.buffer, events: events.buffer }, [keyframe.buffer, events.buffer])
+    const out = await decode_segment(new Uint8Array(bytes), cachedPalette)
+    postMessage(
+      {
+        id,
+        startLo: out.startLo,
+        startHi: out.startHi,
+        sample: out.sample,
+        applied: out.applied,
+        state: out.state.buffer,
+        delta: out.delta.buffer,
+        eventMeta: out.eventMeta.buffer,
+        runs: out.runs.buffer,
+      },
+      [out.state.buffer, out.delta.buffer, out.eventMeta.buffer, out.runs.buffer]
+    )
   } catch (error) {
     postMessage({ id, error: String(error) })
   }
@@ -136,14 +153,18 @@ export function terminate(worker) {
 }
 
 export function post(worker, id, bytes, palette) {
-  worker.postMessage({ id, bytes: bytes.buffer, palette: palette.buffer }, [bytes.buffer, palette.buffer])
+  if (palette) {
+    worker.postMessage({ id, bytes: bytes.buffer, palette: palette.buffer }, [bytes.buffer, palette.buffer])
+  } else {
+    worker.postMessage({ id, bytes: bytes.buffer }, [bytes.buffer])
+  }
 }
 "#)]
     extern "C" {
         fn cores() -> u32;
         #[wasm_bindgen(catch)]
         fn spawn(receive: &Closure<dyn FnMut(JsValue)>) -> Result<JsValue, JsValue>;
-        fn post(worker: &JsValue, id: u32, bytes: Uint8Array, palette: Uint8Array);
+        fn post(worker: &JsValue, id: u32, bytes: Uint8Array, palette: Option<Uint8Array>);
         fn terminate(worker: &JsValue);
     }
 
@@ -155,25 +176,28 @@ export function post(worker, id, bytes, palette) {
         async fn browser_webp(bytes: Uint8Array) -> JsValue;
     }
 
-    /// The worker side: decode a segment's keyframe and events into `{sample, keyframe,
-    /// events}`, the last two as byte arrays to transfer back. `palette` is the manifest's,
-    /// flattened.
-    #[wasm_bindgen]
-    pub async fn decode_parts(bytes: Vec<u8>, palette: Vec<u8>) -> Result<Object, JsError> {
+    async fn decode_to_parts(bytes: &[u8], palette: &[u8]) -> Result<Parts, JsError> {
         let error = |e: anyhow::Error| JsError::new(&format!("{e:#}"));
-        let rgba = match Parts::lossy_keyframe(&bytes).map_err(error)? {
+        let rgba = match Parts::lossy_keyframe(bytes).map_err(error)? {
             Some(webp) => browser_webp(Uint8Array::from(webp)).await.dyn_into::<Uint8Array>().ok(),
             None => None,
         };
-        let parts = match rgba {
-            Some(rgba) => Parts::decode_lossy(&bytes, rgba.to_vec()),
+        match rgba {
+            Some(rgba) => Parts::decode_lossy(bytes, rgba.to_vec()),
             None => {
                 let palette: Vec<[u8; 4]> =
                     palette.chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]]).collect();
-                Parts::decode(&bytes, &palette)
+                Parts::decode(bytes, &palette)
             }
         }
-        .map_err(error)?;
+        .map_err(error)
+    }
+
+    /// Decode a segment's keyframe and events into `{sample, keyframe, events}` (kept for
+    /// tests verifying browser `ImageDecoder` parity).
+    #[wasm_bindgen]
+    pub async fn decode_parts(bytes: Vec<u8>, palette: Vec<u8>) -> Result<Object, JsError> {
+        let parts = decode_to_parts(&bytes, &palette).await?;
         let out = Object::new();
         let set = |key: &str, value: JsValue| Reflect::set(&out, &key.into(), &value).map(drop);
         set("sample", (parts.sample as u32).into())
@@ -183,11 +207,34 @@ export function post(worker, id, bytes, palette) {
         Ok(out)
     }
 
+    /// The worker side: decode keyframe, decompress events, parse runs, and compute XOR
+    /// deltas off the main thread, returning flat typed arrays to transfer back.
+    #[wasm_bindgen]
+    pub async fn decode_segment(bytes: Vec<u8>, palette: Vec<u8>) -> Result<Object, JsError> {
+        let error = |e: anyhow::Error| JsError::new(&format!("{e:#}"));
+        let parts = decode_to_parts(&bytes, &palette).await?;
+        let raw = Decoder::from_parts(parts).map_err(error)?.into_raw_parts();
+        let out = Object::new();
+        let set = |key: &str, value: JsValue| Reflect::set(&out, &key.into(), &value).map(drop);
+        set("startLo", (raw.start_ms as u32).into())
+            .and(set("startHi", ((raw.start_ms >> 32) as u32).into()))
+            .and(set("sample", (raw.sample as u32).into()))
+            .and(set("applied", (raw.applied as u32).into()))
+            .and(set("state", Uint8Array::from(&raw.state[..]).into()))
+            .and(set("delta", Uint8Array::from(&raw.delta[..]).into()))
+            .and(set("eventMeta", Uint32Array::from(&raw.event_meta[..]).into()))
+            .and(set("runs", Uint32Array::from(&raw.runs[..]).into()))
+            .map_err(|_| JsError::new("building the decoded segment"))?;
+        Ok(out)
+    }
+
     type Done = Box<dyn FnOnce(anyhow::Result<Decoder>)>;
 
     /// The workers, and what waits on the one segment each is decoding.
     struct Pool {
         workers: Vec<JsValue>,
+        /// The palette last sent to each worker, so we only send it on change.
+        worker_palettes: Vec<Option<Arc<[[u8; 4]]>>>,
         id: u32,
         /// Each message out, by id: the worker decoding it, and who waits on it.
         pending: HashMap<u32, (usize, Done)>,
@@ -235,8 +282,14 @@ export function post(worker, id, bytes, palette) {
                 return;
             };
             pool.id = pool.id.wrapping_add(1);
-            let flat: Vec<u8> = palette.iter().flatten().copied().collect();
-            post(&pool.workers[worker], pool.id, Uint8Array::from(&bytes[..]), Uint8Array::from(&flat[..]));
+            let palette_bytes = if !pool.worker_palettes[worker].as_ref().is_some_and(|p| Arc::ptr_eq(p, &palette)) {
+                pool.worker_palettes[worker] = Some(palette.clone());
+                let flat: Vec<u8> = palette.iter().flatten().copied().collect();
+                Some(Uint8Array::from(&flat[..]))
+            } else {
+                None
+            };
+            post(&pool.workers[worker], pool.id, Uint8Array::from(&bytes[..]), palette_bytes);
             pool.pending.insert(pool.id, (worker, Box::new(done.take().expect("not sent yet"))));
         });
         if let Some(done) = done {
@@ -247,10 +300,11 @@ export function post(worker, id, bytes, palette) {
     impl Pool {
         fn start() -> Self {
             let receive = Closure::<dyn FnMut(JsValue)>::new(receive);
-            let workers = (0..workers(cores() as usize))
+            let workers: Vec<_> = (0..workers(cores() as usize))
                 .map_while(|_| spawn(&receive).ok())
                 .collect();
-            Self { workers, id: 0, pending: HashMap::new(), landed: VecDeque::new(), _receive: receive }
+            let worker_palettes = vec![None; workers.len()];
+            Self { workers, worker_palettes, id: 0, pending: HashMap::new(), landed: VecDeque::new(), _receive: receive }
         }
     }
 
@@ -262,6 +316,7 @@ export function post(worker, id, bytes, palette) {
             let pool = pool.as_mut()?;
             if field(&message, "failed").is_truthy() {
                 pool.workers.drain(..).for_each(|worker| terminate(&worker));
+                pool.worker_palettes.clear();
                 let failed = pool.pending.drain().map(|(_, (_, done))| (done, message.clone()));
                 pool.landed.extend(failed);
                 return Some(());
@@ -273,9 +328,9 @@ export function post(worker, id, bytes, palette) {
         });
     }
 
-    /// Build the decoders of the segments the workers sent back, oldest first, and hand each
-    /// to whoever waits on it: at least one, and then as many as fit in [`SETTLE_BUDGET`]
-    /// bytes, so many landing together spread over frames. The loader calls it each frame.
+    /// Take finished decoders from the workers, oldest first, and hand each to whoever waits
+    /// on it: at least one, and then as many as fit in [`SETTLE_BUDGET`] bytes, so many
+    /// landing together spread over frames. The loader calls it each frame.
     pub fn settle() {
         let mut copied = 0;
         while copied == 0 || copied < SETTLE_BUDGET {
@@ -287,13 +342,22 @@ export function post(worker, id, bytes, palette) {
             let decoder = match field(&message, "error").as_string() {
                 Some(error) => Err(anyhow::anyhow!(error)),
                 None => {
-                    let (keyframe, events) = (field(&message, "keyframe"), field(&message, "events"));
-                    let (keyframe, events) = (Uint8Array::new(&keyframe), Uint8Array::new(&events));
-                    copied += (keyframe.length() + events.length()) as usize;
-                    Decoder::from_parts(Parts {
+                    let state = Uint8Array::new(&field(&message, "state"));
+                    let delta = Uint8Array::new(&field(&message, "delta"));
+                    let event_meta = Uint32Array::new(&field(&message, "eventMeta"));
+                    let runs = Uint32Array::new(&field(&message, "runs"));
+                    copied += (state.length() + delta.length()) as usize
+                        + (event_meta.length() + runs.length()) as usize * 4;
+                    let start_lo = field(&message, "startLo").as_f64().unwrap_or(0.0) as u32;
+                    let start_hi = field(&message, "startHi").as_f64().unwrap_or(0.0) as u32;
+                    Decoder::from_raw_parts(RawDecoder {
+                        start_ms: u64::from(start_lo) | (u64::from(start_hi) << 32),
                         sample: field(&message, "sample").as_f64().unwrap_or(0.0) as usize,
-                        keyframe: keyframe.to_vec(),
-                        events: events.to_vec(),
+                        applied: field(&message, "applied").as_f64().unwrap_or(0.0) as usize,
+                        state: state.to_vec(),
+                        delta: delta.to_vec(),
+                        event_meta: event_meta.to_vec(),
+                        runs: runs.to_vec(),
                     })
                 }
             };
@@ -308,4 +372,4 @@ export function post(worker, id, bytes, palette) {
 }
 
 #[cfg(target_arch = "wasm32")]
-pub use web::{decode, decode_parts, free, settle, start};
+pub use web::{decode, decode_parts, decode_segment, free, settle, start};
