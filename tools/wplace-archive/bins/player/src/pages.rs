@@ -420,7 +420,8 @@ impl Pages {
                 self.pools[pool(TOP_PAGE)].used[slot as usize] = self.frame;
             }
         } else {
-            self.resolve(TOP_PAGE, Some(0), t, loader, write);
+            let top_stand_in = !frame.grids.iter().any(|g| g.level == TOP);
+            self.resolve(TOP_PAGE, Some(0), t, loader, write, top_stand_in);
             // Standing in, it holds up no page in view; in view, the grids count it.
             self.stalled = 0;
         }
@@ -441,6 +442,9 @@ impl Pages {
         // uses. Only the visible part of the stand-in competes with detail.
         let missing_top = self.resolved.get(&TOP_PAGE) == Some(&Ready::Empty);
         self.fallback_level = None;
+        // Stand-in pages only cover missing detail while loading. When paused at the
+        // newest moment they keep a compact preview instead of pulling multi-megabyte
+        // historical recordings or neighbouring segments nobody asked for.
         if missing_top || fallback.is_some() {
             self.fallback_level = beyond.stand_in.as_ref().map(|grid| grid.level);
         } else {
@@ -452,7 +456,7 @@ impl Pages {
                     let entry = self.entries.get_mut(&page).expect("mirrored, so it has an entry");
                     entry.touched = self.frame;
                 } else {
-                    self.resolve(page, Some(0), t, loader, write);
+                    self.resolve(page, Some(0), t, loader, write, true);
                 }
             }
         }
@@ -460,10 +464,11 @@ impl Pages {
             self.resolve_grids(destination, landing, None, t, loader, write);
         }
         let tables = self.resolve_grids(frame, &shown, destination.map(|_| PASSING), t, loader, write);
+        let allow_preview = self.previews;
         for grid in beyond.stand_in.iter().chain(&beyond.finer) {
             for page in in_grid(grid, tiles).into_iter().flatten() {
                 if !self.resolved.contains_key(&page) && !self.mirrors(page, t) {
-                    self.prefetch(page, t, loader);
+                    self.prefetch(page, t, loader, allow_preview);
                 }
             }
         }
@@ -580,7 +585,7 @@ impl Pages {
         if visible.all(|page| self.entries.get(&page).is_some_and(|entry| entry.empty_at(t))) {
             return true;
         }
-        match self.prefetch(TOP_PAGE, t, loader) {
+        match self.prefetch(TOP_PAGE, t, loader, false) {
             Prefetch::Decoded => return true,
             Prefetch::Unavailable => {
                 // Use the renderer's actual coverage and retry decisions. Discard its
@@ -596,7 +601,7 @@ impl Pages {
         // Start detail in parallel so the handoff doesn't add a round trip.
         for grid in frame.stand_in().iter().chain(&frame.grids) {
             for page in in_grid(grid, tiles).into_iter().flatten() {
-                self.prefetch(page, t, loader);
+                self.prefetch(page, t, loader, false);
             }
         }
         loader.focus(self.wanted.drain(..).map(|(_, job)| job), [], [], []);
@@ -743,7 +748,7 @@ impl Pages {
             } else {
                 (tier != PASSING && self.fallback_level == Some(source.level)).then_some(0)
             };
-            match self.resolve(source, in_view, t, loader, write) {
+            match self.resolve(source, in_view, t, loader, write, up > 0) {
                 Ready::Slot(slot) => return entry(slot, up),
                 Ready::Behind(slot) => {
                     previous.get_or_insert(entry(slot, up));
@@ -758,9 +763,10 @@ impl Pages {
     }
 
     /// Load `page`'s index and the segment it plays at `t`, at urgency [`FINER`], without
-    /// drawing it: a zoom in finds it decoded and only fills its slot. It keeps no other
-    /// segment, so a page waiting under the pointer while playback runs holds just one.
-    fn prefetch(&mut self, page: PageId, t: u64, loader: &mut Loader) -> Prefetch {
+    /// drawing it: a zoom in finds it decoded and only fills its slot. When `allow_preview` is
+    /// set (paused at the newest moment), fetch the compact latest preview instead of a
+    /// multi-megabyte full recording; zooming in draws it immediately and then refines it.
+    fn prefetch(&mut self, page: PageId, t: u64, loader: &mut Loader, allow_preview: bool) -> Prefetch {
         let seq = self.wanted.len();
         let entry = self.entries.entry(page).or_default();
         entry.touched = self.frame;
@@ -773,13 +779,25 @@ impl Pages {
             Index::Loading => Job::Index(page),
             Index::Ready(index) => {
                 let Some(n) = index.segment_at(t) else { return Prefetch::Unavailable };
-                entry.segments.retain(|&k, _| k == n);
-                match entry.request(page, n, loader) {
+                let wanted = if allow_preview
+                    && page.level > 0
+                    && !entry.snapshot_failed
+                    && !matches!(entry.segments.get(&n), Some(Segment::Ready(_)))
+                    && n + 1 == index.segments.len()
+                    && t >= index.segments[n][1]
+                    && loader.snapshot_time(page) == Some(index.segments[n][1])
+                {
+                    SNAPSHOT
+                } else {
+                    n
+                };
+                entry.segments.retain(|&k, _| k == wanted || k == n);
+                match entry.request(page, wanted, loader) {
                     Segment::Ready(_) => return Prefetch::Decoded,
                     Segment::Failed(_) => return Prefetch::Unavailable,
                     Segment::Loading => {}
                 }
-                Job::Segment(page, n)
+                Job::Segment(page, wanted)
             }
             Index::Absent | Index::Failed(_) => return Prefetch::Unavailable,
         };
@@ -787,11 +805,19 @@ impl Pages {
         Prefetch::Loading
     }
 
-    fn resolve(&mut self, page: PageId, grid: Option<u8>, t: u64, loader: &mut Loader, write: &mut Write<'_>) -> Ready {
+    fn resolve(
+        &mut self,
+        page: PageId,
+        grid: Option<u8>,
+        t: u64,
+        loader: &mut Loader,
+        write: &mut Write<'_>,
+        stand_in: bool,
+    ) -> Ready {
         if let Some(ready) = self.resolved.get(&page) {
             return *ready;
         }
-        let ready = self.resolve_now(page, grid, t, loader, write);
+        let ready = self.resolve_now(page, grid, t, loader, write, stand_in);
         self.resolved.insert(page, ready);
         ready
     }
@@ -799,7 +825,15 @@ impl Pages {
     /// Where `page` stands at `t`. A page in view at urgency `grid` (see [`Self::entry_for`])
     /// requests what it lacks and what it plays next, and is wanted this frame; one standing
     /// in for a finer page (`None`) only draws what it has.
-    fn resolve_now(&mut self, page: PageId, grid: Option<u8>, t: u64, loader: &mut Loader, write: &mut Write<'_>) -> Ready {
+    fn resolve_now(
+        &mut self,
+        page: PageId,
+        grid: Option<u8>,
+        t: u64,
+        loader: &mut Loader,
+        write: &mut Write<'_>,
+        stand_in: bool,
+    ) -> Ready {
         let (frame, lead, seq) = (self.frame, self.lead, self.wanted.len());
         let entry = self.entries.entry(page).or_default();
         entry.touched = frame;
@@ -848,19 +882,25 @@ impl Pages {
         let held = if entry.held_at + 1 >= frame { entry.held.clone() } else { 0..0 };
         if let (Some(grid), Index::Ready(index)) = (grid, &entry.index) {
             // The segment playing, then those it plays into next, soonest first, then the
-            // history held, which waits with them.
-            let ahead = if grid == PASSING { Vec::new() } else { ahead(&index.segments, n, t, lead) };
-            entry.segments.retain(|_, segment| !matches!(segment, Segment::Failed(Some(at)) if due(*at)));
+            // history held, which waits with them. Stand-ins paused at the newest moment keep
+            // their compact preview without pulling full recordings or neighbouring segments.
             let recording = n;
             let preview = self.previews && page.level > 0 && !entry.snapshot_failed
                 && !matches!(entry.segments.get(&n), Some(Segment::Ready(_)))
                 && n + 1 == index.segments.len() && t >= index.segments[n][1]
                 && loader.snapshot_time(page) == Some(index.segments[n][1]);
+            let ahead = if grid == PASSING || (stand_in && lead == Lead::Still) {
+                Vec::new()
+            } else {
+                ahead(&index.segments, n, t, lead)
+            };
+            entry.segments.retain(|_, segment| !matches!(segment, Segment::Failed(Some(at)) if due(*at)));
             if preview {
                 n = SNAPSHOT;
             }
+            let refine = preview && !stand_in;
             let wanted = std::iter::once(((grid, 0, seq), n))
-                .chain(preview.then_some(((REFINE, 0, seq), recording)))
+                .chain(refine.then_some(((REFINE, 0, seq), recording)))
                 .chain(ahead.iter().map(|&(k, ms)| ((AHEAD, ms, seq), k)))
                 .chain(held.clone().map(|k| ((AHEAD, u64::MAX, seq), k)));
             for (urgency, k) in wanted {
