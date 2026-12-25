@@ -15,6 +15,7 @@ const MAX_ASKS = 2
 
 /** One tile's picture for the newest hash heard of it. */
 interface CanvasTile {
+  readonly id: string
   readonly season: number
   readonly key: TileKey
   readonly hash: string
@@ -66,6 +67,7 @@ const loadNext = (): void => {
       tile.loading = false
       ask(tile)
       loadNext()
+      trim()
     })
   }
 }
@@ -86,27 +88,12 @@ const ask = (tile: CanvasTile): void => {
   loadNext()
 }
 
-const find = (season: number, key: TileKey, hash: string): CanvasTile => {
-  const id = `${season}/${key}/${hash}`
-  const tile = tiles.get(id) ?? {
-    season,
-    key,
-    hash,
-    image: null,
-    asks: 0,
-    settled: false,
-    due: 0,
-    loading: false,
-    timer: undefined,
-    watchers: new Set(),
+/** Lets go of the oldest tiles beyond the limit, but for those on screen or loading. */
+const trim = (): void => {
+  for (const [id, tile] of tiles) {
+    if (tiles.size <= MAX_TILES) return
+    if (!tile.loading && tile.watchers.size === 0) tiles.delete(id)
   }
-  tiles.delete(id)
-  tiles.set(id, tile)
-  for (const [oldest, kept] of tiles) {
-    if (tiles.size <= MAX_TILES) break
-    if (kept !== tile && !kept.loading && kept.watchers.size === 0) tiles.delete(oldest)
-  }
-  return tile
 }
 
 /** The canvas tiles one drawing shows. `redraw` is called when one of them has a new picture. */
@@ -124,20 +111,41 @@ export class ShownTiles {
    * watches the tile until `leave`.
    */
   get(season: number, key: TileKey, hash: string): HTMLImageElement | null {
+    const id = `${season}/${key}/${hash}`
     let shown = this.#shown.get(key)
-    if (shown === undefined || shown.tile.hash !== hash || shown.tile.season !== season) {
+    // A drawing back on screen may hold a tile the others have let go of, and shares it again.
+    const held = shown?.tile.id === id ? shown.tile : undefined
+    const tile: CanvasTile = tiles.get(id) ??
+      held ?? {
+        id,
+        season,
+        key,
+        hash,
+        image: null,
+        asks: 0,
+        settled: false,
+        due: 0,
+        loading: false,
+        timer: undefined,
+        watchers: new Set(),
+      }
+    if (shown?.tile !== tile) {
       shown?.tile.watchers.delete(this.#redraw)
-      shown = { tile: find(season, key, hash), last: shown?.tile.image ?? shown?.last ?? null }
+      shown = { tile, last: shown?.tile.image ?? shown?.last ?? null }
       this.#shown.set(key, shown)
     }
-    shown.last = shown.tile.image ?? shown.last
-    shown.tile.watchers.add(this.#redraw)
-    ask(shown.tile)
+    shown.last = tile.image ?? shown.last
+    tile.watchers.add(this.#redraw)
+    tiles.delete(id)
+    tiles.set(id, tile)
+    trim()
+    ask(tile)
     return shown.last
   }
 
   /** The drawing went off screen: what it hasn't loaded yet waits until it asks again. */
   leave(): void {
     for (const { tile } of this.#shown.values()) tile.watchers.delete(this.#redraw)
+    trim()
   }
 }

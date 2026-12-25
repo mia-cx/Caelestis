@@ -84,14 +84,18 @@ it('shares every tile on screen, however many, and lets go of those that left', 
   expect(show(two)).toEqual(keys.map((_, x) => `tile ${x}`))
   expect(getCanvasTile).toHaveBeenCalledTimes(50)
 
+  // Leaving lets go of the oldest beyond 32, with nothing else on screen to prompt it.
   one.leave()
   two.leave()
-  const later = drawing()
-  later.show('50/5', 'a')
-  later.show('0/5', 'a')
+  drawing().show('49/5', 'a')
+  drawing().show('0/5', 'a')
   await settle()
-  // The oldest was let go, so it loads again.
-  expect(getCanvasTile.mock.calls.slice(50).map(([, { x }]) => x)).toEqual([50, 0])
+  expect(getCanvasTile.mock.calls.slice(50).map(([, { x }]) => x)).toEqual([0])
+
+  // A card that comes back shares what it kept.
+  expect(one.show('1/5', 'a')).toBe('tile 1')
+  expect(drawing().show('1/5', 'a')).toBe('tile 1')
+  expect(getCanvasTile).toHaveBeenCalledTimes(51)
 })
 
 it('loads six at a time, and skips cards that scrolled away while they waited', async () => {
