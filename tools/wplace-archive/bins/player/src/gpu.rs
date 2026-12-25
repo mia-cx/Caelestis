@@ -20,7 +20,7 @@ use eframe::{egui, egui_wgpu};
 use wpa_pyramid::{PAGE, PageId, TILE, sample_bytes};
 
 use crate::flash::Slot;
-use crate::kept::{Kept, Patch, Redraw, picture_size};
+use crate::kept::{Kept, Patch, Redraw, picture_size, strips};
 use crate::heat::{HEAT_SIDE, Heat, ramp_stops, srgb_to_linear};
 use crate::theme::Palette;
 use crate::trends::{CONTESTED_SUPPORT, HeatGrid};
@@ -697,14 +697,12 @@ impl MapGpu {
             })],
             ..Default::default()
         });
-        for [x, y, width, height] in parts {
-            pass.set_scissor_rect(x, y, width, height);
-            self.draw_map(&mut pass);
-        }
+        self.draw_map(&mut pass, parts);
     }
 
-    /// Draw the frame set by [`Map::set_frame`], once [`MapGpu::refresh`] has run for it.
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+    /// Draw the frame set by [`Map::set_frame`] into `clip`, once [`MapGpu::refresh`] has run
+    /// for it.
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, clip: Patch) {
         let picture = self.picture();
         match &picture.texture {
             Some(texture) if picture.copies => {
@@ -712,14 +710,18 @@ impl MapGpu {
                 pass.set_bind_group(0, &texture.bind_group, &[]);
                 pass.draw(0..3, 0..1);
             }
-            _ => self.draw_map(pass),
+            _ => self.draw_map(pass, vec![clip]),
         }
     }
 
-    fn draw_map(&self, pass: &mut wgpu::RenderPass<'_>) {
+    /// Draws the pixels of the map in `parts` of the pass's target.
+    fn draw_map(&self, pass: &mut wgpu::RenderPass<'_>, parts: Vec<Patch>) {
         pass.set_pipeline(self.pipeline());
         pass.set_bind_group(0, self.bind_group(), &[]);
-        pass.draw(0..3, 0..1);
+        for [x, y, width, height] in parts.into_iter().flat_map(strips) {
+            pass.set_scissor_rect(x, y, width, height);
+            pass.draw(0..3, 0..1);
+        }
     }
 }
 
@@ -847,8 +849,9 @@ impl egui_wgpu::CallbackTrait for MapPaint {
         Vec::new()
     }
 
-    fn paint(&self, _info: egui::PaintCallbackInfo, pass: &mut wgpu::RenderPass<'static>, _resources: &egui_wgpu::CallbackResources) {
-        self.0.draw(pass);
+    fn paint(&self, info: egui::PaintCallbackInfo, pass: &mut wgpu::RenderPass<'static>, _resources: &egui_wgpu::CallbackResources) {
+        let clip = info.clip_rect_in_pixels();
+        self.0.draw(pass, [clip.left_px, clip.top_px, clip.width_px, clip.height_px].map(|v| v as u32));
     }
 }
 

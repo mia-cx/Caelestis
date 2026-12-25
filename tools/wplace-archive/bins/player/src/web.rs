@@ -572,7 +572,13 @@ async fn round_trip(device: &wgpu::Device) -> bool {
     wasm_bindgen_futures::JsFuture::from(mapped).await.is_ok_and(|mapped| mapped.is_truthy())
 }
 
-/// What the screen leaves the player: slot pools for it in physical pixels, the largest
+#[wasm_bindgen(inline_js = "export const device_memory = () => navigator.deviceMemory")]
+extern "C" {
+    /// The machine's memory in gigabytes, rounded, where the browser says.
+    fn device_memory() -> Option<f64>;
+}
+
+/// What the screen and the machine leave the player: slot pools for it in physical pixels, the largest
 /// drawing area the player can get, and the bytes of decoders for its size in points. Both
 /// cover at least `canvas`: zooming the page out lowers the pixel ratio but not the screen's
 /// size in CSS pixels. For a screen the browser won't name, the most of each.
@@ -584,7 +590,7 @@ fn for_screen(canvas: &web_sys::HtmlCanvasElement) -> (Slots, usize) {
     };
     let shown = [canvas.client_width(), canvas.client_height()];
     let points = [0, 1].map(|axis| f64::from(screen[axis].max(shown[axis])));
-    (Slots::for_screen(points.map(|points| points * ratio)), decoder_budget(points))
+    (Slots::for_screen(points.map(|points| points * ratio)), decoder_budget(points, device_memory()))
 }
 
 /// Play the timelapses at `sources` (URL paths such as `/data`), oldest first, as one

@@ -188,7 +188,7 @@ fn main() -> anyhow::Result<()> {
     let mut playback = Playback::new(parts[0].manifest.start_ms, parts[1].manifest.end_ms);
     playback.seek(live);
     let camera = Camera { center: PARIS, zoom: 1.0 / 2.1 }.clamped(PHONE);
-    let decoders = pages::decoder_budget(POINTS);
+    let decoders = pages::decoder_budget(POINTS, None);
     println!("decoders hold {} MB", decoders >> 20);
     let mut s = Session { parts, drawing: 1, camera, playback, decoders };
 

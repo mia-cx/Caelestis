@@ -59,6 +59,11 @@ const MIN_DECODERS: usize = 128 << 20;
 /// laptop's 1440×900 and anything larger the most. A phone has as many physical pixels as a
 /// desktop, so as many pages in view, but a tab there is killed at 1–1.5 GB in all.
 const DECODERS_PER_POINT: f64 = 420.0;
+/// The most on a machine with [`LITTLE_MEMORY`], which the decoders share with the graphics
+/// chip and everything else open.
+const LITTLE_DECODERS: usize = 192 << 20;
+/// Gigabytes, as the browser rounds them.
+const LITTLE_MEMORY: f64 = 4.0;
 /// Replace the visible previews before fetching anything speculative.
 const REFINE: u8 = 2;
 /// The urgency tier of what is fetched ahead, after both levels' pages as they are now.
@@ -1044,9 +1049,11 @@ fn ahead(segments: &[[u64; 2]], n: usize, t: u64, lead: Lead) -> Vec<(usize, u64
 }
 
 /// Bytes of decoders for a screen `points` across (CSS points on the web): [`DECODERS_PER_POINT`]
-/// of its area, from [`MIN_DECODERS`] to [`MAX_DECODERS`].
-pub fn decoder_budget([width, height]: [f64; 2]) -> usize {
-    ((width * height * DECODERS_PER_POINT) as usize).clamp(MIN_DECODERS, MAX_DECODERS)
+/// of its area, from [`MIN_DECODERS`] to [`MAX_DECODERS`], or [`LITTLE_DECODERS`] when the
+/// machine is known to have little `memory` (gigabytes).
+pub fn decoder_budget([width, height]: [f64; 2], memory: Option<f64>) -> usize {
+    let most = if memory.is_some_and(|memory| memory <= LITTLE_MEMORY) { LITTLE_DECODERS } else { MAX_DECODERS };
+    ((width * height * DECODERS_PER_POINT) as usize).clamp(MIN_DECODERS, most)
 }
 
 /// Keep the decoders of every timelapse within `budget` bytes together: `drawing`, whose
@@ -1159,15 +1166,18 @@ mod tests {
     }
 
     /// Criterion: the budget grows with the screen in points, whatever its pixel ratio: a
-    /// phone gets about a quarter of what a laptop or anything larger gets.
+    /// phone gets about a quarter of what a laptop or anything larger gets, unless that has
+    /// little memory.
     #[test]
     fn the_decoder_budget_grows_with_the_screen() {
-        let mb = |points| decoder_budget(points) >> 20;
+        let mb = |points| decoder_budget(points, None) >> 20;
         assert_eq!(mb([320.0, 568.0]), MIN_DECODERS >> 20, "a small phone");
         assert!((120..=160).contains(&mb([390.0, 844.0])), "an iPhone: {} MB", mb([390.0, 844.0]));
         assert!(mb([390.0, 844.0]) < mb([1024.0, 768.0]) && mb([1024.0, 768.0]) < MAX_DECODERS >> 20, "an iPad");
         assert_eq!(mb([1440.0, 900.0]), MAX_DECODERS >> 20, "a laptop");
         assert_eq!(mb([3840.0, 2160.0]), MAX_DECODERS >> 20);
+        assert_eq!(decoder_budget([1366.0, 768.0], Some(4.0)) >> 20, 192, "a cheap laptop");
+        assert_eq!(decoder_budget([1440.0, 900.0], Some(8.0)), MAX_DECODERS);
     }
 
     /// Which segments load beside the one playing: the next one as it opens, both neighbours

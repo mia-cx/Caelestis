@@ -16,7 +16,7 @@ use wpa_pyramid::{PAGE, PageId, sample_bytes};
 use crate::flash::Slot;
 use crate::gpu::{Area, MAX_ENTRIES, Map, Overlay, Slots, Uniforms, Variant, View, palette_colours};
 use crate::heat::HEAT_SIDE;
-use crate::kept::{Kept, Patch};
+use crate::kept::{Kept, Patch, strips};
 use crate::theme::Palette;
 use crate::view::Frame;
 
@@ -93,10 +93,8 @@ impl Picture {
         if std::mem::replace(&mut self.drawn_in, drawn_in) != drawn_in || other {
             self.kept.spoil();
         }
-        let Some(parts) = self.kept.take_canvas() else {
-            return unsafe { gl.draw_arrays(glow::TRIANGLES, 0, 3) };
-        };
-        for [x, y, width, height] in parts.into_iter().map(|part| part.map(|v| v as i32)) {
+        let parts = self.kept.take_canvas().unwrap_or_else(|| vec![[0, 0, at.width_px as u32, at.height_px as u32]]);
+        for [x, y, width, height] in parts.into_iter().flat_map(strips).map(|strip| strip.map(|v| v as i32)) {
             // GL counts rows from the bottom.
             let (x, y) = (at.left_px + x, at.from_bottom_px + at.height_px - y - height);
             let (left, right) = (x.max(clip.left_px), (x + width).min(clip.left_px + clip.width_px));

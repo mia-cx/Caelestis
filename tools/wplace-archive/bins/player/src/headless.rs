@@ -92,7 +92,7 @@ impl Headless {
                 })],
                 ..Default::default()
             });
-            gpu.draw(&mut pass);
+            gpu.draw(&mut pass, [0, 0, size[0], size[1]]);
         }
         encoder.copy_texture_to_buffer(
             texture.as_image_copy(),

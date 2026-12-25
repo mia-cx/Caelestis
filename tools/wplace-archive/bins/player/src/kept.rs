@@ -22,6 +22,9 @@ pub type Patch = [u32; 4];
 
 /// Redraws at most this many parts one by one; more of them redraw the whole picture.
 const MAX_PARTS: usize = 256;
+/// The most pixels one draw covers, about an eighth of a laptop's map. A graphics chip turns to
+/// other windows between draws, not within one, so on a slow chip none may take long.
+const MAX_DRAW: u32 = 1 << 17;
 /// Pixels added around a part, for the GPU's f32 rounding other than this module's f64.
 const SLACK: f64 = 1.0;
 
@@ -142,6 +145,12 @@ impl Kept {
         last.clone_from(now);
         std::mem::replace(&mut self.drawn, true).then_some(parts)
     }
+}
+
+/// `patch` in strips of at most [`MAX_DRAW`] pixels, each to draw on its own.
+pub fn strips([left, top, width, height]: Patch) -> impl Iterator<Item = Patch> {
+    let rows = (MAX_DRAW / width.max(1)).max(1);
+    (0..height).step_by(rows as usize).map(move |y| [left, top + y, width, rows.min(height - y)])
 }
 
 /// `parts` with those that overlap joined: a tooltip's shadow, frame and text are one part.
