@@ -123,24 +123,23 @@ struct Cache {
 impl Cache {
     fn prepare(&mut self, frame: &Frame, view: &View, table: &[u32], animated: bool) {
         let bytes = bytemuck::bytes_of(view);
-        // A stand-in's rows cover parts of other pages. Draw those frames, moving
-        // cameras, heat and fading flashes directly into the canvas as before.
-        self.direct = self.unavailable || animated || self.view != bytes || self.table != table
-            || table.iter().any(|entry| entry & UP_MASK != 0);
+        // Moving cameras, heat and fading flashes change the whole image.
+        self.direct = self.unavailable || animated || self.view != bytes || self.table.len() != table.len();
         if self.direct {
             self.dirty = None;
             self.view.clear();
             self.view.extend_from_slice(bytes);
-            self.table.clear();
-            self.table.extend_from_slice(table);
-        } else if let Some(rects) = &mut self.dirty && !self.writes.is_empty() {
-            changed_strips(frame, &self.writes, rects);
+        } else if let Some(rects) = &mut self.dirty && (!self.writes.is_empty() || self.table != table) {
+            changed_strips(frame, &self.table, table, &self.writes, rects);
             // Bound draw calls on large seeks and damage held behind a clipped divider.
             const MAX_STRIPS: usize = 128;
-            if rects.len() > MAX_STRIPS {
+            let area = || rects.iter().map(|[l, t, r, b]| f64::from(r - l) * f64::from(b - t)).sum::<f64>();
+            if rects.len() > MAX_STRIPS || area() >= frame.size[0] * frame.size[1] {
                 self.dirty = None;
             }
         }
+        self.table.clear();
+        self.table.extend_from_slice(table);
         self.writes.clear();
     }
 
@@ -224,8 +223,9 @@ impl Cache {
 
 /// Project changed rectangles to the screen, including the filter footprint and up to
 /// two pixels for rounding the camera and the physical viewport.
-fn changed_strips(frame: &Frame, writes: &[(PageId, Region)], rects: &mut Vec<[i32; 4]>) {
+fn changed_strips(frame: &Frame, before: &[u32], table: &[u32], writes: &[(PageId, Region)], rects: &mut Vec<[i32; 4]>) {
     let [x, y] = [0, 1].map(|i| frame.reference[i] + frame.origin[i]);
+    let mut entries = before.iter().zip(table);
     for grid in &frame.grids {
         let stride = f64::from(1u32 << grid.level);
         let pad = (stride / frame.scale).ceil() as i32 + 2;
@@ -233,16 +233,31 @@ fn changed_strips(frame: &Frame, writes: &[(PageId, Region)], rects: &mut Vec<[i
             (((f64::from(i) * f64::from(PAGE) + f64::from(row)) * stride - origin) / frame.scale) as i32
         };
         // Use the unwrapped column so each visible copy gets the same update.
-        for (i, page) in grid.pages().enumerate() {
+        for ((i, page), (old, entry)) in grid.pages().enumerate().zip(&mut entries) {
             let col = grid.columns.start + (i % grid.columns.len()) as i32;
             let row = i32::from(page.y);
-            for (_, [cols, rows]) in writes.iter().filter(|(p, _)| *p == page) {
+            let mut add = |[cols, rows]: &Region| {
                 let left = (screen(col, cols.start, x) - pad).max(0);
                 let right = (screen(col, cols.end, x) + pad).min(frame.size[0].ceil() as i32);
                 let top = (screen(row, rows.start, y) - pad).max(0);
                 let bottom = (screen(row, rows.end, y) + pad).min(frame.size[1].ceil() as i32);
                 if left < right && top < bottom {
                     rects.push([left, top, right, bottom]);
+                }
+            };
+            // A new mapping replaces the entire cell. So does an update to an
+            // ancestor standing in for it, whose samples span several cells.
+            let up = ((entry & UP_MASK) >> 16) as u8;
+            if old != entry {
+                add(&[0..PAGE, 0..PAGE]);
+            } else if up > 0 {
+                let ancestor = PageId::new(page.level + up, page.x >> up, page.y >> up);
+                if writes.iter().any(|(p, _)| *p == ancestor) {
+                    add(&[0..PAGE, 0..PAGE]);
+                }
+            } else {
+                for (_, region) in writes.iter().filter(|(p, _)| *p == page) {
+                    add(region);
                 }
             }
         }
