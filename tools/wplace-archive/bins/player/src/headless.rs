@@ -346,6 +346,56 @@ mod tests {
         assert_eq!(at(13.0, Flashed { refilled: vec![(0, SLOT)], changed: Vec::new() }), [0, 0]);
     }
 
+    /// Partial flash redraws match a whole-frame redraw bit-for-bit across start, same-tick
+    /// refreshes, overlapping flashes, fade, a hitch past the fade duration, and turning off.
+    #[test]
+    fn partial_flash_redraw_matches_whole_frame() {
+        let Some((_turn, headless, gpu)) = gpu() else { return };
+        let size = [256u32, 256];
+        let page = PageId::new(0, 1036, 703);
+        let base: Vec<u8> = (0..PAGE_SAMPLES).map(|i| ((i / 11 + i / 1000) % 5 + 1) as u8).collect();
+        gpu.write(page, SLOT, Area::rows(0..PAGE), &base);
+        let view = Frame::new(&Camera { center: [1_036_128.0, 703_128.0], zoom: 1.0 }, size.map(f64::from));
+        let table: Vec<u32> = view.grids[0].pages().map(|p| if p == page { entry(SLOT, 0) } else { 0 }).collect();
+        let mut flashes = Flashes::default();
+
+        for _ in 0..2 {
+            gpu.set_frame(&view, &table, Overlay::default());
+            headless.render(&gpu, size);
+        }
+
+        let steps: &[(f64, Vec<u32>, bool)] = &[
+            (5.00, vec![10 * PAGE + 20, 120 * PAGE + 180], true),
+            (5.01, vec![], true),
+            (5.10, vec![11 * PAGE + 22], true),
+            (5.25, vec![], true),
+            (5.52, vec![80 * PAGE + 90], true), // first flash expires while a new one starts
+            (6.80, vec![], true),               // hitch past FADE clears remaining flashes
+            (6.85, vec![50 * PAGE + 60], true),
+            (6.90, vec![], false),              // turning flashes off clears immediately
+        ];
+        for (i, (now, samples, enabled)) in steps.iter().enumerate() {
+            if *enabled {
+                let changed = if samples.is_empty() { vec![] } else { vec![((0, SLOT), samples.clone())] };
+                flashes.update(Flashed { refilled: Vec::new(), changed }, *now, &gpu);
+            } else {
+                flashes.stop(&gpu);
+            }
+            let overlay = Overlay {
+                flash: if *enabled && flashes.any() { Flashes::now(*now) } else { 0.0 },
+                ..Overlay::default()
+            };
+            gpu.set_frame(&view, &table, overlay);
+            let partly = headless.render(&gpu, size);
+            gpu.set_frame(&view, &table, Overlay { art: 0.5, ..overlay });
+            gpu.set_frame(&view, &table, overlay);
+            let whole = headless.render(&gpu, size);
+            assert_eq!(partly, whole, "step {i} (t={now}, enabled={enabled}) diverged from whole redraw");
+            gpu.set_frame(&view, &table, overlay);
+            headless.render(&gpu, size);
+        }
+    }
+
     /// Five adjacent pages exercise all four lanes of a page-table vector and the first
     /// lane of the next. The last vector is only partly written.
     #[test]

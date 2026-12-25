@@ -157,7 +157,7 @@ pub struct View {
     tile0: [f32; 2],
     tile_row0: f32,
     heat_mode: u32,
-    flash: f32,
+    pub(crate) flash: f32,
     pixel_top: f32,
     heat_opacity: f32,
     art: f32,
@@ -186,6 +186,13 @@ impl View {
     /// Whether changed samples flash, each frame another shade.
     pub fn flashes(&self) -> bool {
         self.flash != 0.0
+    }
+
+    /// Whether every field except `flash` matches `other`.
+    pub fn eq_except_flash(&self, other: &Self) -> bool {
+        let a = Self { flash: 0.0, ..*self };
+        let b = Self { flash: 0.0, ..*other };
+        bytemuck::bytes_of(&a) == bytemuck::bytes_of(&b)
     }
 }
 
@@ -262,8 +269,10 @@ pub trait Map {
     /// Write `rows` of a level-0 slot's per-pixel heat ([`crate::pixels`]): a count per
     /// sample, whole rows.
     fn write_pixel_heat(&self, slot: u32, rows: Range<u32>, counts: &[u8]);
-    /// Write `rows` of a slot's flash stamps ([`crate::flash`]): one per sample, whole rows.
-    fn write_flash(&self, slot: Slot, rows: Range<u32>, stamps: &[u8]);
+    /// Write `area` of a slot's flash stamps ([`crate::flash`]): one per sample, tightly packed
+    /// row-major. `active` is `Some(true)` for new flashes, `Some(false)` when clearing a slot
+    /// to zero, and `None` when scrubbing already-faded stamps.
+    fn write_flash(&self, slot: Slot, area: Area, stamps: &[u8], active: Option<bool>);
     /// Set this frame's view and page table (each grid's entries in turn, as `frame.grids`),
     /// and what it draws over the map. A heat grid's texels are uploaded when they changed.
     fn set_frame(&self, frame: &Frame, table: &[u32], overlay: Overlay<'_>);
@@ -910,21 +919,25 @@ impl Map for MapGpu {
         );
     }
 
-    fn write_flash(&self, (pool, slot): Slot, rows: Range<u32>, stamps: &[u8]) {
+    fn write_flash(&self, (pool, slot): Slot, area: Area, stamps: &[u8], active: Option<bool>) {
+        if let Some(active) = active {
+            self.picture().kept.flashed((pool, slot), area.clone(), active);
+        }
         let textures = self.flash.get_or_init(|| {
             [self.slots.indexed, self.slots.color]
                 .map(|layers| slots(&self.device, "flashes", wgpu::TextureFormat::R8Uint, PAGE, layers))
         });
+        let width = area.columns.len() as u32;
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: &textures[pool],
                 mip_level: 0,
-                origin: wgpu::Origin3d { x: 0, y: rows.start, z: slot },
+                origin: wgpu::Origin3d { x: area.columns.start, y: area.rows.start, z: slot },
                 aspect: wgpu::TextureAspect::All,
             },
             stamps,
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(PAGE), rows_per_image: None },
-            wgpu::Extent3d { width: PAGE, height: rows.len() as u32, depth_or_array_layers: 1 },
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width), rows_per_image: None },
+            wgpu::Extent3d { width, height: area.rows.len() as u32, depth_or_array_layers: 1 },
         );
     }
 
