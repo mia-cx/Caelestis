@@ -442,7 +442,11 @@ impl Pages {
             self.fallback_level = beyond.stand_in.as_ref().map(|grid| grid.level);
         } else {
             for &page in stand_in.iter().flatten() {
-                self.resolve(page, Some(0), t, loader, write);
+                // Like the top page, a loaded stand-in only needs seeking when
+                // entry_for actually draws it. The prefetch below keeps it loaded.
+                if !self.mirrors(page, t) {
+                    self.resolve(page, Some(0), t, loader, write);
+                }
             }
         }
         if let (Some(destination), Some(landing)) = (destination, &landing) {
