@@ -96,8 +96,7 @@ impl AreaReader {
                 let Some(Segment::Ready(decoder)) = page.segments.get_mut(&n) else {
                     unreachable!("every page's segment is ready")
                 };
-                decoder.seek(t);
-                decoder.state()
+                decoder.state_at(t)
             });
             for row in y[0]..y[1] {
                 let to = (row - self.area.y[0]) as usize * stride
@@ -142,23 +141,23 @@ impl AreaReader {
                 let Some(Segment::Ready(decoder)) = page.segments.get_mut(&n) else { continue };
                 let samples = decoder.pending(t);
                 let before: Vec<u8> = samples.iter().flat_map(|&i| &decoder.state()[at(i)]).copied().collect();
-                decoder.seek(t);
+                let state = decoder.state_at(t);
                 for (&i, before) in samples.iter().zip(before.chunks_exact(bytes)) {
-                    hand(i, before, &decoder.state()[at(i)]);
+                    hand(i, before, &state[at(i)]);
                 }
                 continue;
             }
             // Another segment starts from a keyframe, so every sample may differ.
             let last = last.and_then(|last| page.segments.remove(&last));
             let Some(Segment::Ready(decoder)) = page.segments.get_mut(&n) else { continue };
-            decoder.seek(t);
+            let state = decoder.state_at(t);
             let blank = [0; 4];
             for i in 0..PAGE * PAGE {
                 let before = match &last {
                     Some(Segment::Ready(last)) => &last.state()[at(i)],
                     _ => &blank[..bytes],
                 };
-                hand(i, before, &decoder.state()[at(i)]);
+                hand(i, before, &state[at(i)]);
             }
         }
         Ok(true)

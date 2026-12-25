@@ -290,7 +290,7 @@ impl Decoder {
     /// which level 0's keyframes are stored in.
     pub fn new(bytes: &[u8], palette: &[[u8; 4]]) -> anyhow::Result<Self> {
         let mut decoder = Self::from_parts(Parts::decode(bytes, palette)?)?;
-        decoder.seek_events(0);
+        decoder.apply(0, |_| {});
         Ok(decoder)
     }
 
@@ -383,6 +383,13 @@ impl Decoder {
         self.seek_events(self.events.partition_point(|e| e.at_ms <= at_ms))
     }
 
+    /// Seek as [`Self::seek`] does and return the whole page, without collecting
+    /// and sorting changed ranges. Use this when filling a new texture slot.
+    pub fn state_at(&mut self, at_ms: u64) -> &[u8] {
+        self.apply(self.events.partition_point(|e| e.at_ms <= at_ms), |_| {});
+        self.state()
+    }
+
     /// Each event's time, oldest first.
     pub fn event_times(&self) -> impl ExactSizeIterator<Item = u64> + '_ {
         self.events.iter().map(|e| e.at_ms)
@@ -422,31 +429,30 @@ impl Decoder {
     /// tells apart events that share a time. Returns the changed ranges as [`Decoder::seek`]
     /// does.
     pub fn seek_events(&mut self, count: usize) -> Vec<Range<u32>> {
-        let target = count.min(self.events.len());
         let mut dirty = Vec::new();
-        while self.applied < target {
-            for run in &self.runs[self.span(self.applied)] {
-                xor(&mut self.state[run.range()], &self.delta[run.delta_bytes()]);
-                dirty.push(run.start..run.start + run.len);
-            }
-            self.applied += 1;
-        }
-        while self.applied > target {
-            self.applied -= 1;
-            for run in self.runs[self.span(self.applied)].iter().rev() {
-                xor(&mut self.state[run.range()], &self.delta[run.delta_bytes()]);
-                dirty.push(run.start..run.start + run.len);
-            }
-        }
+        self.apply(count.min(self.events.len()), |range| dirty.push(range));
         merge(dirty)
+    }
+
+    fn apply(&mut self, target: usize, mut changed: impl FnMut(Range<u32>)) {
+        // XOR commutes even where runs overlap. Read one contiguous slice
+        // forward whichever way the playhead moves.
+        let from = self.runs_before(self.applied);
+        let to = self.runs_before(target);
+        for run in &self.runs[from.min(to)..from.max(to)] {
+            xor(&mut self.state[run.range()], &self.delta[run.delta_bytes()]);
+            changed(run.start..run.start + run.len);
+        }
+        self.applied = target;
+    }
+
+    fn runs_before(&self, n: usize) -> usize {
+        n.checked_sub(1).map_or(0, |prev| self.events[prev].runs_end)
     }
 
     /// Event `n`'s runs, in [`Decoder::runs`].
     fn span(&self, n: usize) -> Range<usize> {
-        let start = n
-            .checked_sub(1)
-            .map_or(0, |prev| self.events[prev].runs_end);
-        start..self.events[n].runs_end
+        self.runs_before(n)..self.events[n].runs_end
     }
 }
 
@@ -1106,9 +1112,8 @@ mod tests {
             assert_eq!(decoder.end_ms(), until);
             assert!(decoder.event_times().all(|at| at <= until));
             for at in [states[0].0, times[3], until, until + 1, u64::MAX] {
-                decoder.seek(at);
                 assert!(
-                    decoder.state() == expected(&states, at.min(until)),
+                    decoder.state_at(at) == expected(&states, at.min(until)),
                     "at {at}"
                 );
             }

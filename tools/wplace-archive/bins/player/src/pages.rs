@@ -948,15 +948,15 @@ impl Pages {
                 self.filled += page_bytes;
                 let entry = self.entries.get_mut(&page).expect("entry exists");
                 let Some(Segment::Ready(decoder)) = entry.segments.get_mut(&n) else { unreachable!() };
-                decoder.seek(t);
-                let whole = 0..decoder.state().len() as u32;
-                for (rows, bytes) in uploads(std::slice::from_ref(&whole), page.level, decoder.state()) {
+                let state = decoder.state_at(t);
+                let whole = 0..state.len() as u32;
+                for (rows, bytes) in uploads(std::slice::from_ref(&whole), page.level, state) {
                     write(page, slot, rows, bytes);
                 }
                 if let Some(left) = entry.leaving.take().filter(|_| kept)
                     && let Some(out) = &mut self.flashed
                 {
-                    let flashed = flash::between(left.state(), decoder.state(), sample_bytes(page.level));
+                    let flashed = flash::between(left.state(), state, sample_bytes(page.level));
                     if !flashed.is_empty() {
                         out.changed.push(((pool(page), slot), flashed));
                     }
