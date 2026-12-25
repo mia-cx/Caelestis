@@ -1,0 +1,382 @@
+{
+  "history": [
+    "3 | 0 | 0 | 0 | 1797768000 | c39199abe3d3365cc39ed8d76909ab4404272e11c176a458d4d3822a5371e093 | 1d6f3bc89ed92847951495c784ed1fdeeb693b1ece005f23adc8fa790d8cc857 | 41",
+    "3 | 0 | 0 | 0 | 1797768300 | 2ad7b308cdf8ad19b482b97d31d5d066b3c63a51e521d97dae8b0f62faa46863 | 1d6f3bc89ed92847951495c784ed1fdeeb693b1ece005f23adc8fa790d8cc857 | 43",
+    "3 | 0 | 0 | 0 | 1797768600 | fb92fe0a970dbe0aca0825f1ef89407a86db7616711c4939990c8304bee584f7 | 1d6f3bc89ed92847951495c784ed1fdeeb693b1ece005f23adc8fa790d8cc857 | 41",
+    "3 | 0 | 0 | 0 | 1797768900 | 2ad7b308cdf8ad19b482b97d31d5d066b3c63a51e521d97dae8b0f62faa46863 | 1d6f3bc89ed92847951495c784ed1fdeeb693b1ece005f23adc8fa790d8cc857 | 42",
+    "3 | 0 | 0 | 0 | 1797769200 | 2ad7b308cdf8ad19b482b97d31d5d066b3c63a51e521d97dae8b0f62faa46863 | c1a8b48f3a24146e7d6c5a0f3690023969d3a625b9ed859ef754c3acb2970e68 | 7",
+    "3 | 0 | 0 | 0 | 1797769500 | 2ad7b308cdf8ad19b482b97d31d5d066b3c63a51e521d97dae8b0f62faa46863 | 1d6f3bc89ed92847951495c784ed1fdeeb693b1ece005f23adc8fa790d8cc857 | 43",
+    "3 | 0 | 0 | 0 | 1797769800 | 99bb864e4fba7be48b172ce06ca22c9ced2252b500ae741bbefd5f5799d9bdbf | 1d6f3bc89ed92847951495c784ed1fdeeb693b1ece005f23adc8fa790d8cc857 | 43",
+    "3 | 1 | 0 | 0 | 1797768000 | 562de6398c56a92a528df0f1739f47cfd373c3d309752032fe613519a885119b | 1d6f3bc89ed92847951495c784ed1fdeeb693b1ece005f23adc8fa790d8cc857 | 41",
+    "3 | 1 | 0 | 0 | 1797770100 | 01be6abc67077d66194592885111d448f6d7d67fa61efcfc5ca26afb93c573ec | 1d6f3bc89ed92847951495c784ed1fdeeb693b1ece005f23adc8fa790d8cc857 | 41"
+  ],
+  "canvas": [
+    "3 | 0 | 0 | 99bb864e4fba7be48b172ce06ca22c9ced2252b500ae741bbefd5f5799d9bdbf | 1797769800000 | 0 | 7",
+    "3 | 1 | 0 | 01be6abc67077d66194592885111d448f6d7d67fa61efcfc5ca26afb93c573ec | 1797770100000 | 0 | 2"
+  ],
+  "statuses": [
+    "badge | badge v1 | 0 | 0 | 1 | 1 | 0 | [{\"index\":1,\"correct\":1,\"wrong\":0,\"blank\":0,\"total\":1},{\"index\":2,\"correct\":0,\"wrong\":1,\"blank\":0,\"total\":1}] | 1797769800000 | 0",
+    "draft | draft v1 | 0 | 0 | 0 | 3 | 0 | [{\"index\":4,\"correct\":0,\"wrong\":3,\"blank\":0,\"total\":3}] | 1797769200000 | 0",
+    "mural | mural v1 | 0 | 0 | 2 | 2 | 995 | [{\"index\":1,\"correct\":1,\"wrong\":2,\"blank\":994,\"total\":997},{\"index\":2,\"correct\":1,\"wrong\":0,\"blank\":1,\"total\":2}] | 1797769200000 | 0",
+    "mural | mural v1 | 1 | 0 | 1 | 1 | 0 | [{\"index\":3,\"correct\":1,\"wrong\":1,\"blank\":0,\"total\":2}] | 1797768000000 | 0",
+    "mural | mural v2 | 0 | 0 | 6 | 0 | 994 | [{\"index\":1,\"correct\":2,\"wrong\":0,\"blank\":994,\"total\":996},{\"index\":2,\"correct\":2,\"wrong\":0,\"blank\":0,\"total\":2},{\"index\":5,\"correct\":1,\"wrong\":0,\"blank\":0,\"total\":1},{\"index\":6,\"correct\":1,\"wrong\":0,\"blank\":0,\"total\":1}] | 1797769800000 | 0",
+    "mural | mural v2 | 1 | 0 | 2 | 0 | 0 | [{\"index\":3,\"correct\":2,\"wrong\":0,\"blank\":0,\"total\":2}] | 1797770100000 | 0"
+  ],
+  "alarms": [
+    "badge | badge v1 | 2 | 1 |  |  |  |  |  |  | 1797768300000 | 1 | 4",
+    "draft | draft v1 | 3 | 0 |  |  |  |  |  |  | 1797769200000 | 0 | 7",
+    "mural | mural v2 | 1002 | 8 |  |  |  |  |  |  | 1797770100000 | 7 | 11"
+  ],
+  "painters": [
+    "badge | 41 | 60 | 1797768300 | 1 | 0 | 0",
+    "badge | 41 | 60 | 1797768600 | 2 | 1 | 0",
+    "badge | 42 | 60 | 1797768600 | 1 | 1 | 1",
+    "badge | 43 | 60 | 1797769800 | 2 | 1 | 0",
+    "badge | 7 | 60 | 1797769200 | 1 | 0 | 0",
+    "draft | 7 | 60 | 1797769200 | 2 | 2 | 2",
+    "mural | 41 | 60 | 1797768300 | 2 | 2 | 0",
+    "mural | 41 | 60 | 1797768600 | 5 | 4 | 2",
+    "mural | 42 | 60 | 1797768600 | 1 | 0 | 0",
+    "mural | 42 | 60 | 1797768900 | 1 | 1 | 1",
+    "mural | 43 | 60 | 1797769800 | 3 | 3 | 2",
+    "mural | 7 | 60 | 1797769200 | 2 | 0 | 0"
+  ],
+  "contributions": [],
+  "misses": [
+    "badge | 01890f3e-7b2c-7abc-8def-000000000001 | 0 | badge v1 | 41 | 1d6f3bc89ed92847951495c784ed1fdeeb693b1ece005f23adc8fa790d8cc857 | 1797768300 | 60 | [[0,0,1,0,1,1]]",
+    "badge | 01890f3e-7b2c-7abc-8def-000000000002 | 0 | badge v1 | 41 | 1d6f3bc89ed92847951495c784ed1fdeeb693b1ece005f23adc8fa790d8cc857 | 1797768600 | 60 | [[0,0,1,0,1,1]]",
+    "badge | 01890f3e-7b2c-7abc-8def-000000000005 | 0 | badge v1 | 7 | c1a8b48f3a24146e7d6c5a0f3690023969d3a625b9ed859ef754c3acb2970e68 | 1797769200 | 60 | [[0,0,1,0,4,1]]",
+    "badge | 01890f3e-7b2c-7abc-8def-000000000006 | 0 | badge v1 | 43 | 1d6f3bc89ed92847951495c784ed1fdeeb693b1ece005f23adc8fa790d8cc857 | 1797769800 | 60 | [[0,0,1,0,1,1]]",
+    "mural | 01890f3e-7b2c-7abc-8def-000000000002 | 0 | mural v2 | 41 | 1d6f3bc89ed92847951495c784ed1fdeeb693b1ece005f23adc8fa790d8cc857 | 1797768600 | 60 | [[0,0,4,0,1,1]]",
+    "mural | 01890f3e-7b2c-7abc-8def-000000000003 | 0 | mural v2 | 42 | 1d6f3bc89ed92847951495c784ed1fdeeb693b1ece005f23adc8fa790d8cc857 | 1797768600 | 60 | [[0,0,1,0,2,1]]",
+    "mural | 01890f3e-7b2c-7abc-8def-000000000005 | 0 | mural v2 | 7 | c1a8b48f3a24146e7d6c5a0f3690023969d3a625b9ed859ef754c3acb2970e68 | 1797769200 | 60 | [[0,0,0,0,4,1],[0,0,1,0,4,1]]"
+  ],
+  "masks": {
+    "mural v2": "2248bbe7f5405b8906c544fdc87c762a5edc73a1308eeaabd6f55dfe9de076e2",
+    "badge v1": "2ea4bb9a1c7e9902289c1fdfe9708d8661328587506cdb4c3c58b504ff2d0113",
+    "draft v1": "6b15e40c8fcdae376867f58d5e8b93168f6e2a567694cf212bf9b1a191207385"
+  },
+  "status": {
+    "revision": 11,
+    "templates": [
+      {
+        "templateId": "mural",
+        "correct": 8,
+        "wrong": 0,
+        "blank": 994,
+        "total": 1002,
+        "colours": [
+          {
+            "index": 1,
+            "total": 996,
+            "correct": 2,
+            "wrong": 0,
+            "blank": 994
+          },
+          {
+            "index": 2,
+            "total": 2,
+            "correct": 2,
+            "wrong": 0,
+            "blank": 0
+          },
+          {
+            "index": 3,
+            "total": 2,
+            "correct": 2,
+            "wrong": 0,
+            "blank": 0
+          },
+          {
+            "index": 5,
+            "total": 1,
+            "correct": 1,
+            "wrong": 0,
+            "blank": 0
+          },
+          {
+            "index": 6,
+            "total": 1,
+            "correct": 1,
+            "wrong": 0,
+            "blank": 0
+          }
+        ],
+        "observedAt": 1797770100000
+      },
+      {
+        "templateId": "badge",
+        "correct": 1,
+        "wrong": 1,
+        "blank": 0,
+        "total": 2,
+        "colours": [
+          {
+            "index": 1,
+            "total": 1,
+            "correct": 1,
+            "wrong": 0,
+            "blank": 0
+          },
+          {
+            "index": 2,
+            "total": 1,
+            "correct": 0,
+            "wrong": 1,
+            "blank": 0
+          }
+        ],
+        "observedAt": 1797769800000
+      },
+      {
+        "templateId": "draft",
+        "correct": 0,
+        "wrong": 3,
+        "blank": 0,
+        "total": 3,
+        "colours": [
+          {
+            "index": 4,
+            "total": 3,
+            "correct": 0,
+            "wrong": 3,
+            "blank": 0
+          }
+        ],
+        "observedAt": 1797769200000
+      }
+    ]
+  },
+  "canvasReads": {
+    "tiles": [
+      {
+        "tile": "0/0",
+        "hash": "99bb864e4fba7be48b172ce06ca22c9ced2252b500ae741bbefd5f5799d9bdbf",
+        "observedAt": 1797769800000
+      },
+      {
+        "tile": "1/0",
+        "hash": "01be6abc67077d66194592885111d448f6d7d67fa61efcfc5ca26afb93c573ec",
+        "observedAt": 1797770100000
+      }
+    ]
+  },
+  "leaderboard": {
+    "entries": [
+      {
+        "wplaceUserId": 41,
+        "displayName": "Painter 41",
+        "placed": 10,
+        "correct": 7,
+        "repairs": 2,
+        "activeDays": 1,
+        "lastDay": 1797724800
+      },
+      {
+        "wplaceUserId": 43,
+        "displayName": "Painter 43",
+        "placed": 5,
+        "correct": 4,
+        "repairs": 2,
+        "activeDays": 1,
+        "lastDay": 1797724800
+      },
+      {
+        "wplaceUserId": 7,
+        "displayName": "Painter 7",
+        "placed": 5,
+        "correct": 2,
+        "repairs": 2,
+        "activeDays": 1,
+        "lastDay": 1797724800
+      },
+      {
+        "wplaceUserId": 42,
+        "displayName": "Painter 42",
+        "placed": 3,
+        "correct": 2,
+        "repairs": 2,
+        "activeDays": 1,
+        "lastDay": 1797724800
+      }
+    ]
+  },
+  "progress": [
+    {
+      "templateId": "mural",
+      "resolution": 0,
+      "samples": [
+        {
+          "at": 1797768000,
+          "correct": 1,
+          "mismatched": 1,
+          "total": 1001,
+          "boundary": true,
+          "revision": "mural v1"
+        },
+        {
+          "at": 1797768300,
+          "correct": 3,
+          "mismatched": 3,
+          "total": 1001,
+          "revision": "mural v1"
+        },
+        {
+          "at": 1797768600,
+          "correct": 4,
+          "mismatched": 2,
+          "total": 1001,
+          "revision": "mural v1"
+        },
+        {
+          "at": 1797768900,
+          "correct": 3,
+          "mismatched": 3,
+          "total": 1001,
+          "revision": "mural v1"
+        },
+        {
+          "at": 1797769200,
+          "correct": 3,
+          "mismatched": 3,
+          "total": 1001,
+          "revision": "mural v1"
+        },
+        {
+          "at": 1797769500,
+          "correct": 4,
+          "mismatched": 3,
+          "total": 1002,
+          "boundary": true,
+          "revision": "mural v2"
+        },
+        {
+          "at": 1797769800,
+          "correct": 7,
+          "mismatched": 1,
+          "total": 1002,
+          "revision": "mural v2"
+        },
+        {
+          "at": 1797770100,
+          "correct": 8,
+          "mismatched": 0,
+          "total": 1002,
+          "revision": "mural v2"
+        }
+      ]
+    },
+    {
+      "templateId": "badge",
+      "resolution": 0,
+      "samples": [
+        {
+          "at": 1797768000,
+          "correct": 0,
+          "mismatched": 0,
+          "total": 2,
+          "boundary": true,
+          "revision": "badge v1"
+        },
+        {
+          "at": 1797768300,
+          "correct": 1,
+          "mismatched": 1,
+          "total": 2,
+          "revision": "badge v1"
+        },
+        {
+          "at": 1797768600,
+          "correct": 1,
+          "mismatched": 1,
+          "total": 2,
+          "revision": "badge v1"
+        },
+        {
+          "at": 1797768900,
+          "correct": 1,
+          "mismatched": 1,
+          "total": 2,
+          "revision": "badge v1"
+        },
+        {
+          "at": 1797769200,
+          "correct": 1,
+          "mismatched": 1,
+          "total": 2,
+          "revision": "badge v1"
+        },
+        {
+          "at": 1797769500,
+          "correct": 1,
+          "mismatched": 1,
+          "total": 2,
+          "revision": "badge v1"
+        },
+        {
+          "at": 1797769800,
+          "correct": 1,
+          "mismatched": 1,
+          "total": 2,
+          "revision": "badge v1"
+        }
+      ]
+    },
+    {
+      "templateId": "draft",
+      "resolution": 0,
+      "samples": [
+        {
+          "at": 1797768000,
+          "correct": 0,
+          "mismatched": 0,
+          "total": 3,
+          "boundary": true,
+          "revision": "draft v1"
+        },
+        {
+          "at": 1797768300,
+          "correct": 0,
+          "mismatched": 3,
+          "total": 3,
+          "revision": "draft v1"
+        },
+        {
+          "at": 1797768600,
+          "correct": 0,
+          "mismatched": 3,
+          "total": 3,
+          "revision": "draft v1"
+        },
+        {
+          "at": 1797768900,
+          "correct": 0,
+          "mismatched": 3,
+          "total": 3,
+          "revision": "draft v1"
+        },
+        {
+          "at": 1797769200,
+          "correct": 0,
+          "mismatched": 3,
+          "total": 3,
+          "revision": "draft v1"
+        },
+        {
+          "at": 1797769500,
+          "correct": 0,
+          "mismatched": 3,
+          "total": 3,
+          "revision": "draft v1"
+        },
+        {
+          "at": 1797769800,
+          "correct": 0,
+          "mismatched": 3,
+          "total": 3,
+          "revision": "draft v1"
+        }
+      ]
+    }
+  ]
+}

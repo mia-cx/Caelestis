@@ -22,10 +22,9 @@ import { PortError } from '../runtime/errors.js'
 import type { TileBlobStore } from './blobs/store.js'
 import {
   type ClassificationKey,
-  logArtifactFailure,
   mismatchArtifactKey,
-  putMismatchArtifact,
   readMismatchArtifact,
+  storeMismatchArtifacts,
 } from './derived-artifacts.js'
 import { readTileBlob } from './tile-blobs.js'
 import type { TelemetryTarget } from './tiles/store.js'
@@ -323,7 +322,6 @@ export const readClassificationMask = async (
   blobKey?: string | null,
 ): Promise<Uint8Array | null> => {
   const key = classificationKey(target, canvasHash)
-  // An observation's mask is stored after its reply, so a report right behind it finds it here.
   // A classification that failed belongs to that report; this one looks further.
   const shared = await sharedClassifications.get(mismatchArtifactKey(key))?.catch(() => null)
   if (shared) return shared.mask
@@ -332,6 +330,9 @@ export const readClassificationMask = async (
   const canvas = await readDecodedCanvas(ports, canvasHash, blobKey)
   const rebuilt = canvas && (await classifyTarget(ports, target, canvas, canvasHash))
   if (!rebuilt) return null
-  await putMismatchArtifact(ports.blobs, key, rebuilt.mask).catch(logArtifactFailure)
+  // The caller has its answer either way; a mask that wasn't kept is rebuilt next time.
+  await storeMismatchArtifacts(ports.blobs, [{ key, bytes: rebuilt.mask }]).catch(
+    (error: unknown) => console.error('failed to store rebuilt mismatch mask', error),
+  )
   return rebuilt.mask
 }

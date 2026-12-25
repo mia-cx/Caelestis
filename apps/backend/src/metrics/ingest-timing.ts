@@ -26,6 +26,7 @@ export type IngestStage =
   | 'decode'
   | 'prepare'
   | 'classify'
+  | 'masks'
   | 'painter'
   | 'commit'
   | 'projection'

@@ -19,15 +19,10 @@ import {
 } from './alarms/policy.js'
 import type { AlarmProbe } from './alarms/store.js'
 import {
-  createDerivedArtifactWriter,
-  type DerivedArtifactWriter,
-} from './derived-artifact-writer.js'
-import {
-  createIngestSinks,
-  flushIngestSinks,
-  type IngestSinks,
+  createProjectionSink,
   type MirrorOutcome,
   mirrorTile,
+  type ProjectionSink,
 } from './ingest.js'
 import { downloadWplaceTile } from './wplace-tile.js'
 
@@ -75,16 +70,14 @@ const compareAlarmTileFreshness = (
   left.tile.y - right.tile.y ||
   left.tile.x - right.tile.x
 
-/** One fetcher job: its stores, clock, and the sinks its tiles share until the job ends. */
+/** One fetcher job: its stores, clock, and the projection its tiles share until the job ends. */
 interface FetchRun {
   readonly stores: {
     readonly blobs: BlobStore
     readonly sql: SqlStore
     readonly statusReadModel: StatusReadModelPort
   }
-  readonly sinks: IngestSinks
-  /** The job's own writer, so the job can wait for its masks; it has no reply to keep fast. */
-  readonly writer: DerivedArtifactWriter
+  readonly sink: ProjectionSink
   readonly fetchImpl: typeof fetch
   readonly now: Seconds
   readonly tokenHash: string
@@ -95,23 +88,13 @@ const startRun = async (
   options: { readonly now?: Seconds; readonly fetchImpl?: typeof fetch },
 ): Promise<FetchRun> => {
   const statusReadModel = ports.statusReadModel ?? new DirectStatusReadModel(ports.sql)
-  const writer = createDerivedArtifactWriter()
   return {
     stores: { blobs: ports.blobs, sql: ports.sql, statusReadModel },
-    sinks: createIngestSinks({ blobs: ports.blobs, statusReadModel }, writer),
-    writer,
+    sink: createProjectionSink(statusReadModel),
     // Bound because Workers reject fetch called as a method of `run`.
     fetchImpl: options.fetchImpl ?? globalThis.fetch.bind(globalThis),
     now: options.now ?? seconds(Math.floor(Date.now() / 1_000)),
     tokenHash: await sha256Hex(new TextEncoder().encode('caelestis-tile-fetcher')),
-  }
-}
-
-const finishRun = async (run: FetchRun): Promise<void> => {
-  try {
-    await flushIngestSinks(run.sinks)
-  } finally {
-    await run.writer.drain()
   }
 }
 
@@ -138,7 +121,7 @@ const mirror = async (
     },
     bytes,
     latestHash,
-    run.sinks,
+    run.sink,
   )
 
 /**
@@ -241,7 +224,7 @@ export const fetchCanvasTiles = async (
       }
     }
   } finally {
-    await finishRun(run)
+    await run.sink.flush()
   }
 
   const refreshedAlarmTiles = await ports.sql.listAlarmTiles(season)
@@ -416,7 +399,7 @@ export const fetchAlarmFollowUps = async (
         evaluated++
       }
     } finally {
-      await finishRun(run)
+      await run.sink.flush()
     }
   })
 

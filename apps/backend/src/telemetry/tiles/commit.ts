@@ -2,7 +2,11 @@ import { type Millis, millis } from '@caelestis/shared'
 import type { SqlConnection, SqlStatement } from '../../adapters/sql-connection.js'
 import type { sqlDialect } from '../../adapters/sql-dialect.js'
 import { parseColourStatuses, parseColourTotals } from '../../db/colour-status.js'
-import type { TileObservationCommit, TileObservationCommitRequest } from './store.js'
+import type {
+  TemplateTileStatusRecord,
+  TileObservationCommit,
+  TileObservationCommitRequest,
+} from './store.js'
 
 /**
  * Stands in until a projection rebuild publishes real fingerprints. `fingerprints_dirty = 1` on the
@@ -68,6 +72,7 @@ export const commitTileObservation = async (
     now,
     observation,
     statuses,
+    hidden = [],
     recordHistory,
     authoritative,
     includeUnpublished,
@@ -146,19 +151,21 @@ export const commitTileObservation = async (
   let statusReadResult: number | null = null
   let revisionResult: number | null = null
   if (statuses.length > 0) {
-    const statusesJson = JSON.stringify(
-      statuses.map((status) => ({
-        templateId: status.templateId,
-        versionId: status.versionId,
-        tileX: status.tile.x,
-        tileY: status.tile.y,
-        correct: status.correct,
-        wrong: status.wrong,
-        blank: status.blank,
-        colours: status.colours ?? [],
-        observedAt: status.observedAt,
-      })),
-    )
+    const toJson = (records: readonly TemplateTileStatusRecord[]) =>
+      JSON.stringify(
+        records.map((status) => ({
+          templateId: status.templateId,
+          versionId: status.versionId,
+          tileX: status.tile.x,
+          tileY: status.tile.y,
+          correct: status.correct,
+          wrong: status.wrong,
+          blank: status.blank,
+          colours: status.colours ?? [],
+          observedAt: status.observedAt,
+        })),
+      )
+    const statusesJson = toJson(statuses)
     const incoming = `WITH incoming AS (SELECT
       ${syntax.jsonField('templateId', 'text')} AS template_id,
       ${syntax.jsonField('versionId', 'text')} AS version_id,
@@ -238,9 +245,14 @@ export const commitTileObservation = async (
           INSERT INTO template_tile_measurements (version_id, tile_x, tile_y, sha256, correct, wrong, blank)
           SELECT incoming.version_id, incoming.tile_x, incoming.tile_y, ?, incoming.correct, incoming.wrong, incoming.blank
           FROM incoming ${CURRENT_TEMPLATE}
-          WHERE ${VISIBLE_TEMPLATE} AND ${RESERVATION_ACTIVE}
+          WHERE ${RESERVATION_ACTIVE}
           ON CONFLICT DO NOTHING`)
-        .bind(statusesJson, observation.hash, visible, reservationId, observation.hash),
+        .bind(
+          hidden.length === 0 ? statusesJson : toJson([...statuses, ...hidden]),
+          observation.hash,
+          reservationId,
+          observation.hash,
+        ),
       client
         .prepare(
           `${incoming}
