@@ -78,7 +78,7 @@ message that leaves out the content.
 
 ## Size
 
-Measured on a made-up day of real rows' shapes, with 98 worldwide rounds, 24 hourly region sweeps
+Measured on a made-up day of real rows' shapes, with 96 worldwide rounds, 23 hourly region sweeps
 and a closing sweep of 35,000 boards:
 
 | | |
