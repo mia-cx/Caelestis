@@ -221,7 +221,11 @@ impl<L: LanePool> Recorder<L> {
             let due = self.not_answered_since(boards(watched.chain(learned)));
             self.sweep_regions("closing", due, deadline, unread).await?;
             self.clock.sleep_until(deadline.min(pass + CLOSING_PASS_EVERY)).await;
-            (painted, unread) = self.refresh(painted).await;
+            // Past the reset, as when a request hung until then, `painted` would move on to the new
+            // day, and what this one still misses would go unrecorded.
+            if self.clock.now() < reset {
+                (painted, unread) = self.refresh(painted).await;
+            }
             if self.clock.now() >= deadline {
                 break;
             }

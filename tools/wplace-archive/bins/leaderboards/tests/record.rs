@@ -199,18 +199,24 @@ async fn an_answer_after_the_reset_is_a_gap_in_the_day_before() {
         };
         Router::new().route(path, get(answer))
     };
-    let app = late("/leaderboard/player/today").merge(late("/leaderboard/region/players/900/today"));
+    let app = late("/leaderboard/player/today")
+        .merge(late("/leaderboard/region/players/900/today"))
+        .merge(late("/leaderboard/region/players/1/today"));
     let url = serve(app.fallback_service(mock(None))).await;
-    let recorder = recorder(&url, dir.path(), &[], &[900], DAY - 4 * SECOND);
+    // Region 900 is watched; region 1 was painted.
+    let store = dir.path().join("store");
+    write_journal(&store, &[(5, 3, DAY - 20 * MINUTE, DAY - 15 * MINUTE)]);
+    let recorder = recorder(&url, dir.path(), &[store], &[900], DAY - 4 * SECOND);
     run_until(&recorder, dir.path(), SATURDAY, |lines| sweeps(lines, "worldwide") + sweeps(lines, "hourly") == 2).await;
 
     let friday = lines(dir.path(), FRIDAY);
     let cutoff = DAY - 2 * SECOND;
     assert_eq!(gaps(&friday), [
         ("player/today", cutoff, "no answer in time"),
+        ("region/players/1/today", cutoff, "no answer in time"),
         ("region/players/900/today", cutoff, "no answer in time"),
     ]);
-    assert_eq!(answered(&friday, "").len(), 15 + 1);
+    assert_eq!(answered(&friday, "").len(), 15 + 2);
     let saturday = lines(dir.path(), SATURDAY);
     assert_eq!((answered(&saturday, "").len(), gaps(&saturday)), (16 + 2, vec![]));
     assert!(saturday.iter().all(|line| line["at"].as_u64().unwrap() < DAY + 7 * SECOND));
