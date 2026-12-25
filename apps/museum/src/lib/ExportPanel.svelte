@@ -1,3 +1,44 @@
+<script lang="ts" module>
+  import { framingRect, type MapSize, type Rect } from './export.ts'
+  import { type Place, spotAt } from './geo.ts'
+
+  const PANEL_WIDTH = 296
+  const GAP = 12
+  /** Below this map width the panel is a sheet along the bottom rather than beside the
+   * selection. */
+  const NARROW = 640
+  /** The panel keeps clear of the search field above it. */
+  const TOP_CLEAR = 64
+  /** The most of the window's height the sheet takes, as its CSS does. */
+  const SHEET = 0.6
+  /** Room for the selection's size above it. */
+  const SIZE_LABEL = 24
+  /** The width the tools' column takes at the right. */
+  const TOOLS = 64
+  /** The least height a selection is framed in, however little the sheet leaves. */
+  const MIN_FRAMED = 48
+  /** The zoom at which a canvas pixel is 20 CSS pixels: closer, a tiny selection shows nothing
+   * of what is around it. */
+  const MAX_ZOOM = 16.28
+
+  /** The view that frames `rect` in the part of the map the open panel leaves free. */
+  export function framingBeside(rect: Rect, size: MapSize): Place {
+    const sheet = size.width < NARROW
+    const [left, top] = [2 * GAP, TOP_CLEAR + SIZE_LABEL]
+    const right = sheet ? TOOLS : PANEL_WIDTH + 2 * GAP
+    const bottom = sheet ? Math.min(SHEET * innerHeight, size.height - 2 * GAP) + 2 * GAP : 2 * GAP
+    const free = {
+      width: size.width - left - right,
+      height: Math.max(MIN_FRAMED, size.height - top - bottom),
+    }
+    const place = framingRect(rect, free)
+    const zoom = Math.min(place.zoom, MAX_ZOOM)
+    // From the middle of the free part to the middle of the map.
+    const [dx, dy] = [(right - left) / 2, size.height / 2 - top - free.height / 2]
+    return { ...spotAt({ ...place, zoom }, dx, dy), zoom }
+  }
+</script>
+
 <script lang="ts">
   import * as m from '@caelestis/i18n/messages'
   import { onDestroy, onMount, untrack } from 'svelte'
@@ -15,14 +56,12 @@
     fileName,
     formatBytes,
     formatDuration,
-    framingRect,
     fromUtcInput,
-    type MapSize,
-    type Rect,
     shownLevel,
     type Time,
     toUtcInput,
   } from './export.ts'
+  import type { ExportPreset } from './export-link.ts'
   import { dayBefore, EMBED_MAP, embedCode } from './embed.ts'
   import { type Codec, createMp4, encodesMp4, type Mp4, videoCodecs, type VideoQuality } from './mp4.ts'
   import { displayedSecond, formatMoment, formatSpan, loopSpeed, type Span } from './permalink.ts'
@@ -50,18 +89,23 @@
     rect: Rect
     anchor: { left: number; top: number; width: number; height: number }
     size: MapSize
+    /** What a link fills Download in with; read once, as the panel opens. */
+    preset?: ExportPreset
     onClose: () => void
   }
 
-  let { player, view, look, street, flashes, theme, rect, anchor, size, onClose }: Props = $props()
+  let { player, view, look, street, flashes, theme, rect, anchor, size, preset, onClose }: Props = $props()
 
   /** Share copies a link or an iframe of the selection; Download exports it as a file. */
   type Mode = 'share' | 'download'
   type Kind = 'still' | 'timelapse'
 
-  /** The video codecs this browser encodes. */
-  let codecs = $state<Codec[]>([])
-  onMount(() => void videoCodecs().then((can) => (codecs = can)))
+  /** The video codecs this browser encodes, once it has said. */
+  let codecs = $state<Codec[]>()
+  onMount(async () => {
+    codecs = await videoCodecs()
+    if (asked) showNotes()
+  })
 
   const FORMATS: Record<Kind, { value: Format; name: string }[]> = $derived({
     still: [
@@ -72,7 +116,7 @@
       { value: 'apng', name: 'APNG' },
       { value: 'gif', name: 'GIF' },
       { value: 'awebp', name: 'WebP' },
-      ...(codecs.length ? [{ value: 'mp4' as const, name: 'MP4' }] : []),
+      ...(codecs?.length ? [{ value: 'mp4' as const, name: 'MP4' }] : []),
     ],
   })
   /** What a selection is shared or downloaded as: one moment, or a range of time. */
@@ -100,44 +144,43 @@
   const CODEC_BYTES: Record<Codec, number> = { avc: 1, hevc: 0.85, av1: 0.85 }
   /** The smallest length in seconds and speed in times real time a timelapse takes. */
   const MIN_AMOUNT = { seconds: 0.1, speed: 1 }
-  const PANEL_WIDTH = 296
-  const GAP = 12
-  /** Below this map width the panel is a sheet along the bottom rather than beside the
-   * selection. */
-  const NARROW = 640
-  /** The panel keeps clear of the search field above it. */
-  const TOP_CLEAR = 64
   /** The height kept free under the panel's top, for it with a section or two open: opening one
    * then never moves its heading from under the pointer. */
   const PANEL_HEIGHT = 620
   /** How long a copy button says it copied. */
   const COPIED_MS = 1500
 
-  // Starts on Share, from what the player shows: its moment, the timeline's window, its level.
-  // Both modes share the selection's time, so switching keeps it.
+  // Starts on Share, from what the player shows: its moment, the timeline's window, its level;
+  // or on Download, from what a link asks for. Both modes share the selection's time, so
+  // switching keeps it.
   const shown = untrack(() => view)
-  let mode = $state<Mode>('share')
-  let kind = $state<Kind>('still')
-  let formats = $state({ still: 'png' as Format, timelapse: 'apng' as Format })
-  let at = $state(displayedSecond(shown.t))
-  let from = $state(displayedSecond(shown.window[0]))
-  let to = $state(displayedSecond(shown.window[1]))
-  let timing = $state<'seconds' | 'speed'>('seconds')
-  let seconds = $state(10)
-  let speed = $state(3600)
-  let fps = $state(30)
-  let level = $state(shownLevel(shown.zoom, devicePixelRatio))
+  const asked = untrack(() => preset)
+  let mode = $state<Mode>(asked ? 'download' : 'share')
+  let kind = $state<Kind>(asked?.kind ?? 'still')
+  let formats = $state<Record<Kind, Format>>({
+    still: 'png',
+    timelapse: 'apng',
+    ...(asked && { [asked.kind]: asked.format }),
+  })
+  let at = $state(asked?.at ?? displayedSecond(shown.t))
+  let from = $state(asked?.from ?? displayedSecond(shown.window[0]))
+  let to = $state(asked?.to ?? displayedSecond(shown.window[1]))
+  let timing = $state<'seconds' | 'speed'>(asked?.timing ?? 'seconds')
+  let seconds = $state(asked?.seconds ?? 10)
+  let speed = $state(asked?.speed ?? 3600)
+  let fps = $state(asked?.fps ?? 30)
+  let level = $state(asked?.level ?? shownLevel(shown.zoom, devicePixelRatio))
   /** The upscale picked; until then, the format's own. */
-  let scale = $state<number>()
-  let timestamp = $state(false)
+  let scale = $state(asked?.scale)
+  let timestamp = $state(asked?.timestamp ?? false)
   /** Shares and downloads both take it, and start from what the player does. */
-  let flash = $state(untrack(() => flashes))
-  let loops = $state(true)
-  let tight = $state(false)
-  let codecPicked = $state<Codec>()
-  let quality = $state<VideoQuality>('very-high')
+  let flash = $state(asked?.flash ?? untrack(() => flashes))
+  let loops = $state(asked?.loops ?? true)
+  let tight = $state(asked?.tight ?? false)
+  let codecPicked = $state(asked?.codec)
+  let quality = $state<VideoQuality>(asked?.quality ?? 'very-high')
   /** Shares and downloads both take it; a download draws it only where it can. */
-  let streetMap = $state(untrack(() => street))
+  let streetMap = $state(asked?.street ?? untrack(() => street))
   /** The open sections; Share and Download keep the same ones open. */
   let opened = $state({ time: true, size: false, encoding: false, overlays: false })
   let progress = $state<{ frame: number; of: number }>()
@@ -145,17 +188,17 @@
   let cancelling = false
 
   const format = $derived(formats[kind])
-  const codec = $derived(codecPicked ?? codecs[0] ?? 'avc')
+  const codec = $derived(codecPicked ?? codecs?.[0] ?? 'avc')
   const time = $derived<Time>(
     kind === 'still'
       ? { at }
       : { from, to, fps, timing: timing === 'seconds' ? { seconds } : { speed } },
   )
-  /** The frame rates the format takes, and the nearest of them to the one picked. */
+  /** The frame rates the format takes, and the one picked, or the next slower of them. */
   const rates = $derived(
     player.exportPlan({ area: rect, format, level: 0, scale: 1, time: { at: 0 }, timestamp, flash, loops, tight }).fps,
   )
-  const chosenFps = $derived(Math.min(fps, rates[rates.length - 1]))
+  const chosenFps = $derived(rates.findLast((rate) => rate <= fps) ?? rates[0])
   const base = $derived<ExportSettings>({
     area: rect,
     format,
@@ -188,7 +231,53 @@
   const plan = $derived(player.exportPlan(settings, banner?.height))
   /** The player plans an MP4 as the best H.264. */
   const bytes = $derived(plan.bytes * (format === 'mp4' ? VIDEO_BYTES[quality] * CODEC_BYTES[codec] : 1))
-  const formatName = $derived(FORMATS[kind].find((f) => f.value === format)?.name ?? '')
+  /** MP4 isn't among the formats of a browser that can't make one, though a link can ask for it. */
+  const formatName = $derived(FORMATS[kind].find((f) => f.value === format)?.name ?? 'MP4')
+  const encodes = $derived(format !== 'mp4' || !!codecs?.includes(codec))
+
+  /** A UTC moment as the panel's summaries write it. */
+  const readable = (t: number) => toUtcInput(displayedSecond(t)).replace('T', ' ')
+  /** How much of the map's detail a level keeps, along each side. */
+  const detailName = (level: number) => (level === 0 ? m.export_detail_full() : `1/${2 ** level}`)
+
+  // What a link asked for that can't be had here, said at the setting itself until the viewer
+  // picks something else. Each names the setting its line belongs to.
+  const formatNote = $derived(format === 'mp4' && codecs?.length === 0 && m.export_no_mp4())
+  const codecNote = $derived(!encodes && !!codecs?.length && m.export_no_codec({ codec: CODECS[codec] }))
+  const levelNote = $derived(
+    level === asked?.level && level !== chosenLevel && m.export_not_offered({ choice: detailName(level) }),
+  )
+  const scaleNote = $derived(
+    !!scale && scale === asked?.scale && scale !== chosenScale && m.export_not_offered({ choice: `${scale}×` }),
+  )
+  const fpsNote = $derived(
+    fps === asked?.fps && fps !== chosenFps && m.export_not_offered({ choice: m.export_fps({ rate: fps }) }),
+  )
+  const streetNote = $derived(asked?.street && streetMap && !streetCredit && noStreet())
+  const ends = $derived(kind === 'still' ? [at, at] : [Math.min(from, to), Math.max(from, to)])
+  const asks = (t: number) => t === asked?.at || t === asked?.from || t === asked?.to
+  // A link to before the museum's own recording opens with the older snapshots in, so the
+  // timeline then starts where the archive does.
+  const earlyNote = $derived(
+    asks(ends[0]) && ends[0] < shown.window[0] && m.export_archive_starts({ time: readable(shown.window[0]) }),
+  )
+  const lateNote = $derived(
+    asks(ends[1]) && ends[1] > view.newest && m.export_archive_ends({ time: readable(view.newest) }),
+  )
+  /** Opens the sections with a line about the link's settings, in place of Time when it has none,
+   * so why Download waits is in sight even in the sheet. */
+  function showNotes() {
+    const size = !!(levelNote || scaleNote)
+    const encoding = !!(fpsNote || codecNote)
+    const overlays = !!streetNote
+    if (size || encoding || overlays) opened = { time: !!(earlyNote || lateNote), size, encoding, overlays }
+  }
+
+  /** Why a download can't draw the street map. */
+  function noStreet() {
+    if (!look) return m.export_no_street()
+    return tooLarge ? m.export_street_too_large() : m.export_street_too_small()
+  }
 
   const placement = $derived.by(() => {
     if (size.width < NARROW) return undefined
@@ -203,12 +292,10 @@
     return { left, top, maxHeight: size.height - top - GAP }
   })
 
-  /** How much of the map's detail a level keeps, along each side. */
-  const detailName = (level: number) => (level === 0 ? m.export_detail_full() : `1/${2 ** level}`)
 
   /** What each closed section holds. Share shows only the first and last, and never plans a file. */
   const timeSummary = $derived.by(() => {
-    if (kind === 'still') return toUtcInput(at).replace('T', ' ')
+    if (kind === 'still') return readable(at)
     const year = new Date(from).getUTCFullYear() === new Date(to).getUTCFullYear() ? undefined : 'numeric'
     const day = (t: number) =>
       new Date(t).toLocaleDateString('en', { month: 'short', day: 'numeric', year, timeZone: 'UTC' })
@@ -363,6 +450,10 @@
   }
 </script>
 
+{#snippet note(text: string | false | undefined)}
+  {#if text}<p class="error" role="alert">{text}</p>{/if}
+{/snippet}
+
 {#snippet timeField(id: string, label: string, value: number, set: (t: number) => void)}
   <label for={id}>{label}</label>
   <span class="when">
@@ -409,17 +500,19 @@
         />{timing === 'seconds' ? m.export_seconds() : m.export_real_time()}
       </span>
     {/if}
+    {@render note(earlyNote)}
+    {@render note(lateNote)}
   </fieldset>
 {/snippet}
 
 <!-- A link or iframe shows the street map wherever it opens; a download draws it only where this
      browser can. -->
 {#snippet streetSwitch()}
-  {#if mode === 'share' || look}
+  {#if mode === 'share' || look || streetNote}
     {@const fits = mode === 'share' || !!streetCredit}
     <label
       class="switch"
-      title={fits ? undefined : tooLarge ? m.export_street_too_large() : m.export_street_too_small()}
+      title={fits ? undefined : noStreet()}
     >
       <span>{m.export_street_map()}</span>
       <Switch
@@ -428,6 +521,7 @@
         onchange={(event) => (streetMap = event.currentTarget.checked)}
       />
     </label>
+    {@render note(!fits && streetNote)}
   {/if}
 {/snippet}
 
@@ -468,6 +562,7 @@
     />
     {#if mode === 'download'}
       <Segments options={FORMATS[kind]} value={format} label={m.export_format()} onChange={(picked) => (formats[kind] = picked)} />
+      {@render note(formatNote)}
     {/if}
   </fieldset>
 
@@ -490,6 +585,7 @@
               <option value={option.level}>{detailName(option.level)} · {number(option.width)} × {number(option.height)}</option>
             {/each}
           </select>
+          {@render note(levelNote)}
           <HintedLabel for="export-scale" label={m.export_enlarge()} hint={m.export_enlarge_hint()} />
           <select id="export-scale" aria-describedby="export-scale-hint" class="caelestis-field" value={chosenScale} onchange={(event) => (scale = Number(event.currentTarget.value))}>
             {#each atLevel.scales as option (option)}
@@ -498,6 +594,7 @@
               </option>
             {/each}
           </select>
+          {@render note(scaleNote)}
         </fieldset>
       </Section>
       {#if kind === 'timelapse'}
@@ -508,8 +605,9 @@
               <select id="export-fps" class="caelestis-field" value={chosenFps} onchange={(event) => (fps = Number(event.currentTarget.value))}>
                 {#each rates as rate (rate)}<option value={rate}>{m.export_fps({ rate })}</option>{/each}
               </select>
+              {@render note(fpsNote)}
               {#if format === 'mp4'}
-                {#if codecs.length > 1}
+                {#if codecs && (codecs.length > 1 || codecNote)}
                   <span class="label" id="export-codec">{m.export_codec()}</span>
                   <Segments
                     options={codecs.map((value) => ({ value, name: CODECS[value] }))}
@@ -517,6 +615,7 @@
                     labelledby="export-codec"
                     onChange={(picked) => (codecPicked = picked)}
                   />
+                  {@render note(codecNote)}
                 {/if}
                 <label for="export-quality">{m.export_quality()}</label>
                 <select id="export-quality" class="caelestis-field" bind:value={quality}>
@@ -594,7 +693,7 @@
           {number(plan.width)} × {number(plan.height)} px · {formatBytes(bytes)}
         </p>
         {#if error || plan.error}<p class="error" role="alert">{error ?? plan.error}</p>{/if}
-        <button class="primary caelestis-bevel" disabled={!!plan.error} onclick={run}>{m.export_download({ format: formatName })}</button>
+        <button class="primary caelestis-bevel" disabled={!!plan.error || !encodes} onclick={run}>{m.export_download({ format: formatName })}</button>
       {/if}
     </footer>
   {/if}
@@ -782,6 +881,10 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+  }
+  /* A setting's line spans its label and field. */
+  .settings > .error {
+    grid-column: 1 / -1;
   }
   progress {
     width: 100%;

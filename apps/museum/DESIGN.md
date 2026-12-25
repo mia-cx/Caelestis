@@ -311,6 +311,10 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
   "Frame n of m" and Cancel, and Share is unavailable until it ends. The choices on top and the
   footer stay in sight while the settings scroll between them; in a window under 640 px tall the
   whole panel scrolls.
+  A link can open the panel here with every setting filled in ([Links](#links)). A setting that
+  this browser, area or format can't have gets one line under it, and its section starts open. A
+  size or frame rate falls back to the nearest on offer. A format or codec never does: none is
+  picked and Download waits for a choice.
 - **Times** are in UTC. Each field sits under its label with a Now button beside it.
   Now copies the second shown at the playhead into that field alone. Links, embeds and
   downloads keep that second at both ends of a replay. Scrubbing leaves the
@@ -370,6 +374,14 @@ at `t`, at its speed; embeds and link previews play it. While the viewer leaves 
 the address keeps the span; playing, seeking, changing the speed or moving the view turns it
 back into a link to the moment. A link whose moment falls before the live archive's start
 opens with the historic daily snapshots shown.
+
+With `export=1` and an exact area (`crop`), a link opens Download with its settings filled in
+(`src/lib/export-link.ts` lists the keys). The map frames the area beside the panel, paused at
+the download's first moment. Nothing downloads until the visitor presses Download. The page takes
+the link's theme and greyscale, which the file uses, and returns to the visitor's own when the
+panel closes; neither is remembered. The address keeps the link until then, so reloading fills
+the panel in again. If any value can't be read, the link opens the map as an ordinary one.
+Its preview is that of the same link without these keys.
 
 The archive homepage shares a 1200×630 PNG of the Wplace canvas in Kyoto on 28 August
 2025 at 23:00 UTC. A soft blur lets the city's colours show through while keeping the
