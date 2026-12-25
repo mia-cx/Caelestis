@@ -77,7 +77,6 @@ struct Profile {
     at: Option<[u32; 2]>,
     picture: String,
     banner: String,
-    canvas: String,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -140,6 +139,8 @@ pub struct Alliances {
     /// Images to upload, and the earliest time of a record that isn't published.
     pub new_images: BTreeSet<String>,
     pub changed_from: Option<u64>,
+    /// The first version of each alliance's picture that turned up since the last publish.
+    pub new_pictures: HashMap<u32, u64>,
 }
 
 impl Alliances {
@@ -156,6 +157,7 @@ impl Alliances {
             images: HashMap::new(),
             new_images: BTreeSet::new(),
             changed_from: None,
+            new_pictures: HashMap::new(),
         }
     }
 
@@ -206,12 +208,16 @@ impl Alliances {
                 if let Some(picture) = &images.picture
                     && self.stored(&picture.hash, new)
                 {
-                    self.pictures.entry(alliance).or_default().insert(picture.v, picture.hash.clone());
+                    let before = self.pictures.entry(alliance).or_default().insert(picture.v, picture.hash.clone());
+                    if new && before.is_none() {
+                        let first = self.new_pictures.entry(alliance).or_insert(picture.v);
+                        *first = picture.v.min(*first);
+                    }
                 }
                 let mut hash = |image: Option<wpa_leaderboards::alliance_log::Image>| {
                     image.map(|image| image.hash).filter(|hash| self.stored(hash, new)).unwrap_or_default()
                 };
-                let (picture, banner, canvas) = (hash(images.picture), hash(images.banner), hash(images.canvas));
+                let (picture, banner) = (hash(images.picture), hash(images.banner));
                 let created = milliseconds(&profile.created_at)?;
                 let (pixels, members) = (profile.pixels_painted, profile.members);
                 let profile = self.profiles.number(Profile {
@@ -222,7 +228,6 @@ impl Alliances {
                     at: profile.headquarters.map(|at| pixel(at.latitude, at.longitude)),
                     picture,
                     banner,
-                    canvas,
                 });
                 self.records.entry(alliance).or_default().push(Record { at, profile: Some(profile), pixels, members });
                 at
@@ -267,12 +272,26 @@ impl Alliances {
         versions.range(..=version).next_back().map(|(_, hash)| hash.as_str())
     }
 
-    /// The packs of each month with a record from `from` on. A month starts with the last record
+    /// Whether the picture of `alliance` at exactly `version` is recorded.
+    pub fn has(&self, alliance: u32, version: u64) -> bool {
+        self.pictures.get(&alliance).is_some_and(|versions| versions.contains_key(&version))
+    }
+
+    /// Whether one of the new pictures is what [`picture`](Self::picture) now gives for `version`
+    /// of `alliance`.
+    pub fn turned_up(&self, alliance: u32, version: u64) -> bool {
+        self.new_pictures.get(&alliance).is_some_and(|first| *first <= version)
+    }
+
+    /// The packs of each month with a record from `from` on, or with a headquarters whose
+    /// alliance's picture turned up. A month starts with the last record
     /// before it of each alliance, so it answers for all of its days.
     pub fn encode(&self, from: u64) -> anyhow::Result<Vec<(String, Part, Bytes)>> {
+        let stays = self.stays();
+        let late = stays.iter().filter(|(_, _, id, pin)| self.turned_up(*id, self.pins.values[*pin as usize].picture));
+        let from = late.map(|(from, ..)| *from).min().map_or(from, |late| late.min(from));
         let times = self.records.values().flatten().map(|record| record.at).chain(self.sweeps.iter().map(|sweep| sweep.at));
         let months: BTreeSet<_> = times.filter(|at| *at >= from).map(month).collect();
-        let stays = self.stays();
         let since = self.sweeps.iter().map(|sweep| sweep.at).min();
         months.into_iter().map(|month| {
             let span = span(&month)?;
@@ -305,9 +324,9 @@ impl Alliances {
             json!([record.at, profile, record.pixels, record.members])
         }).collect();
         let profiles: Vec<_> = profiles.values.into_iter().map(|profile| {
-            let Profile { name, description, created, seed, at, picture, banner, canvas } = &self.profiles.values[profile as usize];
+            let Profile { name, description, created, seed, at, picture, banner } = &self.profiles.values[profile as usize];
             let seed = if picture.is_empty() { seed } else { "" };
-            json!([name, description, created, seed, picture, banner, at, canvas])
+            json!([name, description, created, seed, picture, banner, at])
         }).collect();
         (!rows.is_empty()).then(|| json!([profiles, rows]))
     }
@@ -339,7 +358,8 @@ impl Alliances {
             }
         }
         stays.extend(open.into_iter().map(|(id, (from, pin))| (from, u64::MAX, id, pin)));
-        stays.sort_unstable();
+        // Not by their end, which comes later: a page can then tell that nothing changed.
+        stays.sort_unstable_by_key(|&(from, _, id, _)| (from, id));
         stays
     }
 

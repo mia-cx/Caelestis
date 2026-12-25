@@ -89,7 +89,7 @@ impl Publisher {
         // day names up to its size here is among them.
         let days: Vec<_> = records(&self.records, DAYS_DIR)?
             .into_iter()
-            .filter(|(name, _, len)| before.read.get(name) != Some(len))
+            .filter(|(name, _, len)| before.read.get(name) != Some(len) || self.is_late(before, name))
             .collect();
         self.publish_pictures(&mut manifest, &mut sent).await?;
         let images: Vec<_> = self.alliances.new_images.iter().cloned().collect();
@@ -111,19 +111,18 @@ impl Publisher {
             let mut records = self.days.remove(name).unwrap_or_default();
             records.update(path, *len)?;
             // A frame still being written adds nothing yet.
-            if manifest.read.get(name) == Some(&records.read) {
+            if manifest.read.get(name) == Some(&records.read) && !self.is_late(before, name) {
                 self.days.insert(name.clone(), records);
                 continue;
             }
-            let date = name.rsplit('/').next().unwrap_or(name);
-            let (day, packs) = records.encode(&self.alliances)?;
-            let old = before.days.get(date).cloned().unwrap_or_default();
+            let (day, packs) = records.encode(&self.alliances, &manifest.unusable)?;
+            let old = before.days.get(date(name)).cloned().unwrap_or_default();
             for (pack, bytes) in packs {
                 if ![&old.world, &old.regions].into_iter().flatten().any(|old| old.pack == pack) {
                     self.put_pack(&pack, bytes, &mut sent).await?;
                 }
             }
-            manifest.days.insert(date.to_owned(), day);
+            manifest.days.insert(date(name).to_owned(), day);
             manifest.read.insert(name.clone(), records.read);
             manifest.end = manifest.end.max(records.end);
             // Only the newest day still grows, but for a few lines just after its end.
@@ -136,8 +135,15 @@ impl Publisher {
         }
         self.alliances.new_images.clear();
         self.alliances.changed_from = None;
+        self.alliances.new_pictures.clear();
         self.published.clean(&manifest).await?;
         Ok((manifest, sent))
+    }
+
+    /// Whether a picture that the published day `name` lacks has turned up.
+    fn is_late(&self, manifest: &Manifest, name: &str) -> bool {
+        let lacks = manifest.days.get(date(name)).map_or(&[][..], |day| &day.lacks);
+        lacks.iter().any(|&(alliance, version)| self.alliances.turned_up(alliance, version))
     }
 
     /// Upload the players' pictures recorded since `manifest`, noting in the bucket's after each
@@ -149,13 +155,13 @@ impl Publisher {
         }
         loop {
             let from = manifest.read.get(PICTURES_FILE).copied().unwrap_or(0);
-            let mut batch = Vec::new();
+            let (mut batch, mut unusable) = (Vec::new(), Vec::new());
             let read = read_frames(&path, from, u64::MAX, |line| {
                 let Picture { hash, picture } = serde_json::from_slice(line)?;
                 let png = picture.strip_prefix(DATA_URL).and_then(|data| BASE64_STANDARD.decode(data).ok());
                 match png.filter(|png| png.starts_with(PNG)) {
                     Some(png) => batch.push((hash, Bytes::from(png))),
-                    None => eprintln!("picture {hash} is not a PNG; leaving it out"),
+                    None => unusable.push(hash),
                 }
                 Ok(batch.len() < BATCH)
             })?;
@@ -164,6 +170,7 @@ impl Publisher {
             }
             self.put_pictures(batch, sent).await?;
             manifest.read.insert(PICTURES_FILE.to_owned(), read);
+            manifest.unusable.extend(unusable);
             if read < fs::metadata(&path)?.len() {
                 self.published.put_manifest(manifest).await?;
             }
@@ -185,6 +192,11 @@ impl Publisher {
         sent.bytes += pack.len() as u64;
         self.published.put_pack(name, pack).await
     }
+}
+
+/// The date in the name of a day's file.
+fn date(name: &str) -> &str {
+    name.rsplit('/').next().unwrap_or(name)
 }
 
 /// Say that a line can't be used, without its content: it may hold private fields.

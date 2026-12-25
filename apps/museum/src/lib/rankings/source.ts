@@ -39,20 +39,21 @@ type Board = [at: number[], rows: (number[] | 0)[]]
 type Boards = { entrants: Entrant[]; boards: Record<string, Board> }
 /** Where in the pack each block of regions is. */
 type Blocks = Record<string, [start: number, end: number]>
+type Pin = [
+  alliance: number,
+  name: string,
+  x: number,
+  y: number,
+  picture: string,
+  seed: string,
+  from: number,
+  /** 0 while it stands. */
+  to: number,
+]
 type Pins = {
   /** When the headquarters were first recorded. */
   since: number
-  headquarters: [
-    alliance: number,
-    name: string,
-    x: number,
-    y: number,
-    picture: string,
-    seed: string,
-    from: number,
-    /** 0 while it stands. */
-    to: number,
-  ][]
+  headquarters: Pin[]
 }
 type Profile = [
   name: string,
@@ -62,7 +63,6 @@ type Profile = [
   picture: string,
   banner: string,
   headquarters: [x: number, y: number] | null,
-  image: string,
 ]
 /** An alliance's profiles, and its records; -1 for a profile once it ended. */
 type History = [
@@ -99,6 +99,8 @@ function read(manifest: Manifest): Rankings {
   let checked = Date.now()
   let checking: Promise<void> | undefined
   const chunks = cache()
+  /** The last headquarters answered, given again while nothing about them changed. */
+  let stood: { pins: Pin[]; answer: Headquarters[] } = { pins: [], answer: [] }
 
   /** Fetches the manifest again, once for everyone asking. */
   function refresh(init?: RequestInit): Promise<void> {
@@ -175,16 +177,14 @@ function read(manifest: Manifest): Rankings {
         if (at[0] === at[1]) return
         const { since, headquarters } = await chunks<Pins>(pack, at[0], at[1], signal)
         if (t < since) return
-        return headquarters
-          .filter(([, , , , , , from, to]) => from <= t && (!to || t < to))
-          .map(
-            ([alliance, name, x, y, picture, seed]): Headquarters => ({
-              alliance,
-              name,
-              at: [x, y],
-              ...face(picture, seed),
-            }),
-          )
+        const pins = headquarters.filter(([, , , , , , from, to]) => from <= t && (!to || t < to))
+        if (
+          pins.length !== stood.pins.length ||
+          !pins.every((pin, i) => same(pin, stood.pins[i]))
+        ) {
+          stood = { pins, answer: pins.map(headquartersOf) }
+        }
+        return stood.answer
       }),
 
     alliance: (id, t, signal) =>
@@ -202,9 +202,16 @@ function read(manifest: Manifest): Rankings {
   }
 }
 
+function headquartersOf([alliance, name, x, y, picture, seed]: Pin): Headquarters {
+  return { alliance, name, at: [x, y], ...face(picture, seed) }
+}
+
+/** Whether two pins, perhaps from different months, show the same but for how long. */
+const same = (a: Pin, b: Pin) => a === b || a.every((field, i) => i >= 6 || field === b[i])
+
 function allianceOf(
   id: number,
-  [name, description, created, seed, picture, banner, at, image]: Profile,
+  [name, description, created, seed, picture, banner, at]: Profile,
   [recorded, , pixels, members]: History[1][number],
 ): Alliance {
   return {
@@ -216,7 +223,7 @@ function allianceOf(
     created,
     ...face(picture, seed),
     ...(banner && { banner: pictureUrl(banner) }),
-    ...(at && { headquarters: { at, ...(image && { image: pictureUrl(image) }) } }),
+    ...(at && { headquarters: { at } }),
     recorded,
   }
 }

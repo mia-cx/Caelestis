@@ -43,7 +43,7 @@ export type Alliance = {
   picture?: string
   banner?: string
   seed?: string
-  headquarters?: { at: [x: number, y: number]; image?: string }
+  headquarters?: { at: [x: number, y: number] }
   /** When this was recorded, in Unix milliseconds. */
   recorded: number
 }

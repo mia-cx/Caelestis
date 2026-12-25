@@ -1,6 +1,6 @@
 //! One day's leaderboards: read from the records, and written as chunks.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -107,13 +107,17 @@ impl Records {
         })
     }
 
-    /// The day's packs, with pictures of alliances from `alliances`.
-    pub fn encode(&self, alliances: &Alliances) -> anyhow::Result<(Day, Vec<(String, bytes::Bytes)>)> {
-        let (mut day, mut packs) = (Day::default(), Vec::new());
+    /// The day's packs, with pictures of alliances from `alliances`, and none of `unusable`.
+    pub fn encode(&self, alliances: &Alliances, unusable: &BTreeSet<String>) -> anyhow::Result<(Day, Vec<(String, bytes::Bytes)>)> {
+        let lacks: BTreeSet<_> = self.entrants.iter().filter_map(|entrant| match entrant {
+            Entrant::Alliance { id, picture: version @ 1.., .. } if !alliances.has(*id, *version) => Some((*id, *version)),
+            _ => None,
+        }).collect();
+        let (mut day, mut packs) = (Day { lacks: lacks.into_iter().collect(), ..Day::default() }, Vec::new());
         let mut world = (Pack::default(), vec![0]);
         for board in WORLD {
             let end = match self.boards.get(board) {
-                Some(answers) => world.0.push(&self.chunk([(board, answers)], alliances))?,
+                Some(answers) => world.0.push(&self.chunk([(board, answers)], alliances, unusable))?,
                 None => world.0.len(),
             };
             world.1.push(end);
@@ -137,7 +141,7 @@ impl Records {
             let (mut pack, mut index) = (Pack::default(), BTreeMap::new());
             for (block, boards) in blocks {
                 let start = pack.len();
-                index.insert(block, [start, pack.push(&self.chunk(boards, alliances))?]);
+                index.insert(block, [start, pack.push(&self.chunk(boards, alliances, unusable))?]);
             }
             let start = pack.len();
             let end = pack.push(&index)?;
@@ -149,7 +153,12 @@ impl Records {
     }
 
     /// `boards` and their entrants, numbered anew.
-    fn chunk<'a>(&self, boards: impl IntoIterator<Item = (&'a str, &'a Answers)>, alliances: &Alliances) -> Chunk {
+    fn chunk<'a>(
+        &self,
+        boards: impl IntoIterator<Item = (&'a str, &'a Answers)>,
+        alliances: &Alliances,
+        unusable: &BTreeSet<String>,
+    ) -> Chunk {
         let (mut numbers, mut chunk) = (HashMap::new(), Chunk::default());
         for (name, answers) in boards {
             let mut answers: Vec<_> = answers.iter().collect();
@@ -162,7 +171,7 @@ impl Records {
                     true => Rows::Same(0),
                     false => Rows::New(rows.iter().flat_map(|&(entrant, pixels)| {
                         let number = *numbers.entry(entrant).or_insert_with(|| {
-                            chunk.entrants.push(public(&self.entrants[entrant as usize], alliances));
+                            chunk.entrants.push(public(&self.entrants[entrant as usize], alliances, unusable));
                             chunk.entrants.len() as u64 - 1
                         });
                         [number, pixels]
@@ -220,9 +229,10 @@ fn entrant(kind: &str, row: &Row) -> Entrant {
 }
 
 /// An entrant as published. The seed only stands in for a missing picture.
-fn public(entrant: &Entrant, alliances: &Alliances) -> Value {
+fn public(entrant: &Entrant, alliances: &Alliances, unusable: &BTreeSet<String>) -> Value {
     match entrant {
         Entrant::Player { id, name, picture, seed, alliance, alliance_name, country } => {
+            let picture = if unusable.contains(picture) { "" } else { picture };
             let seed = if picture.is_empty() { seed } else { "" };
             json!([id, name, picture, seed, alliance, alliance_name, country])
         }

@@ -10,11 +10,13 @@ Only the fields named by the row types in `bins/rankings/src/boards.rs` and `all
 
 - of a player: id, name, picture, seed, alliance, flag and pixels
 - of an alliance: id, name, picture, banner, seed, description as plain text, when it was made,
-  pixels, members, its headquarters' place and canvas
+  pixels, members, its headquarters' place
 - of a country or region: id, name, country and pixels
 
 A field missing there stays private, so one Wplace adds later does too. Discord names, IDs and
-invites, name cosmetics and picture frames are never read.
+invites, name cosmetics and picture frames are never read. Headquarters canvases are recorded, but
+not published: the museum shows the map around a headquarters instead. A player's picture that
+Wplace gives as a link, or as anything but a PNG, is left out, and the row keeps its seed.
 
 ## Files
 
@@ -23,7 +25,7 @@ Everything is under `rankings/` in the bucket:
 ```text
 manifest.json          names everything else; the only file that changes
 packs/<hash>.pack      chunks one after the other, named for their content
-pictures/<hash>.png    players' and alliances' pictures, banners and headquarters canvases
+pictures/<hash>.png    players' and alliances' pictures, and alliances' banners
 ```
 
 A chunk is gzipped JSON, read by byte range. Times are Unix milliseconds, places are canvas
@@ -42,7 +44,8 @@ recorded.
   }},
   "months": {"2026-12": {"pack": "…", "at": [0, …]}}, // the headquarters, then 128 buckets of
                                                      // alliances, by id modulo 128
-  "read": {"days/2026-12-26": 638162}                // the publisher's own progress
+  "read": {"days/2026-12-26": 638162},               // the publisher's own: its progress, and
+  "unusable": ["…"]                                  // the players' pictures it left out
 }
 ```
 
@@ -70,6 +73,11 @@ standing with all it names, and the next run carries on from there. A growing da
 written anew as a whole; the pack it replaces stays an hour for pages that hold the older
 manifest. A page that finds a pack gone reads the manifest again.
 
+A board can name an alliance's picture before the recorder has it, as in the closing sweep. The
+board is then published with the version before it, or the seed, and the day's `lacks` in the
+manifest notes the alliance and version. Once that is recorded, the day is published again, and so
+is a month whose headquarters lacked it.
+
 It has no state of its own. Delete `rankings/manifest.json` and restart it to publish everything
 again, as after a change to the format.
 
@@ -94,4 +102,5 @@ So after the manifest, a first board takes one request, a region two, and moving
 none. Publishing a full day takes 2 seconds and 180 MB of memory.
 
 Packs, manifests and listings come to about 20,000 writes a month, plus one per new picture. R2's
-first million a month are free.
+first million a month are free. A month adds about 0.2 GB: 130 MB of boards, and players' pictures
+at about 400 bytes each.

@@ -49,12 +49,17 @@ fn pin(id: u32, name: &str, latitude: f64) -> (u32, Value) {
 }
 
 fn profile(log: &mut AllianceLog, dir: &Path, at: u64, id: u32, name: &str, latitude: Option<f64>) {
-    let png = |kind: &str| [b"\x89PNG\r\n\x1a\n".as_slice(), kind.as_bytes(), &id.to_be_bytes()].concat();
-    let stored = |kind| Some(Image { v: 3, hash: store_image(dir, &png(kind)).unwrap().unwrap() });
+    profile_of(log, dir, at, id, name, latitude, 3);
+}
+
+/// A profile with its picture at `version`, whose bytes differ by version.
+fn profile_of(log: &mut AllianceLog, dir: &Path, at: u64, id: u32, name: &str, latitude: Option<f64>, version: u64) {
+    let png = |kind: &str| [b"\x89PNG\r\n\x1a\n".as_slice(), kind.as_bytes(), &id.to_be_bytes(), &[version as u8]].concat();
+    let stored = |kind| Some(Image { v: version, hash: store_image(dir, &png(kind)).unwrap().unwrap() });
     let images = Images { picture: stored("picture"), banner: None, canvas: latitude.and_then(|_| stored("canvas")) };
     let profile = json!({
         "id": id, "name": name, "description": "We **paint**.\n\nJoin!", "descriptionMode": "markdown", "pixelsPainted": 1_000 + at % 1_000,
-        "members": 4, "createdAt": "2025-08-01T00:00:00.5Z", "avatarSeed": format!("seed-{id}"), "pictureVersionId": 3,
+        "members": 4, "createdAt": "2025-08-01T00:00:00.5Z", "avatarSeed": format!("seed-{id}"), "pictureVersionId": version,
         "headquarters": latitude.map(|latitude| json!({"latitude": latitude, "longitude": 90.0})),
         "discordInvite": "PRIVATE", "joinPolicy": "PRIVATE",
     });
@@ -75,6 +80,9 @@ fn record(dir: &Path) {
     answer(&mut log, Board::Worldwide { kind: "region", period: "all-time" }, morning, &[region]);
     answer(&mut log, Board::RegionPlayers(RegionId(4212)), morning + 2 * MINUTE, &[player(2, 5)]);
     answer(&mut log, Board::RegionAlliances(RegionId(4212)), morning + 2 * MINUTE, &[]);
+    let mut linked = player(4, 9);
+    linked["picture"] = json!("https://example.com/PRIVATE.png");
+    answer(&mut log, Board::RegionPlayers(RegionId(900)), morning + 2 * MINUTE, &[linked]);
     // As it still was.
     answer(&mut log, Board::RegionPlayers(RegionId(4212)), morning + HOUR, &[player(2, 5)]);
     answer(&mut log, PLAYERS, RESET - 10 * SECOND, &[player(2, 300), pictured]);
@@ -135,7 +143,8 @@ fn check_pictures(objects: &BTreeMap<String, Vec<u8>>) {
         }
     }
     let mut found = Vec::new();
-    unpack(objects).iter().for_each(|chunk| hashes(chunk, &mut found));
+    // The manifest comes first, and names only packs and the pictures left out.
+    unpack(objects).iter().skip(1).for_each(|chunk| hashes(chunk, &mut found));
     for hash in found {
         assert!(objects.contains_key(&format!("rankings/pictures/{hash}.png")), "{hash} is missing");
     }
@@ -156,9 +165,11 @@ fn only_listed_fields_are_published() {
     check_pictures(&objects);
     let published = format!("{:?}", unpack(&objects));
     assert!(published.contains("Player 2") && published.contains("Huit"));
-    for private in ["PRIVATE", "discord", "\"v\""] {
+    for private in ["PRIVATE", "discord", "https:", "\"v\""] {
         assert!(!published.contains(private), "{private}");
     }
+    // The headquarters' canvases are recorded, and stay private too.
+    assert!(objects.values().all(|bytes| !bytes.windows(6).any(|part| part == b"canvas")));
 
     let fixture = Path::new(FIXTURE);
     let files: BTreeMap<_, _> = objects.iter().map(|(key, bytes)| (key.strip_prefix("rankings/").unwrap(), bytes)).collect();
@@ -267,4 +278,37 @@ fn a_backfill_publishes_the_months_it_changes() {
         (manifest.months, manifest.read)
     };
     assert_eq!(months(&bucket), months(&at_once));
+}
+
+/// Proves an alliance's picture recorded after the boards and headquarters it belongs on were
+/// published joins them, before and after a restart, and only once.
+#[test]
+fn a_late_picture_joins_what_was_published_without_it() {
+    let (dir, bucket) = (TempDir::new().unwrap(), MockBucket::new());
+    record(dir.path());
+    // November: a headquarters of alliance 11, whose picture isn't recorded.
+    let mut log = AllianceLog::open(dir.path(), RESET - 29 * DAY).unwrap();
+    let pins = [pin(7, "Seven", 0.0), pin(8, "Eight", 10.0), pin(9, "Nine", 20.0), pin(10, "Ten", 30.0), pin(11, "Eleven", 40.0)];
+    log.sweep(RESET - 29 * DAY, 5, 1, BTreeMap::from(pins)).unwrap();
+    let mut running = publisher(dir.path(), &bucket, KEEP);
+    bucket.runtime.block_on(running.tick()).unwrap();
+    let manifest = || -> Manifest { serde_json::from_slice(&bucket.objects()["rankings/manifest.json"]).unwrap() };
+    let before = manifest();
+    assert_eq!(before.days["2026-12-25"].lacks, [(7, 4)]);
+
+    let mut log = AllianceLog::open(dir.path(), RESET).unwrap();
+    profile(&mut log, dir.path(), RESET + HOUR, 11, "Eleven", None);
+    log.flush().unwrap();
+    bucket.runtime.block_on(running.tick()).unwrap();
+    assert_ne!(manifest().months["2026-11"], before.months["2026-11"]);
+    assert_eq!(manifest().days, before.days);
+
+    profile_of(&mut log, dir.path(), RESET + 2 * HOUR, 7, "Seven", Some(45.0), 4);
+    log.flush().unwrap();
+    bucket.runtime.block_on(publisher(dir.path(), &bucket, KEEP).tick()).unwrap();
+    let fresh = MockBucket::new();
+    fresh.runtime.block_on(publisher(dir.path(), &fresh, KEEP).tick()).unwrap();
+    assert_eq!(manifest(), serde_json::from_slice(&fresh.objects()["rankings/manifest.json"]).unwrap());
+    assert_ne!(manifest().days["2026-12-25"].world, before.days["2026-12-25"].world);
+    assert!(manifest().days["2026-12-25"].lacks.is_empty());
 }

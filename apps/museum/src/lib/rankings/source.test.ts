@@ -131,6 +131,10 @@ it("has a region's boards of that day only", async () => {
   expect(later?.rows).toMatchObject([{ id: 2, pixels: 5, seed: 'seed-2' }])
   expect(await rankings.region(4212, 'alliance', RESET - 1)).toEqual({ at: painted, rows: [] })
   expect(await rankings.region(1, 'player', RESET - 1)).toBeUndefined()
+  // Wplace gave a link for a picture, which is never published.
+  const [linked] = (await rankings.region(900, 'player', RESET - 1))?.rows ?? []
+  expect(linked).toMatchObject({ id: 4, seed: 'seed-4' })
+  expect(linked).not.toHaveProperty('picture')
 })
 
 describe('alliances', () => {
@@ -163,6 +167,15 @@ describe('alliances', () => {
     expect((await place(RESET))?.at).toEqual([1_536_000, 736_716])
   })
 
+  it('gives the same headquarters again while none changed', async () => {
+    const first = await rankings.headquarters(NOVEMBER)
+    // In the pack of another month, and just before the first change.
+    expect(await rankings.headquarters(RESET - 1)).toBe(first)
+    const changed = await rankings.headquarters(RESET)
+    expect(changed).not.toBe(first)
+    expect(await rankings.headquarters(RESET + HOUR)).toBe(changed)
+  })
+
   it('has a profile from its month, or the last before', async () => {
     const before = await rankings.alliance(9, RESET)
     expect(before).toMatchObject({
@@ -170,7 +183,7 @@ describe('alliances', () => {
       recorded: NOVEMBER + 9,
       description: 'We paint.\nJoin!',
     })
-    expect(before?.headquarters).toEqual({ at: [1_536_000, expect.any(Number)], image: picture })
+    expect(before?.headquarters).toEqual({ at: [1_536_000, expect.any(Number)] })
     const after = await rankings.alliance(9, RESET + HOUR)
     expect(after).toMatchObject({
       members: 4,

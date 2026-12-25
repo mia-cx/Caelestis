@@ -1,7 +1,7 @@
 //! What the bucket holds under [`PREFIX`]: a manifest, packs of chunks, and pictures.
 //! `docs/rankings.md` describes them for readers.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Write;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -35,8 +35,12 @@ pub struct Manifest {
     pub days: BTreeMap<String, Day>,
     /// By UTC month, the alliances' chunks: the headquarters, then each bucket of alliances.
     pub months: BTreeMap<String, Part>,
-    /// How many bytes of each file of records are published. For the publisher alone.
+    /// How many bytes of each file of records are published. This and what follows is for the
+    /// publisher alone.
     pub read: BTreeMap<String, u64>,
+    /// Players' pictures that can't be published, by hash: Wplace sent a link, or no PNG.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub unusable: BTreeSet<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
@@ -47,6 +51,10 @@ pub struct Day {
     /// One chunk, which says where in the pack each block of regions is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub regions: Option<Part>,
+    /// The alliances' pictures on the day's boards that weren't recorded yet, by alliance and
+    /// version. When one is, the day is published again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lacks: Vec<(u32, u64)>,
 }
 
 /// Consecutive chunks of a pack: chunk `n` is its bytes `at[n]..at[n + 1]`.
