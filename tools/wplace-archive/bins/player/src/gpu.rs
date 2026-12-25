@@ -270,12 +270,6 @@ pub trait Map {
     /// Draws the frame set by [`Map::set_frame`] into `rect`; `None` while the map can't draw
     /// yet (its shaders still compiling), when the caller asks for another frame.
     fn paint(&self, rect: egui::Rect) -> Option<egui::PaintCallback>;
-    /// Whether the frame set draws without something still being made ready: draw another.
-    fn unready(&self) -> bool {
-        false
-    }
-    /// Make ready what flashes, the grid and heat draw with, so the first of them isn't missed.
-    fn warm(&self);
     /// This frame leaves the map out, as Compare's divider at an edge does.
     fn hidden(&self) {}
     /// The frame about to be painted draws the map, with something of egui's over `parts` of it:
@@ -645,7 +639,7 @@ impl MapGpu {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        Self {
+        let map = Self {
             pipelines: Arc::default(),
             shader,
             pipeline_layout,
@@ -667,7 +661,10 @@ impl MapGpu {
             target,
             copy_pipeline: Arc::default(),
             picture: Arc::default(),
-        }
+        };
+        // The first flash fades in half a second: too short to compile for then.
+        map.pipeline_of(Variant::Full);
+        map
     }
 
     fn copy_pipeline(&self) -> &wgpu::RenderPipeline {
@@ -827,10 +824,6 @@ impl MapGpu {
 }
 
 impl Map for MapGpu {
-    fn warm(&self) {
-        self.pipeline_of(Variant::Full);
-    }
-
     fn set_theme(&mut self, palette: &Palette) {
         self.uniforms.set_theme(palette);
     }

@@ -341,10 +341,10 @@ levels once it has moved. Queued requests that leave the view and its look-ahead
 
 On the web, segments decode in module workers running the same wasm (WebP, zstd and what
 each event changes), and the page's thread only copies the finished decoders in and writes
-pages to the GPU, 4 MiB of whole pages a frame at most. Both share one allowance, so pages
-landing together spread over frames: a frame always starts one such job, and more only in its
-first 4 ms. On a machine that can't keep up it is one job a frame, and one more for each
-100 ms since the last frame, up to four. Natively they decode on the loader's threads.
+pages to the GPU. Both spread over frames: a frame always takes in one decoder, and more only
+in its first 4 ms, or on a machine that can't keep up one more for each 100 ms since the last
+frame, up to four; and it writes 4 MiB of whole pages at most. Natively they decode on the
+loader's threads.
 
 The player still plays a format-3 directory, a file per request, for local development.
 

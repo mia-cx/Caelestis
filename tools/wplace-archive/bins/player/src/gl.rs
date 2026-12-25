@@ -80,8 +80,6 @@ struct Picture {
     /// The canvas's size and the part of it the map last drew in: another size empties the
     /// canvas, and Compare's divider uncovers more of the map.
     drawn_in: ([u32; 2], [i32; 4]),
-    /// The last frame was drawn without what lies over the map, whose variant was still linking.
-    short: bool,
 }
 
 impl Picture {
@@ -92,13 +90,11 @@ impl Picture {
         gl: &glow::Context,
         bindings: &Bindings,
         program: glow::Program,
-        short: bool,
         info: &egui::PaintCallbackInfo,
     ) {
         let (at, clip) = (info.viewport_in_pixels(), info.clip_rect_in_pixels());
         let drawn_in = (info.screen_size_px, [clip.left_px, clip.from_bottom_px, clip.width_px, clip.height_px]);
-        let was_short = std::mem::replace(&mut self.short, short);
-        if std::mem::replace(&mut self.drawn_in, drawn_in) != drawn_in || was_short {
+        if std::mem::replace(&mut self.drawn_in, drawn_in) != drawn_in {
             self.kept.spoil();
         }
         let parts = self.kept.take_canvas().unwrap_or_else(|| vec![[0, 0, at.width_px as u32, at.height_px as u32]]);
@@ -121,6 +117,10 @@ impl Picture {
                     }
                     gl.scissor(left, bottom, right - left, top - bottom);
                     gl.draw_arrays(glow::TRIANGLES, 0, 3);
+                    // Sent as they are drawn, other windows get their turn between them.
+                    if crate::turn::slow() {
+                        gl.flush();
+                    }
                 }
             }
         }
@@ -233,9 +233,8 @@ impl MapGl {
             vertex,
             picture: Arc::default(),
         };
-        // What the first views draw with; the rest once they are in ([`Map::warm`]).
-        map.link(Variant::Mips);
-        map.link(Variant::Plain);
+        // It draws whatever a frame holds, while a quicker one still links.
+        map.link(Variant::Full);
         map
     }
 
@@ -304,28 +303,11 @@ impl MapGl {
         self.keep(variant, Program { state: State::Linked, ..program })
     }
 
-    /// The program to draw the last frame set with, and its variant. While its own still links,
-    /// one that is ready: at worst what lies over the map comes a moment later.
-    fn drawable(&self) -> (Program, Variant) {
-        let variant = self.variant.get();
-        let wanted = self.program(variant);
-        if wanted.state != State::Linking {
-            return (wanted, variant);
-        }
-        let fallbacks: &[Variant] = match variant {
-            Variant::MipsResident => &[Variant::Mips, Variant::Plain, Variant::Full],
-            Variant::IndexedResident => &[Variant::Plain, Variant::Full],
-            Variant::Mips => &[Variant::Plain, Variant::Full],
-            Variant::Plain => &[Variant::Full],
-            Variant::Full => &[Variant::Plain],
-        };
-        fallbacks
-            .iter()
-            .copied()
-            .filter(|&v| self.programs.get()[v as usize].is_some())
-            .map(|v| (self.program(v), v))
-            .find(|(program, _)| program.state == State::Linked)
-            .unwrap_or((wanted, variant))
+    /// The program to draw the last frame set with: its variant's, or while that links the one
+    /// that draws everything, pixel for pixel the same.
+    fn drawable(&self) -> Program {
+        let wanted = self.program(self.variant.get());
+        if wanted.state == State::Linking { self.program(Variant::Full) } else { wanted }
     }
 
     /// Makes the heat textures, the first time a heatmap is drawn.
@@ -440,8 +422,7 @@ impl Map for MapGl {
     }
 
     fn paint(&self, rect: egui::Rect) -> Option<egui::PaintCallback> {
-        let (program, variant) = self.drawable();
-        let short = self.variant.get() == Variant::Full && variant != Variant::Full;
+        let program = self.drawable();
         if program.state == State::Linking {
             return None;
         }
@@ -455,25 +436,15 @@ impl Map for MapGl {
                     picture
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)
-                        .paint(painter.gl(), &bindings, program.handle, short, &info);
+                        .paint(painter.gl(), &bindings, program.handle, &info);
                 }
             }
         };
         Some(egui::PaintCallback { rect, callback: Arc::new(egui_glow::CallbackFn::new(draw)) })
     }
 
-    fn warm(&self) {
-        if self.programs.get()[Variant::Full as usize].is_none() {
-            self.link(Variant::Full);
-        }
-    }
-
     fn hidden(&self) {
         self.picture().kept.spoil();
-    }
-
-    fn unready(&self) -> bool {
-        self.program(self.variant.get()).state == State::Linking
     }
 
     fn covered(&self, parts: Vec<Patch>) {

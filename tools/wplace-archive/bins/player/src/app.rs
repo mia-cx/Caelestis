@@ -155,9 +155,6 @@ fn paint_map(ui: &egui::Ui, gpu: &dyn Map, clip: Rect, background: Color32) {
         return;
     };
     painter.add(paint);
-    if gpu.unready() {
-        ui.ctx().request_repaint();
-    }
 }
 
 /// The pixels of `map` that `shapes` draw over, but for the maps themselves.
@@ -760,11 +757,6 @@ impl PlayerApp {
         gpu.set_frame(&frame, &table, overlay);
         paint_map(ui, gpu, active, palette.background);
         self.map_drawn = Some(rect);
-
-        // Once the view is in, or as soon as flashes are on: the first one fades in half a second.
-        if self.layers.flash || pages.waiting() == 0 && self.drawn_at.is_some() {
-            gpu.warm();
-        }
 
         self.export = self.export.take().and_then(|job| job.work(EXPORT_BUDGET));
 

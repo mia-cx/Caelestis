@@ -170,8 +170,7 @@ pub(crate) fn attach(ctx: &egui::Context) {
     WAKE.set(Some(ctx.clone()));
 }
 
-/// Ask the player for another frame.
-pub(crate) fn wake() {
+fn wake() {
     WAKE.with_borrow(|ctx| ctx.as_ref().map(egui::Context::request_repaint));
 }
 

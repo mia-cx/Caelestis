@@ -1,7 +1,8 @@
 /**
- * What stays on WebGL2's canvas, which keeps its pixels from frame to frame: a mistake there
+ * What is on WebGL2's canvas, which keeps its pixels from frame to frame: a mistake there
  * shows the wrong picture until something happens to draw over it. Runs the built player
- * (player-browser.ts) on a timelapse that is red all over, then blue.
+ * (player-browser.ts) on a timelapse that is red all over, then blue, so a picture of two
+ * colours shows two moments.
  */
 import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -11,47 +12,68 @@ import { canRun, openPlayerBrowser, type PlayerBrowser } from './player-browser.
 const RED_AT = 1_000_000
 const BLUE_AT = 2_000_000
 
-const MANIFEST = JSON.stringify({
-  format: 3,
-  palette: [
-    [0, 0, 0, 0],
-    [255, 0, 0, 255],
-    [0, 0, 255, 255],
-  ],
-  start_ms: RED_AT,
-  // Playback stops at the end, where nothing flashes.
-  end_ms: 2 * BLUE_AT,
-  tiles: { x: [0, 2047], y: [0, 2047] },
-  activity: { bucket_ms: 60_000, counts: [] },
-  unwatched: [],
-  journal_offset: 0,
-})
-const INDEX = JSON.stringify({
-  segments: [
-    [RED_AT, RED_AT],
-    [BLUE_AT, BLUE_AT],
-  ],
-})
 /** Whole pages of one colour, by bytes a sample and segment, written by `SegmentWriter`. */
-const segment = (sample: 1 | 4, n: string) =>
+const segment = (sample: 1 | 4, n: number) =>
   readFileSync(new URL(`./fixtures/two-moments/${sample}-${n}.wpts`, import.meta.url))
 
-/** The timelapse as a directory at `/data`: every page is the same. */
+/** Timelapses by name: when each segment of theirs starts, and which colour it is. Every page
+ * is the same. */
+const TIMELAPSES: Record<string, { at: number; colour: number }[]> = {
+  data: [
+    { at: RED_AT, colour: 0 },
+    { at: BLUE_AT, colour: 1 },
+  ],
+  red: [{ at: RED_AT, colour: 0 }],
+  blue: [{ at: BLUE_AT, colour: 1 }],
+}
+
+/** The timelapses as directories. */
 function serve(url: string) {
-  if (url === '/data/manifest.json') return MANIFEST
-  const page = /^\/data\/pages\/(\d+)\/.*\/(index\.json|(\d)\.seg)$/.exec(url)
-  if (!page) return undefined
-  const [, level, file, n] = page
-  return file === 'index.json' ? INDEX : segment(level === '0' ? 1 : 4, n)
+  const [, name = '', path = ''] = /^\/(\w+)\/(.*)$/.exec(url) ?? []
+  const segments = TIMELAPSES[name]
+  if (!segments) return undefined
+  if (path === 'manifest.json') {
+    return JSON.stringify({
+      format: 3,
+      palette: [
+        [0, 0, 0, 0],
+        [255, 0, 0, 255],
+        [0, 0, 255, 255],
+      ],
+      start_ms: segments[0]?.at,
+      // Playback stops at the end, where nothing flashes.
+      end_ms: name === 'red' ? RED_AT : 2 * BLUE_AT,
+      tiles: { x: [0, 2047], y: [0, 2047] },
+      activity: { bucket_ms: 60_000, counts: [] },
+      unwatched: [],
+      journal_offset: 0,
+    })
+  }
+  const [, level, file, n] = /^pages\/(\d+)\/.*\/(index\.json|(\d)\.seg)$/.exec(path) ?? []
+  if (file === 'index.json') return JSON.stringify({ segments: segments.map(({ at }) => [at, at]) })
+  const played = segments[Number(n)]
+  return played && segment(level === '0' ? 1 : 4, played.colour)
 }
 
 type Pixel = [number, number, number]
+type Scene = {
+  sources?: string[]
+  /** The canvas's size, in CSS pixels. */
+  size?: [number, number]
+  zoom?: number
+  /** How long each shader takes to link, in milliseconds, in the order they are asked for; the
+   * last goes for the rest. */
+  links?: number[]
+}
 type Stage = {
   player: Player
+  canvas: HTMLCanvasElement
   /** From now on, a shader takes this long to link, in milliseconds. */
   linkFor: (ms: number) => void
   /** The canvas's pixel at `x` and `y`, as shares of its sides. */
   pixel: (x: number, y: number) => Pixel
+  /** Every colour on the canvas, as `r,g,b`. */
+  colours: () => string[]
   /** Until `frames` more have been drawn, or could have been. */
   frames: (frames: number) => Promise<void>
   wait: (ms: number) => Promise<void>
@@ -62,16 +84,17 @@ type Stage = {
 async function openStage(
   origin: string,
   load: (url: string) => Promise<unknown>,
-  linkMs: number,
+  { sources = ['data'], size = [600, 400], zoom = 12, links = [0] }: Scene,
 ): Promise<Stage> {
   // Browsers that link in the background say when they are done; this one is made to.
   const COMPLETION_STATUS = 0x91b1
   const context = WebGL2RenderingContext.prototype
   const { linkProgram, getProgramParameter, getSupportedExtensions, getExtension } = context
   const ready = new WeakMap<WebGLProgram, number>()
-  let takes = linkMs
+  let takes = links
   context.linkProgram = function (program) {
-    ready.set(program, performance.now() + takes)
+    ready.set(program, performance.now() + (takes[0] ?? 0))
+    if (takes.length > 1) takes = takes.slice(1)
     linkProgram.call(this, program)
   }
   context.getProgramParameter = function (program, name) {
@@ -89,7 +112,7 @@ async function openStage(
   } as typeof getExtension
 
   const canvas = document.createElement('canvas')
-  canvas.style.cssText = 'position: fixed; left: 0; top: 0; width: 600px; height: 400px'
+  canvas.style.cssText = `position: fixed; left: 0; top: 0; width: ${size[0]}px; height: ${size[1]}px`
   document.body.append(canvas)
   const player: Player = (await load(`${origin}/player/wpa_player.js`)) as Player
   await player.default()
@@ -97,20 +120,29 @@ async function openStage(
   // The corner of tiles (1036, 704) and (1037, 705), in Paris.
   const [x, y] = [1037 / 2048, 705 / 2048]
   const lat = (Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180) / Math.PI
-  player.flyTo(lat, x * 360 - 180, 12, false)
+  player.flyTo(lat, x * 360 - 180, zoom, false)
   player.setLayers(undefined, 'week', 1, false, 1, false)
   let failure: string | undefined
-  await player.start(canvas, [`${origin}/data`], [], (message) => (failure = message))
+  const at = sources.map((name) => `${origin}/${name}`)
+  await player.start(canvas, at, [], (message) => (failure = message))
   const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
   const stage: Stage = {
     player,
-    linkFor: (ms) => (takes = ms),
+    canvas,
+    linkFor: (ms) => (takes = [ms]),
     pixel(x, y) {
       const gl = canvas.getContext('webgl2')
       const rgba = new Uint8Array(4)
       const [left, bottom] = [x * canvas.width, (1 - y) * canvas.height].map(Math.floor)
       gl?.readPixels(left ?? 0, bottom ?? 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, rgba)
       return [rgba[0] ?? 0, rgba[1] ?? 0, rgba[2] ?? 0]
+    },
+    colours() {
+      const gl = canvas.getContext('webgl2')
+      const rgba = new Uint8Array(canvas.width * canvas.height * 4)
+      gl?.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, rgba)
+      const seen = new Set(new Uint32Array(rgba.buffer))
+      return [...seen].map((c) => [c & 255, (c >> 8) & 255, (c >> 16) & 255].join())
     },
     async frames(frames) {
       for (let i = 0; i < frames; i++) await new Promise((next) => requestAnimationFrame(next))
@@ -125,13 +157,15 @@ async function openStage(
   return stage
 }
 
-/** `scene` played on a stage whose shaders take `linkMs` to link, as a function that stands on
- * its own in the page. */
-const onStage = <T>(scene: (stage: Stage, red: number) => Promise<T>, linkMs = 0) =>
+/** `play` on a stage set for `scene`, as a function that stands on its own in the page. */
+const onStage = <T>(
+  play: (stage: Stage, red: number, blue: number) => Promise<T>,
+  scene: Scene = {},
+) =>
   new Function(
     'origin',
     'load',
-    `return (${openStage})(origin, load, ${linkMs}).then((stage) => (${scene})(stage, ${RED_AT}))`,
+    `return (${openStage})(origin, load, ${JSON.stringify(scene)}).then((stage) => (${play})(stage, ${RED_AT}, ${BLUE_AT}))`,
   ) as (origin: string, load: (url: string) => Promise<unknown>) => Promise<T>
 
 const RED: Pixel = [255, 0, 0]
@@ -182,30 +216,107 @@ describe.runIf(canRun)('on WebGL2', () => {
     }
   }, 40_000)
 
-  it('has the grid and the first flash ready, however long their shader takes to link', async () => {
+  it('has the grid and a flash right after opening, while other shaders still link', async () => {
     const seen = await browser.run(
-      onStage(async ({ player, pixel, frames, wait }, red) => {
-        await wait(1200)
-        const plain = pixel(0.5, 0.5)
-        player.setLayers(undefined, 'week', 1, true, 1, false)
-        await frames(4)
-        const grid = pixel(0.5, 0.5)
-        player.setLayers(undefined, 'week', 1, false, 1, true)
-        player.seek(red)
-        await wait(600)
-        player.setSpeed(1_000_000)
-        player.setPlaying(true)
-        // Neither red nor blue has any green: a flash is white.
-        let green = 0
-        for (let i = 0; i < 240 && green < 100; i++) {
-          await frames(1)
-          green = Math.max(green, pixel(0.8, 0.3)[1])
-        }
-        return { plain, grid, green }
-      }, 800),
+      onStage(
+        async ({ player, pixel, frames, wait }) => {
+          await wait(200)
+          player.setLayers(undefined, 'week', 1, true, 1, false)
+          await frames(3)
+          const grid = pixel(0.5, 0.5)
+          player.setLayers(undefined, 'week', 1, false, 1, true)
+          player.seek(1_800_000)
+          await wait(280)
+          player.setSpeed(5_000_000)
+          player.setPlaying(true)
+          // Neither red nor blue has any green: a flash is white.
+          let green = 0
+          for (let i = 0; i < 65; i++) {
+            await frames(1)
+            green = Math.max(green, pixel(0.8, 0.3)[1])
+          }
+          return { grid, green }
+        },
+        // egui's own, and two of the map's.
+        { links: [0, 0, 0, 3000] },
+      ),
     )
-    expect(seen.plain).toEqual(BLUE)
     expect(seen.grid).not.toEqual(BLUE)
     expect(seen.green).toBeGreaterThanOrEqual(100)
   }, 40_000)
+
+  // Everything here goes for a machine that can't keep up, told so by `setSlow`.
+  it('shows one moment at a time, seeking and playing', async () => {
+    const seen = await browser.run(
+      onStage(
+        async ({ player, colours, frames }, red, blue) => {
+          player.setSlow(true)
+          const pictures: string[][] = []
+          const watch = async (count: number) => {
+            for (let i = 0; i < count; i++) {
+              await frames(1)
+              pictures.push(colours())
+            }
+          }
+          for (let i = 0; i < 6; i++) {
+            player.seek(i % 2 ? blue : red)
+            await watch(6)
+          }
+          player.seek(red)
+          await watch(10)
+          player.setSpeed(5_000_000)
+          player.setPlaying(true)
+          await watch(40)
+          const order = pictures.map((colours) => colours.join(' and '))
+          return order.filter((picture, i) => picture !== order[i - 1])
+        },
+        { size: [1366, 692], zoom: 14 },
+      ),
+    )
+    const [red, blue] = [RED.join(), BLUE.join()]
+    expect(seen).toEqual([blue, red, blue, red, blue, red, blue, red, blue])
+  }, 40_000)
+
+  it('keeps the old picture until the next timelapse can draw, either way', async () => {
+    const seen = await browser.run(
+      onStage(
+        async ({ player, colours, frames }, red, blue) => {
+          player.setSlow(true)
+          const pictures: string[] = []
+          for (const t of [red, blue, red, blue]) {
+            player.seek(t)
+            for (let i = 0; i < 45; i++) {
+              await frames(1)
+              pictures.push(colours().join(' and '))
+            }
+          }
+          return pictures.filter((picture, i) => picture !== pictures[i - 1])
+        },
+        { sources: ['red', 'blue'], size: [1366, 692], zoom: 14 },
+      ),
+    )
+    const [red, blue] = [RED.join(), BLUE.join()]
+    expect(seen).toEqual([blue, red, blue, red, blue])
+  }, 40_000)
+
+  it('gets both sides of Compare to their moment with more pages in view than slots', async () => {
+    const seen = await browser.run(
+      onStage(
+        async ({ player, canvas, pixel, frames, wait }, red, blue) => {
+          // Slots are made for the screen it starts on.
+          canvas.style.width = '2260px'
+          canvas.style.height = '1540px'
+          player.flyTo(0, 0, 11.06, false)
+          player.compare(blue, 0.5, true)
+          await wait(2500)
+          player.setSlow(true)
+          player.seek(red)
+          await frames(60)
+          return [0.1, 0.4, 0.6, 0.9].map((x) => [pixel(x, 0.1), pixel(x, 0.9)])
+        },
+        { size: [800, 600] },
+      ),
+    )
+    expect(seen).toEqual([BLUE, BLUE, RED, RED].map((side) => [side, side]))
+  }, 60_000)
 })
