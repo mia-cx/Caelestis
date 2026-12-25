@@ -89,8 +89,9 @@ An archive leaves out:
   only re-arm their wakeup.
 
 A portable server also waits for every write its process already admitted. Then the export reads
-a dataset that no longer changes. Caches that nothing references, such as derived artifacts and
-social previews, can still appear; an archive with or without them restores the same server.
+a dataset that no longer changes. Objects that nothing references, such as social previews and the
+mismatch masks of a report that was then refused, can still appear; an archive with or without them
+restores the same server. The masks of recorded reports are data, and every archive carries them.
 
 An event the source accepted before the gate is in the archive with its deduplication key, so a
 client that replays it to the destination gets `duplicate`. A paint whose counters were refused

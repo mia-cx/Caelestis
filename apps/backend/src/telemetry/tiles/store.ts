@@ -120,6 +120,8 @@ export interface TileObservationCommitRequest {
   readonly now: Millis
   readonly observation: TileObservation
   readonly statuses: readonly TemplateTileStatusRecord[]
+  /** Drafts on the tile that the reporter cannot see: their counts are kept, their status is not. */
+  readonly hidden?: readonly TemplateTileStatusRecord[]
   readonly recordHistory: boolean
   /** A server fetch outranks a reporter's row even when a client clock put it in the future. */
   readonly authoritative: boolean

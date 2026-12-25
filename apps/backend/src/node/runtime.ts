@@ -29,13 +29,10 @@ import { portableStores } from '../server/stores.js'
 import { StatusCoordinator } from '../status-read-model/coordinator.js'
 import { type StatusShard, statusShardName } from '../status-read-model/shard.js'
 import { runAlarmWatcherCycle, scheduleAlarmWakeup } from '../telemetry/alarm-watcher-cycle.js'
-import { derivedArtifactWriter } from '../telemetry/derived-artifact-writer.js'
 import { AdmissionCounters, EventLoopLag, snapshotCapacity } from './capacity.js'
 import type { NodeConfig } from './config.js'
 import { NodeLiveHost } from './live.js'
 import { provisionReadToken } from './read-token.js'
-
-const DERIVED_ARTIFACT_DRAIN_TIMEOUT_MS = 10_000
 
 /** Who owns a row of durable state and its wakeup. The names are stored, so they must not change. */
 type Actor =
@@ -336,13 +333,6 @@ export const openNodeRuntime = async (
           await host.close()
           coordinator.stop()
         }
-        // Queued mismatch artifacts are reconstructible; give them a bounded chance to land.
-        await Promise.race([
-          derivedArtifactWriter.drain(),
-          new Promise<void>((resolve) =>
-            setTimeout(resolve, DERIVED_ARTIFACT_DRAIN_TIMEOUT_MS).unref?.(),
-          ),
-        ])
         await connection.close()
         releaseSqlite?.()
       },

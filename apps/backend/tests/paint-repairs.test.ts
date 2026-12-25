@@ -1,11 +1,13 @@
 import {
   encodeIndexedPng,
   type LeaderboardResponse,
+  millis,
   sha256Hex,
   TRANSPARENT_INDEX,
 } from '@caelestis/shared'
 import { afterEach, expect, it, vi } from 'vitest'
-import { derivedArtifactWriter } from '../src/telemetry/derived-artifact-writer.js'
+import { hashToken } from '../src/auth/tokens.js'
+import { fetchCanvasTiles } from '../src/telemetry/fetcher.js'
 import { authorized, createTestBackend } from './support/backend.js'
 
 type Backend = Awaited<ReturnType<typeof createTestBackend>>
@@ -35,8 +37,23 @@ const create = async ({ app }: Backend, left: number, row: readonly number[]) =>
   return ((await response.json()) as { templateId: string }).templateId
 }
 
-/** Report tile 0/0 with `row` as its first pixels, and wait for its masks to be stored. */
-const reportTile = async ({ app }: Backend, row: readonly number[]) => {
+const publish = async ({ app }: Backend, templateId: string) => {
+  const response = await app.fetch(
+    authorized(`/admin/templates/${templateId}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ published: true }),
+    }),
+  )
+  expect(response.status).toBe(200)
+}
+
+/** Report tile 0/0 with `row` as its first pixels. */
+const reportTile = async (
+  { app }: Backend,
+  row: readonly number[],
+  headers: Record<string, string> = {},
+) => {
   const indices = new Uint8Array(1_000_000).fill(TRANSPARENT_INDEX)
   indices.set(row)
   const canvas = await encodeIndexedPng(1000, 1000, indices)
@@ -49,11 +66,11 @@ const reportTile = async ({ app }: Backend, row: readonly number[]) => {
         'x-caelestis-observed-at': String(Math.floor(Date.now() / 1_000)),
         'x-caelestis-wplace-user-id': '42',
         'x-caelestis-display-name': 'Reporter',
+        ...headers,
       },
     }),
   )
   expect(response.ok).toBe(true)
-  await derivedArtifactWriter.drain()
 }
 
 const paint = async ({ app }: Backend, row: readonly number[]) => {
@@ -172,3 +189,41 @@ it.each([
     expect(await credit(server, templateId)).toEqual([{ placed: 2, correct: 2, repairs }])
   },
 )
+
+it("counts repairs of a draft on a tile last reported by someone who can't see it", async () => {
+  const server = await createTestBackend()
+  const shown = await create(server, 0, [1, 1])
+  await publish(server, shown)
+  const draft = await create(server, 0, [3, 3])
+  await server.sql.insertAccessToken({
+    tokenHash: await hashToken('PAINTER'),
+    label: 'painter',
+    scope: 'report',
+    createdWithToken: 'a'.repeat(64),
+    createdAt: millis(1),
+  })
+  await reportTile(server, [2, _], { authorization: 'Bearer PAINTER' })
+  // The draft shows no progress for it, to administrators either.
+  const statuses = await server.sql.readTemplateStatuses(3, true)
+  expect(statuses.map(({ templateId }) => templateId)).toEqual([shown])
+  await forgetImages(server)
+  await paint(server, [3, 3])
+  expect(await credit(server, draft)).toEqual([{ placed: 2, correct: 2, repairs: 1 }])
+})
+
+it("counts repairs on every template of a tile the server's own scan recorded, however many", async () => {
+  const server = await createTestBackend()
+  const templates: string[] = []
+  for (let count = 0; count < 70; count++) templates.push(await create(server, 0, [1, 1]))
+  const indices = new Uint8Array(1_000_000).fill(TRANSPARENT_INDEX)
+  indices.set([2, _])
+  const canvas = await encodeIndexedPng(1000, 1000, indices)
+  await fetchCanvasTiles(server, {
+    season: 3,
+    fetchImpl: async () => new Response(new Uint8Array(canvas)),
+  })
+  await forgetImages(server)
+  await paint(server, [1, 1])
+  for (const templateId of templates)
+    expect(await credit(server, templateId)).toEqual([{ placed: 2, correct: 2, repairs: 1 }])
+})

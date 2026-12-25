@@ -69,7 +69,7 @@ Observation mode exits successfully when collection completes; inspect `benchmar
 traffic correctness, latency, and resource measurements. Raw traces and samples remain beside it.
 `result.backendStages` is the backend's own per-stage breakdown of uploads, offers, and paints
 (queue wait, hashing, target lookup, reservation, blob PUT, decode, classification, commit,
-projection, alarms, artifacts, history fold, total), read from `/admin/server/ingest-timings`
+masks, projection, alarms, history fold, total), read from `/admin/server/ingest-timings`
 after the run. Counters record shared versus computed classifications and skipped blob PUTs.
 The breakdown covers setup, warmup, and the measured phase together.
 The backend and full application stack have separate CPU, cgroup RSS, and working-set results.

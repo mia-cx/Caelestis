@@ -15,7 +15,6 @@ import { type Backend, composeBackend } from './server/compose.js'
 import { unmounted } from './server/config.js'
 import { type JobName, jobsAt } from './server/jobs.js'
 import { publishSocialImages } from './server/social.js'
-import { derivedArtifactWriter } from './telemetry/derived-artifact-writer.js'
 
 export { AlarmWatcher } from './alarm-watcher.js'
 export { PresenceObject } from './presence-object.js'
@@ -100,20 +99,14 @@ export default {
       )
     }
 
-    try {
-      await recoverPaintCounters(env)
-      return await measureRequest(
-        env.REQUEST_METRICS,
-        mountedRequest,
-        new URL(mountedRequest.url).pathname,
-        // The context lets routes finish work after their reply, such as moderation sightings.
-        async () => backendFor(env).app.fetch(mountedRequest, undefined, ctx),
-      )
-    } finally {
-      // Derived mismatch artifacts queued by this request finish after the reply; the Worker
-      // must keep the isolate alive for them, or they only become later cache misses.
-      ctx.waitUntil(derivedArtifactWriter.drain())
-    }
+    await recoverPaintCounters(env)
+    return measureRequest(
+      env.REQUEST_METRICS,
+      mountedRequest,
+      new URL(mountedRequest.url).pathname,
+      // The context lets routes finish work after their reply, such as moderation sightings.
+      async () => backendFor(env).app.fetch(mountedRequest, undefined, ctx),
+    )
   },
 
   async scheduled(controller, env, ctx): Promise<void> {
