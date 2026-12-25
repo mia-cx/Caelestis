@@ -10,6 +10,18 @@ vi.mock('./basemap.ts', () => ({
   planCredit: () => ({ height: 18, draw: () => undefined }),
 }))
 
+/** Every measurement the panel asked for, to answer one by one. */
+let measurements: { settings: ExportSettings; settle: PromiseWithResolvers<number> }[] = []
+vi.mock('./measure.ts', () => ({
+  measureFile(asked: { settings: ExportSettings }) {
+    // As a worker takes it, which refuses what can't be copied.
+    const { settings } = structuredClone(asked)
+    const settle = Promise.withResolvers<number>()
+    measurements.push({ settings, settle })
+    return settle.promise
+  },
+}))
+
 import ExportPanel, { framingBeside } from './ExportPanel.svelte'
 import { type Rect, screenRect } from './export.ts'
 import { type ExportPreset, parseExportLink } from './export-link.ts'
@@ -33,7 +45,6 @@ function exportPlan({ area, format, scale, level }: ExportSettings): ExportPlan 
     height: height * scale,
     frames: 1,
     seconds: 0,
-    bytes: 1000,
     error: level === 0 ? null : 'level',
   }
 }
@@ -57,11 +68,18 @@ afterEach(async () => {
 })
 
 async function open(link?: string) {
+  measurements = []
   const preset = link === undefined ? undefined : parseExportLink(new URLSearchParams(link))
   if (link !== undefined && !preset) throw new Error('not an export link')
   const props = $state({
     player: { exportPlan, cancelExport() {} } as unknown as Player,
-    view: { zoom: 14, t: NOW, newest: NOW, window: [Date.UTC(2025, 7, 9), NOW] } as unknown as View,
+    view: {
+      sources: ['/live'],
+      zoom: 14,
+      t: NOW,
+      newest: NOW,
+      window: [Date.UTC(2025, 7, 9), NOW],
+    } as unknown as View,
     look: { theme: 'night' as const, greyscale: false },
     street: true,
     flashes: false,
@@ -199,6 +217,55 @@ describe('the panel a link fills in', () => {
   it('opens on Share without a link', async () => {
     await open()
     expect(picked()).toEqual(['Share', 'Image'])
+  })
+})
+
+describe('the size of the file', () => {
+  const size = () => document.querySelector('footer p.label')?.innerHTML.split('<br>').pop()
+  const said = () =>
+    size()
+      ?.replace(/<!--.*?-->|&nbsp;/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+  const link = `${ANIMATED}&format=apng&seconds=10&loops=true`
+  const asked = (count: number) => vi.waitFor(() => expect(measurements).toHaveLength(count))
+  const answer = async (n: number, bytes: number) => {
+    measurements[n].settle.resolve(bytes)
+    await new Promise((done) => setTimeout(done))
+    flushSync()
+  }
+
+  it('joins the dimensions once measured', async () => {
+    await open(link)
+    expect(said()).toBe('528 × 266 px')
+    await asked(1)
+    await answer(0, 43_400_000)
+    expect(said()).toBe('528 × 266 px · about 43 MB')
+  })
+
+  it('is never that of earlier settings', async () => {
+    await open(link)
+    await asked(1)
+    pick('GIF')
+    await answer(0, 43_400_000)
+    expect(said()).toBe('528 × 266 px')
+    await asked(2)
+    expect(measurements[1].settings.format).toBe('gif')
+    await answer(1, 5_000_000)
+    expect(said()).toBe('528 × 266 px · about 5.0 MB')
+    pick('APNG')
+    expect(said()).toBe('528 × 266 px')
+  })
+
+  it('stays out when it can’t be measured', async () => {
+    await open(link)
+    await asked(1)
+    measurements[0].settle.reject(new Error('offline'))
+    await new Promise((done) => setTimeout(done))
+    flushSync()
+    expect(said()).toBe('528 × 266 px')
+    expect(lines()).toEqual([])
+    expect(download()?.disabled).toBe(false)
   })
 })
 

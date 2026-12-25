@@ -1,6 +1,6 @@
 //! Exports read through the loader from a timelapse directory, decoded back: exact palette
 //! colours at level 0, the moments a range steps through with identical frames merged, a
-//! coarse level's colours, the stamp, and cancelling.
+//! coarse level's colours, the stamp, measuring, and cancelling.
 
 use std::cell::RefCell;
 use std::fs;
@@ -13,6 +13,7 @@ use wpa_codec::manifest::{
 };
 use wpa_codec::{PAGE_SAMPLES, SegmentWriter};
 use wpa_player::commands::{CANCELLED, Export};
+use wpa_player::export::measure::{Measure, Meter, Samples};
 use wpa_player::export::plan::{Format, Rect, Settings, Time, Timing};
 use wpa_player::export::{Exporter, Job, Overlay, Source, Step, Video, stamp};
 use wpa_pyramid::{PAGE, PageId, Reducer};
@@ -556,6 +557,169 @@ fn the_stamp_sits_above_the_credit() {
         assert!(stamp.chunks_exact(4).any(|p| p == stamp::TEXT));
         assert!(banner.chunks_exact(4).all(|p| p == blue));
     }
+}
+
+/// The size `exporter`'s file is measured at.
+fn measure(exporter: Exporter, video: Option<Samples>) -> u64 {
+    let mut meter = Meter::new(exporter, video);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        match meter.step(Duration::from_millis(50)) {
+            Measure::Working => std::thread::sleep(Duration::from_millis(1)),
+            Measure::Done(bytes) => return bytes,
+            Measure::Failed(error) => panic!("{error}"),
+        }
+        assert!(Instant::now() < deadline, "the measurement never finished");
+    }
+}
+
+/// The area [`busy`] paints.
+const CANVAS: Rect = Rect { x: [100, 220], y: [100, 190] };
+
+/// Tile (0, 0) through 100 s: noise is painted at the start, then a patch a second in bursts
+/// between quiet stretches, from a few pixels to a fifth of the area, some of them erased.
+fn busy(dir: &Path) -> Source {
+    let page = PageId::new(0, 0, 0);
+    let mut seed = 7u32;
+    let mut random = |below: u32| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (seed >> 8) % below
+    };
+    let mut state = vec![0; PAGE_SAMPLES];
+    for y in CANVAS.y[0]..CANVAS.y[1] {
+        for x in CANVAS.x[0]..CANVAS.x[1] {
+            state[(y * PAGE + x) as usize] = random(4) as u8;
+        }
+    }
+    let mut writers = vec![(1_000, SegmentWriter::new(1_000, &state, &PALETTE).unwrap())];
+    for second in (2..100).filter(|second| second / 10 % 3 != 1) {
+        let side = [2, 5, 12, 45][random(4) as usize];
+        let [left, top] = [CANVAS.x[0] + random(120 - side), CANVAS.y[0] + random(90 - side)];
+        let erases = random(5) == 0;
+        for y in top..top + side {
+            for x in left..left + side {
+                state[(y * PAGE + x) as usize] = if erases { 0 } else { random(3) as u8 + 1 };
+            }
+        }
+        if second == 50 {
+            writers.push((50_000, SegmentWriter::new(50_000, &state, &PALETTE).unwrap()));
+        } else {
+            writers.last_mut().unwrap().1.push(second * 1_000, &state).unwrap();
+        }
+    }
+    let mut index = PageIndex::default();
+    for (n, (start, writer)) in writers.iter().enumerate() {
+        let path = dir.join(segment_path(page, n));
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, writer.encode().unwrap()).unwrap();
+        index.segments.push([*start, writer.end_ms()]);
+    }
+    fs::write(dir.join(index_path(page)), serde_json::to_vec(&index).unwrap()).unwrap();
+    let manifest = Manifest {
+        format: FORMAT,
+        palette: PALETTE.to_vec(),
+        start_ms: 1_000,
+        end_ms: 100_000,
+        tiles: TileBounds { x: [0, 0], y: [0, 0] },
+        activity: Activity { bucket_ms: 60_000, counts: Vec::new() },
+        unwatched: Vec::new(),
+        journal_offset: 1,
+        source: None,
+    };
+    fs::write(dir.join(MANIFEST), serde_json::to_vec(&manifest).unwrap()).unwrap();
+    Source { base: dir.to_str().unwrap().to_owned(), manifest }
+}
+
+/// A size is measured to within a quarter of the file's, whatever the settings have a frame draw
+/// and however unevenly things change. A still's is exact.
+#[test]
+fn a_measured_size_is_near_the_files() {
+    let dir = tempfile::tempdir().unwrap();
+    busy(dir.path());
+    let dir = dir.path();
+    let source = || {
+        let manifest = serde_json::from_slice(&fs::read(dir.join(MANIFEST)).unwrap()).unwrap();
+        Source { base: dir.to_str().unwrap().to_owned(), manifest }
+    };
+    let time = Time::Range { from: 1_000, to: 100_000, fps: 10, timing: Timing::Seconds(20.0) };
+    let animation = |format| Settings {
+        area: CANVAS,
+        format,
+        level: 0,
+        scale: 1,
+        time,
+        timestamp: false,
+        flash: false,
+        loops: true,
+        tight: false,
+    };
+    let map = || Some([40, 90, 160, 255].repeat(CANVAS.pixels() as usize));
+    let credit = || Some(Overlay { size: [2, 1], rgba: [20, 30, 40, 255].repeat(2) });
+    let mut cases = Vec::new();
+    for format in [Format::Apng, Format::Gif, Format::Awebp] {
+        cases.extend([
+            (animation(format), None, None),
+            (Settings { flash: true, ..animation(format) }, None, credit()),
+            (Settings { flash: true, scale: 2, timestamp: true, ..animation(format) }, map(), credit()),
+        ]);
+    }
+    std::thread::scope(|scope| {
+        for (settings, map, credit) in &cases {
+            scope.spawn(move || {
+                let make = || {
+                    let credit = credit.as_ref().map(|c| Overlay { size: c.size, rgba: c.rgba.clone() });
+                    Exporter::new(settings.clone(), vec![source()], map.clone(), credit, || {}).unwrap()
+                };
+                let [measured, actual] = [measure(make(), None), run(make()).len() as u64].map(|bytes| bytes as f64);
+                let off = measured / actual;
+                assert!((0.75..=1.25).contains(&off), "{off:.2} of {actual} bytes: {settings:?}");
+            });
+        }
+    });
+    let still = Settings { time: Time::Moment { at: 60_000 }, ..animation(Format::Png) };
+    let make = || Exporter::new(still.clone(), vec![source()], None, None, || {}).unwrap();
+    assert_eq!(measure(make(), None), run(make()).len() as u64);
+}
+
+/// An MP4 is measured by the page: a stretch's changes come one after the other, from the frame
+/// before the first, which is encoded whole.
+#[test]
+fn a_measured_video_hands_the_page_unbroken_stretches() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = Settings {
+        area: EDGE,
+        format: Format::Mp4,
+        level: 0,
+        scale: 1,
+        time: Time::Range { from: 0, to: 6_000, fps: 10, timing: Timing::Seconds(0.7) },
+        timestamp: false,
+        flash: false,
+        loops: true,
+        tight: false,
+    };
+    let taken = Rc::new(RefCell::new(Vec::new()));
+    let video = Samples {
+        frame: Box::new({
+            let taken = taken.clone();
+            move |rgba, whole, counts| taken.borrow_mut().push((rgba, whole, counts))
+        }),
+        ready: Box::new(|| true),
+    };
+    let exporter = Exporter::new(settings, vec![timelapse(dir.path())], None, None, || {}).unwrap();
+    measure(exporter, Some(video));
+    let blank = expected(EDGE, 1, |_, _| [0; 4]);
+    let [first, second, third] = [0, 1, 2].map(|v| expected(EDGE, 1, canvas(v)));
+    // It is too short to start over from a whole frame, so the one before counts for none.
+    assert_eq!(
+        *taken.borrow(),
+        [
+            (blank.clone(), true, 1.0),
+            (blank, true, 0.0),
+            (first, false, 1.0),
+            (second, false, 1.0),
+            (third, false, 1.0),
+        ]
+    );
 }
 
 /// Cancelling stops an export and tells the page so, once.

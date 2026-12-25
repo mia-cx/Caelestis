@@ -30,6 +30,8 @@ struct Page {
     id: PageId,
     index: Index,
     segments: HashMap<usize, Segment>,
+    /// The segment last read, kept until [`AreaReader::changes`] has compared it with the next.
+    at: Option<usize>,
 }
 
 pub struct AreaReader {
@@ -57,6 +59,7 @@ impl AreaReader {
                     id,
                     index: Index::Loading,
                     segments: HashMap::new(),
+                    at: None,
                 }
             })
             .collect();
@@ -73,37 +76,9 @@ impl AreaReader {
     /// timelapse stores it, else premultiplied RGBA as its pages hold it; zero where nothing is
     /// painted. `Ok(false)` while something it needs is loading; it fetches what is missing.
     pub fn read(&mut self, t: u64, out: &mut [u8]) -> Result<bool, String> {
-        self.take_fetched();
-        if let Some(error) = &self.failed {
-            return Err(error.clone());
-        }
-        let mut ready = true;
-        for page in &mut self.pages {
-            let Index::Ready(index) = &page.index else {
-                ready &= matches!(page.index, Index::Absent);
-                continue;
-            };
-            let Some(n) = index.segment_at(t) else { continue };
-            let wanted = [Some(n), (n + 1 < index.segments.len()).then_some(n + 1)];
-            page.segments.retain(|k, _| wanted.contains(&Some(*k)));
-            for k in wanted.into_iter().flatten() {
-                page.segments.entry(k).or_insert_with(|| {
-                    self.loader.segment(page.id, k);
-                    Segment::Loading
-                });
-            }
-            match page.segments[&n] {
-                Segment::Ready(_) => {}
-                Segment::Loading => ready = false,
-                Segment::Failed => {
-                    return Err(format!(
-                        "Part of the area ({:?}) couldn't be read.",
-                        page.id
-                    ));
-                }
-            }
-        }
-        if !ready {
+        // Only changes need the segment before.
+        self.pages.iter_mut().for_each(|page| page.at = None);
+        if !self.load(t)? {
             return Ok(false);
         }
         let bytes = sample_bytes(self.level);
@@ -113,16 +88,14 @@ impl AreaReader {
             // The part of the page inside the area, in area samples.
             let x = [self.area.x[0].max(px), self.area.x[1].min(px + PAGE)];
             let y = [self.area.y[0].max(py), self.area.y[1].min(py + PAGE)];
-            let decoder = match &page.index {
-                Index::Ready(index) => index.segment_at(t).map(|n| {
-                    match page.segments.get_mut(&n) {
-                        Some(Segment::Ready(decoder)) => decoder,
-                        _ => unreachable!("every page's segment is ready"),
-                    }
-                }),
+            page.at = match &page.index {
+                Index::Ready(index) => index.segment_at(t),
                 _ => None,
             };
-            let state = decoder.map(|decoder| {
+            let state = page.at.map(|n| {
+                let Some(Segment::Ready(decoder)) = page.segments.get_mut(&n) else {
+                    unreachable!("every page's segment is ready")
+                };
                 decoder.seek(t);
                 decoder.state()
             });
@@ -141,6 +114,89 @@ impl AreaReader {
             }
         }
         Ok(true)
+    }
+
+    /// Hand `each` every sample that differs at `t` from the moment last read: where it is in
+    /// the area, counted row by row, and its bytes before and now. `Ok(false)` while something
+    /// it needs is loading, as [`read`](Self::read).
+    pub fn changes(&mut self, t: u64, mut each: impl FnMut(usize, &[u8], &[u8])) -> Result<bool, String> {
+        if !self.load(t)? {
+            return Ok(false);
+        }
+        let bytes = sample_bytes(self.level);
+        let (area, width) = (self.area, self.area.width() as usize);
+        for page in &mut self.pages {
+            let Index::Ready(index) = &page.index else { continue };
+            let Some(n) = index.segment_at(t) else { continue };
+            let origin = [page.id.x, page.id.y].map(|v| u32::from(v) * PAGE);
+            let mut hand = |i: u32, before: &[u8], now: &[u8]| {
+                let [x, y] = [origin[0] + i % PAGE, origin[1] + i / PAGE];
+                let inside = (area.x[0]..area.x[1]).contains(&x) && (area.y[0]..area.y[1]).contains(&y);
+                if inside && before != now {
+                    each((y - area.y[0]) as usize * width + (x - area.x[0]) as usize, before, now);
+                }
+            };
+            let at = |i: u32| i as usize * bytes..(i as usize + 1) * bytes;
+            let last = page.at.replace(n);
+            if last == Some(n) {
+                let Some(Segment::Ready(decoder)) = page.segments.get_mut(&n) else { continue };
+                let samples = decoder.pending(t);
+                let before: Vec<u8> = samples.iter().flat_map(|&i| &decoder.state()[at(i)]).copied().collect();
+                decoder.seek(t);
+                for (&i, before) in samples.iter().zip(before.chunks_exact(bytes)) {
+                    hand(i, before, &decoder.state()[at(i)]);
+                }
+                continue;
+            }
+            // Another segment starts from a keyframe, so every sample may differ.
+            let last = last.and_then(|last| page.segments.remove(&last));
+            let Some(Segment::Ready(decoder)) = page.segments.get_mut(&n) else { continue };
+            decoder.seek(t);
+            let blank = [0; 4];
+            for i in 0..PAGE * PAGE {
+                let before = match &last {
+                    Some(Segment::Ready(last)) => &last.state()[at(i)],
+                    _ => &blank[..bytes],
+                };
+                hand(i, before, &decoder.state()[at(i)]);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Whether every segment showing the area at `t` is in; it fetches what is missing.
+    fn load(&mut self, t: u64) -> Result<bool, String> {
+        self.take_fetched();
+        if let Some(error) = &self.failed {
+            return Err(error.clone());
+        }
+        let mut ready = true;
+        for page in &mut self.pages {
+            let Index::Ready(index) = &page.index else {
+                ready &= matches!(page.index, Index::Absent);
+                continue;
+            };
+            let Some(n) = index.segment_at(t) else { continue };
+            let wanted = [Some(n), (n + 1 < index.segments.len()).then_some(n + 1)];
+            page.segments.retain(|k, _| wanted.contains(&Some(*k)) || page.at == Some(*k));
+            for k in wanted.into_iter().flatten() {
+                page.segments.entry(k).or_insert_with(|| {
+                    self.loader.segment(page.id, k);
+                    Segment::Loading
+                });
+            }
+            match page.segments[&n] {
+                Segment::Ready(_) => {}
+                Segment::Loading => ready = false,
+                Segment::Failed => {
+                    return Err(format!(
+                        "Part of the area ({:?}) couldn't be read.",
+                        page.id
+                    ));
+                }
+            }
+        }
+        Ok(ready)
     }
 
     fn take_fetched(&mut self) {

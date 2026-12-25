@@ -306,9 +306,10 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
     Low to Highest, its default.
   - **Overlays**: Timestamp, off by default, and, as Share, Flash changes for a timelapse and
     Street map, both starting from what the player shows.
-  The footer shows how long a timelapse plays with its pauses, its frame count, the output's size
-  and a rough file size, then "Download PNG" (the format named); while it runs, a progress bar,
-  "Frame n of m" and Cancel, and Share is unavailable until it ends. The choices on top and the
+  The footer shows how long a timelapse plays with its pauses, its frame count and the output's
+  dimensions, then "Download PNG" (the format named); while it runs, a progress bar, "Frame n of
+  m" and Cancel, and Share is unavailable until it ends. The file's size joins the dimensions once
+  the player has measured it, and leaves as soon as a setting changes. The choices on top and the
   footer stay in sight while the settings scroll between them; in a window under 640 px tall the
   whole panel scrolls.
   A link can open the panel here with every setting filled in ([Links](#links)). A setting that

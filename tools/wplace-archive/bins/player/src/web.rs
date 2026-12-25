@@ -11,10 +11,12 @@ use eframe::egui_wgpu::{WgpuSetup, WgpuSetupCreateNew, WgpuSetupExisting};
 use wasm_bindgen::prelude::*;
 
 use crate::commands::{self, Command, Export, Place, Placement, View};
-use crate::export::{Overlay, Video};
+use crate::export::measure::{Measure, Meter, Samples};
+use crate::export::{Exporter, Overlay, Source, Video};
 use crate::export::plan::{self, Settings};
 use crate::gpu::Slots;
 use crate::heat::{Heat, Layers, Window};
+use crate::loader::{Fetched, Loader};
 use crate::pages::{MAX_DECODERS, decoder_budget};
 use crate::theme;
 
@@ -142,7 +144,7 @@ fn look(theme: &str) -> egui::Theme {
     if theme == "day" { egui::Theme::Light } else { egui::Theme::Dark }
 }
 
-/// The view as last drawn, `undefined` until playback starts, as [`View`]: `{ lat, lng, zoom,
+/// The view as last drawn, `undefined` until playback starts, as [`View`]: `{ sources, lat, lng, zoom,
 /// t, newest, comparison, window: [from, to], span: [from, to] | null, playing, speed, loading, layers: { heat, window, opacity, grid, art, flash }, legend, credit
 /// }`, with `heat` and `window` named as [`set_layers`] takes them; `legend` `null` or `{
 /// title, low, high, top, perPixel, since }`: what the ramp measures, the values at its ends
@@ -203,12 +205,11 @@ fn settings(value: &JsValue) -> Result<Settings, JsError> {
 
 /// What exporting with `settings` (as [`exportArea`](export_area) takes them) gives: `{
 /// samples: { x: [from, to], y: [from, to] }, levels: [{ level, width, height }], scales, fps,
-/// width, height, frames, bytes, error }`: the samples exported at the level, its edges
+/// width, height, frames, seconds, error }`: the samples exported at the level, its edges
 /// rounded outward; the levels and upscales on offer for the area and format, with each
 /// level's size; the frame rates on
 /// offer; the output's size including the timestamp and `credit_height` rows of credits;
-/// its frame times before identical frames merge; a rough
-/// file size in bytes; and why it can't be exported, or `null`.
+/// its frame times before identical frames merge; about how long it plays; and why it can't be exported, or `null`.
 #[wasm_bindgen(js_name = exportPlan)]
 pub fn export_plan(settings: JsValue, credit_height: Option<u32>) -> Result<JsValue, JsError> {
     let settings = self::settings(&settings)?;
@@ -234,7 +235,6 @@ pub fn export_plan(settings: JsValue, credit_height: Option<u32>) -> Result<JsVa
         ("height", height.into()),
         ("frames", (settings.frames() as f64).into()),
         ("seconds", settings.seconds().into()),
-        ("bytes", (settings.estimate(credit_height) as f64).into()),
         ("error", settings.check(credit_height).err().map_or(JsValue::NULL, JsValue::from)),
     ]))
 }
@@ -269,10 +269,7 @@ pub fn export_area(
         ready: Box::new(move || is_ready.call0(&JsValue::NULL).is_ok_and(|ready| ready.is_truthy())),
     });
     let mut basemap = basemap;
-    let mut credit = credit.filter(|_| credit_width > 0).map(|rgba| Overlay {
-        size: [credit_width, (rgba.len() / 4) as u32 / credit_width],
-        rgba,
-    });
+    let mut credit = overlay(credit, credit_width);
     Ok(js_sys::Promise::new(&mut |resolve, reject| {
         let progress = {
             let on_progress = on_progress.clone();
@@ -295,6 +292,74 @@ pub fn export_area(
             done: Box::new(done),
         }));
     }))
+}
+
+/// A credit banner of `rgba` pixels, `width` a row.
+fn overlay(rgba: Option<Vec<u8>>, width: u32) -> Option<Overlay> {
+    let rgba = rgba.filter(|_| width > 0)?;
+    Some(Overlay { size: [width, (rgba.len() / 4) as u32 / width], rgba })
+}
+
+/// Measure the file [`export_area`] would make of the same `settings`, `basemap` and `credit`
+/// from the timelapses at `sources` ([`View::sources`]): about its size in bytes, or an error
+/// saying why there is none. It works without pause but to let its fetches land, so it belongs
+/// in a worker, which the page ends to stop it.
+///
+/// An MP4 comes to 0 once the page has every frame to encode. `on_frame` hears each as RGBA,
+/// whether to encode it whole rather than from the one before, and how many frames its bytes
+/// count for, while `is_ready` returns true.
+#[wasm_bindgen(js_name = measureFile)]
+pub async fn measure_file(
+    settings: JsValue,
+    sources: Vec<String>,
+    basemap: Option<Vec<u8>>,
+    credit: Option<Vec<u8>>,
+    credit_width: u32,
+    on_frame: Option<js_sys::Function>,
+    is_ready: Option<js_sys::Function>,
+) -> Result<f64, JsError> {
+    let settings = self::settings(&settings)?;
+    let video = on_frame.zip(is_ready).map(|(on_frame, is_ready)| Samples {
+        frame: Box::new(move |rgba, whole, counts| {
+            let rgba = js_sys::Uint8Array::from(rgba.as_slice());
+            let _ = on_frame.call3(&JsValue::NULL, &rgba, &whole.into(), &counts.into());
+        }),
+        ready: Box::new(move || is_ready.call0(&JsValue::NULL).is_ok_and(|ready| ready.is_truthy())),
+    });
+    let mut chain = Vec::with_capacity(sources.len());
+    for base in sources {
+        let mut loader = Loader::new(&base, || {});
+        loader.manifest();
+        let manifest = loop {
+            let manifest = loader.drain().into_iter().find_map(|fetched| match fetched {
+                Fetched::Manifest(manifest) => Some(manifest),
+                _ => None,
+            });
+            if let Some(manifest) = manifest {
+                break manifest.map_err(|error| JsError::new(&format!("{error:#}")))?;
+            }
+            tick().await;
+        };
+        chain.push(Source { base, manifest: manifest.ok_or_else(|| JsError::new("The timelapse is gone."))? });
+    }
+    let exporter = Exporter::new(settings, chain, basemap, overlay(credit, credit_width), || {});
+    let mut meter = Meter::new(exporter.map_err(|error| JsError::new(&error))?, video);
+    loop {
+        match meter.step(MEASURE_FOR) {
+            Measure::Working => tick().await,
+            Measure::Done(bytes) => return Ok(bytes as f64),
+            Measure::Failed(error) => return Err(JsError::new(&error)),
+        }
+    }
+}
+
+/// How long a measurement works before it lets what it fetched land.
+const MEASURE_FOR: std::time::Duration = std::time::Duration::from_millis(25);
+
+#[wasm_bindgen(inline_js = "export const tick = () => new Promise((done) => setTimeout(done))")]
+extern "C" {
+    /// Lets the browser do what waits: finished fetches and decodes come in.
+    async fn tick();
 }
 
 /// Stop the export under way, if any; its promise rejects.
@@ -359,6 +424,7 @@ fn to_js(view: &View) -> JsValue {
     });
     let pair = |[from, to]: [f64; 2]| -> JsValue { js_sys::Array::of2(&from.into(), &to.into()).into() };
     object([
+        ("sources", view.sources.iter().map(JsValue::from).collect::<js_sys::Array>().into()),
         ("lat", view.place.lat.into()),
         ("lng", view.place.lng.into()),
         ("zoom", view.place.zoom.into()),

@@ -670,6 +670,7 @@ impl PlayerApp {
             stand_in: landing.as_ref().unwrap_or(&frame).stand_in(),
             finer: if landing.is_some() { Vec::new() } else { frame.finer(anchor) },
         };
+        let sources = self.parts.iter().filter(|part| part.manifest.is_some()).map(|part| part.source.clone()).collect();
         let Part { loader, pages, heatmap, manifest, .. } = &mut self.parts[self.drawing];
         let manifest = manifest.as_ref().expect("a chained part has a manifest");
         let credit = manifest.source.as_ref().map(|source| source.at(draw_t).clone()).or(pin_credit);
@@ -698,6 +699,7 @@ impl PlayerApp {
 
         let window = self.timeline.window([playback.start, playback.end]);
         commands::report(View {
+            sources,
             place: Place::of(camera, ppp),
             t: shown,
             comparison: self.comparison,
