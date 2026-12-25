@@ -1,11 +1,12 @@
 //! The map drawn with WebGL2, for browsers without WebGPU: `map.wgsl` translated to GLSL by
 //! `build.rs`, drawn straight into the canvas from egui's glow painter. wgpu's own WebGL2
 //! back-end renders each frame offscreen and copies it to the canvas, and replays every
-//! command through hundreds of GL calls; this draws in about fifteen.
+//! command through hundreds of GL calls; this draws in about fifteen. While the view holds
+//! still it redraws only what changed, into a texture it copies to the canvas (`kept.rs`).
 
 use std::cell::Cell;
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use eframe::egui;
 use eframe::egui_glow;
@@ -15,6 +16,7 @@ use wpa_pyramid::{PAGE, PageId, sample_bytes};
 use crate::flash::Slot;
 use crate::gpu::{Area, MAX_ENTRIES, Map, Overlay, Slots, Uniforms, View, palette_colours};
 use crate::heat::HEAT_SIDE;
+use crate::kept::{Kept, Redraw};
 use crate::theme::Palette;
 use crate::view::Frame;
 
@@ -54,9 +56,8 @@ struct Bindings {
 }
 
 impl Bindings {
-    /// Draws the map into the viewport egui set for the callback. egui restores its own state
-    /// after.
-    unsafe fn draw(&self, gl: &glow::Context) {
+    /// Binds what the map draws with. egui restores its own state after the callback.
+    unsafe fn bind(&self, gl: &glow::Context) {
         unsafe {
             gl.use_program(Some(self.program));
             gl.bind_vertex_array(Some(self.vertex_array));
@@ -68,8 +69,88 @@ impl Bindings {
                 gl.active_texture(glow::TEXTURE0 + unit);
                 gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(texture));
             }
-            gl.draw_arrays(glow::TRIANGLES, 0, 3);
         }
+    }
+}
+
+/// Draws the map into the viewport and scissor set.
+unsafe fn draw(gl: &glow::Context) {
+    unsafe { gl.draw_arrays(glow::TRIANGLES, 0, 3) }
+}
+
+/// The map's picture kept between frames (see `kept.rs`).
+#[derive(Default)]
+struct Picture {
+    kept: Kept,
+    /// The texture, the framebuffer that draws into it, and its size: made when first drawn
+    /// into, and anew for another size.
+    target: Option<(glow::Texture, glow::Framebuffer, [i32; 2])>,
+}
+
+impl Picture {
+    /// Draws the map into the viewport and scissor egui set for the callback: straight, or
+    /// from the kept picture once that is up to date.
+    unsafe fn paint(&mut self, gl: &glow::Context, bindings: &Bindings, info: &egui::PaintCallbackInfo) {
+        unsafe { bindings.bind(gl) };
+        let redraw = self.kept.take();
+        if redraw == Redraw::Direct {
+            return unsafe { draw(gl) };
+        }
+        let (at, clip) = (info.viewport_in_pixels(), info.clip_rect_in_pixels());
+        let [width, height] = [at.width_px, at.height_px];
+        unsafe {
+            let resized = self.target.is_none_or(|(.., size)| size != [width, height]);
+            if resized {
+                self.delete(gl);
+                self.target = picture_target(gl, [width, height]);
+            }
+            // Without a framebuffer, as on a lost context, there is nothing to keep it in.
+            let Some((_, framebuffer, _)) = self.target else {
+                return draw(gl);
+            };
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(framebuffer));
+            gl.viewport(0, 0, width, height);
+            match redraw {
+                Redraw::Parts(parts) if !resized => {
+                    for [x, y, w, h] in parts.into_iter().map(|part| part.map(|v| v as i32)) {
+                        // GL counts rows from the bottom.
+                        gl.scissor(x, height - y - h, w, h);
+                        draw(gl);
+                    }
+                }
+                _ => {
+                    gl.scissor(0, 0, width, height);
+                    draw(gl);
+                }
+            }
+            gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, None);
+            gl.scissor(clip.left_px, clip.from_bottom_px, clip.width_px, clip.height_px);
+            let (left, bottom) = (at.left_px, at.from_bottom_px);
+            gl.blit_framebuffer(0, 0, width, height, left, bottom, left + width, bottom + height, glow::COLOR_BUFFER_BIT, glow::NEAREST);
+            gl.bind_framebuffer(glow::READ_FRAMEBUFFER, None);
+        }
+    }
+
+    unsafe fn delete(&mut self, gl: &glow::Context) {
+        if let Some((texture, framebuffer, _)) = self.target.take() {
+            unsafe {
+                gl.delete_framebuffer(framebuffer);
+                gl.delete_texture(texture);
+            }
+        }
+    }
+}
+
+/// A texture of `size` in the canvas's own format, and a framebuffer drawing into it.
+unsafe fn picture_target(gl: &glow::Context, size: [i32; 2]) -> Option<(glow::Texture, glow::Framebuffer, [i32; 2])> {
+    unsafe {
+        let texture = gl.create_texture().ok()?;
+        gl.bind_texture(glow::TEXTURE_2D, Some(texture));
+        gl.tex_storage_2d(glow::TEXTURE_2D, 1, glow::RGBA8, size[0], size[1]);
+        let framebuffer = gl.create_framebuffer().ok()?;
+        gl.bind_framebuffer(glow::FRAMEBUFFER, Some(framebuffer));
+        gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(texture), 0);
+        Some((texture, framebuffer, size))
     }
 }
 
@@ -85,6 +166,7 @@ pub struct MapGl {
     uniforms: Uniforms,
     /// Whether the program is linked and bound to its buffers and textures ([`MapGl::program`]).
     program: Cell<Program>,
+    picture: Arc<Mutex<Picture>>,
 }
 
 // The comparison map can come and go without its WebGL context going away.
@@ -101,6 +183,7 @@ impl Drop for MapGl {
             }
             self.gl.delete_vertex_array(bindings.vertex_array);
             self.gl.delete_program(bindings.program);
+            self.picture().delete(&self.gl);
         }
     }
 }
@@ -171,7 +254,12 @@ impl MapGl {
             // The canvas holds sRGB-encoded bytes; the shader encodes them.
             uniforms: Uniforms::new(false, theme),
             program: Cell::new(Program::Linking),
+            picture: Arc::default(),
         }
+    }
+
+    fn picture(&self) -> std::sync::MutexGuard<'_, Picture> {
+        self.picture.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Whether the program can draw, without waiting for it where the browser links in the
@@ -280,10 +368,12 @@ impl Map for MapGl {
     }
 
     fn set_palette(&self, palette: &[[u8; 4]]) {
+        self.picture().kept.spoil();
         self.write_buffer(PALETTE, bytemuck::cast_slice(&palette_colours(palette)));
     }
 
     fn write(&self, page: PageId, slot: u32, area: Area, bytes: &[u8]) {
+        self.picture().kept.wrote((usize::from(page.level > 0), slot), area.clone());
         let (texture, format) = if page.level == 0 { (LEVEL_0, INDICES) } else { (COLOUR, COLOURS) };
         let bytes = area.of(bytes, sample_bytes(page.level));
         // SAFETY: as in `new`. Everything else uploads its rows whole, as by default.
@@ -294,6 +384,7 @@ impl Map for MapGl {
 
     fn write_pixel_heat(&self, slot: u32, rows: Range<u32>, counts: &[u8]) {
         self.heat();
+        self.picture().kept.spoil();
         self.upload(PIXEL_HEAT, slot, Area::rows(rows), INDICES, counts);
     }
 
@@ -308,11 +399,13 @@ impl Map for MapGl {
             self.heat();
         }
         if let Some(grid) = uniforms.upload {
+            self.picture().kept.spoil();
             let [width, height] = grid.size();
             for (layer, texels) in (0..).zip(&grid.texels) {
                 self.upload(HEAT, layer, Area { columns: 0..width, rows: 0..height }, COUNTS, bytemuck::cast_slice(texels));
             }
         }
+        self.picture().kept.set(frame, &uniforms.view, &uniforms.table);
         self.write_buffer(VIEW, bytemuck::bytes_of(&uniforms.view));
         if !uniforms.table.is_empty() {
             self.write_buffer(TABLE, bytemuck::cast_slice(&uniforms.table));
@@ -325,11 +418,12 @@ impl Map for MapGl {
             return None;
         }
         let bindings = self.bindings.get();
-        let draw = move |_: egui::PaintCallbackInfo, painter: &egui_glow::Painter| {
+        let picture = self.picture.clone();
+        let draw = move |info: egui::PaintCallbackInfo, painter: &egui_glow::Painter| {
             // A broken program has nothing to wait for: it draws nothing, and asks no frames.
             if program == Program::Linked {
                 // SAFETY: egui runs the callback on the context's thread.
-                unsafe { bindings.draw(painter.gl()) }
+                unsafe { picture.lock().unwrap_or_else(PoisonError::into_inner).paint(painter.gl(), &bindings, &info) }
             }
         };
         Some(egui::PaintCallback { rect, callback: Arc::new(egui_glow::CallbackFn::new(draw)) })

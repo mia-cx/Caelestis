@@ -1,0 +1,142 @@
+//! The map's picture kept between frames, so a frame redraws only what changed in it.
+//!
+//! Playback changes about 1% of the view a frame, and often nothing, yet the control bar's
+//! playhead moves, so the canvas is drawn anew each frame. Filtering the pyramid for every
+//! pixel each time was nine tenths of a frame's GPU time. While the view holds still, the
+//! renderer draws the map into a texture instead, there redraws only the pixels that filter
+//! a sample written since, and copies the texture to the canvas.
+//!
+//! A frame whose view differs from the last one's (a moving camera, a fading flash, a
+//! heatmap counting on) draws straight to the canvas: a copy would only add to its cost.
+//!
+//! This decides what to draw; `gpu.rs` and `gl.rs` each hold the texture and draw into it.
+
+use wpa_pyramid::PAGE;
+
+use crate::flash::Slot;
+use crate::gpu::{Area, View};
+use crate::view::Frame;
+
+/// Pixels of the drawing area to redraw: `[left, top, width, height]`.
+pub type Part = [u32; 4];
+
+/// Redraws at most this many parts one by one; more of them redraw the whole picture.
+const MAX_PARTS: usize = 256;
+/// Pixels added around a part, for the GPU's f32 rounding other than this module's f64.
+const SLACK: f64 = 1.0;
+
+/// How to draw a frame.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Redraw {
+    /// Straight to the canvas.
+    Direct,
+    /// The whole picture into the texture, then copy it.
+    Whole,
+    /// These parts of the picture into the texture, then copy it all.
+    Parts(Vec<Part>),
+}
+
+#[derive(Default)]
+pub struct Kept {
+    /// What the last frame drew with.
+    view: View,
+    table: Vec<u32>,
+    /// What was written to the page slots since.
+    written: Vec<(Slot, Area)>,
+    /// The view is the last frame's.
+    still: bool,
+    /// The texture holds the frame, but for `parts`.
+    drawn: bool,
+    parts: Vec<Part>,
+}
+
+impl Kept {
+    /// `area` of the page in `slot` was written.
+    pub fn wrote(&mut self, slot: Slot, area: Area) {
+        self.written.push((slot, area));
+    }
+
+    /// Something every pixel may draw from changed.
+    pub fn spoil(&mut self) {
+        self.drawn = false;
+    }
+
+    /// The next frame to draw is `frame`, with these uniforms. More frames may be set than
+    /// are drawn: what each changed adds up until [`Kept::take`].
+    pub fn set(&mut self, frame: &Frame, view: &View, table: &[u32]) {
+        self.still = !view.flashes()
+            && bytemuck::bytes_of(view) == bytemuck::bytes_of(&self.view)
+            && table.len() == self.table.len();
+        self.drawn &= self.still;
+        if self.drawn {
+            self.mark(frame, table);
+            let area: usize = self.parts.iter().map(|&[.., width, height]| width as usize * height as usize).sum();
+            let [width, height] = picture_size(frame);
+            self.drawn = self.parts.len() <= MAX_PARTS && area < width as usize * height as usize;
+        }
+        self.written.clear();
+        self.view = *view;
+        table.clone_into(&mut self.table);
+    }
+
+    /// Adds the pixels that draw from what was written, or from a page whose table entry is
+    /// another now.
+    fn mark(&mut self, frame: &Frame, table: &[u32]) {
+        let mut entries = table.iter().zip(&self.table);
+        for grid in &frame.grids {
+            for (row, column) in grid.rows.clone().flat_map(|row| grid.columns.clone().map(move |column| (row, column))) {
+                let Some((&entry, &before)) = entries.next() else { return };
+                let mut part = |columns: [i64; 2], rows: [i64; 2]| {
+                    let [x, y] = [(0, column, columns), (1, row, rows)].map(|(axis, page, samples)| pixels(frame, axis, grid.level, page, samples));
+                    if x[0] < x[1] && y[0] < y[1] {
+                        self.parts.push([x[0], y[0], x[1] - x[0], y[1] - y[0]]);
+                    }
+                };
+                let page = i64::from(PAGE);
+                if entry != before {
+                    part([0, page], [0, page]);
+                    continue;
+                }
+                let (slot, up) = (entry & 0xffff, entry >> 16 & 0xff);
+                let source = (usize::from(u32::from(grid.level) + up > 0), slot);
+                for (_, area) in self.written.iter().filter(|(slot, _)| entry != 0 && *slot == source) {
+                    // Within a stand-in `up` levels coarser, the page is one of its descendants.
+                    let within = |page_at: i32, samples: &std::ops::Range<u32>| {
+                        let origin = i64::from(page_at & ((1 << up) - 1)) * page;
+                        [samples.start, samples.end].map(|sample| ((i64::from(sample) << up) - origin).clamp(0, page))
+                    };
+                    let (columns, rows) = (within(column, &area.columns), within(row, &area.rows));
+                    if columns[0] < columns[1] && rows[0] < rows[1] {
+                        part(columns, rows);
+                    }
+                }
+            }
+        }
+    }
+
+    /// How to draw the last frame set. The caller draws it so: the texture then holds it.
+    pub fn take(&mut self) -> Redraw {
+        if !self.still {
+            return Redraw::Direct;
+        }
+        let parts = std::mem::take(&mut self.parts);
+        if std::mem::replace(&mut self.drawn, true) { Redraw::Parts(parts) } else { Redraw::Whole }
+    }
+}
+
+/// The drawing area's size in whole pixels, as egui rounds its viewport.
+pub fn picture_size(frame: &Frame) -> [u32; 2] {
+    frame.size.map(|side| side.round() as u32)
+}
+
+/// The pixels along `axis` that filter any of samples `first..end` of the page at `page`
+/// (unwrapped) of `level`. A sample reaches half a sample past its edges either way.
+fn pixels(frame: &Frame, axis: usize, level: u8, page: i32, [first, end]: [i64; 2]) -> [u32; 2] {
+    let stride = f64::from(1u32 << level);
+    let corner = f64::from(page) * f64::from(PAGE);
+    let at = |sample: f64| ((corner + sample) * stride - frame.reference[axis] - frame.origin[axis]) / frame.scale;
+    let side = f64::from(picture_size(frame)[axis]);
+    let from = (at(first as f64 - 0.5) - SLACK).floor().clamp(0.0, side);
+    let to = (at(end as f64 + 0.5) + SLACK).ceil().clamp(0.0, side);
+    [from as u32, to as u32]
+}

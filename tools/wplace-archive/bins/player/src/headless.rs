@@ -77,6 +77,7 @@ impl Headless {
         });
         let view = texture.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&Default::default());
+        gpu.refresh(&mut encoder);
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("frame"),
@@ -207,7 +208,7 @@ mod tests {
     use crate::theme::{DAY, NIGHT};
     use crate::view::Grid;
     use wpa_codec::{Decoder, PAGE_SAMPLES, SegmentWriter};
-    use wpa_pyramid::{PAGE, PageId, TILE};
+    use wpa_pyramid::{PAGE, PageId, TILE, sample_bytes};
 
     const PALETTE: [[u8; 4]; 6] =
         [[0, 0, 0, 0], [255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255], [250, 250, 250, 255], [9, 99, 199, 255]];
@@ -345,6 +346,76 @@ mod tests {
         for (i, colour) in PALETTE[1..].iter().enumerate() {
             let at = i * PAGE as usize * 4;
             assert_eq!(&pixels[at..at + 4], colour, "page {i}");
+        }
+    }
+
+    /// A frame that redraws only what was written since the last one looks exactly as it does
+    /// drawn whole: magnified, between two levels, from stand-ins, and across the antimeridian.
+    #[test]
+    fn a_partly_redrawn_frame_looks_like_a_whole_one() {
+        let Some((_turn, headless, gpu)) = gpu() else { return };
+        // A small xorshift, so the writes land anywhere yet the same each run.
+        let mut state = 0x2545_f491_u32;
+        let mut random = |below: u32| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state % below
+        };
+        // Fractional sizes, as a zoomed page gives.
+        let size = [700.4, 500.6];
+        let pixels = size.map(|side: f64| side.round() as u32);
+        let views = [([1_036_990.3, 703_995.7], 3.3), ([1_037_000.2, 704_000.0], 0.7), ([1.5, 704_321.0], 0.37)];
+        for (center, zoom) in views {
+            let view = Frame::new(&Camera { center, zoom }, size);
+            // Every third page is still loading, drawn from its parent. A slot of each pool a page.
+            let mut slots: Vec<PageId> = Vec::new();
+            let table: Vec<u32> = view.grids.iter().flat_map(|grid| grid.pages()).enumerate().map(|(i, page)| {
+                let (source, up) = if i % 3 == 2 { (page.parent().unwrap(), 1) } else { (page, 0) };
+                let slot = slots.iter().position(|&other| other == source).unwrap_or_else(|| {
+                    slots.push(source);
+                    slots.len() - 1
+                });
+                entry(slot as u32, up)
+            }).collect();
+            let mut pages: Vec<Vec<u8>> = slots.iter().map(|page| vec![0; PAGE_SAMPLES * sample_bytes(page.level)]).collect();
+            for (slot, page) in slots.iter().enumerate() {
+                gpu.write(*page, slot as u32, Area::rows(0..PAGE), &pages[slot]);
+            }
+            // The second frame of a view that holds still is the first one kept.
+            for _ in 0..2 {
+                gpu.set_frame(&view, &table, Overlay::default());
+                headless.render(&gpu, pixels);
+            }
+            for round in 0..12 {
+                for (slot, page) in slots.iter().enumerate() {
+                    let bytes = sample_bytes(page.level);
+                    for _ in 0..8 {
+                        let (x, y) = (random(PAGE - 40), random(PAGE - 40));
+                        let area = Area { columns: x..x + 1 + random(40), rows: y..y + 1 + random(40) };
+                        let colour = [random(256) as u8, random(256) as u8, random(256) as u8, 255];
+                        for row in area.rows.clone() {
+                            for column in area.columns.clone() {
+                                let at = (row * PAGE + column) as usize * bytes;
+                                let index = [1 + (colour[0] % 5)];
+                                pages[slot][at..at + bytes].copy_from_slice(if bytes == 1 { &index } else { &colour });
+                            }
+                        }
+                        let rows = (area.rows.start * PAGE) as usize * bytes..(area.rows.end * PAGE) as usize * bytes;
+                        gpu.write(*page, slot as u32, area, &pages[slot][rows]);
+                    }
+                }
+                gpu.set_frame(&view, &table, Overlay::default());
+                let partly = headless.render(&gpu, pixels);
+                // Another view between two of the same draws the second straight, whole.
+                gpu.set_frame(&view, &table, Overlay { art: 0.5, ..Overlay::default() });
+                gpu.set_frame(&view, &table, Overlay::default());
+                let whole = headless.render(&gpu, pixels);
+                let wrong = partly.chunks(4).zip(whole.chunks(4)).filter(|(a, b)| a != b).count();
+                assert_eq!(wrong, 0, "zoom {zoom}, round {round}: stale pixels");
+                gpu.set_frame(&view, &table, Overlay::default());
+                headless.render(&gpu, pixels);
+            }
         }
     }
 

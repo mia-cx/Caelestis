@@ -13,13 +13,14 @@
 use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use bytemuck::{Pod, Zeroable};
 use eframe::{egui, egui_wgpu};
 use wpa_pyramid::{PAGE, PageId, TILE, sample_bytes};
 
 use crate::flash::Slot;
+use crate::kept::{Kept, Redraw, picture_size};
 use crate::heat::{HEAT_SIDE, Heat, ramp_stops, srgb_to_linear};
 use crate::theme::Palette;
 use crate::trends::{CONTESTED_SUPPORT, HeatGrid};
@@ -160,6 +161,13 @@ pub struct View {
     heat: HeatView,
     ramp: [[f32; 4]; 5],
     grids: [Grid; 2],
+}
+
+impl View {
+    /// Whether changed samples flash, each frame another shade.
+    pub fn flashes(&self) -> bool {
+        self.flash != 0.0
+    }
 }
 
 /// What a frame draws over the map, and how opaque the map's art is. [`Default`] draws the
@@ -383,6 +391,65 @@ pub struct MapGpu {
     view: wgpu::Buffer,
     table: wgpu::Buffer,
     uniforms: Uniforms,
+    target: wgpu::TextureFormat,
+    picture: Arc<Mutex<Picture>>,
+}
+
+/// The map's picture kept between frames (see `kept.rs`).
+#[derive(Default)]
+struct Picture {
+    kept: Kept,
+    size: [u32; 2],
+    /// Made when first drawn into, and anew for another size.
+    texture: Option<PictureTexture>,
+    /// Whether this frame copies the picture to the canvas rather than drawing the map there.
+    copies: bool,
+}
+
+struct PictureTexture {
+    size: [u32; 2],
+    view: wgpu::TextureView,
+    copy: wgpu::RenderPipeline,
+    bind_group: wgpu::BindGroup,
+}
+
+impl PictureTexture {
+    fn new(device: &wgpu::Device, format: wgpu::TextureFormat, size: [u32; 2]) -> Self {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("kept picture"),
+            size: wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let shader = device.create_shader_module(wgpu::include_wgsl!("copy.wgsl"));
+        let copy = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("copy the kept picture"),
+            layout: None,
+            vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(format.into())],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let view = texture.create_view(&Default::default());
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("kept picture"),
+            layout: &copy.get_bind_group_layout(0),
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) }],
+        });
+        Self { size, view, copy, bind_group }
+    }
 }
 
 /// The heatmap's textures, about 100 MB.
@@ -517,6 +584,8 @@ impl MapGpu {
             view,
             table,
             uniforms: Uniforms::new(target.is_srgb(), theme),
+            target,
+            picture: Arc::default(),
         }
     }
 
@@ -542,8 +611,57 @@ impl MapGpu {
         })
     }
 
-    /// Draw the frame set by [`Map::set_frame`].
+    fn picture(&self) -> std::sync::MutexGuard<'_, Picture> {
+        self.picture.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Bring the kept picture to the frame set by [`Map::set_frame`], if it is drawn from it:
+    /// before the pass that [draws](MapGpu::draw) it.
+    pub fn refresh(&self, encoder: &mut wgpu::CommandEncoder) {
+        let mut picture = self.picture();
+        let picture = &mut *picture;
+        let redraw = picture.kept.take();
+        picture.copies = redraw != Redraw::Direct;
+        let (parts, load) = match redraw {
+            Redraw::Direct => return,
+            Redraw::Parts(parts) if parts.is_empty() => return,
+            Redraw::Parts(parts) => (parts, wgpu::LoadOp::Load),
+            Redraw::Whole => (vec![[0, 0, picture.size[0], picture.size[1]]], wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)),
+        };
+        let texture = match &mut picture.texture {
+            Some(texture) if texture.size == picture.size => texture,
+            other => other.insert(PictureTexture::new(&self.device, self.target, picture.size)),
+        };
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("kept picture"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &texture.view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
+            })],
+            ..Default::default()
+        });
+        for [x, y, width, height] in parts {
+            pass.set_scissor_rect(x, y, width, height);
+            self.draw_map(&mut pass);
+        }
+    }
+
+    /// Draw the frame set by [`Map::set_frame`], once [`MapGpu::refresh`] has run for it.
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+        let picture = self.picture();
+        match &picture.texture {
+            Some(texture) if picture.copies => {
+                pass.set_pipeline(&texture.copy);
+                pass.set_bind_group(0, &texture.bind_group, &[]);
+                pass.draw(0..3, 0..1);
+            }
+            _ => self.draw_map(pass),
+        }
+    }
+
+    fn draw_map(&self, pass: &mut wgpu::RenderPass<'_>) {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, self.bind_group(), &[]);
         pass.draw(0..3, 0..1);
@@ -560,10 +678,12 @@ impl Map for MapGpu {
     }
 
     fn set_palette(&self, palette: &[[u8; 4]]) {
+        self.picture().kept.spoil();
         self.queue.write_buffer(&self.palette, 0, bytemuck::cast_slice(&palette_colours(palette)));
     }
 
     fn write(&self, page: PageId, slot: u32, area: Area, bytes: &[u8]) {
+        self.picture().kept.wrote((usize::from(page.level > 0), slot), area.clone());
         let texture = if page.level == 0 { &self.indexed } else { &self.color };
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
@@ -587,7 +707,9 @@ impl Map for MapGpu {
         if uniforms.heat {
             self.heat();
         }
+        let mut picture = self.picture();
         if let Some(grid) = uniforms.upload {
+            picture.kept.spoil();
             let [width, height] = grid.size();
             for (layer, texels) in grid.texels.iter().enumerate() {
                 self.queue.write_texture(
@@ -603,6 +725,8 @@ impl Map for MapGpu {
                 );
             }
         }
+        picture.kept.set(frame, &uniforms.view, &uniforms.table);
+        picture.size = picture_size(frame);
         self.queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&uniforms.view));
         if !uniforms.table.is_empty() {
             self.queue.write_buffer(&self.table, 0, bytemuck::cast_slice(&uniforms.table));
@@ -610,6 +734,7 @@ impl Map for MapGpu {
     }
 
     fn write_pixel_heat(&self, slot: u32, rows: Range<u32>, counts: &[u8]) {
+        self.picture().kept.spoil();
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: &self.heat().pixel_heat,
@@ -654,6 +779,18 @@ impl Map for MapGpu {
 struct MapPaint(MapGpu);
 
 impl egui_wgpu::CallbackTrait for MapPaint {
+    fn prepare(
+        &self,
+        _device: &wgpu::Device,
+        _queue: &wgpu::Queue,
+        _screen: &egui_wgpu::ScreenDescriptor,
+        encoder: &mut wgpu::CommandEncoder,
+        _resources: &mut egui_wgpu::CallbackResources,
+    ) -> Vec<wgpu::CommandBuffer> {
+        self.0.refresh(encoder);
+        Vec::new()
+    }
+
     fn paint(&self, _info: egui::PaintCallbackInfo, pass: &mut wgpu::RenderPass<'static>, _resources: &egui_wgpu::CallbackResources) {
         self.0.draw(pass);
     }
