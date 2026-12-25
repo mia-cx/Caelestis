@@ -6,9 +6,6 @@ import { BASE_PATH, READ_PROXY_PATH } from '#lib/base-path.js'
 import { TEMPLATE_CARD_SIZE, templateCard } from '#lib/server/template-card.js'
 import { pageTitle } from '#lib/server-info.js'
 
-/** The preview of a page without one of its own. */
-export const DEFAULT_SOCIAL_IMAGE = `${BASE_PATH}/social/site.png`
-
 interface SocialContext {
   server: ServerInfo | null
   manifest: Manifest | null
@@ -44,6 +41,16 @@ const configuredPreview = (url: URL, server: ServerInfo | null): SocialImage | n
   }
 }
 
+/** The preview of a page without one of its own: the operator's upload, or Caelestis's card. */
+export const serverPreview = (url: URL, server: ServerInfo | null): SocialImage =>
+  configuredPreview(url, server) ?? {
+    image: new URL(`${BASE_PATH}/social/site.png`, url.origin).href,
+    imageType: 'image/png',
+    imageWidth: 1200,
+    imageHeight: 630,
+    imageAlt: m.social_default_image_alt(),
+  }
+
 /**
  * Build public, crawler-readable metadata without depending on browser credentials or state,
  * plus the Discord component embed derived from it.
@@ -73,13 +80,7 @@ const pageMetadata = (url: URL, context: SocialContext) => {
     description: server?.description ?? m.social_default_description(),
     siteName,
     url: new URL(url.pathname, url.origin).href,
-    ...(configuredPreview(url, server) ?? {
-      image: new URL(DEFAULT_SOCIAL_IMAGE, url.origin).href,
-      imageType: 'image/png',
-      imageWidth: 1200,
-      imageHeight: 630,
-      imageAlt: m.social_default_image_alt(),
-    }),
+    ...serverPreview(url, server),
   }
   // SvelteKit serves only under the base path, so the route starts after it.
   const [kind, encodedId] = url.pathname.slice(BASE_PATH.length).split('/').filter(Boolean)

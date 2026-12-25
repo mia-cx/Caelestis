@@ -1,6 +1,6 @@
 import { API_VERSION_PATH, type Manifest } from '@caelestis/shared'
 import { readBackendJson } from '#lib/server/backend.js'
-import { DEFAULT_SOCIAL_IMAGE } from '#lib/server/social.js'
+import { serverPreview } from '#lib/server/social.js'
 import { templateCard } from '#lib/server/template-card.js'
 import type { RequestHandler } from './$types'
 
@@ -13,7 +13,8 @@ const redirect: RequestHandler = async (event) => {
       (entry) => entry.id === event.params.id && entry.published,
     )
     if (template === undefined) return new Response(null, { status: 404 })
-    const location = templateCard(manifest, template)?.image ?? DEFAULT_SOCIAL_IMAGE
+    const location = (templateCard(manifest, template) ?? serverPreview(event.url, manifest.server))
+      .image
     return new Response(null, { status: 302, headers: { location, 'cache-control': 'no-store' } })
   } catch (error) {
     console.error('template preview redirect failed', error)
