@@ -5,7 +5,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 pub const SECOND: u64 = 1_000;
 pub const MINUTE: u64 = 60 * SECOND;
 pub const HOUR: u64 = 60 * MINUTE;
-/// Wplace's daily boards reset at 00:00 UTC, so a leaderboard day is a UTC day.
+/// Wplace's daily boards reset at 00:00 UTC (seen on 2026-12-25), so a leaderboard day is a UTC
+/// day.
 pub const DAY: u64 = 24 * HOUR;
 
 /// The worldwide boards are recorded this often, on the quarter hour.

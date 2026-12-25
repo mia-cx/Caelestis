@@ -5,7 +5,8 @@
 //! many region boards never costs a worldwide one:
 //!
 //! - The 16 worldwide top 50s, every quarter hour and twice in the last minute before each
-//!   daily reset ([`clock::worldwide_rounds`]). The 00:00 round is the new day's first.
+//!   daily reset ([`clock::worldwide_rounds`]). The 00:00 round is the new day's first, a few
+//!   seconds after the reset.
 //! - Today's two boards of each region that was painted since they were last recorded, every
 //!   hour. Then, in time to finish before the reset, the boards of every region painted that
 //!   day, and until the reset those painted again.
@@ -53,7 +54,10 @@ const CLOSING_SLACK: f64 = 1.5;
 /// The closing sweep looks for regions painted again this often.
 const CLOSING_PASS_EVERY: u64 = 30 * SECOND;
 /// Nothing is asked this close to the reset, so no answer can be from the new day.
-const RESET_MARGIN: u64 = 2 * SECOND;
+const BEFORE_RESET: u64 = 2 * SECOND;
+/// Nor this soon after it, so none can be from the old one: on 2026-12-25 the daily boards still
+/// showed the day before 0.3 s after midnight, and the new day by 0.6 s.
+const AFTER_RESET: u64 = 5 * SECOND;
 
 /// Requests answered with a leaderboard, answered 429, and failed any other way.
 pub const ANSWERED: &str = "answered";
@@ -132,9 +136,10 @@ impl<L: LanePool> Recorder<L> {
 
     async fn record_worldwide(&self) -> anyhow::Result<()> {
         loop {
+            self.wait_out_reset().await;
             let (round, next) = worldwide_rounds(self.clock.now());
             let due = self.not_answered_since(Board::worldwide().map(|board| (board, round)));
-            let deadline = next.min(day_start(round) + DAY - RESET_MARGIN);
+            let deadline = next.min(day_start(round) + DAY - BEFORE_RESET);
             if self.sweep("worldwide", &self.worldwide, due, deadline, 0).await? {
                 self.progress.lock().expect("progress poisoned").worldwide = Some(round);
                 self.clock.sleep_until(next).await;
@@ -147,6 +152,7 @@ impl<L: LanePool> Recorder<L> {
     async fn record_regions(&self) -> anyhow::Result<()> {
         let mut painted = Painted::new(self.stores.clone());
         loop {
+            self.wait_out_reset().await;
             let unread;
             (painted, unread) = self.refresh(painted).await;
             let now = self.clock.now();
@@ -167,6 +173,11 @@ impl<L: LanePool> Recorder<L> {
         }
     }
 
+    /// Wait until the boards show the current day.
+    async fn wait_out_reset(&self) {
+        self.clock.sleep_until(day_start(self.clock.now()) + AFTER_RESET).await;
+    }
+
     /// How long before the reset the closing sweep starts, to ask for `regions` regions.
     fn closing_lead(&self, regions: usize) -> u64 {
         let requests = 2 * (regions + self.watched.len());
@@ -183,7 +194,7 @@ impl<L: LanePool> Recorder<L> {
         opened: u64,
         reset: u64,
     ) -> anyhow::Result<Painted> {
-        let deadline = reset - RESET_MARGIN;
+        let deadline = reset - BEFORE_RESET;
         loop {
             let pass = self.clock.now();
             let watched = self.watched.iter().map(|&region| (region, pass));

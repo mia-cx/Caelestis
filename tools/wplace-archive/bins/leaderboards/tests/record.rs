@@ -131,8 +131,9 @@ fn write_journal(store: &Path, changes: &[(u32, u32, u64, u64)]) {
     }
 }
 
-/// Proves the closing sweep records every region painted today and the watched ones, that no
-/// answer straddles the reset, and that the new day's worldwide boards are recorded at once.
+/// Proves the closing sweep records every region painted today and the watched ones, that nothing
+/// is asked while the boards may show the other day, and that the new day's are recorded soon
+/// after.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_day_closes_before_the_reset_and_the_next_opens_right_after() {
     let dir = TempDir::new().unwrap();
@@ -145,7 +146,7 @@ async fn a_day_closes_before_the_reset_and_the_next_opens_right_after() {
     ]);
     let url = serve(mock(None)).await;
     let recorder = recorder(&url, dir.path(), &[store], &[900], DAY - 5 * SECOND);
-    run_until(&recorder, dir.path(), SATURDAY, |lines| sweeps(lines, "worldwide") > 0).await;
+    run_until(&recorder, dir.path(), SATURDAY, |lines| sweeps(lines, "worldwide") + sweeps(lines, "hourly") == 2).await;
 
     let friday = lines(dir.path(), FRIDAY);
     assert_eq!(regions(&friday), BTreeSet::from([1, 900, 4212]));
@@ -154,8 +155,10 @@ async fn a_day_closes_before_the_reset_and_the_next_opens_right_after() {
     assert_eq!(answered(&friday, "").len(), 16 + 3 * 2);
 
     let saturday = lines(dir.path(), SATURDAY);
-    let opened = saturday.iter().find(|line| line["board"] == "player/today").unwrap()["at"].as_u64().unwrap();
-    assert!((DAY..DAY + SECOND).contains(&opened), "{}", opened - DAY);
+    assert_eq!(answered(&saturday, "").len(), 16 + 2);
+    for at in saturday.iter().map(|line| line["at"].as_u64().unwrap()) {
+        assert!((DAY + 5 * SECOND..DAY + 7 * SECOND).contains(&at), "{}", at - DAY);
+    }
 }
 
 /// Proves that after a crash mid-write a restart keeps every whole record, asks again only for

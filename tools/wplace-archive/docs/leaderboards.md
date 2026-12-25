@@ -6,11 +6,15 @@ published: the records stay on the recorder's own volume.
 
 ## What is recorded, and when
 
-All times are UTC. The daily boards reset at 00:00.
+All times are UTC. The daily boards reset at 00:00: sampled over the reset of December 25, 2026,
+they still showed the day before 0.3 seconds after it and the new day by 0.6. Nothing is asked from
+2 seconds before a reset to 5 seconds after, so every answer belongs to the day its file is named
+for. The weekly and monthly boards did not reset that Friday. The week's totals fit a start on
+Monday 00:00; neither reset has been seen yet.
 
 | Boards | When |
 | --- | --- |
-| The 16 worldwide top 50s: players, alliances, countries and regions, over `today`, `week`, `month` and `all-time` | Every quarter hour, 00:00 included, and at 23:59:00 and 23:59:50 |
+| The 16 worldwide top 50s: players, alliances, countries and regions, over `today`, `week`, `month` and `all-time` | Every quarter hour, the first at 00:00:05, and at 23:59:00 and 23:59:50 |
 | `today`'s players and alliances of each region painted since its last record | Every hour |
 | The same two boards of every region painted that day | Once in the closing sweep, which starts at 23:45, or earlier when the day's regions need longer. Regions painted again are then recorded again every 30 seconds until 23:59:58 |
 
@@ -55,7 +59,8 @@ A line of a day's file is one of three things. Times are Unix milliseconds.
 {"sweep":"closing","at":1798242300000,"ms":593000,"boards":34852,"answered":34852}
 ```
 
-A line sits in the file of the day its `at` falls in. Lines come in the order they were answered,
+A line sits in the file of the day its `at` falls in. An answer with `at + ms` past the reset may
+show either day. Lines come in the order they were answered,
 not strictly by `at`. A pictures line is `{"hash":"0f3c…","picture":"data:image/png;base64,…"}`,
 the hash being the first 32 hex digits of the data URL's blake3.
 
@@ -68,7 +73,7 @@ Decide what to leave out before publishing any of it.
 
 ## Size
 
-About 70 bytes a region board and 30 KB a worldwide round, compressed, plus 400 bytes a new
+About 90 bytes a region board and 25 KB a worldwide round, compressed, plus 400 bytes a new
 picture: 20 to 35 MB a day at December 2026's activity.
 
 ## Is it working?
