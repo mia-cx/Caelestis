@@ -521,7 +521,7 @@
     }
     const focused = document.activeElement
     if (ranked && !menu && event.key === 'Escape' && focused &&
-      (focused === canvas || focused === document.body || focused.closest('.rankings, .headquarters'))) {
+      (focused === canvas || focused === document.body || focused.closest('.rankings, .rankings-toggle, .headquarters'))) {
       event.preventDefault()
       return closeRankings()
     }
