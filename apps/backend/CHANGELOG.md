@@ -1,5 +1,23 @@
 # @caelestis/backend
 
+## 2.3.0
+
+### Minor Changes
+
+- 688dc5e: Backfill reads a template's older history from Wplace Museum, which holds the same daily snapshots by Hugi-R and its own recording since 10 December 2026.
+- 62444fc: Backfilled progress has a point for every hour since 10 December 2026, and larger imports finish many times faster.
+- 5193796: Servers no longer delete stored canvas images, and the `TILE_BLOB_GC_MODE` setting is gone. They are the only detailed record of the canvas from before 10 December 2026.
+- 788355f: Tell the dashboard when a template's timelapse was frozen, so the timelapse ends there.
+- 2f19428: Servers no longer store images of the canvas, so their storage nearly stops growing. Progress, contributions, repairs and warnings work as before, and images stored earlier stay.
+- cacc403: Link previews of templates play the canvas from Wplace Museum's archive, so they have no gaps where the server stored no tiles, and credit Wplace Museum and Hugi-R's Wplace Daily Archives.
+- 0d9b4bf: New, changed and newly published templates show their progress within seconds, before any painter has seen their tiles.
+- d3ac57c: After an artwork change, progress is recounted from Wplace Museum's archive where the server has no canvas image of its own.
+
+### Patch Changes
+
+- 688dc5e: Backfill tries a tile again a few times when the archive doesn't answer, and carries on with the rest meanwhile.
+- cacc403: Link previews keep showing where a template's artwork was before an update moved it, when its history was imported there.
+
 ## 2.2.1
 
 ### Patch Changes

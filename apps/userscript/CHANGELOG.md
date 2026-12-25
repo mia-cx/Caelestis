@@ -1,5 +1,12 @@
 # @caelestis/userscript
 
+## 1.20.1
+
+### Patch Changes
+
+- 688dc5e: Backfill reads a template's older history from Wplace Museum, which holds the same daily snapshots by Hugi-R and its own recording since 10 December 2026.
+- 62444fc: The backfill form is titled for what it imports: a template's or folder's history.
+
 ## 1.20.0
 
 ### Minor Changes

@@ -1,5 +1,17 @@
 # @caelestis/frontend
 
+## 1.5.0
+
+### Minor Changes
+
+- 788355f: Watch a template's or folder's timelapse from Wplace Museum's recording of the map, moved live by the Progress & pace graph.
+
+### Patch Changes
+
+- 688dc5e: Backfill reads a template's older history from Wplace Museum, which holds the same daily snapshots by Hugi-R and its own recording since 10 December 2026.
+- 2b4454b: Fix the page crashing when you open another folder after its contributions have loaded.
+- 4d2dc09: Template cards load the canvas from Wplace through your server, so they no longer need tile images stored there.
+
 ## 1.4.0
 
 ### Minor Changes
