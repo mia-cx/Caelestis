@@ -542,12 +542,12 @@ describe('frontend API client against the built backend', () => {
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:stored')
     await getServer()
     requests.length = 0
-    const read = () => getCanvasTile(3, { x: 0, y: 0 }, telemetry.hash)
+    const read = () => getCanvasTile(3, { x: 0, y: 0 }, telemetry.initialHash)
     await expect(read()).resolves.toEqual({ url: 'blob:stored', final: true })
     vi.stubGlobal('fetch', client)
     await expect(read()).resolves.toEqual({ url: 'blob:stored', final: true })
     expect(requests.map(({ url }) => new URL(url).pathname)).toEqual(
-      Array(2).fill(`/v1/tiles/${telemetry.hash}`),
+      Array(2).fill(`/v1/tiles/${telemetry.initialHash}`),
     )
   })
 
