@@ -96,10 +96,11 @@ impl Screen {
         self.table = pages.table(frame, None, &self.beyond, TILES, t, Lead::Still, loader, &mut |page, _, area, bytes| {
             let sample = sample_bytes(page.level);
             let state = slots.entry(page).or_insert_with(|| vec![0; PAGE_SAMPLES * sample]);
-            let columns = area.columns.start as usize * sample..area.columns.end as usize * sample;
-            let row = bytes.len() / area.rows.len();
-            for (y, bytes) in area.rows.clone().zip(bytes.chunks(row)) {
-                state[y as usize * row..][columns.clone()].copy_from_slice(&bytes[columns.clone()]);
+            let row_bytes = area.columns.len() * sample;
+            let page_row = 1_000 * sample;
+            for (y, chunk) in area.rows.clone().zip(bytes.chunks_exact(row_bytes)) {
+                let at = y as usize * page_row + area.columns.start as usize * sample;
+                state[at..at + row_bytes].copy_from_slice(chunk);
             }
         });
     }

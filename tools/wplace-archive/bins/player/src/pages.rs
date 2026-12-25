@@ -34,7 +34,7 @@ use wpa_pyramid::{PAGE_SAMPLES, PageId, TOP, sample_bytes};
 use wpa_view::flash;
 
 use crate::flash::Slot;
-use crate::gpu::{Area, Slots, entry, uploads};
+use crate::gpu::{Area, Slots, entry, pack_area, upload_areas};
 use crate::loader::{Fetched, Job, Loader, RETRY, SNAPSHOT, due};
 use crate::playback::{Direction, Lead};
 use crate::view::{Frame, Grid};
@@ -120,7 +120,7 @@ pub struct Flashed {
     pub changed: Vec<(Slot, Vec<u32>)>,
 }
 
-/// Writes an area of a page into its GPU slot, given its rows whole.
+/// Writes an area of a page into its GPU slot, tightly packed row-major.
 pub type Write<'a> = dyn FnMut(PageId, u32, Area, &[u8]) + 'a;
 
 pub struct Pages {
@@ -160,6 +160,8 @@ pub struct Pages {
     flashed: Option<Flashed>,
     /// The playhead jumped, and pages are still catching up with it.
     jumping: bool,
+    /// Reusable buffer for packing narrow multi-row dirty areas before GPU upload.
+    pack_scratch: Vec<u8>,
 }
 
 struct Pool {
@@ -283,6 +285,7 @@ impl Pages {
             retrying: false,
             flashed: None,
             jumping: false,
+            pack_scratch: Vec::new(),
         }
     }
 
@@ -913,8 +916,8 @@ impl Pages {
                 } else {
                     (decoder.seek(t), Vec::new())
                 };
-                let samples: usize = uploads(&changed, page.level, decoder.state()).map(|(area, _)| area.samples()).sum();
-                let bytes = samples * sample_bytes(page.level);
+                let areas = upload_areas(&changed, page.level);
+                let bytes: usize = areas.iter().map(|area| area.bytes(page.level)).sum();
                 // The top page can be the last current image for the whole view. If the
                 // changed rows used their allowance, try the remaining fill budget.
                 let budget = if self.changed + bytes <= CHANGE_BUDGET {
@@ -926,8 +929,9 @@ impl Pages {
                 };
                 if let Some(spent) = budget {
                     *spent += bytes;
-                    for (area, bytes) in uploads(&changed, page.level, decoder.state()) {
-                        write(page, slot, area, bytes);
+                    for area in areas {
+                        let packed = pack_area(&area, page.level, decoder.state(), &mut self.pack_scratch);
+                        write(page, slot, area, packed);
                     }
                     if let Some(out) = self.flashed.as_mut().filter(|_| !flashed.is_empty()) {
                         out.changed.push(((pool(page), slot), flashed));
@@ -964,10 +968,7 @@ impl Pages {
                 self.filled += page_bytes;
                 let entry = self.entries.get_mut(&page).expect("entry exists");
                 let Some(Segment::Ready(decoder)) = entry.segments.get_mut(&n) else { unreachable!() };
-                let whole = 0..decoder.state_at(t).len() as u32;
-                for (area, bytes) in uploads(std::slice::from_ref(&whole), page.level, decoder.state()) {
-                    write(page, slot, area, bytes);
-                }
+                write(page, slot, Area::rows(0..wpa_pyramid::PAGE), decoder.state_at(t));
                 if let Some(left) = entry.leaving.take().filter(|_| kept)
                     && let Some(out) = &mut self.flashed
                 {

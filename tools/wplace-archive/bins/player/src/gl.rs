@@ -375,11 +375,15 @@ impl Map for MapGl {
     fn write(&self, page: PageId, slot: u32, area: Area, bytes: &[u8]) {
         self.picture().kept.wrote((usize::from(page.level > 0), slot), area.clone());
         let (texture, format) = if page.level == 0 { (LEVEL_0, INDICES) } else { (COLOUR, COLOURS) };
-        let bytes = area.of(bytes, sample_bytes(page.level));
-        // SAFETY: as in `new`. Everything else uploads its rows whole, as by default.
-        unsafe { self.gl.pixel_store_i32(glow::UNPACK_ROW_LENGTH, PAGE as i32) };
-        self.upload(texture, slot, area, format, bytes);
-        unsafe { self.gl.pixel_store_i32(glow::UNPACK_ROW_LENGTH, 0) };
+        let row_bytes = area.columns.len() * sample_bytes(page.level);
+        if row_bytes % 4 == 0 {
+            self.upload(texture, slot, area, format, bytes);
+        } else {
+            // SAFETY: as in `new`; restore default 4-byte alignment after an unaligned caller.
+            unsafe { self.gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1) };
+            self.upload(texture, slot, area, format, bytes);
+            unsafe { self.gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4) };
+        }
     }
 
     fn write_pixel_heat(&self, slot: u32, rows: Range<u32>, counts: &[u8]) {
