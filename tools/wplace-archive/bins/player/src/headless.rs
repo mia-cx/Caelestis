@@ -669,4 +669,111 @@ mod tests {
             assert_eq!(fast, full, "fs_color mismatch (see_through={see_through}, art={art})");
         }
     }
+
+    /// Cached dirty-rect partial redraws on `MapGpu` produce bit-for-bit identical pixels to a
+    /// fresh full render for both linear (`Rgba8Unorm`) and sRGB (`Rgba8UnormSrgb`) targets.
+    #[test]
+    fn cached_dirty_redraw_matches_full_render() {
+        let Some((_turn, headless, _unused)) = gpu() else { return };
+        let render_with = |gpu: &MapGpu, format: wgpu::TextureFormat, size: [u32; 2], cached: bool| -> Vec<u8> {
+            let extent = wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 };
+            let texture = headless.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("test frame"),
+                size: extent,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            });
+            let row = (size[0] * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+            let readback = headless.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("test readback"),
+                size: u64::from(row * size[1]),
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            let view = texture.create_view(&Default::default());
+            let mut encoder = headless.device.create_command_encoder(&Default::default());
+            if cached {
+                gpu.prepare_cache(&mut encoder, size);
+            }
+            {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("test frame"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                    })],
+                    ..Default::default()
+                });
+                if cached {
+                    gpu.draw_cached(&mut pass, size);
+                } else {
+                    gpu.draw(&mut pass);
+                }
+            }
+            encoder.copy_texture_to_buffer(
+                texture.as_image_copy(),
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &readback,
+                    layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None },
+                },
+                extent,
+            );
+            headless.queue.submit([encoder.finish()]);
+            readback.slice(..).map_async(wgpu::MapMode::Read, |r| r.expect("map"));
+            headless.device.poll(wgpu::PollType::wait_indefinitely()).expect("poll");
+            let mapped = readback.slice(..).get_mapped_range().expect("range");
+            mapped.chunks(row as usize).flat_map(|r| &r[..size[0] as usize * 4]).copied().collect()
+        };
+
+        let size = [256u32, 256];
+        for format in [wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureFormat::Rgba8UnormSrgb] {
+            let gpu = MapGpu::new(&headless.device, &headless.queue, format, &NIGHT, Slots::MAX);
+            gpu.set_palette(&PALETTE);
+            let page = PageId::new(0, 1036, 703);
+            let mut samples: Vec<u8> = (0..PAGE_SAMPLES).map(|p| ((p / 7 + p / 1000) % PALETTE.len()) as u8).collect();
+            gpu.write(page, SLOT, UploadRect::WHOLE, &samples);
+
+            let view = Frame::new(&Camera { center: [1_036_200.25, 703_200.75], zoom: 1.5 }, size.map(f64::from));
+            let table: Vec<u32> = view.grids[0].pages().map(|p| if p == page { entry(SLOT, 0) } else { 0 }).collect();
+            gpu.set_frame(&view, &table, Overlay::default());
+
+            // Initial full cache fill matches direct render.
+            let initial = render_with(&gpu, format, size, true);
+            assert_eq!(initial, render_with(&gpu, format, size, false), "{format:?} initial");
+
+            // Apply two tight dirty writes under static camera: partial scissor redraw must match full render.
+            let mut scratch = Vec::new();
+            for rect in [
+                UploadRect { x: 160, y: 170, width: 12, height: 8 },
+                UploadRect { x: 240, y: 230, width: 8, height: 10 },
+            ] {
+                for y in rect.y..rect.y + rect.height {
+                    for x in rect.x..rect.x + rect.width {
+                        samples[(y * PAGE + x) as usize] = ((x + y) % 5 + 1) as u8;
+                    }
+                }
+                gpu.write(page, SLOT, rect, pack_rect(rect, 0, &samples, &mut scratch));
+            }
+            gpu.set_frame(&view, &table, Overlay::default());
+            let partial = render_with(&gpu, format, size, true);
+            assert_eq!(partial, render_with(&gpu, format, size, false), "{format:?} partial");
+            assert_ne!(partial, initial, "{format:?} partial must reflect writes");
+
+            // Idle frame (zero redraw passes): copy still matches.
+            gpu.set_frame(&view, &table, Overlay::default());
+            assert_eq!(render_with(&gpu, format, size, true), partial, "{format:?} idle");
+
+            // Camera pan invalidates cache and matches fresh render.
+            let panned = Frame::new(&Camera { center: [1_036_230.25, 703_200.75], zoom: 1.5 }, size.map(f64::from));
+            let table2: Vec<u32> = panned.grids[0].pages().map(|p| if p == page { entry(SLOT, 0) } else { 0 }).collect();
+            gpu.set_frame(&panned, &table2, Overlay::default());
+            assert_eq!(render_with(&gpu, format, size, true), render_with(&gpu, format, size, false), "{format:?} panned");
+        }
+    }
 }

@@ -13,7 +13,7 @@
 use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use bytemuck::{Pod, Zeroable};
 use eframe::{egui, egui_wgpu};
@@ -638,11 +638,44 @@ pub fn palette_colours(palette: &[[u8; 4]]) -> Vec<[f32; 4]> {
         .collect()
 }
 
+/// 1-tap fullscreen copy from the persistent offscreen map cache into egui's render pass.
+const COPY_WGSL: &str = r"
+@group(0) @binding(0) var cached: texture_2d<f32>;
+
+@vertex
+fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    let x = f32(i32(i & 1u) * 4 - 1);
+    let y = f32(i32(i & 2u) * 2 - 1);
+    return vec4<f32>(x, y, 0.0, 1.0);
+}
+
+@fragment
+fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    return textureLoad(cached, vec2<i32>(pos.xy), 0);
+}
+";
+
+/// Offscreen colour texture holding the last rendered map image for partial dirty-rect redraws.
+#[derive(Default)]
+struct GpuCache {
+    dirty: DirtyMap,
+    texture: Option<wgpu::Texture>,
+    view: Option<wgpu::TextureView>,
+    bind_group: Option<wgpu::BindGroup>,
+    size: [u32; 2],
+}
+
 /// The map drawn with wgpu. Every handle is shared, so a clone draws into the same slots.
 #[derive(Clone)]
 pub struct MapGpu {
     /// Pipelines for `[ShaderPath::Full, ShaderPath::Indexed, ShaderPath::Color]`.
     pipelines: [wgpu::RenderPipeline; 3],
+    /// 1-tap copy pipeline from [`GpuCache`] into the swapchain render pass.
+    copy_pipeline: wgpu::RenderPipeline,
+    copy_layout: wgpu::BindGroupLayout,
+    target: wgpu::TextureFormat,
+    /// Persistent offscreen cache for static-camera partial redraws.
+    cache: Arc<Mutex<GpuCache>>,
     /// Which pipeline [`Map::set_frame`] selected for the next draw.
     path: Arc<AtomicU8>,
     /// The map's bindings without and with the heatmap's textures, then the same with the
@@ -786,8 +819,59 @@ impl MapGpu {
             })
         };
         let pipelines = ["fs", "fs_indexed", "fs_color"].map(make_pipeline);
+        let copy_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("map copy"),
+            source: wgpu::ShaderSource::Wgsl(COPY_WGSL.into()),
+        });
+        let copy_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("map copy"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            }],
+        });
+        let copy_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("map copy"),
+            bind_group_layouts: &[Some(&copy_layout)],
+            immediate_size: 0,
+        });
+        let copy_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("map copy"),
+            layout: Some(&copy_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &copy_shader,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &copy_shader,
+                entry_point: Some("fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: target,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
         Self {
             pipelines,
+            copy_pipeline,
+            copy_layout,
+            target,
+            cache: Arc::default(),
             path: Arc::new(AtomicU8::new(ShaderPath::Full as u8)),
             bind_groups: Arc::default(),
             stand_ins,
@@ -828,12 +912,103 @@ impl MapGpu {
         })
     }
 
-    /// Draw the frame set by [`Map::set_frame`].
+    /// Draw the frame set by [`Map::set_frame`] directly into `pass`.
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         let path = ShaderPath::from_u8(self.path.load(Ordering::Relaxed));
         pass.set_pipeline(&self.pipelines[path as usize]);
         pass.set_bind_group(0, self.bind_group(), &[]);
         pass.draw(0..3, 0..1);
+    }
+
+    /// Update the offscreen cache for `size` in `encoder`: full redraw on camera/table/overlay
+    /// changes, scissored partial redraws on static-camera slot writes, and zero passes when idle.
+    pub fn prepare_cache(&self, encoder: &mut wgpu::CommandEncoder, size: [u32; 2]) {
+        if size[0] == 0 || size[1] == 0 {
+            return;
+        }
+        let mut cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if cache.size != size || cache.texture.is_none() {
+            let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("map cache"),
+                size: wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: self.target,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+            });
+            let view = texture.create_view(&Default::default());
+            let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("map copy"),
+                layout: &self.copy_layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                }],
+            });
+            cache.texture = Some(texture);
+            cache.view = Some(view);
+            cache.bind_group = Some(bind_group);
+            cache.size = size;
+            cache.dirty.invalidate();
+        }
+        let redraw = cache.dirty.take_redraw(size);
+        let Some(view) = cache.view.as_ref() else { return };
+        match redraw {
+            Redraw::Full => {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("map cache full"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    ..Default::default()
+                });
+                self.draw(&mut pass);
+            }
+            Redraw::Partial(rects) if !rects.is_empty() => {
+                let path = ShaderPath::from_u8(self.path.load(Ordering::Relaxed));
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("map cache partial"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                    })],
+                    ..Default::default()
+                });
+                pass.set_pipeline(&self.pipelines[path as usize]);
+                pass.set_bind_group(0, self.bind_group(), &[]);
+                for r in rects {
+                    pass.set_scissor_rect(r.x, r.y, r.width, r.height);
+                    pass.draw(0..3, 0..1);
+                }
+            }
+            Redraw::Partial(_) => {}
+        }
+    }
+
+    /// Copy the cached map of `size` into `pass`, falling back to [`Self::draw`] if the cache
+    /// does not match `size`.
+    pub fn draw_cached(&self, pass: &mut wgpu::RenderPass<'_>, size: [u32; 2]) {
+        let bind_group = {
+            let cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            (cache.size == size).then(|| cache.bind_group.clone()).flatten()
+        };
+        if let Some(bg) = bind_group {
+            pass.set_pipeline(&self.copy_pipeline);
+            pass.set_bind_group(0, &bg, &[]);
+            pass.draw(0..3, 0..1);
+        } else {
+            self.draw(pass);
+        }
     }
 
     #[cfg(test)]
@@ -858,6 +1033,7 @@ impl Map for MapGpu {
 
     fn set_palette(&self, palette: &[[u8; 4]]) {
         self.queue.write_buffer(&self.palette, 0, bytemuck::cast_slice(&palette_colours(palette)));
+        self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner).dirty.invalidate();
     }
 
     fn write(&self, page: PageId, slot: u32, rect: UploadRect, bytes: &[u8]) {
@@ -877,6 +1053,7 @@ impl Map for MapGpu {
             },
             wgpu::Extent3d { width: rect.width, height: rect.height, depth_or_array_layers: 1 },
         );
+        self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner).dirty.record_write(page, slot, rect);
     }
 
     fn set_frame(&self, frame: &Frame, table: &[u32], overlay: Overlay<'_>) {
@@ -899,11 +1076,15 @@ impl Map for MapGpu {
                     wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
                 );
             }
+            self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner).dirty.invalidate();
         }
         self.path.store(uniforms.path as u8, Ordering::Relaxed);
-        self.queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&uniforms.view));
-        if !uniforms.table.is_empty() {
-            self.queue.write_buffer(&self.table, 0, bytemuck::cast_slice(&uniforms.table));
+        let changed = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner).dirty.set_frame(&uniforms.view, &uniforms.table);
+        if changed {
+            self.queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&uniforms.view));
+            if !uniforms.table.is_empty() {
+                self.queue.write_buffer(&self.table, 0, bytemuck::cast_slice(&uniforms.table));
+            }
         }
     }
 
@@ -919,6 +1100,7 @@ impl Map for MapGpu {
             wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(PAGE), rows_per_image: None },
             wgpu::Extent3d { width: PAGE, height: rows.len() as u32, depth_or_array_layers: 1 },
         );
+        self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner).dirty.invalidate();
     }
 
     fn write_flash(&self, (pool, slot): Slot, rows: Range<u32>, stamps: &[u8]) {
@@ -937,10 +1119,11 @@ impl Map for MapGpu {
             wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(PAGE), rows_per_image: None },
             wgpu::Extent3d { width: PAGE, height: rows.len() as u32, depth_or_array_layers: 1 },
         );
+        self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner).dirty.invalidate();
     }
 
     fn paint(&self, rect: egui::Rect) -> Option<egui::PaintCallback> {
-        Some(egui_wgpu::Callback::new_paint_callback(rect, MapPaint(self.clone())))
+        Some(egui_wgpu::Callback::new_paint_callback(rect, MapPaint { gpu: self.clone(), rect }))
     }
 
     fn slots(&self) -> Slots {
@@ -948,12 +1131,39 @@ impl Map for MapGpu {
     }
 }
 
-/// Draws the map into egui's render pass.
-struct MapPaint(MapGpu);
+/// Draws the map into egui's render pass, updating the offscreen cache during `prepare`.
+struct MapPaint {
+    gpu: MapGpu,
+    rect: egui::Rect,
+}
 
 impl egui_wgpu::CallbackTrait for MapPaint {
-    fn paint(&self, _info: egui::PaintCallbackInfo, pass: &mut wgpu::RenderPass<'static>, _resources: &egui_wgpu::CallbackResources) {
-        self.0.draw(pass);
+    fn prepare(
+        &self,
+        _device: &wgpu::Device,
+        _queue: &wgpu::Queue,
+        screen_descriptor: &egui_wgpu::ScreenDescriptor,
+        egui_encoder: &mut wgpu::CommandEncoder,
+        _callback_resources: &mut egui_wgpu::CallbackResources,
+    ) -> Vec<wgpu::CommandBuffer> {
+        let ppp = screen_descriptor.pixels_per_point;
+        let left = (self.rect.min.x * ppp).round() as i32;
+        let top = (self.rect.min.y * ppp).round() as i32;
+        if left == 0 && top == 0 {
+            let width = ((self.rect.max.x * ppp).round() as i32 - left).max(0) as u32;
+            let height = ((self.rect.max.y * ppp).round() as i32 - top).max(0) as u32;
+            self.gpu.prepare_cache(egui_encoder, [width, height]);
+        }
+        Vec::new()
+    }
+
+    fn paint(&self, info: egui::PaintCallbackInfo, pass: &mut wgpu::RenderPass<'static>, _resources: &egui_wgpu::CallbackResources) {
+        let vp = info.viewport_in_pixels();
+        if vp.left_px == 0 && vp.top_px == 0 {
+            self.gpu.draw_cached(pass, [vp.width_px.max(0) as u32, vp.height_px.max(0) as u32]);
+        } else {
+            self.gpu.draw(pass);
+        }
     }
 }
 
