@@ -10,6 +10,15 @@
 // A sample that just changed may flash white, fading to its colour (see `flash.rs`).
 //
 // Colours are linear light, premultiplied by alpha.
+//
+// Most views need only part of this, and drawing in software pays for all of it: the variants
+// the overrides below leave out draw the same pixels in half the time or less (`Variant` in
+// `gpu.rs`).
+
+// Whether the view flashes changes, or has the heatmap or the tile grid over it.
+override decorated: bool = true;
+// Whether the view draws from level 0.
+override level_0: bool = true;
 
 const PAGE: u32 = 1000u;
 const TILE: f32 = 1000.0;
@@ -130,15 +139,15 @@ fn texel(g: Grid, at: vec2<i32>) -> vec4<f32> {
     let page = g.page0 + vec2<i32>(cell);
     let within = vec2<u32>(page & vec2<i32>((1 << up) - 1));
     let local = (within * PAGE + vec2<u32>(at) - cell * PAGE) >> vec2<u32>(up);
-    if g.level + up == 0u {
+    if level_0 && g.level + up == 0u {
         let c = palette[textureLoad(indexed, local, slot, 0).r];
-        if view.flash == 0.0 {
+        if !decorated || view.flash == 0.0 {
             return c;
         }
         return flashed(c, textureLoad(flash_indexed, local, slot, 0).r);
     }
     let c = textureLoad(color, local, slot, 0);
-    if view.flash == 0.0 {
+    if !decorated || view.flash == 0.0 {
         return c;
     }
     return flashed(c, textureLoad(flash_color, local, slot, 0).r);
@@ -274,7 +283,7 @@ fn fs(in: Varyings) -> @location(0) vec4<f32> {
     var rgb = c.rgb + bg * (1.0 - c.a);
     var a = c.a + view.background.a * (1.0 - c.a);
 
-    if view.heat_mode != 0u {
+    if decorated && view.heat_mode != 0u {
         let v = heat_at(canvas);
         if v >= 0.0 {
             let h = ramp(v);
@@ -283,7 +292,7 @@ fn fs(in: Varyings) -> @location(0) vec4<f32> {
         }
     }
 
-    if view.grid_alpha > 0.0 {
+    if decorated && view.grid_alpha > 0.0 {
         let tiles = canvas / TILE + view.tile0;
         let edge = abs(tiles - round(tiles)) * TILE / view.scale; // physical pixels to each nearest edge
         // Columns wrap, so every vertical edge is drawn; horizontal ones stop at the canvas.

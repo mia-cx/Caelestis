@@ -150,6 +150,9 @@ fn paint_map(ui: &egui::Ui, gpu: &dyn Map, clip: Rect, background: Color32) -> b
         return false;
     };
     painter.add(paint);
+    if gpu.unready() {
+        ui.ctx().request_repaint();
+    }
     true
 }
 

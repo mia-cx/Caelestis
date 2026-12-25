@@ -168,6 +168,39 @@ impl View {
     pub fn flashes(&self) -> bool {
         self.flash != 0.0
     }
+
+    /// The least of the shader that draws this.
+    pub fn variant(&self) -> Variant {
+        if self.flashes() || self.heat_mode != 0 || self.grid_alpha > 0.0 {
+            Variant::Full
+        } else if self.grids[0].level == 0 {
+            Variant::Plain
+        } else {
+            Variant::Mips
+        }
+    }
+}
+
+/// How much of `map.wgsl` a pipeline holds; each draws what those before it do, too.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Variant {
+    /// The art of the levels above 0.
+    #[default]
+    Mips,
+    /// The art of every level.
+    Plain,
+    /// Flashes, the heatmap and the tile grid too.
+    Full,
+}
+
+impl Variant {
+    pub const COUNT: usize = 3;
+
+    /// The values of `map.wgsl`'s overrides; `build.rs` translates it to GLSL with the same.
+    fn overrides(self) -> [(&'static str, f64); 2] {
+        let on = |on| f64::from(u8::from(on));
+        [("decorated", on(self == Self::Full)), ("level_0", on(self != Self::Mips))]
+    }
 }
 
 /// What a frame draws over the map, and how opaque the map's art is. [`Default`] draws the
@@ -218,6 +251,10 @@ pub trait Map {
     /// Draws the frame set by [`Map::set_frame`] into `rect`; `None` while the map can't draw
     /// yet (its shaders still compiling), when the caller asks for another frame.
     fn paint(&self, rect: egui::Rect) -> Option<egui::PaintCallback>;
+    /// Whether the frame set draws without something still being made ready: draw another.
+    fn unready(&self) -> bool {
+        false
+    }
     /// The frame about to be painted draws the map, with something of egui's over `parts` of it:
     /// a canvas that keeps its pixels then stays as it is but for what is drawn.
     fn covered(&self, _parts: Vec<Patch>) {}
@@ -373,7 +410,11 @@ pub fn palette_colours(palette: &[[u8; 4]]) -> Vec<[f32; 4]> {
 /// The map drawn with wgpu. Every handle is shared, so a clone draws into the same slots.
 #[derive(Clone)]
 pub struct MapGpu {
-    pipeline: wgpu::RenderPipeline,
+    /// By [`Variant`], each made when first drawn with.
+    pipelines: Arc<[OnceLock<wgpu::RenderPipeline>; Variant::COUNT]>,
+    shader: wgpu::ShaderModule,
+    pipeline_layout: wgpu::PipelineLayout,
+    variant: Arc<Mutex<Variant>>,
     /// The map's bindings without and with the heatmap's textures, then the same with the
     /// flashes', each made when first drawn with ([`MapGpu::bind_group`]).
     bind_groups: Arc<[OnceLock<wgpu::BindGroup>; 4]>,
@@ -546,33 +587,11 @@ impl MapGpu {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("map"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: target,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
         Self {
-            pipeline,
+            pipelines: Arc::default(),
+            shader,
+            pipeline_layout,
+            variant: Arc::default(),
             bind_groups: Arc::default(),
             stand_ins,
             indexed,
@@ -590,6 +609,39 @@ impl MapGpu {
             target,
             picture: Arc::default(),
         }
+    }
+
+    /// The pipeline of the last frame set.
+    fn pipeline(&self) -> &wgpu::RenderPipeline {
+        let variant = *self.variant.lock().unwrap_or_else(PoisonError::into_inner);
+        self.pipelines[variant as usize].get_or_init(|| {
+            let compilation_options = wgpu::PipelineCompilationOptions { constants: &variant.overrides(), ..Default::default() };
+            self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("map"),
+                layout: Some(&self.pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &self.shader,
+                    entry_point: Some("vs"),
+                    compilation_options: compilation_options.clone(),
+                    buffers: &[],
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &self.shader,
+                    entry_point: Some("fs"),
+                    compilation_options,
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: self.target,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        })
     }
 
     /// The heatmap's textures, made the first time they are asked for.
@@ -665,7 +717,7 @@ impl MapGpu {
     }
 
     fn draw_map(&self, pass: &mut wgpu::RenderPass<'_>) {
-        pass.set_pipeline(&self.pipeline);
+        pass.set_pipeline(self.pipeline());
         pass.set_bind_group(0, self.bind_group(), &[]);
         pass.draw(0..3, 0..1);
     }
@@ -730,6 +782,7 @@ impl Map for MapGpu {
         }
         picture.kept.set(frame, &uniforms.view, &uniforms.table);
         picture.size = picture_size(frame);
+        *self.variant.lock().unwrap_or_else(PoisonError::into_inner) = uniforms.view.variant();
         self.queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&uniforms.view));
         if !uniforms.table.is_empty() {
             self.queue.write_buffer(&self.table, 0, bytemuck::cast_slice(&uniforms.table));
