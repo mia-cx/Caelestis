@@ -108,16 +108,17 @@ impl Frame {
     }
 
     /// The pages a zoom in centred on `at` lands on first, a point of the drawing area in
-    /// physical pixels (its centre if `None`): for each of the [`LOOK_AHEAD`] levels below
-    /// the finest in view, coarsest first, the 2×2 pages nearest `at`. Only those, as the
-    /// view's own pages already fill a phone's decoder budget; the rest of a view zoomed into
-    /// stands in from the levels above meanwhile.
+    /// physical pixels: the 2×2 pages nearest `at` for each of the [`LOOK_AHEAD`] levels
+    /// below the finest in view, coarsest first. Without a pointer, prepare one zoom
+    /// around the centre. The next two would decode another 32 MB on opening the map
+    /// before we have any indication where the viewer will zoom.
     pub fn finer(&self, at: Option<[f64; 2]>) -> Vec<Grid> {
         let Some(finest) = self.grids.first().map(|grid| grid.level) else { return Vec::new() };
         let (x, y) = self.visible();
+        let levels = if at.is_some() { LOOK_AHEAD } else { 1 };
         let at = at.unwrap_or([self.size[0] / 2.0, self.size[1] / 2.0]);
         let focus = [x.start + at[0] * self.scale, y.start + at[1] * self.scale];
-        (1..=LOOK_AHEAD.min(finest))
+        (1..=levels.min(finest))
             .map(|down| {
                 let level = finest - down;
                 let span = f64::from(PAGE << level);
@@ -221,10 +222,9 @@ mod tests {
             assert!(grid.columns.contains(&x) && grid.rows.contains(&y), "{grid:?} misses the pointer");
             assert_eq!(grid.cells(), 4, "{grid:?}");
         }
-        // Without a pointer, around the centre.
+        // Without a pointer, only the first zoom around the centre.
         let centred = frame.finer(None);
-        let span = f64::from(PAGE << 1);
-        assert!(centred[2].columns.contains(&((1_036_000.0 / span).floor() as i32)));
+        assert_eq!(centred, [Grid { level: 3, columns: 129..131, rows: 87..89 }]);
         // At level 0 there is nothing finer.
         let camera = Camera { center: [1_036_000.0, 704_000.0], zoom: 2.0 };
         assert!(Frame::new(&camera, [1600.0, 900.0]).finer(None).is_empty());

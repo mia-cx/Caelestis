@@ -7,7 +7,7 @@
 //! is ready does it keep the old image. A page stays transparent until its first capture.
 //!
 //! The pages fetched are the levels in view, the pyramid's top page, a stand-in level three
-//! above the finest in view ([`Frame::stand_in`]), and the three levels below it around
+//! above the finest in view ([`Frame::stand_in`]), and up to three levels below it around
 //! where a zoom in would land ([`Frame::finer`]). The top page is always loaded, so any page
 //! draws from it until a nearer level arrives; the stand-in's page or two covering the view
 //! arrive before the finer pages, so the view shows blurred art meanwhile rather than the top
