@@ -92,12 +92,25 @@ export function cores() {
 // didn't instantiate.
 export function spawn(receive) {
   const glue = new URL('../../wpa_player.js', import.meta.url).href
+  const compiled = globalThis.__wpaWasm
   const source = `import init, { decode_parts } from ${JSON.stringify(glue)}
-const ready = init()
-ready.catch((error) => postMessage({ failed: true, error: String(error) }))
-onmessage = async ({ data: { id, bytes, palette } }) => {
+let ready = ${compiled ? 'null' : 'init()'}
+const watch = (p) => p.catch((error) => postMessage({ failed: true, error: String(error) }))
+if (ready) watch(ready)
+onmessage = async ({ data }) => {
+  if (data.module) {
+    ready = init({ module_or_path: data.module })
+    watch(ready)
+    return
+  }
+  if (data.fallback) {
+    ready = init()
+    watch(ready)
+    return
+  }
+  const { id, bytes, palette } = data
   try {
-    await ready
+    await (ready ??= init())
     const { sample, keyframe, events } = await decode_parts(new Uint8Array(bytes), new Uint8Array(palette))
     postMessage({ id, sample, keyframe: keyframe.buffer, events: events.buffer }, [keyframe.buffer, events.buffer])
   } catch (error) {
@@ -108,6 +121,13 @@ onmessage = async ({ data: { id, bytes, palette } }) => {
   const worker = new Worker(url, { type: 'module' })
   worker.onmessage = ({ data }) => receive(data)
   worker.onerror = (event) => receive({ failed: true, error: event.message || 'A decode worker failed to start.' })
+  if (compiled) {
+    try {
+      worker.postMessage({ module: compiled })
+    } catch {
+      worker.postMessage({ fallback: true })
+    }
+  }
   return worker
 }
 

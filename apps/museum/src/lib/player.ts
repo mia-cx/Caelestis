@@ -9,6 +9,7 @@ import type { ExportPlan, ExportSettings } from './export.ts'
 import type { Theme, UiStyle } from './theme.ts'
 
 const PLAYER = `${__PLAYER__}/wpa_player.js`
+const WASM = `${__PLAYER__}/wpa_player_bg.wasm`
 
 /** Leave Tab and browser shortcuts to the browser once eframe has attached its input. */
 export function enableBrowserShortcuts(canvas: HTMLCanvasElement) {
@@ -110,7 +111,7 @@ export type View = {
 }
 
 export type Player = {
-  default: () => Promise<unknown>
+  default: (moduleOrPath?: unknown) => Promise<unknown>
   /** Uses WebGPU when it can open a device and canvas context, otherwise WebGL2.
    * Plays `sources`, oldest first, as one timeline; `later`, built from someone else's
    * archive, are fetched only once `setArchives` shows them. */
@@ -214,11 +215,29 @@ export type Player = {
 }
 
 /** Loads the player from static/, as wasm-bindgen wrote it, so type checks don't need the
- * Rust build. */
+ * Rust build. Compiles the wasm once in parallel with the JS glue and shares the compiled
+ * module with decode workers so they instantiate without re-fetching or recompiling. */
 export async function loadPlayer(): Promise<Player> {
-  const module: Player = await import(/* @vite-ignore */ PLAYER)
-  await module.default()
+  const [module, wasm] = await Promise.all([
+    import(/* @vite-ignore */ PLAYER) as Promise<Player>,
+    compileWasm(WASM),
+  ])
+  if (wasm) {
+    ;(globalThis as { __wpaWasm?: WebAssembly.Module }).__wpaWasm = wasm
+    await module.default({ module_or_path: wasm })
+  } else {
+    await module.default()
+  }
   return module
+}
+
+async function compileWasm(url: string): Promise<WebAssembly.Module | undefined> {
+  if (typeof WebAssembly.compileStreaming !== 'function') return undefined
+  try {
+    return await WebAssembly.compileStreaming(fetch(url))
+  } catch {
+    return undefined
+  }
 }
 
 /** The player's `start` rejects with `no graphics:` when neither WebGPU nor WebGL2 can draw

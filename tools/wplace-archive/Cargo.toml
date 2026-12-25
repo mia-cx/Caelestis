@@ -39,3 +39,6 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.zstd-sys]
 opt-level = 3
+
+[profile.release]
+lto = "thin"
