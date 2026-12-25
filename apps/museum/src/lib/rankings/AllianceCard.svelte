@@ -4,7 +4,9 @@
   import { getLocale } from '@caelestis/i18n/runtime'
   import { onMount, type Snippet } from 'svelte'
   import PanelButton from '../PanelButton.svelte'
+  import type { Player } from '../player.ts'
   import { createFollower, type Shown } from './follow.ts'
+  import HeadquartersPicture from './HeadquartersPicture.svelte'
   import { formatDay, RECORDED_FROM } from './moment.ts'
   import Picture from './Picture.svelte'
   import Status from './Status.svelte'
@@ -12,6 +14,7 @@
 
   type Props = {
     rankings: Rankings
+    player: Player
     t: number
     id: number
     /** Its name where it was opened, until its record is there. */
@@ -24,7 +27,7 @@
     onSeek: (t: number) => void
     close: Snippet
   }
-  let { rankings, t, id, name, focus, onBack, onVisit, onSeek, close }: Props = $props()
+  let { rankings, player, t, id, name, focus, onBack, onVisit, onSeek, close }: Props = $props()
 
   let shown = $state.raw<Shown<Alliance>>({ state: 'loading' })
   const follower = createFollower<Alliance>((next) => (shown = next), ({ recorded }) => recorded)
@@ -74,7 +77,7 @@
           title={m.alliance_go_to_hq()}
           onclick={() => onVisit(headquarters.at)}
         >
-          {#if headquarters.image}<img src={headquarters.image} alt="" draggable="false" />{/if}
+          <HeadquartersPicture {player} at={headquarters.at} t={alliance.recorded} />
           <span>{m.alliance_headquarters()}</span>
         </button>
       {/if}
@@ -159,23 +162,16 @@
     margin: 0;
     font-variant-numeric: tabular-nums;
   }
-  /* The headquarters as it looks on the map, over its name. */
+  /* The headquarters as it looked on the map, over its name, in the badges' blue. */
   .headquarters {
     display: flex;
     flex: none;
     flex-direction: column;
-    width: 128px;
     padding: 0;
     border: 2px solid #615dff;
     background: var(--background);
     color: #fff;
     cursor: pointer;
-  }
-  .headquarters img {
-    display: block;
-    width: 100%;
-    aspect-ratio: 1;
-    object-fit: cover;
   }
   .headquarters span {
     padding: 5px 4px;

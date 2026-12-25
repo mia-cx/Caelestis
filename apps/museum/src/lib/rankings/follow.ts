@@ -2,9 +2,7 @@
 
 /** What to show: an answer, undefined when nothing was recorded; nothing yet; or a failure. */
 export type Shown<A> =
-  | { state: 'ready'; answer: A | undefined }
-  | { state: 'loading' }
-  | { state: 'failed' }
+  { state: 'ready'; answer: A | undefined } | { state: 'loading' } | { state: 'failed' }
 
 /** At least this long between two questions, so scrubbing and playing don't ask every frame. */
 const EVERY_MS = 150

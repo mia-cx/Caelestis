@@ -1,4 +1,4 @@
-import { type MapSize, type Rect, canvasAt, framingRect } from '../export.ts'
+import { canvasAt, framingRect, type MapSize, type Rect } from '../export.ts'
 import { type Place, spotAt, TILE_PIXELS } from '../geo.ts'
 
 /** Below this map width the panel is a sheet along the bottom, as Share or download is. */

@@ -102,6 +102,9 @@
   const locale = $derived(getLocale())
   const number = $derived(new Intl.NumberFormat(locale))
 
+  /** A region nobody painted that day has an empty board, or none at all. */
+  const nobody = $derived(kind === 'alliance' ? m.rankings_no_alliance() : m.rankings_nobody())
+
   /** The list's height is kept while another loads, so the panel doesn't jump. */
   let list = $state<HTMLElement>()
   let height = $state(0)
@@ -180,13 +183,13 @@
       <Status text={m.rankings_failed()} action={{ name: m.rankings_retry(), run: follower.retry }} />
     {:else if !ranking}
       <Status
-        text={m.rankings_nothing()}
+        text={area === 'region' && t >= RECORDED_FROM.boards ? nobody : m.rankings_nothing()}
         action={t < RECORDED_FROM.boards
           ? { name: m.rankings_first(), run: () => onSeek(RECORDED_FROM.boards) }
           : undefined}
       />
     {:else if ranking.rows.length === 0}
-      <Status text={kind === 'alliance' ? m.rankings_no_alliance() : m.rankings_nobody()} />
+      <Status text={nobody} />
     {:else}
       <ol>
         {#each ranking.rows as row, i (row.id)}

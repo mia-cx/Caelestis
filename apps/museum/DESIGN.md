@@ -128,7 +128,7 @@ from the edges.
   Coordinates or a pasted map link (Wplace, OpenStreetMap, Google Maps, this app) offer
   "Go to …" as the first result.
 - **Top right: Layers.** A 40 px icon button; its menu opens beneath it, right-aligned, and
-  holds switches for Street map (B), Tile grid (G), Regions and Event areas. The
+  holds switches for Street map (B), Tile grid (G), Regions, Event areas and Alliance HQs. The
   overlays sit apart from the map modes because they apply in every mode: putting them in
   the mode switcher would make them read as part of one mode. "Street map" is the
   OpenStreetMap basemap, named for what people see rather than "basemap".
@@ -145,6 +145,8 @@ from the edges.
   Under 64 px wide, the area is its icon alone. In a comparison each side shows its own
   moment's events. The clean view, selecting an area, shared previews, embeds and downloads
   omit them. `src/lib/events.ts` lists the events, with areas and times from Wplace's client.
+  Alliance HQs, on by default and remembered in this browser, marks each alliance's headquarters
+  ([Leaderboards and alliances](#leaderboards-and-alliances)).
   Flash changes turns pixels white as playback changes them, fading to their new colour over
   half a second, as a download does. Only playing flashes: not scrubbing, a jump, a span
   starting over or a page that comes into view. It is off unless a link turns it on, and the
@@ -184,8 +186,10 @@ from the edges.
   follow the same camera. Drag the divider or focus it and use the arrow keys. The address
   keeps both times in screen order (`compare` on the left and `t` on the right). Selecting
   a heatmap or starting an export returns to the moment at the playhead.
+- **Leaderboards**, beneath Compare, opens [their panel](#leaderboards-and-alliances) (a podium).
+  The button is there once rankings are published.
 - **Top right, last in the column: loading.** While pages load, the throbber
-  ([Loading](#loading)) on a small `surface-glass` chip, centred under Compare, where it never
+  ([Loading](#loading)) on a small `surface-glass` chip, centred under the last tool, where it never
   meets the search field or covers the map's centre.
 - **Bottom left, above playback.** The 40 px **Open in Wplace** link carries the current
   query to `wplace.live`. Its vertical arrows match the button above Settings on Wplace
@@ -261,6 +265,44 @@ It shows only after 200 ms of loading and stays at least 400 ms, so quick loads 
 flash. It is a `role="status"` region named for what loads ("Loading the map", "Loading the
 player"), never focusable, and lets the pointer through. With reduced motion it steps every
 two-thirds of a second instead of every 110 ms: colours changing in place, nothing moving.
+
+## Leaderboards and alliances
+
+Badges on the map, an alliance's card and the leaderboards are one thing: a badge or a row opens
+the card, and the card's picture or a region's row flies the map there. All of them show the
+moment on screen (`src/lib/rankings/follow.ts`): while the timeline moves they ask at most every
+150 ms and one question at a time, quick answers swap in place, and an answer that nothing
+confirms for half a second gives way to the throbber. An answer recorded after the moment on
+screen never shows.
+
+- **A badge** is Wplace's own mark for a headquarters: the picture at 32 px in a `#615dff` frame,
+  with a stepped pointer whose tip is the exact spot. It keeps its size at every zoom and looks the
+  same in both styles and themes, since it belongs to the map. An alliance without a picture gets
+  the pattern Wplace draws from the same seed. Pointing at one, focusing it, or opening its card
+  shows a label above it, dark in both themes as Wplace's is: the name and "HQ".
+- **When badges show.** They appear from zoom 7.5, where a country fills the map; at most about 60
+  are in view there. Where badges would overlap, one keeps its place and the others shrink to a
+  10 px blue square on their spot, which has the same label and opens the same card. An alliance
+  with a picture goes first, then the older one, so panning and scrubbing never reshuffle them,
+  and zooming in only turns squares into badges.
+- **Gestures stay the map's**: a drag, pinch, wheel or long press that starts on a badge works as
+  on the map around it, and only a press that doesn't move opens the card. The badges are one Tab
+  stop; the arrow keys go to the next badge that way.
+- **Left out** of the clean view, selecting an area, shared previews, embeds and downloads. In a
+  comparison each side shows its own moment's.
+- **The panel** is 320 px wide beside the tools, clear of the credits. On a phone it is a sheet
+  along the bottom, always as tall, under the tools' column. Opening it ends a selection, and
+  selecting closes it. World or This region heads it as a segmented control. World ranks Players,
+  Alliances, Countries or Regions, for Today, Week, Month or All time. This region ranks the
+  players and alliances of the numbered region in the middle of the map that day: the map outlines
+  it, and moving the map moves the ranking once it rests. A line above the list says what the
+  numbers count and when they were recorded.
+- **Flying** from the panel frames the place in the part of the map the panel leaves free.
+- **The card** takes the leaderboard's place, with a button back to it, or opens alone from a
+  badge. Its headquarters picture is the museum's own map there, as of the card's date: Wplace's
+  pictures hold only what the alliance itself painted, which for most is next to nothing.
+- **Flags** come from one sheet in Wplace's country order (`scripts/build-flags.ts`), since
+  Windows has no flag emoji.
 
 ## Export
 

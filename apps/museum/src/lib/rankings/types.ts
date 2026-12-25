@@ -51,9 +51,19 @@ export type Alliance = {
 /** Every answer is what was last recorded at or before `t` (Unix milliseconds), or undefined when
  * nothing was: before recording began, or in a period with no record yet. */
 export interface Rankings {
-  world(kind: BoardKind, period: Period, t: number, signal?: AbortSignal): Promise<Ranking | undefined>
+  world(
+    kind: BoardKind,
+    period: Period,
+    t: number,
+    signal?: AbortSignal,
+  ): Promise<Ranking | undefined>
   /** Who painted most in a region on the UTC day of `t`. Wplace's region number. */
-  region(region: number, kind: 'player' | 'alliance', t: number, signal?: AbortSignal): Promise<Ranking | undefined>
+  region(
+    region: number,
+    kind: 'player' | 'alliance',
+    t: number,
+    signal?: AbortSignal,
+  ): Promise<Ranking | undefined>
   headquarters(t: number, signal?: AbortSignal): Promise<Headquarters[] | undefined>
   alliance(id: number, t: number, signal?: AbortSignal): Promise<Alliance | undefined>
 }

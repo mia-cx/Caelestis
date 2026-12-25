@@ -6,9 +6,19 @@ type Board = { at: number; of: string }
 
 /** A follower whose questions are answered by hand. */
 function setup() {
-  const asked: { of: string; t: number; signal: AbortSignal; answer: () => void; none: () => void; fail: () => void }[] = []
+  const asked: {
+    of: string
+    t: number
+    signal: AbortSignal
+    answer: () => void
+    none: () => void
+    fail: () => void
+  }[] = []
   const log: Shown<Board>[] = []
-  const follower = createFollower<Board>((shown) => log.push(shown), ({ at }) => at)
+  const follower = createFollower<Board>(
+    (shown) => log.push(shown),
+    ({ at }) => at,
+  )
   const want = (of: string, t: number) =>
     follower.want({
       subject: of,

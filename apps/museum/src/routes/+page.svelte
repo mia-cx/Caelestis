@@ -715,7 +715,7 @@
     />
   {/if}
   <div class="hud" class:hidden={clean}>
-    <div class="top-right">
+    <div class="top-right" class:raised={!!ranked}>
       <LayersMenu
         {regions}
         onRegions={(shown) => (regions = shown)}
@@ -804,12 +804,13 @@
           <path d="M7.5 16.5v-13h5v13M7.5 9h-5v7.5h15V12h-5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
       </button>
-      {#if ranked}
+      {#if ranked && player}
         {@const opened = ranked}
         <div class="rankings">
           {#await import('../lib/rankings/RankingsPanel.svelte') then { default: RankingsPanel }}
             <RankingsPanel
               {rankings}
+              {player}
               t={view.t}
               place={view}
               size={mapSize}
@@ -947,6 +948,9 @@
     display: flex;
     align-items: flex-start;
     gap: 8px;
+  }
+  .top-right.raised {
+    z-index: 3;
   }
   /* Beneath the Layers button, where it stays in the clean view, faded until wanted; Export
      beneath it. */

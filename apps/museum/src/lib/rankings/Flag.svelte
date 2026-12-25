@@ -28,6 +28,7 @@
 
 <style>
   span {
+    display: block;
     flex: none;
     /* White flags keep their edge on a light panel. */
     box-shadow: 0 0 0 1px var(--border);
