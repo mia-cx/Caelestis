@@ -45,6 +45,8 @@ struct Heat {
 
 struct View {
     background: vec4<f32>,
+    bg_srgb: vec4<f32>, // xyz: srgb(background.rgb), w: 1.0 / scale
+    inv_strides: vec4<f32>, // x: 1/(1<<grids[0].level), y: 1/(1<<grids[1].level), z: fract(lod), w: unused
     origin: vec2<f32>, // the canvas point at the area's top left, relative to the reference point
     size: vec2<f32>,   // the drawing area, in physical pixels
     scale: f32,        // canvas pixels per physical pixel
@@ -114,7 +116,8 @@ fn texel(g: Grid, at: vec2<i32>) -> vec4<f32> {
     if any(at < vec2<i32>(0)) {
         return vec4<f32>(0.0);
     }
-    let cell = vec2<u32>(at) / PAGE;
+    let uat = vec2<u32>(at);
+    let cell = uat / PAGE;
     if any(cell >= g.size) {
         return vec4<f32>(0.0);
     }
@@ -129,7 +132,7 @@ fn texel(g: Grid, at: vec2<i32>) -> vec4<f32> {
     // the world leaves unchanged, so unwrapped columns need no wrapping here.
     let page = g.page0 + vec2<i32>(cell);
     let within = vec2<u32>(page & vec2<i32>((1 << up) - 1));
-    let local = (within * PAGE + vec2<u32>(at) - cell * PAGE) >> vec2<u32>(up);
+    let local = (within * PAGE + uat - cell * PAGE) >> vec2<u32>(up);
     if g.level + up == 0u {
         let c = palette[textureLoad(indexed, local, slot, 0).r];
         if view.flash == 0.0 {
@@ -156,8 +159,8 @@ fn filtered(g: Grid, s: vec2<f32>, sharpness: f32) -> vec4<f32> {
     return mix(top, bottom, f.y);
 }
 
-fn at_level(g: Grid, canvas: vec2<f32>) -> vec2<f32> {
-    return canvas / f32(1u << g.level) + g.offset;
+fn at_level(g: Grid, canvas: vec2<f32>, inv_stride: f32) -> vec2<f32> {
+    return canvas * inv_stride + g.offset;
 }
 
 fn srgb(c: vec3<f32>) -> vec3<f32> {
@@ -171,9 +174,8 @@ fn srgb(c: vec3<f32>) -> vec3<f32> {
 // over the map's background `bg` (linear) gives exactly what blending over `bg` in linear
 // light gives without the map: faint coverage grows a little more opaque instead, and over the
 // map's roads and labels the result stays close.
-fn see_through(rgb: vec3<f32>, a: f32, bg: vec3<f32>) -> vec4<f32> {
+fn see_through(rgb: vec3<f32>, a: f32, bg: vec3<f32>, under: vec3<f32>) -> vec4<f32> {
     let want = srgb(rgb + bg * (1.0 - a));
-    let under = srgb(bg);
     // p = want - under * (1 - alpha) must lie in [0, alpha]: brighter than the background needs
     // alpha >= (want - under) / (1 - under), darker needs alpha >= 1 - want / under.
     let brighter = (want - under) / max(1.0 - under, vec3<f32>(1e-6));
@@ -232,7 +234,7 @@ fn pixel_count(g: Grid, at: vec2<i32>) -> i32 {
 fn heat_at(canvas: vec2<f32>) -> f32 {
     let fine = view.grids[0];
     if view.pixel_top > 0.0 && fine.level == 0u {
-        let s = at_level(fine, canvas);
+        let s = at_level(fine, canvas, view.inv_strides.x);
         let low = vec2<i32>(floor(s - 0.5 * view.scale));
         let high = min(vec2<i32>(floor(s + 0.499 * view.scale)), low + 1);
         var count = -1;
@@ -251,6 +253,93 @@ fn heat_at(canvas: vec2<f32>) -> f32 {
     return heat_value(canvas);
 }
 
+// Finish a pixel's colour `c` when no overlay (heatmap, grid, flash) is active.
+fn finish_plain(c_in: vec4<f32>) -> vec4<f32> {
+    let c = c_in * view.art;
+    let bg = view.background.rgb * view.background.a;
+    let rgb = c.rgb + bg * (1.0 - c.a);
+    let a = c.a + view.background.a * (1.0 - c.a);
+    if view.background.a == 0.0 {
+        return see_through(rgb, a, view.background.rgb, view.bg_srgb.xyz);
+    }
+    if view.srgb_target == 1u {
+        return vec4<f32>(rgb, a);
+    }
+    return vec4<f32>(srgb(rgb / max(a, 1e-6)) * a, a);
+}
+
+// Branchless filter of a resident, in-bounds level-0 grid (no stand-ins, empty pages, or
+// overlays). Divides by PAGE once and steps across page boundaries arithmetically.
+@fragment
+fn fs_indexed(in: Varyings) -> @location(0) vec4<f32> {
+    let fine = view.grids[0];
+    let s = (view.origin + (floor(in.pixel) + 0.5) * view.scale) + fine.offset;
+    let p = s - 0.5;
+    let corner = floor(p);
+    let f = clamp((p - corner - 0.5) * view.bg_srgb.w + 0.5, vec2<f32>(0.0), vec2<f32>(1.0));
+    let uat = vec2<u32>(corner);
+    let cell0 = uat / PAGE;
+    let loc0 = uat - cell0 * PAGE;
+    let wx = u32(loc0.x == PAGE - 1u);
+    let wy = u32(loc0.y == PAGE - 1u);
+    let lx1 = loc0.x + 1u - wx * PAGE;
+    let ly1 = loc0.y + 1u - wy * PAGE;
+    let s00 = page_entry(fine, cell0) & 0xffffu;
+    let s10 = page_entry(fine, cell0 + vec2<u32>(wx, 0u)) & 0xffffu;
+    let s01 = page_entry(fine, cell0 + vec2<u32>(0u, wy)) & 0xffffu;
+    let s11 = page_entry(fine, cell0 + vec2<u32>(wx, wy)) & 0xffffu;
+    let top = mix(
+        palette[textureLoad(indexed, loc0, s00, 0).r],
+        palette[textureLoad(indexed, vec2<u32>(lx1, loc0.y), s10, 0).r],
+        f.x,
+    );
+    let bottom = mix(
+        palette[textureLoad(indexed, vec2<u32>(loc0.x, ly1), s01, 0).r],
+        palette[textureLoad(indexed, vec2<u32>(lx1, ly1), s11, 0).r],
+        f.x,
+    );
+    return finish_plain(mix(top, bottom, f.y));
+}
+
+fn filtered_color_dense(g: Grid, s: vec2<f32>) -> vec4<f32> {
+    let p = s - 0.5;
+    let corner = floor(p);
+    let f = p - corner;
+    let uat = vec2<u32>(corner);
+    let cell0 = uat / PAGE;
+    let loc0 = uat - cell0 * PAGE;
+    let wx = u32(loc0.x == PAGE - 1u);
+    let wy = u32(loc0.y == PAGE - 1u);
+    let lx1 = loc0.x + 1u - wx * PAGE;
+    let ly1 = loc0.y + 1u - wy * PAGE;
+    let s00 = page_entry(g, cell0) & 0xffffu;
+    let s10 = page_entry(g, cell0 + vec2<u32>(wx, 0u)) & 0xffffu;
+    let s01 = page_entry(g, cell0 + vec2<u32>(0u, wy)) & 0xffffu;
+    let s11 = page_entry(g, cell0 + vec2<u32>(wx, wy)) & 0xffffu;
+    let top = mix(
+        textureLoad(color, loc0, s00, 0),
+        textureLoad(color, vec2<u32>(lx1, loc0.y), s10, 0),
+        f.x,
+    );
+    let bottom = mix(
+        textureLoad(color, vec2<u32>(loc0.x, ly1), s01, 0),
+        textureLoad(color, vec2<u32>(lx1, ly1), s11, 0),
+        f.x,
+    );
+    return mix(top, bottom, f.y);
+}
+
+// Branchless trilinear filter of two resident, in-bounds colour grids (levels 1+, no overlays).
+@fragment
+fn fs_color(in: Varyings) -> @location(0) vec4<f32> {
+    let canvas = view.origin + (floor(in.pixel) + 0.5) * view.scale;
+    let fine = view.grids[0];
+    let coarse = view.grids[1];
+    let c0 = filtered_color_dense(fine, at_level(fine, canvas, view.inv_strides.x));
+    let c1 = filtered_color_dense(coarse, at_level(coarse, canvas, view.inv_strides.y));
+    return finish_plain(mix(c0, c1, view.inv_strides.z));
+}
+
 @fragment
 fn fs(in: Varyings) -> @location(0) vec4<f32> {
     // Snapped to the pixel's centre: interpolating across the big triangle is off by ~1e-4.
@@ -258,12 +347,13 @@ fn fs(in: Varyings) -> @location(0) vec4<f32> {
     let fine = view.grids[0];
     var c: vec4<f32>;
     if view.lod <= 0.0 {
-        c = filtered(fine, at_level(fine, canvas), 1.0 / view.scale);
+        c = filtered(fine, at_level(fine, canvas, view.inv_strides.x), view.bg_srgb.w);
     } else {
-        c = filtered(fine, at_level(fine, canvas), 1.0);
+        c = filtered(fine, at_level(fine, canvas, view.inv_strides.x), 1.0);
         let coarse = view.grids[1];
-        if coarse.size.x > 0u {
-            c = mix(c, filtered(coarse, at_level(coarse, canvas), 1.0), fract(view.lod));
+        let blend = view.inv_strides.z;
+        if coarse.size.x > 0u && blend > 0.0 {
+            c = mix(c, filtered(coarse, at_level(coarse, canvas, view.inv_strides.y), 1.0), blend);
         }
     }
     // Faded art covers less of the pixel; premultiplied, so its colour scales with it.
@@ -273,6 +363,7 @@ fn fs(in: Varyings) -> @location(0) vec4<f32> {
     let bg = view.background.rgb * view.background.a;
     var rgb = c.rgb + bg * (1.0 - c.a);
     var a = c.a + view.background.a * (1.0 - c.a);
+    var plain_bg = c.a == 0.0;
 
     if view.heat_mode != 0u {
         let v = heat_at(canvas);
@@ -280,27 +371,34 @@ fn fs(in: Varyings) -> @location(0) vec4<f32> {
             let h = ramp(v);
             rgb = mix(rgb, h.rgb, h.a * view.heat_opacity);
             a = mix(a, 1.0, h.a * view.heat_opacity);
+            plain_bg = false;
         }
     }
 
     if view.grid_alpha > 0.0 {
         let tiles = canvas / TILE + view.tile0;
-        let edge = abs(tiles - round(tiles)) * TILE / view.scale; // physical pixels to each nearest edge
+        let edge = abs(tiles - round(tiles)) * TILE * view.bg_srgb.w; // physical pixels to each nearest edge
         // Columns wrap, so every vertical edge is drawn; horizontal ones stop at the canvas.
         let row = view.tile_row0 + round(tiles.y);
         let near = select(edge.x, min(edge.x, edge.y), row >= 0.0 && row <= CANVAS_TILES);
         let y = view.tile_row0 + tiles.y;
         let line = (1.0 - smoothstep(0.5, 1.5, near)) * f32(y >= 0.0 && y <= CANVAS_TILES);
-        let ink = select(vec3<f32>(1.0), vec3<f32>(0.0), dot(rgb, vec3<f32>(0.2126, 0.7152, 0.0722)) > 0.25);
-        rgb = mix(rgb, ink, line * view.grid_alpha);
-        a = mix(a, 1.0, line * view.grid_alpha);
+        if line > 0.0 {
+            let ink = select(vec3<f32>(1.0), vec3<f32>(0.0), dot(rgb, vec3<f32>(0.2126, 0.7152, 0.0722)) > 0.25);
+            rgb = mix(rgb, ink, line * view.grid_alpha);
+            a = mix(a, 1.0, line * view.grid_alpha);
+            plain_bg = false;
+        }
     }
 
     if view.background.a == 0.0 {
-        return see_through(rgb, a, view.background.rgb);
+        return see_through(rgb, a, view.background.rgb, view.bg_srgb.xyz);
     }
     if view.srgb_target == 1u {
         return vec4<f32>(rgb, a);
+    }
+    if plain_bg {
+        return vec4<f32>(view.bg_srgb.xyz, 1.0);
     }
     // Encoded straight, then premultiplied again.
     return vec4<f32>(srgb(rgb / max(a, 1e-6)) * a, a);

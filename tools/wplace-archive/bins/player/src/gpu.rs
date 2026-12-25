@@ -12,7 +12,7 @@
 
 use std::collections::HashSet;
 use std::ops::Range;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use bytemuck::{Pod, Zeroable};
@@ -20,7 +20,7 @@ use eframe::{egui, egui_wgpu};
 use wpa_pyramid::{PAGE, PageId, TILE, sample_bytes};
 
 use crate::flash::Slot;
-use crate::heat::{HEAT_SIDE, Heat, ramp_stops, srgb_to_linear};
+use crate::heat::{HEAT_SIDE, Heat, linear_to_srgb, ramp_stops, srgb_to_linear};
 use crate::theme::Palette;
 use crate::trends::{CONTESTED_SUPPORT, HeatGrid};
 use crate::view::{Frame, MARGIN};
@@ -116,6 +116,8 @@ struct HeatView {
 #[derive(Clone, Copy, Default, Pod, Zeroable)]
 pub struct View {
     background: [f32; 4],
+    bg_srgb: [f32; 4],
+    inv_strides: [f32; 4],
     origin: [f32; 2],
     size: [f32; 2],
     scale: f32,
@@ -193,11 +195,35 @@ pub struct Uniforms {
     srgb_target: bool,
     /// The theme's background and heat ramp, in linear light.
     background: [f32; 4],
+    /// `srgb(background.rgb)`, precomputed for `map.wgsl`.
+    bg_srgb: [f32; 3],
     ramp: [[f32; 4]; 5],
     /// Unpainted canvas is transparent rather than `background`, for a map under it to show.
     see_through: bool,
     /// The [`HeatGrid::version`] in the heat texture.
     heat_version: Arc<AtomicU64>,
+}
+
+/// Which fragment entry point of `map.wgsl` can draw the current frame.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShaderPath {
+    /// General shader: supports stand-ins, empty pages, heatmaps, tile grid, flashes and world edges.
+    Full = 0,
+    /// Resident in-bounds level-0 view with no overlays (`fs_indexed`).
+    Indexed = 1,
+    /// Resident in-bounds trilinear colour view (levels 1+) with no overlays (`fs_color`).
+    Color = 2,
+}
+
+impl ShaderPath {
+    fn from_u8(v: u8) -> Self {
+        match v {
+            1 => Self::Indexed,
+            2 => Self::Color,
+            _ => Self::Full,
+        }
+    }
 }
 
 /// What a frame draws with ([`Uniforms::frame`]).
@@ -208,6 +234,8 @@ pub struct FrameUniforms<'a> {
     pub heat: bool,
     /// The heat grid to upload: set when its texels aren't in the heat texture yet.
     pub upload: Option<&'a HeatGrid>,
+    /// Specialized shader path safe for this frame.
+    pub path: ShaderPath,
 }
 
 impl Uniforms {
@@ -217,6 +245,7 @@ impl Uniforms {
         let mut uniforms = Self {
             srgb_target,
             background: [0.0; 4],
+            bg_srgb: [0.0; 3],
             ramp: [[0.0; 4]; 5],
             see_through: false,
             heat_version: Arc::new(AtomicU64::new(NO_HEAT)),
@@ -229,6 +258,7 @@ impl Uniforms {
     pub fn set_theme(&mut self, palette: &Palette) {
         let [r, g, b, _] = palette.background.to_array().map(|c| srgb_to_linear(f32::from(c) / 255.0));
         self.background = [r, g, b, 1.0];
+        self.bg_srgb = [r, g, b].map(linear_to_srgb);
         self.ramp = ramp_stops(&palette.ramp);
     }
 
@@ -244,14 +274,19 @@ impl Uniforms {
         let tiles = frame.reference.map(|r| r / f64::from(TILE));
         let tile_pixels = f64::from(TILE) / frame.scale;
         let fade = ((tile_pixels - GRID_FROM_PIXELS) / (GRID_FULL_PIXELS - GRID_FROM_PIXELS)).clamp(0.0, 1.0);
+        let scale = frame.scale as f32;
+        let lod = frame.lod as f32;
+        let inv_stride = |i: usize| frame.grids.get(i).map_or(1.0, |g| 1.0 / (1u32 << g.level) as f32);
         let mut view = View {
             // Seen through, the background's colour stays but its alpha is 0: the shader then
             // leaves unpainted canvas transparent and matches its look over that colour.
             background: if self.see_through { [self.background[0], self.background[1], self.background[2], 0.0] } else { self.background },
+            bg_srgb: [self.bg_srgb[0], self.bg_srgb[1], self.bg_srgb[2], 1.0 / scale],
+            inv_strides: [inv_stride(0), inv_stride(1), lod - lod.floor(), 0.0],
             origin: frame.origin.map(|v| v as f32),
             size: frame.size.map(|v| v as f32),
-            scale: frame.scale as f32,
-            lod: frame.lod as f32,
+            scale,
+            lod,
             srgb_target: u32::from(self.srgb_target),
             grid_alpha: if overlay.grid { (fade * GRID_OPACITY) as f32 } else { 0.0 },
             tile0: tiles.map(|t| (t - t.floor()) as f32),
@@ -313,8 +348,54 @@ impl Uniforms {
             };
             base += size[0] * size[1];
         }
-        FrameUniforms { view, table, heat: overlay.heat.is_some(), upload }
+        let path = choose_shader_path(&view, &table, frame);
+        FrameUniforms { view, table, heat: overlay.heat.is_some(), upload, path }
     }
+}
+
+/// Pick a specialized shader when every sampled pixel is guaranteed in-bounds, resident at its
+/// own level (`up == 0`), and free of overlays.
+fn choose_shader_path(view: &View, table: &[u32], frame: &Frame) -> ShaderPath {
+    if view.heat_mode != 0 || view.grid_alpha > 0.0 || view.flash != 0.0 || frame.size[0] <= 0.0 || frame.size[1] <= 0.0 {
+        return ShaderPath::Full;
+    }
+    let grid_dense_and_covered = |g: &Grid, inv_stride: f32| -> bool {
+        if g.size[0] == 0 || g.size[1] == 0 {
+            return false;
+        }
+        let cells = (g.size[0] * g.size[1]) as usize;
+        let base = g.base as usize;
+        let Some(entries) = table.get(base..base + cells) else { return false };
+        if !entries.iter().all(|&e| (e & (PRESENT | UP_MASK)) == PRESENT) {
+            return false;
+        }
+        let max_px = [0, 1].map(|i| (frame.size[i] - 1.0).max(0.0).floor());
+        for (axis, &max_px) in max_px.iter().enumerate() {
+            let s_min = (f64::from(view.origin[axis]) + 0.5 * f64::from(view.scale)) * f64::from(inv_stride) + f64::from(g.offset[axis]);
+            let s_max = (f64::from(view.origin[axis]) + (max_px + 0.5) * f64::from(view.scale)) * f64::from(inv_stride) + f64::from(g.offset[axis]);
+            let limit = f64::from(g.size[axis] * PAGE);
+            if s_min < 1.5 || s_max > limit - 1.5 {
+                return false;
+            }
+        }
+        true
+    };
+    if view.lod <= 0.0 {
+        let fine = &view.grids[0];
+        if fine.level == 0 && grid_dense_and_covered(fine, view.inv_strides[0]) {
+            return ShaderPath::Indexed;
+        }
+    } else {
+        let [fine, coarse] = &view.grids;
+        if fine.level > 0
+            && coarse.level > 0
+            && grid_dense_and_covered(fine, view.inv_strides[0])
+            && grid_dense_and_covered(coarse, view.inv_strides[1])
+        {
+            return ShaderPath::Color;
+        }
+    }
+    ShaderPath::Full
 }
 
 /// `palette` (index → sRGB RGBA, straight alpha) as the shader reads it: linear light,
@@ -334,7 +415,10 @@ pub fn palette_colours(palette: &[[u8; 4]]) -> Vec<[f32; 4]> {
 /// The map drawn with wgpu. Every handle is shared, so a clone draws into the same slots.
 #[derive(Clone)]
 pub struct MapGpu {
-    pipeline: wgpu::RenderPipeline,
+    /// Pipelines for `[ShaderPath::Full, ShaderPath::Indexed, ShaderPath::Color]`.
+    pipelines: [wgpu::RenderPipeline; 3],
+    /// Which pipeline [`Map::set_frame`] selected for the next draw.
+    path: Arc<AtomicU8>,
     /// The map's bindings without and with the heatmap's textures, then the same with the
     /// flashes', each made when first drawn with ([`MapGpu::bind_group`]).
     bind_groups: Arc<[OnceLock<wgpu::BindGroup>; 4]>,
@@ -448,33 +532,37 @@ impl MapGpu {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("map"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: target,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        let make_pipeline = |entry_point| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(entry_point),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(entry_point),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: target,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let pipelines = ["fs", "fs_indexed", "fs_color"].map(make_pipeline);
         Self {
-            pipeline,
+            pipelines,
+            path: Arc::new(AtomicU8::new(ShaderPath::Full as u8)),
             bind_groups: Arc::default(),
             stand_ins,
             indexed,
@@ -516,9 +604,20 @@ impl MapGpu {
 
     /// Draw the frame set by [`Map::set_frame`].
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
-        pass.set_pipeline(&self.pipeline);
+        let path = ShaderPath::from_u8(self.path.load(Ordering::Relaxed));
+        pass.set_pipeline(&self.pipelines[path as usize]);
         pass.set_bind_group(0, self.bind_group(), &[]);
         pass.draw(0..3, 0..1);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn shader_path(&self) -> ShaderPath {
+        ShaderPath::from_u8(self.path.load(Ordering::Relaxed))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_shader_path(&self, path: ShaderPath) {
+        self.path.store(path as u8, Ordering::Relaxed);
     }
 }
 
@@ -575,6 +674,7 @@ impl Map for MapGpu {
                 );
             }
         }
+        self.path.store(uniforms.path as u8, Ordering::Relaxed);
         self.queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&uniforms.view));
         if !uniforms.table.is_empty() {
             self.queue.write_buffer(&self.table, 0, bytemuck::cast_slice(&uniforms.table));

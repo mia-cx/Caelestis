@@ -13,7 +13,7 @@ use eframe::glow::{self, HasContext as _};
 use wpa_pyramid::{PAGE, PageId};
 
 use crate::flash::Slot;
-use crate::gpu::{MAX_ENTRIES, Map, Overlay, Slots, Uniforms, View, palette_colours};
+use crate::gpu::{MAX_ENTRIES, Map, Overlay, ShaderPath, Slots, Uniforms, View, palette_colours};
 use crate::heat::HEAT_SIDE;
 use crate::theme::Palette;
 use crate::view::Frame;
@@ -77,14 +77,18 @@ impl Bindings {
 pub struct MapGl {
     gl: Arc<glow::Context>,
     bindings: Cell<Bindings>,
+    /// Programs for `[ShaderPath::Full, ShaderPath::Indexed, ShaderPath::Color]`.
+    programs: [glow::Program; 3],
+    /// Link state of each program ([`MapGl::program_for`]).
+    states: Cell<[Program; 3]>,
+    /// Which shader path [`Map::set_frame`] selected for the next draw.
+    path: Cell<ShaderPath>,
     slots: Slots,
     /// Whether the heat textures are made: the first time a heatmap is drawn.
     has_heat: Cell<bool>,
     /// Whether the flash textures are made: with the first flash.
     has_flash: Cell<bool>,
     uniforms: Uniforms,
-    /// Whether the program is linked and bound to its buffers and textures ([`MapGl::program`]).
-    program: Cell<Program>,
 }
 
 // The comparison map can come and go without its WebGL context going away.
@@ -100,7 +104,9 @@ impl Drop for MapGl {
                 self.gl.delete_buffer(buffer);
             }
             self.gl.delete_vertex_array(bindings.vertex_array);
-            self.gl.delete_program(bindings.program);
+            for program in self.programs {
+                self.gl.delete_program(program);
+            }
         }
     }
 }
@@ -127,19 +133,22 @@ impl MapGl {
     /// frame they're ready.
     pub fn new(gl: Arc<glow::Context>, theme: &Palette, pools: Slots) -> Self {
         // SAFETY: every call is on the context's own thread, with objects made on it.
-        let bindings = unsafe {
-            let program = gl.create_program().expect("creating the map's program");
-            let shaders = [(glow::VERTEX_SHADER, shader::VERTEX), (glow::FRAGMENT_SHADER, shader::FRAGMENT)].map(|(kind, source)| {
-                let shader = gl.create_shader(kind).expect("creating a map shader");
-                gl.shader_source(shader, source);
-                gl.compile_shader(shader);
-                gl.attach_shader(program, shader);
-                shader
+        let (programs, bindings) = unsafe {
+            let vs = gl.create_shader(glow::VERTEX_SHADER).expect("creating map vertex shader");
+            gl.shader_source(vs, shader::VERTEX);
+            gl.compile_shader(vs);
+            let programs = [shader::FRAGMENT, shader::FRAGMENT_INDEXED, shader::FRAGMENT_COLOR].map(|source| {
+                let program = gl.create_program().expect("creating a map program");
+                let fs = gl.create_shader(glow::FRAGMENT_SHADER).expect("creating a map fragment shader");
+                gl.shader_source(fs, source);
+                gl.compile_shader(fs);
+                gl.attach_shader(program, vs);
+                gl.attach_shader(program, fs);
+                gl.link_program(program);
+                gl.delete_shader(fs);
+                program
             });
-            gl.link_program(program);
-            for shader in shaders {
-                gl.delete_shader(shader);
-            }
+            gl.delete_shader(vs);
             let buffer = |size: usize| {
                 let buffer = gl.create_buffer().expect("creating a map buffer");
                 gl.bind_buffer(glow::UNIFORM_BUFFER, Some(buffer));
@@ -148,8 +157,8 @@ impl MapGl {
             };
             let buffers = [buffer(size_of::<View>()), buffer(256 * 16), buffer(MAX_ENTRIES * 4)];
             gl.bind_buffer(glow::UNIFORM_BUFFER, None);
-            Bindings {
-                program,
+            let bindings = Bindings {
+                program: programs[0],
                 vertex_array: gl.create_vertex_array().expect("creating the map's vertex array"),
                 buffers,
                 textures: [
@@ -160,57 +169,68 @@ impl MapGl {
                     slots(&gl, glow::R8UI, 1, 1),
                     slots(&gl, glow::R8UI, 1, 1),
                 ],
-            }
+            };
+            (programs, bindings)
         };
         Self {
             gl,
             bindings: Cell::new(bindings),
+            programs,
+            states: Cell::new([Program::Linking; 3]),
+            path: Cell::new(ShaderPath::Full),
             slots: pools,
             has_heat: Cell::new(false),
             has_flash: Cell::new(false),
             // The canvas holds sRGB-encoded bytes; the shader encodes them.
             uniforms: Uniforms::new(false, theme),
-            program: Cell::new(Program::Linking),
         }
     }
 
-    /// Whether the program can draw, without waiting for it where the browser links in the
-    /// background. The first time it has linked, binds its blocks and textures; a program
-    /// that won't link, or a context the browser lost, never draws, and the page says why.
-    fn program(&self) -> Program {
-        // A context lost even after linking draws nothing again.
+    /// Link state of program `slot` (`ShaderPath as usize`), binding its blocks and textures
+    /// once linked. Only the primary (`Full`) program failing is fatal; a specialized program
+    /// that fails or is still linking falls back to `Full`.
+    fn program_for(&self, slot: usize) -> Program {
         if LOST.get() {
-            self.program.set(Program::Broken);
+            self.states.set([Program::Broken; 3]);
             return Program::Broken;
         }
-        let state = self.program.get();
-        if state != Program::Linking {
-            return state;
+        let mut states = self.states.get();
+        if states[slot] != Program::Linking {
+            return states[slot];
         }
         let gl = &self.gl;
-        let program = self.bindings.get().program;
+        let program = self.programs[slot];
+        let (blocks, textures) = match slot {
+            1 => (shader::FRAGMENT_INDEXED_BLOCKS, shader::FRAGMENT_INDEXED_TEXTURES),
+            2 => (shader::FRAGMENT_COLOR_BLOCKS, shader::FRAGMENT_COLOR_TEXTURES),
+            _ => (shader::FRAGMENT_BLOCKS, shader::FRAGMENT_TEXTURES),
+        };
         // SAFETY: as in `new`.
         unsafe {
             if gl.supported_extensions().contains(EXTENSION_PARALLEL_COMPILE) && !gl.get_program_completion_status(program) {
                 return Program::Linking;
             }
             if !gl.get_program_link_status(program) {
-                crate::commands::fail(&format!("The map can't draw here: {}", gl.get_program_info_log(program)));
-                self.program.set(Program::Broken);
+                if slot == 0 {
+                    crate::commands::fail(&format!("The map can't draw here: {}", gl.get_program_info_log(program)));
+                }
+                states[slot] = Program::Broken;
+                self.states.set(states);
                 return Program::Broken;
             }
             gl.use_program(Some(program));
-            for &(name, binding) in shader::BLOCKS {
+            for &(name, binding) in blocks {
                 if let Some(index) = gl.get_uniform_block_index(program, name) {
                     gl.uniform_block_binding(program, index, binding);
                 }
             }
-            for &(name, binding) in shader::TEXTURES {
+            for &(name, binding) in textures {
                 let unit = binding - FIRST_TEXTURE + FIRST_UNIT;
                 gl.uniform_1_i32(gl.get_uniform_location(program, name).as_ref(), unit as i32);
             }
         }
-        self.program.set(Program::Linked);
+        states[slot] = Program::Linked;
+        self.states.set(states);
         Program::Linked
     }
 
@@ -309,6 +329,7 @@ impl Map for MapGl {
                 self.upload(HEAT, layer, 0..height, width, COUNTS, bytemuck::cast_slice(texels));
             }
         }
+        self.path.set(uniforms.path);
         self.write_buffer(VIEW, bytemuck::bytes_of(&uniforms.view));
         if !uniforms.table.is_empty() {
             self.write_buffer(TABLE, bytemuck::cast_slice(&uniforms.table));
@@ -316,11 +337,17 @@ impl Map for MapGl {
     }
 
     fn paint(&self, rect: egui::Rect) -> Option<egui::PaintCallback> {
-        let program = self.program();
+        let wanted = self.path.get() as usize;
+        let (slot, program) = if wanted != 0 && self.program_for(wanted) == Program::Linked {
+            (wanted, Program::Linked)
+        } else {
+            (0, self.program_for(0))
+        };
         if program == Program::Linking {
             return None;
         }
-        let bindings = self.bindings.get();
+        let mut bindings = self.bindings.get();
+        bindings.program = self.programs[slot];
         let draw = move |_: egui::PaintCallbackInfo, painter: &egui_glow::Painter| {
             // A broken program has nothing to wait for: it draws nothing, and asks no frames.
             if program == Program::Linked {
