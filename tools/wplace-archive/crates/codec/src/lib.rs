@@ -502,6 +502,11 @@ pub struct Flat {
 
 /// XOR `delta` into `bytes`, which are as long.
 fn xor(bytes: &mut [u8], delta: &[u8]) {
+    let (words, bytes) = bytes.as_chunks_mut::<8>();
+    let (changes, delta) = delta.as_chunks::<8>();
+    for (word, change) in words.iter_mut().zip(changes) {
+        *word = (u64::from_ne_bytes(*word) ^ u64::from_ne_bytes(*change)).to_ne_bytes();
+    }
     bytes.iter_mut().zip(delta).for_each(|(byte, delta)| *byte ^= delta);
 }
 
@@ -829,14 +834,14 @@ fn changed_runs(old: &[u8], new: &[u8], sample: usize) -> Vec<Range<usize>> {
 /// Sort `ranges` and join any that overlap or touch.
 fn merge(mut ranges: Vec<Range<u32>>) -> Vec<Range<u32>> {
     ranges.sort_unstable_by_key(|r| r.start);
-    let mut merged: Vec<Range<u32>> = Vec::with_capacity(ranges.len());
-    for range in ranges {
-        match merged.last_mut() {
-            Some(last) if range.start <= last.end => last.end = last.end.max(range.end),
-            _ => merged.push(range),
+    ranges.dedup_by(|range, last| {
+        if range.start > last.end {
+            return false;
         }
-    }
-    merged
+        last.end = last.end.max(range.end);
+        true
+    });
+    ranges
 }
 
 /// A mip segment's bytes with its keyframe re-encoded lossy, when that is smaller; a keyframe
