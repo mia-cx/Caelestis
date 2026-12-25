@@ -7,7 +7,7 @@
 //! is ready does it keep the old image. A page stays transparent until its first capture.
 //!
 //! The pages fetched are the levels in view, the pyramid's top page, a stand-in level three
-//! above the finest in view ([`Frame::stand_in`]), and the three levels below it around
+//! above the finest in view ([`Frame::stand_in`]), and up to three levels below it around
 //! where a zoom in would land ([`Frame::finer`]). The top page is always loaded, so any page
 //! draws from it until a nearer level arrives; the stand-in's page or two covering the view
 //! arrive before the finer pages, so the view shows blurred art meanwhile rather than the top
@@ -34,7 +34,7 @@ use wpa_pyramid::{PAGE_SAMPLES, PageId, TOP, sample_bytes};
 use wpa_view::flash;
 
 use crate::flash::Slot;
-use crate::gpu::{Slots, entry, uploads};
+use crate::gpu::{Area, Slots, entry, pack_area, upload_areas};
 use crate::loader::{Fetched, Job, Loader, RETRY, SNAPSHOT, due};
 use crate::playback::{Direction, Lead};
 use crate::view::{Frame, Grid};
@@ -59,6 +59,11 @@ const MIN_DECODERS: usize = 128 << 20;
 /// laptop's 1440×900 and anything larger the most. A phone has as many physical pixels as a
 /// desktop, so as many pages in view, but a tab there is killed at 1–1.5 GB in all.
 const DECODERS_PER_POINT: f64 = 420.0;
+/// The most on a machine with [`LITTLE_MEMORY`], which the decoders share with the graphics
+/// chip and everything else open.
+const LITTLE_DECODERS: usize = 192 << 20;
+/// Gigabytes, as the browser rounds them.
+const LITTLE_MEMORY: f64 = 4.0;
 /// Replace the visible previews before fetching anything speculative.
 const REFINE: u8 = 2;
 /// The urgency tier of what is fetched ahead, after both levels' pages as they are now.
@@ -101,6 +106,9 @@ pub struct Beyond {
     pub stand_in: Option<Grid>,
     /// Loaded last and decoded, for a zoom in to land on ([`Frame::finer`]).
     pub finer: Vec<Grid>,
+    /// Leaves out `finer` until the viewer has reached for the map: many visits never zoom, and
+    /// it weighs as much as the view itself.
+    pub untouched: bool,
 }
 
 /// What a frame of playback changed, for [`crate::flash`].
@@ -112,8 +120,8 @@ pub struct Flashed {
     pub changed: Vec<(Slot, Vec<u32>)>,
 }
 
-/// Writes whole rows of a page into its GPU slot.
-pub type Write<'a> = dyn FnMut(PageId, u32, Range<u32>, &[u8]) + 'a;
+/// Writes an area of a page into its GPU slot, tightly packed row-major.
+pub type Write<'a> = dyn FnMut(PageId, u32, Area, &[u8]) + 'a;
 
 pub struct Pages {
     entries: HashMap<PageId, Entry>,
@@ -152,6 +160,8 @@ pub struct Pages {
     flashed: Option<Flashed>,
     /// The playhead jumped, and pages are still catching up with it.
     jumping: bool,
+    /// Reusable buffer for packing narrow multi-row dirty areas before GPU upload.
+    pack_scratch: Vec<u8>,
 }
 
 struct Pool {
@@ -275,6 +285,7 @@ impl Pages {
             retrying: false,
             flashed: None,
             jumping: false,
+            pack_scratch: Vec::new(),
         }
     }
 
@@ -405,18 +416,13 @@ impl Pages {
         let fallback = self.handoff_fallback.take();
         let destination = destination.filter(|_| fallback.is_none());
         let beyond = fallback.as_ref().unwrap_or(beyond);
-        self.previews = lead == Lead::Still && (beyond.stand_in.is_some() || !beyond.finer.is_empty());
+        self.previews = lead.still() && (beyond.stand_in.is_some() || !beyond.finer.is_empty());
         // The top page first, so it always has a slot and every page stands in from it. Once
         // its slot holds the segment playing it only stands in, so it is brought to `t` only
         // in a frame that draws it: scrubbing re-uploaded it each frame unseen, three
         // quarters of all bytes written.
-        if self.mirrors(TOP_PAGE, t) {
-            let entry = self.entries.get_mut(&TOP_PAGE).expect("mirrored, so it has an entry");
-            entry.touched = self.frame;
-            if let Some((slot, _)) = entry.slot {
-                self.pools[pool(TOP_PAGE)].used[slot as usize] = self.frame;
-            }
-        } else {
+        self.want_before(TOP_PAGE, t, loader);
+        if !self.stands_by(TOP_PAGE, t) {
             self.resolve(TOP_PAGE, Some(0), t, loader, write);
             // Standing in, it holds up no page in view; in view, the grids count it.
             self.stalled = 0;
@@ -441,17 +447,24 @@ impl Pages {
         if missing_top || fallback.is_some() {
             self.fallback_level = beyond.stand_in.as_ref().map(|grid| grid.level);
         } else {
+            // Like the top page, brought to `t` only if a page in view draws from it.
             for &page in stand_in.iter().flatten() {
-                self.resolve(page, Some(0), t, loader, write);
+                if !self.stands_by(page, t) {
+                    self.resolve(page, Some(0), t, loader, write);
+                }
             }
         }
         if let (Some(destination), Some(landing)) = (destination, &landing) {
             self.resolve_grids(destination, landing, None, t, loader, write);
         }
         let tables = self.resolve_grids(frame, &shown, destination.map(|_| PASSING), t, loader, write);
-        for grid in beyond.stand_in.iter().chain(&beyond.finer) {
+        // Moving the pointer over the newly opened map can otherwise start
+        // twelve recordings. Prepare one zoom until the playhead moves.
+        let levels = if beyond.untouched { 0 } else if lead == Lead::Opened { 1 } else { beyond.finer.len() };
+        let finer = beyond.finer.iter().take(levels);
+        for grid in beyond.stand_in.iter().chain(finer) {
             for page in in_grid(grid, tiles).into_iter().flatten() {
-                if !self.resolved.contains_key(&page) {
+                if !self.resolved.contains_key(&page) && !self.mirrors(page, t) {
                     self.prefetch(page, t, loader);
                 }
             }
@@ -467,25 +480,32 @@ impl Pages {
         let visible = || detail.iter().flatten().flatten();
         let pending = |page: &PageId| matches!(self.resolved.get(page), Some(Ready::Pending | Ready::Behind(_)));
         let loading = visible().any(pending);
-        let cold = self.lead == Lead::Still && loading && stand_in.iter().flatten().any(pending)
+        let cold = self.lead.still() && loading && stand_in.iter().flatten().any(pending)
             && !visible().chain(stand_in.iter().flatten()).any(|p| matches!(self.resolved.get(p), Some(Ready::Slot(_))));
         if !cold {
             self.refining_since = None;
         }
         let head_start = cold && self.refining_since.get_or_insert_with(Instant::now).elapsed() < HEAD_START;
-        // A stand-in's recording can wait. Only previews at the requested
-        // resolution need replacing before we move on to other times.
+        // Only refine previews that can still contribute. On a large screen a
+        // crowded edge can keep drawing a stand-in even after detail loads.
+        let covered = self.previews && visible().all(|p| matches!(self.resolved.get(p), Some(Ready::Slot(_) | Ready::Empty)));
         let mut refinements = 0;
-        for ((tier, ..), job) in &mut self.wanted {
+        self.wanted.retain_mut(|((tier, ..), job)| {
             if *tier == REFINE && let Job::Segment(page, n) = job {
-                if visible().any(|p| p == page) && matches!(self.entries[page].segments.get(n), Some(Segment::Loading)) {
+                let detail = visible().any(|p| p == page);
+                if !detail && covered {
+                    return false;
+                }
+                let entry = self.entries.get_mut(page).expect("a preview has an entry");
+                if matches!(entry.request(*page, *n, loader), Segment::Loading) && detail {
                     refinements += 1;
                 } else {
                     *tier = AHEAD;
                 }
             }
-        }
-        let hold_from = if loading && self.lead != Lead::Still {
+            true
+        });
+        let hold_from = if loading && !self.lead.still() {
             // Playback needs its next segment even while a visible tile lags.
             FINER
         } else if loading {
@@ -574,7 +594,7 @@ impl Pages {
             Prefetch::Unavailable => {
                 // Use the renderer's actual coverage and retry decisions. Discard its
                 // provisional slots so the first real draw uploads every page it uses.
-                let beyond = Beyond { stand_in: frame.stand_in(), finer: Vec::new() };
+                let beyond = Beyond { stand_in: frame.stand_in(), ..Beyond::default() };
                 let table = self.table(frame, None, &beyond, tiles, t, lead, loader, &mut |_, _, _, _| {});
                 self.release_slots();
                 self.handoff_fallback = table.iter().any(|&entry| entry != 0).then_some(beyond);
@@ -789,7 +809,9 @@ impl Pages {
     /// requests what it lacks and what it plays next, and is wanted this frame; one standing
     /// in for a finer page (`None`) only draws what it has.
     fn resolve_now(&mut self, page: PageId, grid: Option<u8>, t: u64, loader: &mut Loader, write: &mut Write<'_>) -> Ready {
-        let (frame, lead, seq) = (self.frame, self.lead, self.wanted.len());
+        let (frame, seq) = (self.frame, self.wanted.len());
+        // The top page keeps the segment before too, for the first scrub back ([`Self::want_before`]).
+        let lead = if page == TOP_PAGE && self.lead == Lead::Opened { Lead::Still } else { self.lead };
         let entry = self.entries.entry(page).or_default();
         entry.touched = frame;
         if grid.is_some() && matches!(entry.index, Index::Failed(at) if due(at)) {
@@ -853,7 +875,10 @@ impl Pages {
                 .chain(ahead.iter().map(|&(k, ms)| ((AHEAD, ms, seq), k)))
                 .chain(held.clone().map(|k| ((AHEAD, u64::MAX, seq), k)));
             for (urgency, k) in wanted {
-                entry.request(page, k, loader);
+                // Only focus knows whether the recording behind a preview is needed.
+                if urgency.0 != REFINE {
+                    entry.request(page, k, loader);
+                }
                 self.wanted.push((urgency, Job::Segment(page, k)));
             }
             let drawn = entry.slot.and_then(|(_, segment)| segment).filter(|&k| k != n);
@@ -869,7 +894,7 @@ impl Pages {
             });
         }
 
-        if self.flashed.is_none() || self.jumping || lead == Lead::Still {
+        if self.flashed.is_none() || self.jumping || lead.still() {
             entry.leaving = None;
         }
         let decoder_ready = matches!(entry.segments.get(&n), Some(Segment::Ready(_)));
@@ -888,13 +913,14 @@ impl Pages {
                 let Some(Segment::Ready(decoder)) = entry.segments.get_mut(&n) else { unreachable!() };
                 let before = decoder.applied();
                 // A page back in view may show a moment long past: it catches up quietly.
-                let plays_on = !self.jumping && lead != Lead::Still && entry.synced + 1 >= frame;
+                let plays_on = !self.jumping && !lead.still() && entry.synced + 1 >= frame;
                 let (changed, flashed) = if self.flashed.is_some() && plays_on {
                     flash::seek(decoder, t)
                 } else {
                     (decoder.seek(t), Vec::new())
                 };
-                let bytes: usize = uploads(&changed, page.level, decoder.state()).map(|(_, bytes)| bytes.len()).sum();
+                let areas = upload_areas(&changed, page.level);
+                let bytes: usize = areas.iter().map(|area| area.bytes(page.level)).sum();
                 // The top page can be the last current image for the whole view. If the
                 // changed rows used their allowance, try the remaining fill budget.
                 let budget = if self.changed + bytes <= CHANGE_BUDGET {
@@ -906,8 +932,9 @@ impl Pages {
                 };
                 if let Some(spent) = budget {
                     *spent += bytes;
-                    for (rows, bytes) in uploads(&changed, page.level, decoder.state()) {
-                        write(page, slot, rows, bytes);
+                    for area in areas {
+                        let packed = pack_area(&area, page.level, decoder.state(), &mut self.pack_scratch);
+                        write(page, slot, area, packed);
                     }
                     if let Some(out) = self.flashed.as_mut().filter(|_| !flashed.is_empty()) {
                         out.changed.push(((pool(page), slot), flashed));
@@ -944,11 +971,7 @@ impl Pages {
                 self.filled += page_bytes;
                 let entry = self.entries.get_mut(&page).expect("entry exists");
                 let Some(Segment::Ready(decoder)) = entry.segments.get_mut(&n) else { unreachable!() };
-                decoder.seek(t);
-                let whole = 0..decoder.state().len() as u32;
-                for (rows, bytes) in uploads(std::slice::from_ref(&whole), page.level, decoder.state()) {
-                    write(page, slot, rows, bytes);
-                }
+                write(page, slot, Area::rows(0..wpa_pyramid::PAGE), decoder.state_at(t));
                 if let Some(left) = entry.leaving.take().filter(|_| kept)
                     && let Some(out) = &mut self.flashed
                 {
@@ -968,6 +991,30 @@ impl Pages {
         };
         if let Ready::Slot(slot) | Ready::Behind(slot) = ready {
             self.pools[pool(page)].used[slot as usize] = frame;
+        }
+        ready
+    }
+
+    /// Load the segment before the one `page` plays at `t` while the playhead rests: the first
+    /// scrub back from the newest moment then shows the whole canvas as it was, if coarsely,
+    /// rather than the newer picture until its own pages come in.
+    fn want_before(&mut self, page: PageId, t: u64, loader: &mut Loader) {
+        let Some(entry) = self.entries.get_mut(&page).filter(|_| self.lead.still()) else { return };
+        let Index::Ready(index) = &entry.index else { return };
+        let Some(before) = index.segment_at(t).and_then(|n| n.checked_sub(1)) else { return };
+        if matches!(entry.request(page, before, loader), Segment::Loading) {
+            self.wanted.push(((AHEAD, 0, self.wanted.len()), Job::Segment(page, before)));
+        }
+    }
+
+    /// Whether `page` is ready to stand in at `t` ([`Self::mirrors`]), kept so if it is.
+    fn stands_by(&mut self, page: PageId, t: u64) -> bool {
+        let ready = self.mirrors(page, t);
+        if ready && let Some(entry) = self.entries.get_mut(&page) {
+            entry.touched = self.frame;
+            if let Some((slot, _)) = entry.slot {
+                self.pools[pool(page)].used[slot as usize] = self.frame;
+            }
         }
         ready
     }
@@ -1000,28 +1047,27 @@ impl Pages {
 }
 
 /// Whether an upload of `bytes` at urgency `grid` (or standing in, `None`) can use the fill
-/// budget. The first upload always fits. Other levels wait if the drawn level had to
-/// defer a fill last frame (`drawn_held`).
+/// budget. Other levels wait if the drawn level had to defer a fill last frame
+/// (`drawn_held`). Even a first upload can wait if taking in a decoder took this turn.
 fn may_fill(filled: usize, drawn_held: bool, grid: Option<u8>, bytes: usize) -> bool {
     let fits = filled == 0 || filled + bytes <= FILL_BUDGET;
-    fits && (grid == Some(0) || !drawn_held)
+    fits && (grid == Some(0) || !drawn_held) && crate::turn::may_upload(filled == 0)
 }
 
 /// The segments of a page (`segments`, each `[start, end]`) to have loaded beside `n`, the
 /// one drawn at `t`, each with the archive milliseconds
-/// before the playhead enters it. Still, both neighbours, for a seek or scrub either way.
+/// before the playhead enters it. Paused where it opened, the next one, for playing on. Still,
+/// both neighbours, for a seek or scrub either way.
 /// Playing, the next one whatever the lead, then any more the playhead enters within it, up
 /// to [`MAX_AHEAD`].
 fn ahead(segments: &[[u64; 2]], n: usize, t: u64, lead: Lead) -> Vec<(usize, u64)> {
     let next = n + 1;
     // Only the first MAX_AHEAD of a long history are ever looked at.
+    let after = (next < segments.len()).then_some((next, 0));
     let (entered, lead_ms): (Box<dyn Iterator<Item = (usize, u64)>>, u64) = match lead {
+        Lead::Opened => return after.into_iter().collect(),
         Lead::Still => {
-            return [n.checked_sub(1), (next < segments.len()).then_some(next)]
-                .into_iter()
-                .flatten()
-                .map(|k| (k, 0))
-                .collect();
+            return n.checked_sub(1).map(|before| (before, 0)).into_iter().chain(after).collect();
         }
         Lead::Ahead(Direction::Forward, ms) => {
             (Box::new((next..segments.len()).map(|k| (k, segments[k][0].saturating_sub(t)))), ms)
@@ -1040,9 +1086,11 @@ fn ahead(segments: &[[u64; 2]], n: usize, t: u64, lead: Lead) -> Vec<(usize, u64
 }
 
 /// Bytes of decoders for a screen `points` across (CSS points on the web): [`DECODERS_PER_POINT`]
-/// of its area, from [`MIN_DECODERS`] to [`MAX_DECODERS`].
-pub fn decoder_budget([width, height]: [f64; 2]) -> usize {
-    ((width * height * DECODERS_PER_POINT) as usize).clamp(MIN_DECODERS, MAX_DECODERS)
+/// of its area, from [`MIN_DECODERS`] to [`MAX_DECODERS`], or [`LITTLE_DECODERS`] when the
+/// machine is known to have little `memory` (gigabytes).
+pub fn decoder_budget([width, height]: [f64; 2], memory: Option<f64>) -> usize {
+    let most = if memory.is_some_and(|memory| memory <= LITTLE_MEMORY) { LITTLE_DECODERS } else { MAX_DECODERS };
+    ((width * height * DECODERS_PER_POINT) as usize).clamp(MIN_DECODERS, most)
 }
 
 /// Keep the decoders of every timelapse within `budget` bytes together: `drawing`, whose
@@ -1155,19 +1203,22 @@ mod tests {
     }
 
     /// Criterion: the budget grows with the screen in points, whatever its pixel ratio: a
-    /// phone gets about a quarter of what a laptop or anything larger gets.
+    /// phone gets about a quarter of what a laptop or anything larger gets, unless that has
+    /// little memory.
     #[test]
     fn the_decoder_budget_grows_with_the_screen() {
-        let mb = |points| decoder_budget(points) >> 20;
+        let mb = |points| decoder_budget(points, None) >> 20;
         assert_eq!(mb([320.0, 568.0]), MIN_DECODERS >> 20, "a small phone");
         assert!((120..=160).contains(&mb([390.0, 844.0])), "an iPhone: {} MB", mb([390.0, 844.0]));
         assert!(mb([390.0, 844.0]) < mb([1024.0, 768.0]) && mb([1024.0, 768.0]) < MAX_DECODERS >> 20, "an iPad");
         assert_eq!(mb([1440.0, 900.0]), MAX_DECODERS >> 20, "a laptop");
         assert_eq!(mb([3840.0, 2160.0]), MAX_DECODERS >> 20);
+        assert_eq!(decoder_budget([1366.0, 768.0], Some(4.0)) >> 20, 192, "a cheap laptop");
+        assert_eq!(decoder_budget([1440.0, 900.0], Some(8.0)), MAX_DECODERS);
     }
 
-    /// Which segments load beside the one playing: both neighbours when still, otherwise
-    /// the next one whatever the lead and any more the playhead enters within it, each with
+    /// Which segments load beside the one playing: the next one as it opens, both neighbours
+    /// when still, otherwise the next one whatever the lead and any more the playhead enters within it, each with
     /// how soon, in the direction of play.
     #[test]
     fn the_segments_ahead_follow_the_playhead_within_the_lead() {
@@ -1177,7 +1228,9 @@ mod tests {
         let backward = |ms| Lead::Ahead(Direction::Backward, ms);
         // The lead, the segment playing, and each segment ahead with how soon it plays.
         type Case = (Lead, usize, &'static [(usize, u64)]);
-        let cases: [Case; 7] = [
+        let cases: [Case; 9] = [
+            (Lead::Opened, 1, &[(2, 0)]),
+            (Lead::Opened, 4, &[]),
             (Lead::Still, 1, &[(0, 0), (2, 0)]),
             (Lead::Still, 0, &[(1, 0)]),
             (forward(100), 1, &[(2, 500)]),

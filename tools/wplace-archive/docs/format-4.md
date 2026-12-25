@@ -328,17 +328,23 @@ preview falls back to the recording. Earlier seeks, playback and exports use the
 recording directly.
 
 While paused, the player draws both visible levels and replaces previews at those
-levels with their recordings before fetching the segments either side of the playhead,
-pan margins and zoom targets. During playback it can fetch the next segments while
+levels with their recordings before fetching anything else. A preview standing in behind
+them keeps no recording once detail covers the view. Paused where it opened, the player
+then fetches only the segment after the playhead, and for the world overview the one before
+it too, so the first scrub back has the whole view to show; once the playhead has moved, the
+segments either side. During playback it can fetch the next segments while
 visible detail is still in flight. It looks ahead two seconds plus the measured fetch
 time at the current speed.
-A zoom target covers the nearest 2×2 pages on each of three finer levels around the
-pointer or pinch. Queued requests that leave the view and its look-ahead are dropped.
+Zoom targets wait until a pointer or finger first reaches the map: the nearest 2×2 pages
+around it, on the next finer level while the playhead is where it opened, on three finer
+levels once it has moved. Queued requests that leave the view and its look-ahead are dropped.
 
-On the web, segments decode in module workers running the same wasm (WebP and zstd), and
-the page's thread only parses the events, 8 MiB of segments a frame at most, and writes
-pages to the GPU, 4 MiB of whole pages a frame at most, so pages landing together spread over
-frames. Natively they decode on the loader's threads.
+On the web, segments decode in module workers running the same wasm (WebP, zstd and what
+each event changes), and the page's thread only copies the finished decoders in and writes
+pages to the GPU, 4 MiB of whole pages a frame at most. Both share one allowance, so pages
+landing together spread over frames: a frame always starts one such job, and more only in its
+first 4 ms. On a machine that can't keep up it is one job a frame, and one more for each
+100 ms since the last frame, up to four. Natively they decode on the loader's threads.
 
 The player still plays a format-3 directory, a file per request, for local development.
 

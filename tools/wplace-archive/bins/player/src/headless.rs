@@ -77,6 +77,7 @@ impl Headless {
         });
         let view = texture.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&Default::default());
+        gpu.refresh(&mut encoder);
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("frame"),
@@ -91,7 +92,7 @@ impl Headless {
                 })],
                 ..Default::default()
             });
-            gpu.draw(&mut pass);
+            gpu.draw(&mut pass, [0, 0, size[0], size[1]]);
         }
         encoder.copy_texture_to_buffer(
             texture.as_image_copy(),
@@ -168,8 +169,8 @@ pub fn frame(
                 failing = Some((since, error));
             }
         }
-        let table = resident.table(&view, None, &Beyond::default(), manifest.tiles, t, Lead::Still, &mut loader, &mut |page, slot, rows, bytes| {
-            gpu.write(page, slot, rows, bytes)
+        let table = resident.table(&view, None, &Beyond::default(), manifest.tiles, t, Lead::Still, &mut loader, &mut |page, slot, area, bytes| {
+            gpu.write(page, slot, area, bytes)
         });
         heatmap.update(&layers, &view, t, &mut resident, &mut loader, &gpu);
         // What failed to load and waits to be fetched again keeps the render waiting.
@@ -202,12 +203,12 @@ pub fn frame(
 mod tests {
     use super::*;
     use crate::flash::Flashes;
-    use crate::gpu::{Overlay, entry, uploads};
+    use crate::gpu::{Area, Overlay, entry, pack_area, upload_areas};
     use crate::pages::Flashed;
     use crate::theme::{DAY, NIGHT};
     use crate::view::Grid;
     use wpa_codec::{Decoder, PAGE_SAMPLES, SegmentWriter};
-    use wpa_pyramid::{PAGE, PageId, TILE};
+    use wpa_pyramid::{PAGE, PageId, TILE, sample_bytes};
 
     const PALETTE: [[u8; 4]; 6] =
         [[0, 0, 0, 0], [255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255], [250, 250, 250, 255], [9, 99, 199, 255]];
@@ -257,6 +258,55 @@ mod tests {
         }
     }
 
+    /// Before any page arrives, the grid is still visible over the street map or the theme.
+    #[test]
+    fn a_map_waiting_for_art_keeps_its_background_and_grid() {
+        let Some((_turn, headless, mut gpu)) = gpu() else { return };
+        let page = PageId::new(0, 1036, 703);
+        for (street, theme) in [(false, &NIGHT), (false, &DAY), (true, &DAY)] {
+            gpu.set_theme(theme);
+            gpu.set_see_through(street);
+            let background = if street { [0; 4] } else { theme.background.to_array() };
+            frame_of(&gpu, page.origin(), 1.0, page, 0);
+            assert_pixels(&headless.render(&gpu, SIZE), |_, _| background);
+            frame_with(&gpu, page.origin(), 1.0, page, 0, Overlay { grid: true, ..Default::default() });
+            let pixels = headless.render(&gpu, SIZE);
+            assert_ne!(&pixels[..4], &background);
+            assert_eq!(&pixels[SIZE[0] as usize * 8 + 8..][..4], &background);
+        }
+    }
+
+    /// A page arriving in strips reaches every row and never follows a pan into the new view.
+    #[test]
+    fn a_slow_redraw_finishes_or_gives_way_to_the_camera() {
+        let Some((_turn, headless, gpu)) = gpu() else { return };
+        let page = PageId::new(0, 1036, 703);
+        frame_of(&gpu, page.origin(), 1.0, page, 0);
+        headless.render(&gpu, SIZE);
+        let redraw = || {
+            crate::turn::begin_frame();
+            frame_of(&gpu, page.origin(), 1.0, page, entry(SLOT, 0));
+            headless.render(&gpu, SIZE)
+        };
+        crate::turn::set_slow(true);
+        gpu.write(page, SLOT, Area::rows(0..PAGE), &vec![1; PAGE_SAMPLES]);
+        let partial = redraw();
+        assert!(partial.chunks_exact(4).any(|p| p == BACKGROUND));
+        assert!(partial.chunks_exact(4).any(|p| p == PALETTE[1]));
+        for _ in 0..32 {
+            if redraw().chunks_exact(4).all(|p| p == PALETTE[1]) {
+                break;
+            }
+        }
+        assert_pixels(&redraw(), |_, _| PALETTE[1]);
+        gpu.write(page, SLOT, Area::rows(0..PAGE), &vec![2; PAGE_SAMPLES]);
+        redraw();
+        let next = PageId::new(0, 1037, 703);
+        frame_of(&gpu, next.origin(), 1.0, next, entry(SLOT, 0));
+        assert_pixels(&headless.render(&gpu, SIZE), |_, _| PALETTE[2]);
+        crate::turn::set_slow(false);
+    }
+
     /// At one screen pixel per canvas pixel, a frame at time t shows exactly the decoded
     /// level-0 page at t: after a whole-page upload, and after the rows a later seek
     /// reports. Unpainted canvas shows the background.
@@ -281,14 +331,13 @@ mod tests {
         };
 
         decoder.seek(1_000);
-        let whole = 0..decoder.state().len() as u32;
-        for (rows, bytes) in uploads(std::slice::from_ref(&whole), 0, decoder.state()) {
-            gpu.write(page, SLOT, rows, bytes);
-        }
+        gpu.write(page, SLOT, Area::rows(0..PAGE), decoder.state());
         assert_pixels(&headless.render(&gpu, SIZE), |x, y| colour(&first, x, y));
 
-        for (rows, bytes) in uploads(&decoder.seek(2_000), 0, decoder.state()) {
-            gpu.write(page, SLOT, rows, bytes);
+        let mut scratch = Vec::new();
+        for area in upload_areas(&decoder.seek(2_000), 0) {
+            let packed = pack_area(&area, 0, decoder.state(), &mut scratch);
+            gpu.write(page, SLOT, area, packed);
         }
         assert_pixels(&headless.render(&gpu, SIZE), |x, y| colour(&later, x, y));
     }
@@ -300,7 +349,7 @@ mod tests {
     fn a_change_flashes_white_and_fades() {
         let Some((_turn, headless, gpu)) = gpu() else { return };
         let page = PageId::new(0, 1036, 703);
-        gpu.write(page, SLOT, 0..PAGE, &vec![1; PAGE_SAMPLES]);
+        gpu.write(page, SLOT, Area::rows(0..PAGE), &vec![1; PAGE_SAMPLES]);
         let mut flashes = Flashes::default();
         // The clock comes round every 5.1 s.
         let start = 5.0;
@@ -337,7 +386,7 @@ mod tests {
         let view = Frame::new(&Camera { center: [2500.5, 500.5], zoom: 1.0 }, size.map(f64::from));
         let table: Vec<_> = view.grids[0].pages().enumerate().map(|(i, page)| {
             let slot = SLOT + i as u32;
-            gpu.write(page, slot, 500..501, &[i as u8 + 1; PAGE as usize]);
+            gpu.write(page, slot, Area::rows(500..501), &[i as u8 + 1; PAGE as usize]);
             entry(slot, 0)
         }).collect();
         gpu.set_frame(&view, &table, Overlay::default());
@@ -345,6 +394,77 @@ mod tests {
         for (i, colour) in PALETTE[1..].iter().enumerate() {
             let at = i * PAGE as usize * 4;
             assert_eq!(&pixels[at..at + 4], colour, "page {i}");
+        }
+    }
+
+    /// A frame that redraws only what was written since the last one looks exactly as it does
+    /// drawn whole: magnified, between two levels, from stand-ins, and across the antimeridian.
+    #[test]
+    fn a_partly_redrawn_frame_looks_like_a_whole_one() {
+        let Some((_turn, headless, gpu)) = gpu() else { return };
+        // A small xorshift, so the writes land anywhere yet the same each run.
+        let mut state = 0x2545_f491_u32;
+        let mut random = |below: u32| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state % below
+        };
+        // Fractional sizes, as a zoomed page gives.
+        let size = [700.4, 500.6];
+        let pixels = size.map(|side: f64| side.round() as u32);
+        let views = [([1_036_990.3, 703_995.7], 3.3), ([1_037_000.2, 704_000.0], 0.7), ([1.5, 704_321.0], 0.37)];
+        for (center, zoom) in views {
+            let view = Frame::new(&Camera { center, zoom }, size);
+            // Every third page is still loading, drawn from its parent. A slot of each pool a page.
+            let mut slots: Vec<PageId> = Vec::new();
+            let table: Vec<u32> = view.grids.iter().flat_map(|grid| grid.pages()).enumerate().map(|(i, page)| {
+                let (source, up) = if i % 3 == 2 { (page.parent().unwrap(), 1) } else { (page, 0) };
+                let slot = slots.iter().position(|&other| other == source).unwrap_or_else(|| {
+                    slots.push(source);
+                    slots.len() - 1
+                });
+                entry(slot as u32, up)
+            }).collect();
+            let mut pages: Vec<Vec<u8>> = slots.iter().map(|page| vec![0; PAGE_SAMPLES * sample_bytes(page.level)]).collect();
+            for (slot, page) in slots.iter().enumerate() {
+                gpu.write(*page, slot as u32, Area::rows(0..PAGE), &pages[slot]);
+            }
+            // The second frame of a view that holds still is the first one kept.
+            for _ in 0..2 {
+                gpu.set_frame(&view, &table, Overlay::default());
+                headless.render(&gpu, pixels);
+            }
+            for round in 0..12 {
+                for (slot, page) in slots.iter().enumerate() {
+                    let bytes = sample_bytes(page.level);
+                    for _ in 0..8 {
+                        let (x, y) = (random(PAGE - 40), random(PAGE - 40));
+                        let area = Area { columns: x..x + 1 + random(40), rows: y..y + 1 + random(40) };
+                        let colour = [random(256) as u8, random(256) as u8, random(256) as u8, 255];
+                        for row in area.rows.clone() {
+                            for column in area.columns.clone() {
+                                let at = (row * PAGE + column) as usize * bytes;
+                                let index = [1 + (colour[0] % 5)];
+                                pages[slot][at..at + bytes].copy_from_slice(if bytes == 1 { &index } else { &colour });
+                            }
+                        }
+                        let mut scratch = Vec::new();
+                        let packed = pack_area(&area, page.level, &pages[slot], &mut scratch);
+                        gpu.write(*page, slot as u32, area, packed);
+                    }
+                }
+                gpu.set_frame(&view, &table, Overlay::default());
+                let partly = headless.render(&gpu, pixels);
+                // Another view between two of the same draws the second straight, whole.
+                gpu.set_frame(&view, &table, Overlay { art: 0.5, ..Overlay::default() });
+                gpu.set_frame(&view, &table, Overlay::default());
+                let whole = headless.render(&gpu, pixels);
+                let wrong = partly.chunks(4).zip(whole.chunks(4)).filter(|(a, b)| a != b).count();
+                assert_eq!(wrong, 0, "zoom {zoom}, round {round}: stale pixels");
+                gpu.set_frame(&view, &table, Overlay::default());
+                headless.render(&gpu, pixels);
+            }
         }
     }
 
@@ -378,7 +498,7 @@ mod tests {
         let Some((_turn, headless, gpu)) = gpu() else { return };
         let page = PageId::new(1, 518, 351);
         let samples = colour_page();
-        gpu.write(page, SLOT, 0..PAGE, &samples);
+        gpu.write(page, SLOT, Area::rows(0..PAGE), &samples);
         frame_of(&gpu,page.origin(), 0.5, page, entry(SLOT, 0));
         assert_pixels(&headless.render(&gpu, SIZE), |x, y| sample(&samples, x, y));
     }
@@ -391,7 +511,7 @@ mod tests {
         let child = PageId::new(0, 1037, 703);
         let parent = child.parent().unwrap();
         let samples = colour_page();
-        gpu.write(parent, SLOT, 0..PAGE, &samples);
+        gpu.write(parent, SLOT, Area::rows(0..PAGE), &samples);
         frame_of(&gpu,child.origin(), 1.0, child, entry(SLOT, 1));
         let quarter = [(child.x % 2) as u32 * PAGE / 2, (child.y % 2) as u32 * PAGE / 2];
         assert_pixels(&headless.render(&gpu, SIZE), |x, y| sample(&samples, quarter[0] + x / 2, quarter[1] + y / 2));
@@ -406,9 +526,9 @@ mod tests {
         let (east, west) = (PageId::new(0, 2047, 703), PageId::new(0, 0, 703));
         let parent = east.parent().unwrap();
         let parent_samples = colour_page();
-        gpu.write(parent, SLOT, 0..PAGE, &parent_samples);
+        gpu.write(parent, SLOT, Area::rows(0..PAGE), &parent_samples);
         let indices: Vec<u8> = (0..PAGE_SAMPLES).map(|i| ((i / 7 + i / 1000) % 6) as u8).collect();
-        gpu.write(west, SLOT + 1, 0..PAGE, &indices);
+        gpu.write(west, SLOT + 1, Area::rows(0..PAGE), &indices);
 
         let view = Frame::new(&Camera { center: [0.0, 703_500.0], zoom: 1.0 }, SIZE.map(f64::from));
         let table: Vec<u32> = view.grids[0]
@@ -456,7 +576,7 @@ mod tests {
                 [r, g, b, (a * 255.0).round() as u8]
             })
             .collect();
-        gpu.write(page, SLOT, 0..PAGE, &samples);
+        gpu.write(page, SLOT, Area::rows(0..PAGE), &samples);
         for palette in [&NIGHT, &DAY] {
             gpu.set_theme(palette);
             gpu.set_see_through(false);
@@ -486,7 +606,7 @@ mod tests {
         let Some((_turn, headless, mut gpu)) = gpu() else { return };
         let page = PageId::new(0, 1036, 703);
         let indices: Vec<u8> = (0..PAGE_SAMPLES).map(|i| (i % PALETTE.len()) as u8).collect();
-        gpu.write(page, SLOT, 0..PAGE, &indices);
+        gpu.write(page, SLOT, Area::rows(0..PAGE), &indices);
         let half = Overlay { art: 0.5, ..Overlay::default() };
         let linear = |c: [u8; 4]| c.map(|v| srgb_to_linear(f32::from(v) / 255.0));
         for palette in [&NIGHT, &DAY] {
@@ -524,7 +644,7 @@ mod tests {
     fn heat_opacity_leaves_unheated_art_opaque() {
         let Some((_turn, headless, mut gpu)) = gpu() else { return };
         let page = PageId::new(0, 1036, 703);
-        gpu.write(page, SLOT, 0..PAGE, &vec![1; PAGE_SAMPLES]);
+        gpu.write(page, SLOT, Area::rows(0..PAGE), &vec![1; PAGE_SAMPLES]);
         gpu.set_see_through(true);
         let overlay = Overlay {
             heat: Some(crate::heat::Heat::Activity),
@@ -608,5 +728,61 @@ mod tests {
         let pixels = headless.render(&gpu, SIZE);
         assert!(near(at(&pixels, (1001, 700)), expected(&NIGHT, 0.25 / 0.5)));
         assert_eq!(at(&pixels, (1003, 700)), BACKGROUND, "too few pixel changes for a share");
+    }
+
+    /// Resident branchless shader variants (`IndexedResident` and `MipsResident`) render
+    /// bit-for-bit identical pixels to `Full` across page seams, opacity, and street-map alpha.
+    #[test]
+    fn resident_variants_match_full_shader() {
+        use crate::gpu::Variant;
+
+        let Some((_turn, headless, mut gpu)) = gpu() else { return };
+        let size = [256u32, 256];
+        for (i, (dx, dy)) in [(0, 0), (1, 0), (0, 1), (1, 1)].into_iter().enumerate() {
+            let page = PageId::new(0, 1036 + dx, 703 + dy);
+            let samples: Vec<u8> = (0..PAGE_SAMPLES).map(|p| ((p / 5 + p / 1000 + i) % PALETTE.len()) as u8).collect();
+            gpu.write(page, SLOT + i as u32, Area::rows(0..PAGE), &samples);
+        }
+        let view_l0 = Frame::new(&Camera { center: [1_037_000.25, 704_000.75], zoom: 1.75 }, size.map(f64::from));
+        let table_l0: Vec<u32> = view_l0.grids[0]
+            .pages()
+            .map(|p| entry(SLOT + u32::from((p.y - 703) * 2 + (p.x - 1036)), 0))
+            .collect();
+        for (see_through, art) in [(false, 1.0), (true, 1.0), (false, 0.5)] {
+            gpu.set_see_through(see_through);
+            gpu.set_frame(&view_l0, &table_l0, Overlay { art, ..Overlay::default() });
+            assert_eq!(gpu.variant(), Variant::IndexedResident);
+            let fast = headless.render(&gpu, size);
+            gpu.set_variant(Variant::Full);
+            let full = headless.render(&gpu, size);
+            assert_eq!(fast, full, "IndexedResident mismatch (see_through={see_through}, art={art})");
+        }
+
+        let view_c = Frame::new(&Camera { center: [1_038_000.5, 704_000.5], zoom: 0.35 }, size.map(f64::from));
+        let mut table_c = Vec::new();
+        let mut next_slot = SLOT;
+        for grid in &view_c.grids {
+            for page in grid.pages() {
+                let mut samples = colour_page();
+                let bump = (next_slot * 37) as u8;
+                for px in samples.chunks_exact_mut(4) {
+                    if px[3] != 0 {
+                        px[0] = px[0].wrapping_add(bump);
+                    }
+                }
+                gpu.write(page, next_slot, Area::rows(0..PAGE), &samples);
+                table_c.push(entry(next_slot, 0));
+                next_slot += 1;
+            }
+        }
+        for (see_through, art) in [(false, 1.0), (true, 1.0), (false, 0.5)] {
+            gpu.set_see_through(see_through);
+            gpu.set_frame(&view_c, &table_c, Overlay { art, ..Overlay::default() });
+            assert_eq!(gpu.variant(), Variant::MipsResident);
+            let fast = headless.render(&gpu, size);
+            gpu.set_variant(Variant::Full);
+            let full = headless.render(&gpu, size);
+            assert_eq!(fast, full, "MipsResident mismatch (see_through={see_through}, art={art})");
+        }
     }
 }

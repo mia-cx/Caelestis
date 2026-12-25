@@ -25,6 +25,8 @@ thread_local! {
     static CONTAINER: RefCell<Option<web_sys::HtmlElement>> = const { RefCell::new(None) };
     /// Requests the page made ahead of the player ([`prime`]).
     static PRIMED: RefCell<HashMap<Request, js_sys::Promise>> = RefCell::default();
+    /// The queue frames are drawn through, with WebGPU ([`finished`]).
+    static QUEUE: RefCell<Option<wgpu::Queue>> = const { RefCell::new(None) };
 }
 
 /// A request by URL and byte range.
@@ -154,6 +156,29 @@ fn look(theme: &str) -> egui::Theme {
 #[wasm_bindgen]
 pub fn view() -> JsValue {
     commands::view().map_or(JsValue::UNDEFINED, |view| to_js(&view))
+}
+
+/// How many frames the player has drawn, for the page to pace them.
+#[wasm_bindgen]
+pub fn frames() -> u32 {
+    commands::frames()
+}
+
+/// Whether the page finds that frames take this machine longer than a screen shows them.
+#[wasm_bindgen(js_name = setSlow)]
+pub fn set_slow(slow: bool) {
+    crate::turn::set_slow(slow);
+}
+
+/// Resolves once the graphics chip has finished every frame drawn so far with WebGPU;
+/// `undefined` with WebGL2, whose context the page asks itself.
+#[wasm_bindgen]
+pub fn finished() -> Option<js_sys::Promise> {
+    let queue = QUEUE.with_borrow(Clone::clone)?;
+    Some(js_sys::Promise::new(&mut |resolve, _| {
+        let resolve = Resolve(resolve);
+        queue.on_submitted_work_done(move || resolve.call(true));
+    }))
 }
 
 /// Call `callback` with the view, as [`view`] returns it, each frame it changes; synchronously,
@@ -504,13 +529,16 @@ async fn webgpu(canvas: &web_sys::HtmlCanvasElement, setup: &WgpuSetupCreateNew)
 }
 
 /// Makes `canvas`'s WebGL2 context, which eframe then gets back: without the multisampling,
-/// depth and stencil buffers a context has by default, which the player never uses. If the
+/// depth and stencil buffers a context has by default, which the player never uses, and
+/// keeping its pixels between frames. If the
 /// browser loses it, the map stops ([`crate::gl::LOST`]) and the page says so.
 fn claim_webgl2(canvas: &web_sys::HtmlCanvasElement) {
     let attributes = web_sys::WebGlContextAttributes::new();
     attributes.set_antialias(false);
     attributes.set_depth(false);
     attributes.set_stencil(false);
+    // The map redraws only what changed while its view holds still (`kept.rs`).
+    attributes.set_preserve_drawing_buffer(true);
     // Without WebGL2 eframe's own request fails too, and says so.
     let _ = canvas.get_context_with_context_options("webgl2", &attributes);
     let lost = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(|| {
@@ -524,19 +552,19 @@ fn claim_webgl2(canvas: &web_sys::HtmlCanvasElement) {
     lost.forget();
 }
 
+/// A promise's `resolve`, which wgpu wants `Send`; this wasm build has a single thread.
+struct Resolve(js_sys::Function);
+// SAFETY: without wasm atomics nothing runs on another thread.
+unsafe impl Send for Resolve {}
+impl Resolve {
+    fn call(self, value: bool) {
+        let _ = self.0.call1(&JsValue::NULL, &value.into());
+    }
+}
+
 /// Whether `device` maps a small buffer: a lost device can't, and the mapping completes
 /// only after the GPU process has answered, so a loss it reported first has arrived too.
 async fn round_trip(device: &wgpu::Device) -> bool {
-    /// A JS callback, which wgpu wants `Send`; this wasm build has a single thread.
-    struct Resolve(js_sys::Function);
-    // SAFETY: without wasm atomics nothing runs on another thread.
-    unsafe impl Send for Resolve {}
-    impl Resolve {
-        fn call(self, mapped: bool) {
-            let _ = self.0.call1(&JsValue::NULL, &mapped.into());
-        }
-    }
-
     let probe = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("device probe"),
         size: wgpu::MAP_ALIGNMENT,
@@ -550,7 +578,13 @@ async fn round_trip(device: &wgpu::Device) -> bool {
     wasm_bindgen_futures::JsFuture::from(mapped).await.is_ok_and(|mapped| mapped.is_truthy())
 }
 
-/// What the screen leaves the player: slot pools for it in physical pixels, the largest
+#[wasm_bindgen(inline_js = "export const device_memory = () => navigator.deviceMemory")]
+extern "C" {
+    /// The machine's memory in gigabytes, rounded, where the browser says.
+    fn device_memory() -> Option<f64>;
+}
+
+/// What the screen and the machine leave the player: slot pools for it in physical pixels, the largest
 /// drawing area the player can get, and the bytes of decoders for its size in points. Both
 /// cover at least `canvas`: zooming the page out lowers the pixel ratio but not the screen's
 /// size in CSS pixels. For a screen the browser won't name, the most of each.
@@ -562,7 +596,7 @@ fn for_screen(canvas: &web_sys::HtmlCanvasElement) -> (Slots, usize) {
     };
     let shown = [canvas.client_width(), canvas.client_height()];
     let points = [0, 1].map(|axis| f64::from(screen[axis].max(shown[axis])));
-    (Slots::for_screen(points.map(|points| points * ratio)), decoder_budget(points))
+    (Slots::for_screen(points.map(|points| points * ratio)), decoder_budget(points, device_memory()))
 }
 
 /// Play the timelapses at `sources` (URL paths such as `/data`), oldest first, as one
@@ -589,6 +623,7 @@ pub async fn start(
     let mut options = eframe::WebOptions::default();
     if let Some(gpu) = webgpu(&canvas, &WgpuSetupCreateNew::without_display_handle()).await {
         options.renderer = eframe::Renderer::Wgpu;
+        QUEUE.set(Some(gpu.queue.clone()));
         options.wgpu_options.wgpu_setup = WgpuSetup::Existing(gpu);
     } else {
         claim_webgl2(&canvas);

@@ -334,11 +334,15 @@
   const flashing = $derived(!!view?.layers.flash || flashesHeld)
   /** Links carry the street map choice, the theme shown, for their previews, and the flashes. */
   const linkLook = $derived({ street: basemapOn, theme, flash: flashing })
-  // The Wplace link follows every frame. Only writes to browser history are throttled.
-  const query = $derived.by(() => {
+  /** The link to what shows now, and to the same place on Wplace. */
+  function currentQuery(): string {
     if (!view) return ''
     return opened ? formatSpan(view, opened.span, linkLook) : placeQuery(view)
-  })
+  }
+  /** The query as the address last took it. The Wplace link takes it afresh when reached for:
+   * writing either every frame would restyle the page as often as playback draws. */
+  let query = $state('')
+  const refreshQuery = () => (query = currentQuery())
 
   /** The address and the context menu share the same dates, even at a different spot. */
   function placeQuery(shown: View) {
@@ -373,6 +377,7 @@
   function followAddress() {
     urlTimer ??= setTimeout(() => {
       urlTimer = undefined
+      refreshQuery()
       if (query && !preset) goto(`?${query}`, { shallow: true, replace: true })
     }, URL_MS)
   }
@@ -732,6 +737,9 @@
     <a
       class="switch-map caelestis-bevel"
       href={`https://wplace.live/?${query}`}
+      onpointerenter={refreshQuery}
+      onpointerdown={refreshQuery}
+      onfocus={refreshQuery}
       aria-label={m.museum_open_in_wplace()}
       title={m.museum_open_in_wplace()}
     >
