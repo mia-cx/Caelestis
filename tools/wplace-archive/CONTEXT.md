@@ -58,3 +58,15 @@ _Avoid_: hotspot map
 **Contested heatmap**:
 Where painting repaints itself in a window: the overpaint share by area, or overpaints per pixel when zoomed in.
 _Avoid_: conflict map, war map
+
+### Leaderboards
+
+**Region**:
+Wplace's own unit for local leaderboards: 4×4 tiles, numbered row-major across the canvas.
+_Avoid_: area (any power-of-two square), shard
+
+**Closing sweep**:
+The recording of every region painted that UTC day, timed to finish just before the daily reset.
+
+**Gap**:
+A leaderboard that was due and has no answer, recorded with the reason.

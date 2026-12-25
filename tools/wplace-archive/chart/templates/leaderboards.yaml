@@ -1,0 +1,143 @@
+{{- /* Records Wplace's leaderboards (wpa-leaderboards), off by default. A pod, address range
+and volume of its own, so nothing here can slow or stop the shards: it only mounts their
+volumes, read-only, to see which regions were painted. Like the encoder, it must run on the
+shards' node (nodeSelector). Its config has its own ConfigMap, since the shards restart when
+theirs changes. */ -}}
+{{- with .Values.leaderboards }}
+{{- if .enabled }}
+{{- if le (int $.Values.shards) (sub (int .subnet) 16) | not }}
+{{- fail "leaderboards.subnet belongs to a shard: shard k uses 16 + k" }}
+{{- end }}
+{{- if gt (int .subnet) 31 }}
+{{- fail "leaderboards.subnet must be at most 31 (0x1f), the last /64 the router routes" }}
+{{- end }}
+{{- $id := printf "%x" (int .subnet) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: leaderboards
+data:
+  leaderboards.toml: |
+    base_url         = "https://backend.wplace.live"
+    user_agent       = {{ .userAgent | quote }}
+    path             = "/data"
+    per_address_rate = {{ printf "%.2f" (float64 .perAddressRate) }}
+    stores           = [{{ range $k := until (int $.Values.shards) }}"/shards/{{ $k }}/store", {{ end }}]
+    watch            = [{{ range .watch }}{ x = {{ toJson .columns }}, y = {{ toJson .rows }} }, {{ end }}]
+
+    # WPA_EGRESS_PREFIX, set from the egress sidecar, replaces the prefix with the pod's own.
+    [egress]
+    prefix    = "2001:db8::/64"
+    addresses = {{ .addresses }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: leaderboards
+  annotations:
+    # The only copy of rankings Wplace no longer shows: keep it through an uninstall, and when
+    # the recorder is turned off.
+    helm.sh/resource-policy: keep
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .storage.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .storage.size }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: leaderboards
+spec:
+  replicas: 1
+  # A second recorder would find the records locked.
+  strategy: { type: Recreate }
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: wplace-archive-leaderboards
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: wplace-archive-leaderboards
+      annotations:
+        checksum/config: {{ toJson . | sha256sum }}
+        k8s.v1.cni.cncf.io/networks: '[{"name": "{{ $.Release.Name }}-lan", "interface": "net1", "mac": "02:00:00:00:00:{{ $id }}"}]'
+    spec:
+      {{- with $.Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        - name: egress
+          image: {{ include "wpa.leaderboardsImage" $ | quote }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          restartPolicy: Always
+          command: [wpa-pod-egress]
+          env:
+            - name: SUBNET_ID
+              value: {{ $id | quote }}
+          securityContext:
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+              add: [NET_ADMIN]
+          startupProbe:
+            exec:
+              command: [test, -s, /run/egress/prefix]
+            periodSeconds: 2
+            failureThreshold: 150
+          resources:
+            requests: { cpu: 5m, memory: 8Mi }
+            limits: { memory: 32Mi }
+          volumeMounts:
+            - { name: egress, mountPath: /run/egress }
+      containers:
+        - name: recorder
+          image: {{ include "wpa.leaderboardsImage" $ | quote }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          # Start from the sidecar's /64; restart when the sidecar moves to a new one.
+          command:
+            - sh
+            - -c
+            - cp /run/egress/prefix /tmp/egress-prefix && WPA_EGRESS_PREFIX=$(cat /tmp/egress-prefix) exec wpa-leaderboards /config/leaderboards.toml
+          livenessProbe:
+            exec:
+              command: [cmp, -s, /run/egress/prefix, /tmp/egress-prefix]
+            periodSeconds: 60
+            failureThreshold: 2
+          securityContext:
+            {{- include "wpa.restricted" $ | nindent 12 }}
+          resources:
+            {{- toYaml .resources | nindent 12 }}
+          volumeMounts:
+            - { name: config, mountPath: /config, readOnly: true }
+            - { name: data, mountPath: /data }
+            - { name: egress, mountPath: /run/egress, readOnly: true }
+            {{- range $k := until (int $.Values.shards) }}
+            - { name: shard-{{ $k }}, mountPath: /shards/{{ $k }}, readOnly: true }
+            {{- end }}
+      securityContext:
+        fsGroup: 10001
+        # The shards' volumes hold millions of files, whose group is already set.
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: { type: RuntimeDefault }
+      volumes:
+        - name: config
+          configMap: { name: leaderboards }
+        - name: data
+          persistentVolumeClaim: { claimName: leaderboards }
+        - name: egress
+          emptyDir: { medium: Memory, sizeLimit: 1Mi }
+        # Each shard StatefulSet's claim.
+        {{- range $k := until (int $.Values.shards) }}
+        - name: shard-{{ $k }}
+          persistentVolumeClaim: { claimName: data-shard-{{ $k }}-0 }
+        {{- end }}
+{{- end }}
+{{- end }}

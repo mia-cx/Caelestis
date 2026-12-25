@@ -38,14 +38,16 @@ pub fn classify(status: u16, headers: Headers, body: Vec<u8>, conditional: bool,
         304 if conditional => Outcome::Unchanged,
         304 => Outcome::Err("304 to a request without a validator".into()),
         404 => Outcome::Empty,
-        429 => Outcome::Throttled {
-            retry_after: headers
-                .retry_after
-                .and_then(|value| retry_after(value.trim(), now))
-                .map_or(DEFAULT_RETRY_AFTER, |wait| wait.min(MAX_RETRY_AFTER)),
-        },
+        429 => Outcome::Throttled { retry_after: throttle(headers.retry_after, now) },
         _ => Outcome::Err(format!("unexpected status {status}")),
     }
+}
+
+/// How long a 429 with this `Retry-After` header holds its lane, from `now`.
+pub fn throttle(header: Option<&str>, now: SystemTime) -> Duration {
+    header
+        .and_then(|value| retry_after(value.trim(), now))
+        .map_or(DEFAULT_RETRY_AFTER, |wait| wait.min(MAX_RETRY_AFTER))
 }
 
 /// A `Retry-After` as the wait from `now`: delay-seconds, or the time until an HTTP-date.

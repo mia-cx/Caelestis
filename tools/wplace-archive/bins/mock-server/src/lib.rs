@@ -3,7 +3,8 @@
 //! Each tile is read from disk on its first request and served from memory after, so the fixture
 //! can outrun the client it benchmarks. The tile tree is treated as fixed while the server runs.
 //! A HEAD gets the GET's status and headers without the body, as on Wplace: a painted tile's
-//! validators, or 404. An optional [`Limit`] rate limits each client like a real edge would.
+//! validators, or 404. Every path under `/leaderboard/` answers a one-row board named after
+//! it, for the leaderboard recorder. An optional [`Limit`] rate limits each client like a real edge would.
 
 use std::{
     collections::HashMap,
@@ -58,6 +59,7 @@ pub fn router(
 ) -> Router {
     let router = Router::new()
         .route("/files/s0/tiles/{x}/{file}", get(get_tile))
+        .route("/leaderboard/{*board}", get(get_leaderboard))
         .with_state(Arc::new(Fixture {
             root,
             sample_dir,
@@ -72,6 +74,11 @@ pub fn router(
         )),
         None => router,
     }
+}
+
+async fn get_leaderboard(Path(board): Path<String>) -> Response {
+    let row = format!(r#"[{{"id":1,"name":"{board}","pixelsPainted":7,"picture":"data:image/png;base64,AAAA"}}]"#);
+    ([(header::CONTENT_TYPE, "application/json")], row).into_response()
 }
 
 async fn get_tile(

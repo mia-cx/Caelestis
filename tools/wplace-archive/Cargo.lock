@@ -5527,6 +5527,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "wpa-leaderboards"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "blake3",
+ "futures",
+ "humantime",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "wpa-activity",
+ "wpa-config",
+ "wpa-contracts",
+ "wpa-fetch",
+ "wpa-lanes",
+ "wpa-metrics",
+ "wpa-mock",
+ "wpa-store",
+ "zstd",
+]
+
+[[package]]
 name = "wpa-metrics"
 version = "0.0.0"
 

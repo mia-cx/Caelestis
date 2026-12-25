@@ -1,0 +1,28 @@
+[package]
+name = "wpa-leaderboards"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+blake3 = "1"
+futures = "0.3"
+humantime = "2.1"
+serde.workspace = true
+serde_json = "1"
+tokio.workspace = true
+wpa-activity.workspace = true
+wpa-config.workspace = true
+wpa-contracts.workspace = true
+wpa-fetch.workspace = true
+wpa-lanes.workspace = true
+wpa-metrics.workspace = true
+wpa-store.workspace = true
+zstd = { version = "0.14.5", default-features = false }
+
+[dev-dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+tempfile = "3"
+wpa-mock = { path = "../mock-server" }

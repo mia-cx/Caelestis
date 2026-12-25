@@ -79,6 +79,35 @@ encoder:
     storageClass: ''
     size: 10Gi
 
+# One pod recording Wplace's leaderboards, which are lost at each reset: the worldwide top 50s
+# every 15 minutes, and each painted region's boards every hour and before each daily reset.
+# See docs/leaderboards.md.
+leaderboards:
+  enabled: false
+  # Its own image digest, to deploy or update it without restarting the shards; the image
+  # above when empty.
+  digest: ''
+  # The pod's /64 ID in the delegated /56, as the shards' (16 + k): 31 is 0x1f, the last one
+  # the router routes, so the shards can grow to 15 beside it.
+  subnet: 31
+  # Source addresses, 2 of them for the worldwide boards alone, and requests per second from
+  # each. Wplace's API blocks an address for a minute past 80 requests in 16 seconds.
+  addresses: 16
+  perAddressRate: 4.5
+  # Areas of tiles whose regions are recorded every hour and every 30 seconds before the
+  # reset, painted or not, such as a record attempt's:
+  #   - { columns: [464, 471], rows: [32, 35] }
+  watch: []
+  # Generic: never this project's name or a contact.
+  userAgent: Mozilla/5.0
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { memory: 1Gi }
+  # The records, about 30 MB a day. A block device, not NFS.
+  storage:
+    storageClass: ''
+    size: 20Gi
+
 # A one-off Job building the older timelapse from Wplace Daily Archives (Eralyon) and
 # uploading it under `prefix` in the publish bucket; see docs/backfill-eralyon.md. Run it
 # again (delete the finished Job, upgrade) to resume after the last region it finished.
