@@ -1,5 +1,11 @@
 # @caelestis/frontend
 
+## 1.6.0
+
+### Minor Changes
+
+- 1a2173a: A shared template link now previews with Wplace Museum's full HD timelapse of the artwork.
+
 ## 1.5.0
 
 ### Minor Changes
