@@ -536,14 +536,21 @@ fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&
     }
     // The live recording is continuous, fading towards the foot of the track.
     let mut area = egui::Mesh::default();
+    // Snapshot columns already have their lines. Skip the flat stretches, keeping
+    // one vertex pair on each side of a rise for the slopes down to the baseline.
+    let colours = [palette.accent, palette.accent.gamma_multiply(AHEAD)]
+        .map(|top| (top, top.gamma_multiply(AREA_FOOT)));
     for (column, &share) in smooth.iter().enumerate() {
+        if share == 0.0 && smooth[column.saturating_sub(1)] == 0.0 && smooth.get(column + 1).is_none_or(|&v| v == 0.0) {
+            continue;
+        }
         let x = left + column as f32 + 0.5;
         let top = if share == 0.0 { foot } else { foot - 1.0 - share / tallest * room };
-        let colour = if x <= played { palette.accent } else { palette.accent.gamma_multiply(AHEAD) };
-        area.colored_vertex(Pos2::new(x, foot), colour.gamma_multiply(AREA_FOOT));
+        let (colour, bottom) = colours[usize::from(x > played)];
+        let at = area.vertices.len() as u32;
+        area.colored_vertex(Pos2::new(x, foot), bottom);
         area.colored_vertex(Pos2::new(x, top), colour);
-        if column > 0 {
-            let at = 2 * column as u32;
+        if at > 0 {
             area.add_triangle(at - 2, at - 1, at);
             area.add_triangle(at - 1, at + 1, at);
         }
