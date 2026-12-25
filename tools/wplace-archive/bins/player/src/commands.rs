@@ -170,7 +170,8 @@ pub(crate) fn attach(ctx: &egui::Context) {
     WAKE.set(Some(ctx.clone()));
 }
 
-fn wake() {
+/// Ask the player for another frame.
+pub(crate) fn wake() {
     WAKE.with_borrow(|ctx| ctx.as_ref().map(egui::Context::request_repaint));
 }
 
@@ -191,6 +192,11 @@ pub(crate) fn fail(message: &str) {
         Some(failed) => failed(message),
         None => eprintln!("wpa-player: {message}"),
     }
+}
+
+/// Whether time is moving in the last reported view.
+pub(crate) fn playing() -> bool {
+    LAST.with_borrow(|view| view.as_ref().is_some_and(|v| v.playing))
 }
 
 /// The view the player last reported, once playback has started.

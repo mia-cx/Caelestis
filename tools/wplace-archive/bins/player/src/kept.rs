@@ -56,6 +56,9 @@ pub struct Kept {
     still: bool,
     /// The texture, or the canvas, holds the frame, but for `parts`.
     drawn: bool,
+    /// Keep a slow opening or interrupted redraw in strips even if a
+    /// short frame between uploads briefly lifts the page's pacing.
+    spreading: bool,
     parts: Vec<Patch>,
     /// Where egui draws over the map on the canvas: in this frame, and in the last one drawn.
     covered: [Vec<Patch>; 2],
@@ -88,7 +91,10 @@ impl Kept {
             self.mark(frame, table);
             let area: usize = self.parts.iter().map(|&[.., width, height]| width as usize * height as usize).sum();
             let [width, height] = picture_size(frame);
-            self.drawn = self.parts.len() <= MAX_PARTS && area < width as usize * height as usize;
+            if self.parts.len() > MAX_PARTS || area >= width as usize * height as usize {
+                self.parts.clear();
+                self.parts.push([0, 0, width, height]);
+            }
         }
         self.written.clear();
         if view_changed {
@@ -135,12 +141,47 @@ impl Kept {
         }
     }
 
-    /// How to draw the last frame set. The caller draws it so: the texture then holds it.
+    /// While pages come in on a slow machine, give a large redraw one strip
+    /// per turn. New writes add to the rest. A change of view invalidates the
+    /// picture, so a moving camera never shows strips from different views.
+    fn take_parts(&mut self) -> Vec<Patch> {
+        let parts = std::mem::take(&mut self.parts);
+        if self.clear.is_some() {
+            self.spreading |= crate::turn::slow();
+            return parts;
+        }
+        let spreading = std::mem::take(&mut self.spreading);
+        if !self.drawn
+            || !(spreading || crate::turn::slow())
+            || parts.iter().map(|&[.., w, h]| u64::from(w) * u64::from(h)).sum::<u64>() <= u64::from(MAX_DRAW)
+            || crate::commands::playing()
+        {
+            return parts;
+        }
+        self.parts = coalesce(parts);
+        let mut draw = Vec::new();
+        if crate::turn::may_start() && let Some([x, y, w, h]) = self.parts.pop() {
+            // Keep the remaining rows together. On a large screen splitting them
+            // all at once could trip MAX_PARTS and restart the redraw every frame.
+            let rows = strip_height(w).min(h);
+            draw.push([x, y, w, rows]);
+            if rows < h {
+                self.parts.push([x, y + rows, w, h - rows]);
+            }
+        }
+        if !self.parts.is_empty() {
+            self.spreading = true;
+            crate::commands::wake();
+        }
+        draw
+    }
+
+    /// How to draw the last frame set, keeping unfinished parts for the next turn.
     pub fn take(&mut self) -> Redraw {
         if !self.still && self.clear.is_none() {
             return Redraw::Direct;
         }
-        let parts = coalesce(std::mem::take(&mut self.parts));
+        let parts = coalesce(self.take_parts());
         if std::mem::replace(&mut self.drawn, true) { Redraw::Parts(parts) } else { Redraw::Whole }
     }
 }
@@ -154,7 +195,7 @@ impl Kept {
     /// The parts to draw again, on a canvas that kept the last frame; `None` for all of it.
     /// The caller draws them: the canvas then holds the last frame set.
     pub fn take_canvas(&mut self) -> Option<Vec<Patch>> {
-        let mut parts = std::mem::take(&mut self.parts);
+        let mut parts = self.take_parts();
         // What egui drew there goes, and what it draws now starts from the bare map.
         let [now, last] = &mut self.covered;
         parts.extend(joined(last.iter().chain(&*now).copied()));
@@ -197,8 +238,13 @@ fn coalesce(parts: Vec<Patch>) -> Vec<Patch> {
 
 /// `patch` in strips of at most [`MAX_DRAW`] pixels, each to draw on its own.
 pub fn strips([left, top, width, height]: Patch) -> impl Iterator<Item = Patch> {
-    let rows = (MAX_DRAW / width.max(1)).max(1);
+    let rows = strip_height(width);
     (0..height).step_by(rows as usize).map(move |y| [left, top + y, width, rows.min(height - y)])
+}
+
+fn strip_height(width: u32) -> u32 {
+    let limit = if crate::turn::slow() { MAX_DRAW / 2 } else { MAX_DRAW };
+    (limit / width.max(1)).max(1)
 }
 
 /// `parts` with those that overlap joined: a tooltip's shadow, frame and text are one part.

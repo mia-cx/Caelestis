@@ -276,6 +276,37 @@ mod tests {
         }
     }
 
+    /// A page arriving in strips reaches every row and never follows a pan into the new view.
+    #[test]
+    fn a_slow_redraw_finishes_or_gives_way_to_the_camera() {
+        let Some((_turn, headless, gpu)) = gpu() else { return };
+        let page = PageId::new(0, 1036, 703);
+        frame_of(&gpu, page.origin(), 1.0, page, 0);
+        headless.render(&gpu, SIZE);
+        let redraw = || {
+            crate::turn::begin_frame();
+            frame_of(&gpu, page.origin(), 1.0, page, entry(SLOT, 0));
+            headless.render(&gpu, SIZE)
+        };
+        crate::turn::set_slow(true);
+        gpu.write(page, SLOT, Area::rows(0..PAGE), &vec![1; PAGE_SAMPLES]);
+        let partial = redraw();
+        assert!(partial.chunks_exact(4).any(|p| p == BACKGROUND));
+        assert!(partial.chunks_exact(4).any(|p| p == PALETTE[1]));
+        for _ in 0..32 {
+            if redraw().chunks_exact(4).all(|p| p == PALETTE[1]) {
+                break;
+            }
+        }
+        assert_pixels(&redraw(), |_, _| PALETTE[1]);
+        gpu.write(page, SLOT, Area::rows(0..PAGE), &vec![2; PAGE_SAMPLES]);
+        redraw();
+        let next = PageId::new(0, 1037, 703);
+        frame_of(&gpu, next.origin(), 1.0, next, entry(SLOT, 0));
+        assert_pixels(&headless.render(&gpu, SIZE), |_, _| PALETTE[2]);
+        crate::turn::set_slow(false);
+    }
+
     /// At one screen pixel per canvas pixel, a frame at time t shows exactly the decoded
     /// level-0 page at t: after a whole-page upload, and after the rows a later seek
     /// reports. Unpainted canvas shows the background.

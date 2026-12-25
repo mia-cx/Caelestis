@@ -30,6 +30,11 @@ pub fn set_slow(slow: bool) {
     SLOW.set(slow);
 }
 
+/// Whether the page has had to pace its frames.
+pub fn slow() -> bool {
+    SLOW.get()
+}
+
 /// Whether a job may start now, counting it as started if so. A frame's first always may, so
 /// work never stands still; when it may not, ask again next frame.
 pub fn may_start() -> bool {
