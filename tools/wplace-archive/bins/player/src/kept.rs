@@ -43,6 +43,8 @@ pub enum Redraw {
 
 #[derive(Default)]
 pub struct Kept {
+    /// When no pages or overlays draw, both backends can clear the map to this colour.
+    pub(crate) clear: Option<[f32; 4]>,
     /// Whether `view` and `table` hold a frame already sent to the GPU.
     has_frame: bool,
     /// What the last frame drew with.
@@ -76,6 +78,9 @@ impl Kept {
     pub fn set(&mut self, frame: &Frame, view: &View, table: &[u32]) -> (bool, bool) {
         let view_changed = !self.has_frame || bytemuck::bytes_of(view) != bytemuck::bytes_of(&self.view);
         let table_changed = !self.has_frame || table != self.table.as_slice();
+        if view_changed || table_changed {
+            self.clear = view.clear_color(table);
+        }
         self.has_frame = true;
         self.still = !view.flashes() && !view_changed && table.len() == self.table.len();
         self.drawn &= self.still;
@@ -132,7 +137,7 @@ impl Kept {
 
     /// How to draw the last frame set. The caller draws it so: the texture then holds it.
     pub fn take(&mut self) -> Redraw {
-        if !self.still {
+        if !self.still && self.clear.is_none() {
             return Redraw::Direct;
         }
         let parts = coalesce(std::mem::take(&mut self.parts));

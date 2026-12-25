@@ -102,6 +102,11 @@ impl Picture {
             self.kept.spoil();
         }
         let parts = self.kept.take_canvas().unwrap_or_else(|| vec![[0, 0, at.width_px as u32, at.height_px as u32]]);
+        if let Some(color) = self.kept.clear {
+            // egui's scissor limits the clear to this side of Compare.
+            unsafe { gl.clear_buffer_f32_slice(glow::COLOR, 0, &color) };
+            return;
+        }
         let mut bound = false;
         for [x, y, width, height] in parts.into_iter().flat_map(strips).map(|strip| strip.map(|v| v as i32)) {
             // GL counts rows from the bottom.

@@ -258,6 +258,24 @@ mod tests {
         }
     }
 
+    /// Before any page arrives, the grid is still visible over the street map or the theme.
+    #[test]
+    fn a_map_waiting_for_art_keeps_its_background_and_grid() {
+        let Some((_turn, headless, mut gpu)) = gpu() else { return };
+        let page = PageId::new(0, 1036, 703);
+        for (street, theme) in [(false, &NIGHT), (false, &DAY), (true, &DAY)] {
+            gpu.set_theme(theme);
+            gpu.set_see_through(street);
+            let background = if street { [0; 4] } else { theme.background.to_array() };
+            frame_of(&gpu, page.origin(), 1.0, page, 0);
+            assert_pixels(&headless.render(&gpu, SIZE), |_, _| background);
+            frame_with(&gpu, page.origin(), 1.0, page, 0, Overlay { grid: true, ..Default::default() });
+            let pixels = headless.render(&gpu, SIZE);
+            assert_ne!(&pixels[..4], &background);
+            assert_eq!(&pixels[SIZE[0] as usize * 8 + 8..][..4], &background);
+        }
+    }
+
     /// At one screen pixel per canvas pixel, a frame at time t shows exactly the decoded
     /// level-0 page at t: after a whole-page upload, and after the rows a later seek
     /// reports. Unpainted canvas shows the background.

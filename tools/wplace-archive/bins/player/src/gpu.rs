@@ -167,6 +167,22 @@ pub struct View {
 }
 
 impl View {
+    /// What an empty map draws into this target. The street map shows
+    /// through unpainted canvas, and a grid or heat can draw without art.
+    pub(crate) fn clear_color(&self, table: &[u32]) -> Option<[f32; 4]> {
+        if self.heat_mode != 0 || self.grid_alpha > 0.0 || table.iter().any(|&entry| entry != 0) {
+            return None;
+        }
+        Some(if self.background[3] == 0.0 {
+            [0.0; 4]
+        } else if self.srgb_target != 0 {
+            self.background
+        } else {
+            let [r, g, b, _] = self.background.map(crate::heat::linear_to_srgb);
+            [r, g, b, 1.0]
+        })
+    }
+
     /// Whether changed samples flash, each frame another shade.
     pub fn flashes(&self) -> bool {
         self.flash != 0.0
@@ -738,11 +754,15 @@ impl MapGpu {
         let picture = &mut *picture;
         let redraw = picture.kept.take();
         picture.copies = redraw != Redraw::Direct;
-        let (parts, load) = match redraw {
-            Redraw::Direct => return,
-            Redraw::Parts(parts) if parts.is_empty() => return,
-            Redraw::Parts(parts) => (parts, wgpu::LoadOp::Load),
-            Redraw::Whole => (vec![[0, 0, picture.size[0], picture.size[1]]], wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)),
+        let (parts, load) = match (redraw, picture.kept.clear) {
+            (Redraw::Direct, _) => return,
+            (Redraw::Parts(parts), _) if parts.is_empty() => return,
+            (_, Some(color)) => {
+                let [r, g, b, a] = color.map(f64::from);
+                (Vec::new(), wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }))
+            }
+            (Redraw::Parts(parts), _) => (parts, wgpu::LoadOp::Load),
+            (Redraw::Whole, _) => (vec![[0, 0, picture.size[0], picture.size[1]]], wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)),
         };
         let texture = match &mut picture.texture {
             Some(texture) if texture.size == picture.size => texture,
@@ -758,7 +778,9 @@ impl MapGpu {
             })],
             ..Default::default()
         });
-        self.draw_map(&mut pass, parts);
+        if !parts.is_empty() {
+            self.draw_map(&mut pass, parts);
+        }
     }
 
     /// Draw the frame set by [`Map::set_frame`] into `clip`, once [`MapGpu::refresh`] has run
