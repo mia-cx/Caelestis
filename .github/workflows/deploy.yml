@@ -77,13 +77,6 @@ jobs:
         if: inputs.app == 'backend'
         run: pnpm --dir apps/backend exec wrangler d1 migrations apply DB --remote
 
-      # The backend binds the share-GIF queue, and a deploy fails if it does not exist yet.
-      - name: Ensure share image queue
-        if: inputs.app == 'backend'
-        run: |
-          pnpm --dir apps/backend exec wrangler queues info caelestis-social-refresh \
-            || pnpm --dir apps/backend exec wrangler queues create caelestis-social-refresh
-
       - name: Deploy backend
         if: inputs.app == 'backend'
         run: |

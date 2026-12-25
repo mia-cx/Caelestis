@@ -110,7 +110,13 @@ Then start them with step 4's `docker compose up` command.
    pnpm --filter @caelestis/backend... build
    ~~~
 
-3. Compare your two `wrangler.self-hosted.toml` files with the updated `wrangler.self-hosted.example.toml` files beside them. Copy over anything new, such as a Durable Object binding with its `migrations` entry, or a queue. Create a new queue first with `wrangler queues create`, as in [Deploy on Cloudflare](Deploy-on-Cloudflare#2-sign-in-and-create-storage). If your frontend config has `main` or `assets.directory` lines, delete them. The build sets both.
+3. Compare your two `wrangler.self-hosted.toml` files with the updated `wrangler.self-hosted.example.toml` files beside them. Copy over anything new, such as a Durable Object binding with its `migrations` entry, and delete the bindings, queues and `[limits]` the examples don't have. If your backend config had a `queues.consumers` entry, disconnect the queue before you deploy, with that entry's `queue` and your backend's `name`. Cloudflare refuses the deploy otherwise:
+
+   ~~~sh
+   pnpm --dir apps/backend exec wrangler queues consumer remove my-caelestis-social-refresh my-caelestis-backend
+   ~~~
+
+   After the deploy, delete the queue with `wrangler queues delete my-caelestis-social-refresh`. If your frontend config has `main` or `assets.directory` lines, delete them. The build sets both.
 4. Update the database, then deploy the backend before the dashboard:
 
    ~~~sh

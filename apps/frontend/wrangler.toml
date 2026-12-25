@@ -19,10 +19,6 @@ zone_name = "caelest.is"
 binding = "CAELESTIS_BACKEND"
 service = "caelestis-backend"
 
-[[r2_buckets]]
-binding = "SOCIAL_IMAGES"
-bucket_name = "caelestis-blobs"
-
 [assets]
 binding = "ASSETS"
 run_worker_first = true
@@ -32,6 +28,5 @@ run_worker_first = true
 name = "caelestis-frontend-staging"
 routes = [{ pattern = "staging.caelest.is/frontend*", zone_name = "caelest.is" }]
 services = [{ binding = "CAELESTIS_BACKEND", service = "caelestis-backend-staging" }]
-r2_buckets = [{ binding = "SOCIAL_IMAGES", bucket_name = "caelestis-blobs-staging" }]
 # Search engines index only caelest.is.
 vars = { ROBOTS = "noindex" }

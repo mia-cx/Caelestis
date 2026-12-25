@@ -7,15 +7,14 @@ Paths are relative to the repository root. Integration includes DOM interactions
 
 - Frontend history/tree/image contracts and API/session/SSR integration with real internal modules.
 - UI composed interactions: tree navigation/rename/menu/drop, appearance ownership/preview/commit, work/claims, settings, notifications and panel lifecycle.
-- Tooling release artifacts/identity/notes and resource ownership, plus real raster recount/social output.
+- Tooling release artifacts/identity/notes and resource ownership, plus real raster recount output.
 - Extended checks for portable runtimes, database/storage services, browser layout/GPU, and stack/load behavior.
 
 ## Replacement evidence
 
 The fresh frontend suite has 24 cases across four contract files. It exercises the real client against
 the backend package, stale credentials and late responses, history/progress calculations, and server
-proxy/SSR/storage routes. Raster cases decode actual GIF output with Sharp and compare visible frames
-and playback duration. The shared PNG codec supplies real saved artwork to the rendering pipeline.
+proxy/SSR routes. Link preview cases read the card addresses with Wplace Museum's own link parser.
 
 The UI suite mounts real Svelte components and its registered custom element. Its ten cases cover
 tree keyboard/rename/menu intents, appearance ownership, claims/work pending and refusal states,
@@ -40,7 +39,6 @@ separate [Chromium boundary checks](browser-evidence.md); there are no CSS-class
 | `apps/frontend/node/main.mjs` | Integration | SSR/proxy/storage boundary: public metadata, publication checks, conditional reads, credential stripping, partial recovery and portable environment wiring. |
 | `apps/frontend/node/server.mjs` | Integration | SSR/proxy/storage boundary: public metadata, publication checks, conditional reads, credential stripping, partial recovery and portable environment wiring. |
 | `apps/frontend/src/app.d.ts` | Declarative | Type declarations and export wiring; package check/build resolves consumers. No standalone execution assertions. |
-| `packages/social/src/gifenc.d.ts` | Declarative | Type declarations and export wiring; package check/build resolves consumers. No standalone execution assertions. |
 | `apps/frontend/src/hooks.server.ts` | Integration | SSR/proxy/storage boundary: public metadata, publication checks, conditional reads, credential stripping, partial recovery and portable environment wiring. |
 | `apps/frontend/src/lib/api/client-metrics.ts` | Integration | HTTP credential boundary, configured/selected server isolation, version fallback, retry refusal, blob lifetime, live protocol negotiation. |
 | `apps/frontend/src/lib/api/client.ts` | Integration | HTTP credential boundary, configured/selected server isolation, version fallback, retry refusal, blob lifetime, live protocol negotiation. |
@@ -59,19 +57,13 @@ separate [Chromium boundary checks](browser-evidence.md); there are no CSS-class
 | `apps/frontend/src/lib/components/stats/PainterPicker.svelte` | Integration | Mounted page/component interactions and displayed state; actual canvas/layout/timelapse behavior belongs to separate browser validation. |
 | `apps/frontend/src/lib/components/stats/ProgressPaceChart.svelte` | Integration | Mounted page/component interactions and displayed state; actual canvas/layout/timelapse behavior belongs to separate browser validation. |
 | `apps/frontend/src/lib/components/stats/progress-pace.ts` | Integration | Mounted page/component interactions and displayed state; actual canvas/layout/timelapse behavior belongs to separate browser validation. |
-| `packages/social/src/osm-geometry.ts` | Unit | Production-derived history/pace/tree/render contracts; real raster encode/decode for image boundaries, no algorithm-mirroring assertions. |
+| `apps/frontend/src/lib/osm-geometry.ts` | Unit | Production-derived history/pace/tree/render contracts; real raster encode/decode for image boundaries, no algorithm-mirroring assertions. |
 | `apps/frontend/src/lib/persisted.svelte.ts` | Integration | Real API client and reactive state: bootstrap, latest load wins, auth refusal, socket reconciliation/reconnect/stop, persisted preference recovery. |
 | `apps/frontend/src/lib/components/stats/progress-history.ts` | Unit | Production-derived history/pace/tree/render contracts; real raster encode/decode for image boundaries, no algorithm-mirroring assertions. |
 | `apps/frontend/src/lib/render.ts` | Unit | Production-derived history/pace/tree/render contracts; real raster encode/decode for image boundaries, no algorithm-mirroring assertions. |
 | `apps/frontend/src/lib/server/backend.ts` | Integration | SSR/proxy/storage boundary: public metadata, publication checks, conditional reads, credential stripping, partial recovery and portable environment wiring. |
-| `apps/frontend/src/lib/server/social-images.ts` | Integration | SSR/proxy/storage boundary: public metadata, publication checks, conditional reads, credential stripping, partial recovery and portable environment wiring. |
+| `apps/frontend/src/lib/server/template-card.ts` | Integration | Through the page's tags and the old GIF address: the museum's parser reads each card back, with the artwork in view and the right dates. |
 | `apps/frontend/src/lib/server/social.ts` | Integration | SSR/proxy/storage boundary: public metadata, publication checks, conditional reads, credential stripping, partial recovery and portable environment wiring. |
-| `packages/social/src/attribution.ts` | Unit | Production-derived history/pace/tree/render contracts; real raster encode/decode for image boundaries, no algorithm-mirroring assertions. |
-| `packages/social/src/basemap.ts` | Unit | Production-derived history/pace/tree/render contracts; real raster encode/decode for image boundaries, no algorithm-mirroring assertions. |
-| `packages/social/src/gif.ts` | Unit | Production-derived history/pace/tree/render contracts; real raster encode/decode for image boundaries, no algorithm-mirroring assertions. |
-| `packages/social/src/image.ts` | Unit | Production-derived history/pace/tree/render contracts; real raster encode/decode for image boundaries, no algorithm-mirroring assertions. |
-| `packages/social/src/render.ts` | Unit | Production-derived history/pace/tree/render contracts; real raster encode/decode for image boundaries, no algorithm-mirroring assertions. |
-| `packages/social/src/refresh.ts` | Integration | Shared refresh loop; exercised through the Cloudflare Queue consumer and the Node worker thread. |
 | `apps/frontend/src/lib/state/app.svelte.ts` | Integration | Real API client and reactive state: bootstrap, latest load wins, auth refusal, socket reconciliation/reconnect/stop, persisted preference recovery. |
 | `apps/frontend/src/routes/+layout.server.ts` | Integration | SSR/proxy/storage boundary: public metadata, publication checks, conditional reads, credential stripping, partial recovery and portable environment wiring. |
 | `apps/frontend/src/routes/+layout.svelte` | Integration | Mounted page/component interactions and displayed state; actual canvas/layout/timelapse behavior belongs to separate browser validation. |
@@ -127,11 +119,9 @@ separate [Chromium boundary checks](browser-evidence.md); there are no CSS-class
 | `packages/ui/src/tree/TemplateTree.svelte` | Integration | Mounted component emits public intents and exposes accessible controls for its model; pending/refusal and cleanup where applicable. |
 | `packages/ui/src/tree/preview-pixels.ts` | Unit | Bounded preview preserves palette colours, transparency and nearest source pixels. |
 | `packages/ui/src/panel/PanelDrawers.svelte` | Integration | Mounted component emits public intents and exposes accessible controls for its model; pending/refusal and cleanup where applicable. |
-| `scripts/benchmark-social-gifs.mjs` | Integration (extended) | Explicit development/deployment/benchmark command; verified with isolated runtime/stack acceptance when relevant. No source-text assertions or live infrastructure in default suite. |
 | `scripts/benchmark-wplace-collaboration.mjs` | Integration (extended) | Explicit development/deployment/benchmark command; verified with isolated runtime/stack acceptance when relevant. No source-text assertions or live infrastructure in default suite. |
 | `scripts/dev-tunnel.mjs` | Integration (extended) | Explicit development/deployment/benchmark command; verified with isolated runtime/stack acceptance when relevant. No source-text assertions or live infrastructure in default suite. |
 | `scripts/enable-stack-ci-gate.mjs` | Integration (extended) | Explicit development/deployment/benchmark command; verified with isolated runtime/stack acceptance when relevant. No source-text assertions or live infrastructure in default suite. |
-| `scripts/osm-tiles.mjs` | Integration | Real binary/template input through recount or GIF output; external HTTP/storage controlled at boundary. |
 | `scripts/runtime-benchmark/kubernetes.mjs` | Integration | Resource accounting and cleanup only affect owned resources; injected CLI boundary cannot delete replaced references. |
 | `scripts/runtime-benchmark/miniflare-server.mjs` | Integration (extended) | Explicit development/deployment/benchmark command; verified with isolated runtime/stack acceptance when relevant. No source-text assertions or live infrastructure in default suite. |
 | `scripts/runtime-benchmark/run.mjs` | Integration (extended) | Explicit development/deployment/benchmark command; verified with isolated runtime/stack acceptance when relevant. No source-text assertions or live infrastructure in default suite. |
@@ -139,7 +129,6 @@ separate [Chromium boundary checks](browser-evidence.md); there are no CSS-class
 | `scripts/runtime-benchmark/traffic.mjs` | Integration (extended) | Explicit development/deployment/benchmark command; verified with isolated runtime/stack acceptance when relevant. No source-text assertions or live infrastructure in default suite. |
 | `scripts/set-frontend-read-token.sh` | Integration (extended) | Explicit development/deployment/benchmark command; verified with isolated runtime/stack acceptance when relevant. No source-text assertions or live infrastructure in default suite. |
 | `scripts/setup-stack-ci.sh` | Integration (extended) | Explicit development/deployment/benchmark command; verified with isolated runtime/stack acceptance when relevant. No source-text assertions or live infrastructure in default suite. |
-| `scripts/social-images.mjs` | Integration | Real binary/template input through recount or GIF output; external HTTP/storage controlled at boundary. |
 | `scripts/stack-tests/acceptance.mjs` | Integration (extended) | Explicit development/deployment/benchmark command; verified with isolated runtime/stack acceptance when relevant. No source-text assertions or live infrastructure in default suite. |
 | `scripts/stack-tests/cloudflare-config.mjs` | Integration (extended) | Explicit development/deployment/benchmark command; verified with isolated runtime/stack acceptance when relevant. No source-text assertions or live infrastructure in default suite. |
 | `scripts/stack-tests/image-references.mjs` | Integration | Resource accounting and cleanup only affect owned resources; injected CLI boundary cannot delete replaced references. |

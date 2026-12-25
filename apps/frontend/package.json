@@ -17,7 +17,6 @@
     "@caelestis/i18n": "workspace:*",
     "@caelestis/shared": "workspace:*",
     "@caelestis/social": "workspace:*",
-    "@caelestis/storage": "workspace:*",
     "@caelestis/ui": "workspace:*",
     "@caelestis/wire-schema": "workspace:*",
     "bits-ui": "^2.24.1",

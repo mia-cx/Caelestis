@@ -37,8 +37,8 @@ uses, changed since the previous release. A docs-only change goes out with the n
 Every push to `main` deploys `main` to staging (`staging.yml`), which search engines skip:
 
 - https://staging.caelest.is runs the product site, with the dashboard at `/frontend`, the docs at
-  `/docs`, and the backend at `/backend`. The backend has its own D1 database, R2 bucket, and
-  queue, and its admin and frontend read tokens are separate from production's.
+  `/docs`, and the backend at `/backend`. The backend has its own D1 database and R2 bucket,
+  and its admin and frontend read tokens are separate from production's.
 
 ## Publish
 
