@@ -7,7 +7,7 @@
   import type { Player } from '../player.ts'
   import { createFollower, type Shown } from './follow.ts'
   import HeadquartersPicture from './HeadquartersPicture.svelte'
-  import { formatDay, RECORDED_FROM } from './moment.ts'
+  import { formatDay, toFirstRecording } from './moment.ts'
   import Picture from './Picture.svelte'
   import Status from './Status.svelte'
   import type { Alliance, Rankings } from './types.ts'
@@ -90,9 +90,7 @@
   {:else}
     <Status
       text={m.rankings_nothing()}
-      action={t < RECORDED_FROM.alliances
-        ? { name: m.rankings_first(), run: () => onSeek(RECORDED_FROM.alliances) }
-        : undefined}
+      action={toFirstRecording(t, rankings.start.alliances, onSeek)}
     />
   {/if}
 </div>

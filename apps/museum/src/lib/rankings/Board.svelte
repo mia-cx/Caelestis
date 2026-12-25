@@ -10,7 +10,7 @@
   import { countryName } from './countries.ts'
   import Flag from './Flag.svelte'
   import { createFollower, type Shown } from './follow.ts'
-  import { formatMinute, RECORDED_FROM } from './moment.ts'
+  import { formatMinute, toFirstRecording } from './moment.ts'
   import Picture from './Picture.svelte'
   import { regionArea, regionInView } from './room.ts'
   import Status from './Status.svelte'
@@ -183,10 +183,8 @@
       <Status text={m.rankings_failed()} action={{ name: m.rankings_retry(), run: follower.retry }} />
     {:else if !ranking}
       <Status
-        text={area === 'region' && t >= RECORDED_FROM.boards ? nobody : m.rankings_nothing()}
-        action={t < RECORDED_FROM.boards
-          ? { name: m.rankings_first(), run: () => onSeek(RECORDED_FROM.boards) }
-          : undefined}
+        text={area === 'region' && t >= rankings.start.boards ? nobody : m.rankings_nothing()}
+        action={toFirstRecording(t, rankings.start.boards, onSeek)}
       />
     {:else if ranking.rows.length === 0}
       <Status text={nobody} />

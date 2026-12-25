@@ -16,6 +16,7 @@ it('keeps the headquarters standing while time plays backward, and drops each be
   const REPLY_MS = 80
   const unasked = () => Promise.reject(new Error('Not asked for here'))
   const rankings: Rankings = {
+    start: { boards: 0, alliances: 0 },
     world: unasked,
     region: unasked,
     alliance: unasked,

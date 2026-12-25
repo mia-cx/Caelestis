@@ -60,6 +60,8 @@
   const HEADQUARTERS_STORE = 'timelapse-headquarters'
   /** The room left around an event's area when the map flies to it, as a share of the area. */
   const EVENT_MARGIN = 0.15
+  /** How far apart the older snapshots are. */
+  const SNAPSHOT_MS = 86_400_000
   /** The player's control bar height in CSS pixels (`BAR_HEIGHT` in its app.rs): the map is
    * the canvas above it. Narrower than `STACKED_BELOW`, the bar stacks the time, the
    * timeline and its buttons and is `STACKED_BAR` tall (the same names in app.rs). */
@@ -138,6 +140,8 @@
   let storedArt: number | undefined
   /** Where the viewer searched for while the player was still loading. */
   let destination: Place | undefined
+  /** When the museum's own recording starts, if its manifest loaded. */
+  let liveStart: number | undefined
 
   onMount(followBrowserLanguage)
   onMount(() => {
@@ -162,6 +166,7 @@
     warm.prime(loaded)
     // A link opens at `t`, which starts its span if it has one, at the span's speed.
     const { t } = link
+    liveStart = warm.start
     const speed = link.span?.speed ?? link.speed
     // Wait for history only when the opening seek could otherwise land on the wrong date.
     // If the live manifest needs a retry, we don't know yet which recording covers a date.
@@ -307,6 +312,12 @@
     if (document.activeElement === canvas) return
     const badge = alliance && document.querySelector<HTMLElement>(`[data-alliance="${alliance.id}"]`)
     ;(badge ?? canvas).focus()
+  }
+
+  /** Goes to where a recording starts. Daily snapshots play before the museum's own recording, and
+   * a seek lands on the nearest: half a day on, that is the first one after `t`. */
+  function seekFirst(t: number) {
+    player?.seek(showsHistory(t, liveStart) ? t + SNAPSHOT_MS / 2 : t)
   }
 
   async function outlineRegion(region: number | undefined) {
@@ -825,7 +836,7 @@
               {opened}
               onChange={(next) => (ranked = next)}
               onVisit={visitBeside}
-              onSeek={(t) => player?.seek(t)}
+              onSeek={seekFirst}
               onRegion={outlineRegion}
               onClose={closeRankings}
             />

@@ -1,9 +1,11 @@
-/** When recording began, in Unix milliseconds: the worldwide and region boards once each had been
- * asked for, and alliances from the first of Hugi-R's daily databases. */
-export const RECORDED_FROM = {
-  boards: Date.UTC(2026, 11, 25, 0, 48),
-  alliances: Date.UTC(2026, 7, 31),
-}
+import * as m from '@caelestis/i18n/messages'
+
+/** The way out of a moment before recording began at `start`: a button to the first recording.
+ * None once it began, or when nothing was ever recorded (`Infinity`). */
+export const toFirstRecording = (t: number, start: number, seek: (t: number) => void) =>
+  t < start && Number.isFinite(start)
+    ? { name: m.rankings_first(), run: () => seek(start) }
+    : undefined
 
 /** "25 Dec 2026, 02:45" in UTC, in `locale`'s order. */
 export const formatMinute = (t: number, locale: string) =>
