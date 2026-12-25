@@ -1,33 +1,22 @@
 //! The records on disk: append-only, compressed JSON lines that survive a crash mid-write.
 //! `docs/leaderboards.md` describes the format for readers.
-//!
-//! Lines collect in memory and go out as one zstd frame with a checksum, synced before anything
-//! counts on it. Frames simply follow each other, which every zstd reader takes as one stream.
-//! A crash can only tear the last frame of a file; opening the log moves such a tail into a
-//! `.torn` file beside it, so appends always follow a whole frame and nothing is deleted.
 
 use std::collections::{HashMap, HashSet};
-use std::fs::{self, File, OpenOptions};
-use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, ensure};
+use anyhow::Context;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use zstd::bulk::Compressor;
-use zstd::stream::read::Decoder;
-use zstd::zstd_safe::CParameter;
 
 use crate::board::Board;
 use crate::clock::{day_start, rfc3339};
+use crate::frames::{FRAME_BYTES, append_frame, push, recover};
 
 /// The days' files, `<day>.jsonl.zst`, inside the log's directory.
-const DAYS_DIR: &str = "days";
-const PICTURES_FILE: &str = "pictures.jsonl.zst";
-const DAY_SUFFIX: &str = ".jsonl.zst";
-const LEVEL: i32 = 12;
-/// Lines waiting for their frame go out once they reach this, or when a sweep ends.
-const FRAME_BYTES: usize = 4 * 1024 * 1024;
+pub const DAYS_DIR: &str = "days";
+pub const PICTURES_FILE: &str = "pictures.jsonl.zst";
+pub const DAY_SUFFIX: &str = ".jsonl.zst";
 
 /// One board's answer.
 #[derive(Serialize)]
@@ -72,10 +61,19 @@ struct Line {
     error: Option<String>,
 }
 
+/// A line of the pictures' file: a data URL and what it hashes to.
 #[derive(Serialize, Deserialize)]
-struct Picture {
-    hash: String,
-    picture: String,
+pub struct Picture {
+    pub hash: String,
+    pub picture: String,
+}
+
+/// An alliance's last appearance in an answer.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Sighting {
+    pub at: u64,
+    /// The version of its picture then, 0 without one.
+    pub picture: u64,
 }
 
 /// The records under one directory, open for appending by one process at a time.
@@ -89,6 +87,8 @@ pub struct Log {
     pictures: HashSet<String>,
     /// When each board was last asked with an answer, today.
     answered: HashMap<String, u64>,
+    /// The alliances on any board answered since the log was opened.
+    sightings: HashMap<u32, Sighting>,
     _lock: File,
 }
 
@@ -130,6 +130,7 @@ impl Log {
             new_pictures: Vec::new(),
             pictures,
             answered,
+            sightings: HashMap::new(),
             _lock: lock,
         })
     }
@@ -139,13 +140,26 @@ impl Log {
         self.answered.get(&board.to_string()).copied().unwrap_or(0)
     }
 
+    /// Each alliance on a board answered since the log was opened.
+    pub fn sightings(&self) -> HashMap<u32, Sighting> {
+        self.sightings.clone()
+    }
+
     /// Record `body`, `board`'s answer to a request sent at `at` that took `ms`, storing each
     /// picture once. Returns whether it was a leaderboard; if not, nothing is recorded.
     pub fn answer(&mut self, board: Board, at: u64, ms: u64, body: &[u8]) -> anyhow::Result<bool> {
         let Ok(mut rows) = serde_json::from_slice::<Vec<Value>>(body) else {
             return Ok(false);
         };
+        let of_alliances = matches!(board, Board::RegionAlliances(_) | Board::Worldwide { kind: "alliance", .. });
         for row in &mut rows {
+            let number = |field| row.get(field).and_then(Value::as_u64).unwrap_or(0);
+            let alliance = number(if of_alliances { "id" } else { "allianceId" });
+            if let Ok(alliance @ 1..) = u32::try_from(alliance) {
+                let picture = number("pictureVersionId");
+                let sighting = self.sightings.entry(alliance).or_default();
+                *sighting = Sighting { at: sighting.at.max(at), picture: sighting.picture.max(picture) };
+            }
             let Some(picture) = row.get_mut("picture") else { continue };
             if let Value::String(data) = picture {
                 let hash = blake3::hash(data.as_bytes()).to_hex()[..32].to_owned();
@@ -191,71 +205,4 @@ impl Log {
         let name = format!("{}{DAY_SUFFIX}", &rfc3339(self.day)[..10]);
         append_frame(&self.dir.join(DAYS_DIR).join(name), &mut self.lines)
     }
-}
-
-fn push(lines: &mut Vec<u8>, line: &impl Serialize) -> anyhow::Result<()> {
-    serde_json::to_writer(&mut *lines, line)?;
-    lines.push(b'\n');
-    Ok(())
-}
-
-/// Append `lines` to the file at `path` as one frame, sync it, and empty `lines`.
-fn append_frame(path: &Path, lines: &mut Vec<u8>) -> anyhow::Result<()> {
-    if lines.is_empty() {
-        return Ok(());
-    }
-    let mut compressor = Compressor::new(LEVEL)?;
-    compressor.set_parameter(CParameter::ChecksumFlag(true))?;
-    let frame = compressor.compress(lines)?;
-    let new = !path.exists();
-    let mut file = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-        .with_context(|| format!("opening {}", path.display()))?;
-    file.write_all(&frame).and_then(|()| file.sync_data()).with_context(|| format!("appending to {}", path.display()))?;
-    if new {
-        File::open(path.parent().expect("the file is in a directory"))?.sync_all()?;
-    }
-    lines.clear();
-    Ok(())
-}
-
-/// Pass each line of the file at `path` to `each`, frame by frame, and move whatever follows
-/// the last whole frame to `<path>.torn`. A missing file has no lines.
-fn recover(path: &Path, mut each: impl FnMut(&[u8]) -> anyhow::Result<()>) -> anyhow::Result<()> {
-    let file = match OpenOptions::new().read(true).write(true).open(path) {
-        Ok(file) => file,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error).with_context(|| format!("opening {}", path.display())),
-    };
-    let mut reader = BufReader::new(&file);
-    let mut frame = Vec::new();
-    let mut whole = 0;
-    while !reader.fill_buf()?.is_empty() {
-        frame.clear();
-        let decoded = Decoder::with_buffer(&mut reader)?.single_frame().read_to_end(&mut frame);
-        if decoded.is_err() || frame.last() != Some(&b'\n') {
-            break;
-        }
-        for line in frame.split(|byte| *byte == b'\n').filter(|line| !line.is_empty()) {
-            each(line).with_context(|| format!("reading {}", path.display()))?;
-        }
-        whole = reader.stream_position()?;
-    }
-    let len = file.metadata()?.len();
-    ensure!(whole <= len, "{} shrank while it was read", path.display());
-    if whole == len {
-        return Ok(());
-    }
-    let mut torn_path = path.as_os_str().to_owned();
-    torn_path.push(".torn");
-    eprintln!("{}: setting aside {} bytes a crash tore", path.display(), len - whole);
-    reader.seek(SeekFrom::Start(whole))?;
-    let mut torn = OpenOptions::new().create(true).append(true).open(&torn_path)?;
-    std::io::copy(&mut reader, &mut torn)?;
-    torn.sync_all()?;
-    file.set_len(whole)?;
-    file.sync_all()?;
-    Ok(())
 }
