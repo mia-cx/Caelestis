@@ -212,8 +212,17 @@ enum Drag {
 pub struct Timeline {
     window: Option<Window>,
     drag: Option<Drag>,
+    ruler: Option<Ruler>,
     /// The track as last drawn: playback moves the playhead every frame, but seldom changes this.
     track: Option<(Track, [egui::Shape; 2])>,
+}
+
+/// Playback moves the playhead without changing the ruler's dates. Keep the
+/// labels, leaving egui to lay them out in the current font and scale.
+struct Ruler {
+    window: Window,
+    width: f32,
+    labels: Vec<(f64, String)>,
 }
 
 /// What the track's picture depends on.
@@ -340,7 +349,12 @@ impl Timeline {
             draw_overview(&painter, palette, overview, window, bounds, t);
         }
         let x = window.x(t, left, width);
-        draw_ruler(&painter, palette, ruler, window);
+        let width = ruler.width();
+        if self.ruler.as_ref().is_some_and(|r| r.window != window || r.width != width) {
+            self.ruler = None;
+        }
+        let ticks = self.ruler.get_or_insert_with(|| Ruler { window, width, labels: ticks(window, width) });
+        draw_ruler(&painter, palette, ruler, ticks);
         draw_ground(&painter, palette, track, chain, window);
         // A column is behind the playhead once its middle is.
         let key = Track {
@@ -450,12 +464,12 @@ fn draw_overview(painter: &egui::Painter, palette: &Palette, rect: Rect, window:
 
 /// The ruler: each tick a short mark above the track with its label centred over it, leaving
 /// out a label that would run off either end.
-fn draw_ruler(painter: &egui::Painter, palette: &Palette, ruler: Rect, window: Window) {
+fn draw_ruler(painter: &egui::Painter, palette: &Palette, ruler: Rect, ticks: &Ruler) {
     let font = theme::font(10.0);
-    for (t, label) in ticks(window, ruler.width()) {
-        let x = window.x(t, ruler.left(), ruler.width());
+    for (t, label) in &ticks.labels {
+        let x = ticks.window.x(*t, ruler.left(), ruler.width());
         painter.line_segment([Pos2::new(x, ruler.bottom() - 4.0), Pos2::new(x, ruler.bottom() - 1.0)], Stroke::new(1.0, palette.border));
-        let galley = painter.layout_no_wrap(label, font.clone(), palette.muted);
+        let galley = painter.layout_no_wrap(label.clone(), font.clone(), palette.muted);
         let half = galley.size().x / 2.0;
         if x - half < ruler.left() || x + half > ruler.right() {
             continue;
