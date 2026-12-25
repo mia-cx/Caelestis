@@ -16,6 +16,15 @@ updated without restarting the shards and the encoder. */ -}}
 {{- end -}}
 {{- end -}}
 
+{{- /* The ranking publisher's image: its own digest when set, or the recorder's. */ -}}
+{{- define "wpa.rankingsImage" -}}
+{{- if .Values.rankings.digest -}}
+{{ .Values.image.repository }}@{{ .Values.rankings.digest }}
+{{- else -}}
+{{ include "wpa.leaderboardsImage" . }}
+{{- end -}}
+{{- end -}}
+
 {{- /* The encoder's config, encoder.toml in the ConfigMap. The encoder's pods hash it alone,
 so a change to the shards' config doesn't restart the encoder. */ -}}
 {{- define "wpa.encoderToml" -}}

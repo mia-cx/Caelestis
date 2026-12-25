@@ -122,6 +122,19 @@ alliances:
   # again (delete the finished Job, upgrade) to resume after the last day it finished.
   backfill: false
 
+# One pod publishing the recorded leaderboards and alliances under rankings/ in the publish
+# bucket, for Wplace Museum to show. **Turning it on makes them public**, without Discord names
+# and IDs. Needs leaderboards.enabled. See docs/rankings.md.
+rankings:
+  enabled: false
+  # Its own image digest, to deploy or update it without restarting the recorder.
+  digest: ''
+  # How often it publishes what is new.
+  every: 5m
+  resources:
+    requests: { cpu: 50m, memory: 256Mi }
+    limits: { memory: 1Gi }
+
 # A one-off Job building the older timelapse from Wplace Daily Archives (Eralyon) and
 # uploading it under `prefix` in the publish bucket; see docs/backfill-eralyon.md. Run it
 # again (delete the finished Job, upgrade) to resume after the last region it finished.
