@@ -1,6 +1,5 @@
 import {
   type ArchiveSnapshot,
-  decodeWplaceIndexedPng,
   encodeIndexedPng,
   millis,
   seconds,
@@ -23,7 +22,12 @@ const template = { kind: 'template', id: templateId } as const
 const chunkHash = 'a'.repeat(64)
 const snapshot = { id: 1, at: 100 } satisfies ArchiveSnapshot
 
-const createImporter = async (archive: ArchiveSource, now: () => number = () => 200_000) => {
+/** An importer over one template: `width` correct pixels of colour 1, across a tile border if 2. */
+const createImporter = async (
+  archive: ArchiveSource,
+  now: () => number = () => 200_000,
+  width: 1 | 2 = 1,
+) => {
   const { sql } = openMemoryDatabase()
   const blobs = new MemoryBlobStore()
   await blobs.put('chunks', chunkHash, await encodeIndexedPng(1, 1, new Uint8Array([1])))
@@ -37,9 +41,12 @@ const createImporter = async (archive: ArchiveSource, now: () => number = () => 
     createdWithToken: 'b'.repeat(64),
     createdByUserId: null,
     createdAt: millis(1),
-    bbox: { minX: 0, minY: 0, maxX: 1, maxY: 1 },
-    totalPixels: 1,
-    chunks: [{ tileX: 0, tileY: 0, hash: chunkHash }],
+    bbox:
+      width === 1
+        ? { minX: 0, minY: 0, maxX: 1, maxY: 1 }
+        : { minX: 999, minY: 0, maxX: 1_001, maxY: 1 },
+    totalPixels: width,
+    chunks: Array.from({ length: width }, (_, x) => ({ tileX: x, tileY: 0, hash: chunkHash })),
   })
   const storage = new MemoryBackfillStorage()
   return {
@@ -94,43 +101,41 @@ describe('template backfill contract', () => {
         return new Uint8Array(1_000_000).fill(id)
       },
     }
-    const { importer, storage, sql, blobs } = await createImporter(archive)
+    const { importer, storage, sql, blobs } = await createImporter(archive, undefined, 2)
     const job = await importer.start(template, [versionId], snapshot.id)
     await importer.step()
-    expect(await importer.job()).toMatchObject({ status: 'running', completed: 1 })
+    expect(await importer.job()).toMatchObject({ status: 'running', completed: 2 })
 
     const resumed = new TemplateBackfill(storage, sql, blobs, archive, () => 200_000)
-    for (let step = 1; step < job.total; step++) await resumed.step()
     await resumed.step()
-    expect(reads).toHaveLength(job.total)
-    expect(new Set(reads).size).toBe(job.total)
+    await resumed.step()
+    expect(reads).toEqual(['1:0/0', '2:0/0', '1:1/0', '2:1/0'])
     expect(await resumed.job()).toMatchObject({
       status: 'completed',
       imported: job.total,
       failed: 0,
     })
-    expect(await resumed.history(versionId)).toMatchObject({
-      samples: [
-        { snapshotId: 1, correct: 1, mismatched: 0, total: 1 },
-        { snapshotId: 2, correct: 0, mismatched: 1, total: 1 },
-      ],
-    })
-    const stored = await blobs.list('archives', { limit: 10 })
-    expect(stored.keys).toHaveLength(2)
-    const colours = await Promise.all(
-      stored.keys.map(async (key) => {
-        const bytes = await blobs.get('archives', key)
-        if (bytes === null) throw new Error('archive bytes were lost')
-        const decoded = await decodeWplaceIndexedPng(bytes)
-        if (decoded === null) throw new Error('archive pixels could not be decoded')
-        expect([decoded.width, decoded.height]).toEqual([1000, 1000])
-        return decoded.indices[0]
-      }),
-    )
-    expect(colours.sort()).toEqual([1, 2])
+    expect((await resumed.history(versionId)).samples).toMatchObject([
+      { snapshotId: 1, correct: 2, mismatched: 0, total: 2 },
+      { snapshotId: 2, correct: 0, mismatched: 2, total: 2 },
+    ])
+    // Counts and nothing else: no image, and nothing for each tile read.
+    expect((await blobs.list('archives', { limit: 10 })).keys).toEqual([])
+    expect([...(await storage.list({ prefix: '' })).keys()].sort()).toEqual([
+      `basis:${versionId}`,
+      'job',
+      'plan',
+      `sample:${versionId}:0000000001`,
+      `sample:${versionId}:0000000002`,
+    ])
+    // Importing again finds every snapshot counted.
+    await resumed.start(template, [versionId], snapshot.id)
+    await resumed.step()
+    expect(reads).toHaveLength(job.total)
+    expect(await resumed.job()).toMatchObject({ status: 'completed', skipped: job.total })
   })
 
-  it('downloads each tile of a week once', async () => {
+  it('downloads each tile once for a run of snapshots', async () => {
     const week = 24 * 7 * 20
     const states = (colour: number) =>
       [
@@ -141,26 +146,28 @@ describe('template backfill contract', () => {
       dailyArchives: {
         startMs: snapshotMs(week),
         endMs: snapshotMs(week + 24),
-        // Every tile an import of the one-pixel template reads.
-        tiles: [2_047, 0, 1].flatMap((x) =>
-          [0, 1].map((y) => ({ tile: { x, y }, segments: [states(x % 60)] })),
-        ),
+        tiles: [0, 1].map((x) => ({ tile: { x, y: 0 }, segments: [states(x + 5)] })),
       },
       recording: { startMs: snapshotMs(week + 48), endMs: snapshotMs(week + 48), tiles: [] },
     })
     const { fetch, requests } = museumFetch(() => files)
-    const { importer } = await createImporter(new MuseumArchive('https://museum.test', fetch), () =>
-      snapshotMs(week + 72),
+    const { importer } = await createImporter(
+      new MuseumArchive('https://museum.test', fetch),
+      () => snapshotMs(week + 72),
+      2,
     )
     const job = await importer.start(template, [versionId], week)
     for (let step = 0; step < job.total; step++) await importer.step()
-    expect(await importer.job()).toMatchObject({ status: 'completed', imported: job.total })
+    // The recording has one watched hour, and saw neither tile in it.
+    expect(await importer.job()).toMatchObject({ status: 'completed', imported: 4, skipped: 2 })
     expect((await importer.history(versionId)).samples).toMatchObject([
       { snapshotId: week, correct: 0 },
+      // The right half's one pixel is at the tile's start, the left half's at its end.
       { snapshotId: week + 24, correct: 1 },
+      { snapshotId: week + 48, correct: null },
     ])
-    // Two parts for each tile's one segment, and an index for each of the two areas they are in.
-    expect(requests.filter((path) => path.includes('/packs/'))).toHaveLength(job.total + 2)
+    // Two parts for each tile's one segment, and the index they share.
+    expect(requests.filter((path) => path.includes('/packs/'))).toHaveLength(2 * 2 + 1)
   })
 
   it('reads the other tiles while one waits out an outage, then fills in its progress', async () => {
@@ -177,6 +184,7 @@ describe('template backfill contract', () => {
         },
       },
       () => now,
+      2,
     )
     const job = await importer.start(template, [versionId], snapshot.id)
     for (let step = 0; step < job.total; step++) await importer.step()
@@ -189,7 +197,7 @@ describe('template backfill contract', () => {
     })
     expect((await importer.history(versionId)).samples).toMatchObject([
       { snapshotId: 1, correct: null },
-      { snapshotId: 2, correct: 1 },
+      { snapshotId: 2, correct: 2 },
     ])
 
     // Nothing is left to read before the tile's next try, whose wakeup is set.
@@ -200,8 +208,8 @@ describe('template backfill contract', () => {
     await importer.step()
     expect(await importer.job()).toMatchObject({ status: 'completed', imported: job.total })
     expect((await importer.history(versionId)).samples).toMatchObject([
-      { snapshotId: 1, correct: 1 },
-      { snapshotId: 2, correct: 1 },
+      { snapshotId: 1, correct: 2 },
+      { snapshotId: 2, correct: 2 },
     ])
   })
 
@@ -257,26 +265,91 @@ describe('template backfill contract', () => {
         throw new Error('HTTP 502')
       },
     })
-    const job = await importer.start(template, [versionId], 0)
+    await importer.start(template, [versionId], 0)
     for (let step = 0; step < 100; step++) await importer.step()
-    expect(job.total).toBeGreaterThan(100)
     expect(reads.size).toBeLessThan(100)
     expect(await importer.job()).toMatchObject({ status: 'running', completed: 0, failed: 0 })
   })
 
-  it('keeps the samples of snapshots every tile has seen when a job stops part-way through a week', async () => {
-    const archive: ArchiveSource = {
-      snapshots: async () => [snapshot, { id: 2, at: 150 }],
-      tile: async (id) => new Uint8Array(1_000_000).fill(id),
+  it('fills in snapshots whose tile answers again before the others in their run are read', async () => {
+    let now = 200_000
+    let down = true
+    let reads = 0
+    const { importer, storage } = await createImporter(
+      {
+        snapshots: async () => Array.from({ length: 60 }, (_, id) => ({ id, at: id })),
+        tile: async () => {
+          reads++
+          if (down) throw new Error('HTTP 502')
+          return new Uint8Array(1_000_000).fill(1)
+        },
+      },
+      () => now,
+    )
+    const run = async () => {
+      while ((await importer.job())?.status === 'running') {
+        await importer.step()
+        now = (await storage.getAlarm()) ?? now
+      }
     }
-    const { importer } = await createImporter(archive)
-    const job = await importer.start(template, [versionId], snapshot.id)
-    // Both snapshots share a week, so the last step is the last tile's second snapshot.
-    for (let step = 1; step < job.total; step++) await importer.step()
+    await importer.start(template, [versionId], 0)
+    // So many wait that the import stops short of its last snapshots.
+    for (let step = 0; step < 4; step++) await importer.step()
+    expect(reads).toBeLessThan(60)
+    down = false
+    await run()
+    expect(await importer.job()).toMatchObject({ status: 'completed', imported: 60, to: 59 })
+    const { samples } = await importer.history(versionId)
+    expect(samples.map(({ correct }) => correct)).toEqual(Array.from({ length: 60 }, () => 1))
+
+    // Another import finds nothing left to read, and covers the same days.
+    reads = 0
+    await importer.start(template, [versionId], 0)
+    await run()
+    expect(reads).toBe(0)
+    expect(await importer.job()).toMatchObject({ status: 'completed', from: 0, to: 59 })
+  })
+
+  it('keeps what a wakeup did before the archive turned slow', async () => {
+    let now = 200_000
+    let reads = 0
+    const { importer } = await createImporter(
+      {
+        snapshots: async () => Array.from({ length: 10 }, (_, id) => ({ id, at: id })),
+        tile: async () => {
+          reads++
+          if (reads < 3) return new Uint8Array(1_000_000).fill(1)
+          now += 20_000
+          throw new Error('The operation timed out.')
+        },
+      },
+      () => now,
+    )
+    await importer.start(template, [versionId], 0)
+    await importer.step()
+    // A second slow read would outlast the 30 seconds a wakeup has.
+    expect(reads).toBe(3)
+    expect(await importer.job()).toMatchObject({ status: 'running', completed: 2 })
+  })
+
+  it('keeps the samples of snapshots every tile has seen when a job stops part-way through a week', async () => {
+    const { importer } = await createImporter(
+      {
+        snapshots: async () => Array.from({ length: 30 }, (_, id) => ({ id, at: id })),
+        tile: async () => new Uint8Array(1_000_000).fill(1),
+      },
+      undefined,
+      2,
+    )
+    await importer.start(template, [versionId], 0)
+    // A wakeup reads a day of one tile: 24 and 6 of the first tile, then 24 of the second.
+    for (let step = 0; step < 3; step++) await importer.step()
     await importer.cancel()
-    expect((await importer.history(versionId)).samples).toMatchObject([
-      { snapshotId: 1, correct: 1, mismatched: 0 },
-    ])
+    const { samples } = await importer.history(versionId)
+    expect(samples.map(({ snapshotId }) => snapshotId)).toEqual(
+      Array.from({ length: 24 }, (_, id) => id),
+    )
+    expect(samples.every(({ correct }) => correct === 2)).toBe(true)
   })
 
   it('finishes earlier snapshots on every tile when native history starts part-way through a week', async () => {
@@ -284,8 +357,8 @@ describe('template backfill contract', () => {
       snapshots: async () => [snapshot, { id: 2, at: 150 }],
       tile: async (id) => new Uint8Array(1_000_000).fill(id),
     }
-    const { importer, sql } = await createImporter(archive)
-    const job = await importer.start(template, [versionId], snapshot.id)
+    const { importer, sql } = await createImporter(archive, undefined, 2)
+    await importer.start(template, [versionId], snapshot.id)
     await importer.step()
     // A reporter's delayed upload lands between the two snapshots.
     await seedTileObservation(sql, {
@@ -297,14 +370,107 @@ describe('template backfill contract', () => {
       reportedWithToken: 'd'.repeat(64),
       reportedByUserId: 42,
     })
-    for (let step = 1; step < job.total; step++) await importer.step()
+    await importer.step()
     const done = await importer.job()
-    expect(done).toMatchObject({ status: 'completed', to: snapshot.at })
-    // Every step counted is imported, skipped or failed, skipped snapshots included.
-    expect((done?.imported ?? 0) + (done?.skipped ?? 0) + (done?.failed ?? 0)).toBe(done?.total)
+    expect(done).toMatchObject({ status: 'completed', imported: 3, skipped: 1 })
     expect((await importer.history(versionId)).samples).toMatchObject([
-      { snapshotId: 1, correct: 1, mismatched: 0 },
+      { snapshotId: 1, correct: 2, mismatched: 0 },
     ])
+  })
+
+  it('takes over an import the previous release was running', async () => {
+    const snapshots = [snapshot, { id: 2, at: 150 }, { id: 200, at: 160 }]
+    const reads: string[] = []
+    const { importer, storage, blobs } = await createImporter(
+      {
+        snapshots: async () => snapshots,
+        tile: async (id, tile) => {
+          reads.push(`${id}:${tile.x}/${tile.y}`)
+          return new Uint8Array(1_000_000).fill(id === 2 ? 2 : 1)
+        },
+      },
+      undefined,
+      2,
+    )
+    const job = await importer.start(template, [versionId], snapshot.id)
+    if (!('basis' in job)) throw new Error('Expected a template import')
+    // It read the canvas around the artwork as well, a tile at a time, and stored each tile's
+    // counts and image. The first week is over but for one tile that waits for another try.
+    const tiles = [2_047, 0, 1, 2].map((x) => ({ x, y: 0 }))
+    await storage.put('plan', {
+      jobId: job.id,
+      snapshots,
+      tiles,
+      weekly: true,
+      bases: [job.basis],
+    })
+    await storage.put('job', {
+      summary: { ...job, total: 12, completed: 8, imported: 6, skipped: 1, failed: 1 },
+      runs: { [versionId]: { first: 2, correct: [0], mismatched: [0], incomplete: [false] } },
+      reached: 160,
+      reachedStep: 9,
+      waiting: [{ step: 4, tries: 1, due: 300_000 }],
+    })
+    const frame = { at: 150, snapshotId: 2, hash: 'e'.repeat(64), correct: 0, mismatched: 1 }
+    await blobs.put('archives', frame.hash, new Uint8Array([1]))
+    await storage.put(`tile:${versionId}:0/0:0000000002`, frame)
+    await storage.put(`sample:${versionId}:0000000001`, {
+      at: 100,
+      snapshotId: 1,
+      correct: null,
+      mismatched: null,
+      total: 2,
+    })
+    await storage.put(`sample:${versionId}:0000000002`, {
+      at: 150,
+      snapshotId: 2,
+      correct: 0,
+      mismatched: 2,
+      total: 2,
+    })
+
+    while ((await importer.job())?.status === 'running') await importer.step()
+    const done = await importer.job()
+    expect(done).toMatchObject({ status: 'completed', completed: 12, failed: 0 })
+    expect((done?.imported ?? 0) + (done?.skipped ?? 0)).toBe(12)
+    // The snapshot it had counted isn't read again.
+    expect(reads).toEqual(['1:0/0', '1:1/0', '200:0/0', '200:1/0'])
+    expect((await importer.history(versionId)).samples).toMatchObject([
+      { snapshotId: 1, correct: 2, mismatched: 0 },
+      { snapshotId: 2, correct: 0, mismatched: 2 },
+      { snapshotId: 200, correct: 2, mismatched: 0 },
+    ])
+    // The images it stored stay, and dashboards that play them still can.
+    expect((await importer.history(versionId, { x: 0, y: 0 })).frames).toEqual([
+      { at: 150, snapshotId: 2, hash: frame.hash },
+    ])
+    expect(await blobs.get('archives', frame.hash)).not.toBeNull()
+  })
+
+  it('refuses an import too large to finish in a day, saying what to do', async () => {
+    const { importer, sql } = await createImporter({
+      snapshots: async () => Array.from({ length: 12_501 }, (_, id) => ({ id, at: 1 })),
+      tile: async () => null,
+    })
+    await sql.addTemplateVersion({
+      templateId,
+      versionId: nextVersionId,
+      surface: WORLD_TEMPLATE_SURFACE,
+      createdWithToken: 'b'.repeat(64),
+      createdByUserId: null,
+      createdAt: millis(2),
+      bbox: { minX: 0, minY: 0, maxX: 20_000, maxY: 20_000 },
+      totalPixels: 400_000_000,
+      chunks: Array.from({ length: 400 }, (_, at) => ({
+        tileX: at % 20,
+        tileY: Math.floor(at / 20),
+        hash: chunkHash,
+      })),
+    })
+    await expect(importer.start(template, [nextVersionId], 0)).rejects.toThrow(
+      'This would read 5,000,400 tiles, more than the 5,000,000 one import may. Pick a later day.',
+    )
+    expect(await importer.job()).toBeNull()
   })
 
   it('finishes a job persisted with its plan inline, as before plans had their own key', async () => {
@@ -317,7 +483,7 @@ describe('template backfill contract', () => {
     const plan = await storage.get<{ snapshots: unknown; tiles: unknown }>('plan')
     const progress = await storage.get<Record<string, unknown>>('job')
     await storage.delete(['plan'])
-    const { reachedStep: _, ...released } = progress ?? {}
+    const { reachedStep: _reached, sums: _sums, ...released } = progress ?? {}
     await storage.put('job', { ...released, snapshots: plan?.snapshots, tiles: plan?.tiles })
 
     const resumed = new TemplateBackfill(storage, sql, blobs, archive, () => 200_000)
@@ -369,25 +535,26 @@ describe('template backfill contract', () => {
   })
 
   it('keeps the earlier import at every snapshot a newer one has not reached', async () => {
-    const { importer, storage, sql } = await createImporter({
-      snapshots: async () => [snapshot, { id: 2, at: 150 }],
-      tile: async () => new Uint8Array(1_000_000).fill(1),
-    })
-    const first = await importer.start(template, [versionId], snapshot.id)
-    for (let step = 0; step < first.total; step++) await importer.step()
+    const { importer, sql } = await createImporter(
+      {
+        snapshots: async () => Array.from({ length: 30 }, (_, id) => ({ id, at: id })),
+        tile: async () => new Uint8Array(1_000_000).fill(1),
+      },
+      undefined,
+    )
+    await importer.start(template, [versionId], 0)
+    for (let step = 0; step < 2; step++) await importer.step()
     await addNextVersion(sql, 1)
-    // A second import on the new version stops after one step.
-    await importer.start(template, [nextVersionId], snapshot.id)
+    // A second import on the new version stops after its first day.
+    await importer.start(template, [nextVersionId], 0)
     await importer.step()
     await importer.cancel()
 
-    const plan = await storage.get<{ readonly tiles: readonly TileCoord[] }>('plan')
-    for (const tile of plan?.tiles ?? []) {
-      const { frames } = await importer.history(nextVersionId, tile)
-      expect(frames.map(({ snapshotId }) => snapshotId)).toEqual([1, 2])
-    }
     const { samples } = await importer.history(nextVersionId)
-    expect(samples.map(({ snapshotId }) => snapshotId)).toEqual([1, 2])
+    expect(samples.map(({ snapshotId }) => snapshotId)).toEqual(
+      Array.from({ length: 30 }, (_, id) => id),
+    )
+    expect(samples.filter(({ revision }) => revision === nextVersionId)).toHaveLength(24)
   })
 
   it('names the artwork version each merged sample was scored against', async () => {
@@ -409,25 +576,6 @@ describe('template backfill contract', () => {
       { snapshotId: 1, total: 1, revision: versionId },
       { snapshotId: 2, total: 2, revision: nextVersionId },
     ])
-  })
-
-  it('serves a tile frame saved before an interrupted first import wrote any progress', async () => {
-    const { importer, storage } = await createImporter({
-      snapshots: async () => [snapshot],
-      tile: async () => new Uint8Array(1_000_000).fill(1),
-    })
-    const job = await importer.start(template, [versionId], snapshot.id)
-    // A snapshot's progress sample lands after its last tile, so one tile in, only a frame exists.
-    expect(job.total).toBeGreaterThan(1)
-    await importer.step()
-    await importer.cancel()
-
-    const plan = await storage.get<{ readonly tiles: readonly TileCoord[] }>('plan')
-    const frames = await Promise.all(
-      (plan?.tiles ?? []).map(async (tile) => (await importer.history(versionId, tile)).frames),
-    )
-    expect((await importer.history(versionId)).samples).toEqual([])
-    expect(frames.flat()).toMatchObject([{ snapshotId: snapshot.id }])
   })
 
   it('records an unavailable archive tile as incomplete instead of inventing progress', async () => {

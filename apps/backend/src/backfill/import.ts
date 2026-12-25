@@ -7,11 +7,7 @@ import {
   type BackfillBasis,
   type BackfillJob,
   type BackfillProgress,
-  encodeIndexedPng,
   type FolderBackfillJob,
-  planTimelapseTiles,
-  sha256Hex,
-  TILE_SIZE,
   type TileCoord,
   templatesInFolderSubtree,
   tileKey,
@@ -45,29 +41,62 @@ const TILE_RETRY_DELAYS_MILLISECONDS = [30_000, 2 * 60_000, 10 * 60_000] as cons
 /** With this many tiles waiting the archive is down, so the import waits instead of moving on. */
 const MAX_WAITING_TILES = 50
 
+/** Reads one wakeup makes, all of one tile: a day of hourly snapshots, from one download. */
+const MAX_READS_PER_STEP = 24
+/**
+ * No read starts later than this into a step. One read may take 20 seconds, and Cloudflare stops a
+ * step after 30 without keeping anything of it.
+ */
+const LAST_READ_MILLISECONDS = 5_000
+/**
+ * The most tile readings one import may take, about 15 hours of work. The largest template allowed,
+ * 400 tiles, fits with 12,500 snapshots.
+ */
+export const MAX_IMPORT_READS = 5_000_000
+
+/** A week of hours or half a year of days. Counts wait in the job's state until a run's last tile. */
+const RUN_SNAPSHOTS = 168
+
 /** What a job imports, written once at start under `plan`. */
 interface StoredPlan {
   readonly jobId: string
   readonly snapshots: readonly ArchiveSnapshot[]
-  /** Every tile any of the job's templates covers; each is read once per snapshot. */
+  /**
+   * Every tile any of the job's artwork lies on; each is read once per snapshot. Plans from when
+   * imports kept the canvas around the artwork list those tiles too, and pass over them.
+   */
   readonly tiles: readonly TileCoord[]
   /**
-   * Steps walk each archive week tile by tile, so one tile's decoded week serves all of its
-   * snapshots in a row. Absent on plans moved out of older jobs, which keep stepping snapshot by
-   * snapshot, as their step counts were recorded.
+   * Steps walk this many snapshots tile by tile, so one download of a tile's history serves all of
+   * them in a row. Older plans walk as their step counts were recorded: `weekly` ones an archive
+   * week at a time, and those with neither snapshot by snapshot.
    */
+  readonly runLength?: number
   readonly weekly?: true
   /** The templates the job scores. Absent on template plans from before folder imports. */
   readonly bases?: readonly BackfillBasis[]
 }
 
-/** One template's counters for a run of snapshots, one entry per snapshot. */
+/** One template's sums for a run of snapshots, by the snapshot's place in the run. */
 interface Run {
-  /** Index of the run's first snapshot in the plan, so counters never leak into the next run. */
+  /** Index of the run's first snapshot in the plan, so sums never leak into the next run. */
   readonly first: number
   readonly correct: number[]
   readonly mismatched: number[]
-  readonly incomplete: boolean[]
+  /** Snapshots with a tile that nobody recorded or that can't be read. */
+  readonly incomplete: number[]
+  /** A snapshot for each of its tiles that waits for another try. */
+  readonly waiting: number[]
+  /** Snapshots an earlier import counted in full: nothing to read. */
+  readonly done: number[]
+}
+
+/** The sums of a snapshot the import has passed while some of its tiles still wait. */
+interface Owed {
+  readonly correct: number
+  readonly mismatched: number
+  readonly incomplete: boolean
+  readonly waiting: number
 }
 
 /** A tile read to try again, while the import carries on with other tiles. */
@@ -79,7 +108,7 @@ interface WaitingTile {
 }
 
 /** Progress, rewritten every step. */
-interface StoredJob extends Partial<Omit<StoredPlan, 'jobId' | 'weekly' | 'bases'>> {
+interface StoredJob extends Partial<Pick<StoredPlan, 'snapshots' | 'tiles'>> {
   readonly summary: ImportJob
   /**
    * How many of the plan's steps have had their first try. Ahead of `summary.completed` by the
@@ -88,17 +117,15 @@ interface StoredJob extends Partial<Omit<StoredPlan, 'jobId' | 'weekly' | 'bases
   readonly reachedStep?: number
   /** Absent until a tile first has to wait. */
   readonly waiting?: readonly WaitingTile[]
-  /** Counters by template version. */
-  readonly runs?: Readonly<Record<string, Run>>
+  /**
+   * Sums by template version, for the templates the run hasn't finished. Absent on jobs from when
+   * imports stored every tile's counts and image; `adopt` takes those over.
+   */
+  readonly sums?: Readonly<Record<string, Run>>
+  /** By template version and snapshot id. */
+  readonly owed?: Readonly<Record<string, Owed>>
   /** The latest snapshot any template was scored at, which a finished job reports as `to`. */
   readonly reached?: number | null
-  /**
-   * One template's counters, as jobs stored them before folder imports: one entry per snapshot of
-   * the current run, or a single snapshot's before runs existed. They carry their plan inline too.
-   */
-  readonly correct?: number | readonly number[]
-  readonly mismatched?: number | readonly number[]
-  readonly incomplete?: boolean | readonly boolean[]
 }
 
 /** A template object stores its job with the basis it imports; a folder object with its templates. */
@@ -117,13 +144,16 @@ const CHANGED_SINCE_PREVIEW = {
 /** Tile reads no template needs any more, passed over in one wakeup before it yields. */
 const MAX_SKIPS_PER_STEP = 1_000
 
+/** Let a server that shares this thread answer painters between two reads. */
+const yieldToRequests = (): Promise<void> => new Promise((resolve) => setTimeout(resolve))
+
 /** Where a step falls: snapshots step in runs, each run visiting every tile in turn. */
 const position = (plan: StoredPlan, completed: number) => {
   const tiles = plan.tiles.length
   let first = 0
-  let offset = 0
+  let start = 0
   while (first < plan.snapshots.length) {
-    let length = 1
+    let length = Math.min(plan.runLength ?? 1, plan.snapshots.length - first)
     const week = archiveWeek(plan.snapshots[first]?.id ?? 0)
     while (
       plan.weekly === true &&
@@ -131,7 +161,7 @@ const position = (plan: StoredPlan, completed: number) => {
       archiveWeek(plan.snapshots[first + length]?.id ?? 0) === week
     )
       length++
-    const within = completed - offset
+    const within = completed - start
     if (within < length * tiles)
       return {
         first,
@@ -139,36 +169,55 @@ const position = (plan: StoredPlan, completed: number) => {
         index: within % length,
         snapshot: plan.snapshots[first + (within % length)],
         tile: plan.tiles[Math.floor(within / length)],
-        starts: within === 0,
       }
-    offset += length * tiles
+    start += length * tiles
     first += length
   }
   return null
 }
 
-/** A run's counters as stored, or fresh ones. Jobs from before runs held one snapshot's plainly. */
-const counters = <T>(held: T | readonly T[], length: number, empty: T): T[] => {
-  const list: T[] = Array.isArray(held) ? [...held] : [held]
-  return list.length === length ? list : Array.from({ length }, () => empty)
-}
+/**
+ * Take over a running job from before imports kept sums. It starts over, since nothing says which of
+ * its reads had failed, and passes over every snapshot it had finished.
+ */
+const adopt = (held: StoredJob): StoredJob =>
+  held.sums !== undefined
+    ? held
+    : {
+        summary: { ...held.summary, completed: 0, imported: 0, skipped: 0, failed: 0, error: null },
+        sums: {},
+        ...(held.snapshots === undefined ? {} : { snapshots: held.snapshots }),
+        ...(held.tiles === undefined ? {} : { tiles: held.tiles }),
+      }
 
+/** What an older import stored for one tile at one snapshot. */
 interface Observation extends ArchiveTileFrame {
   readonly correct: number
   readonly mismatched: number
 }
 
-/** One tile read for every template that still needs it. */
+interface Counts {
+  readonly correct: number
+  readonly mismatched: number
+}
+
+/** One tile read for every template that needs it. */
 interface TileRead {
-  /** By template version. A version whose tile could not be read has none. */
-  readonly observations: ReadonlyMap<string, Observation | undefined>
+  /** By template version; null where nobody recorded the tile. */
+  readonly counts: ReadonlyMap<string, Counts | null>
   readonly outcome: 'imported' | 'skipped' | 'failed'
   /** Why it failed, and whether another try could go better. */
   readonly failure?: { readonly message: string; readonly mayPass: boolean }
 }
 
-const hasChunk = (basis: BackfillBasis, tile: TileCoord): boolean =>
-  basis.chunks.some((entry) => entry.tileX === tile.x && entry.tileY === tile.y)
+/** The tiles some artwork lies on, template by template, so each finishes its runs early. */
+const artworkTiles = (bases: readonly BackfillBasis[]): readonly TileCoord[] => [
+  ...new Map(
+    bases
+      .flatMap((basis) => basis.chunks)
+      .map(({ tileX: x, tileY: y }) => [tileKey({ x, y }), { x, y }] as const),
+  ).values(),
+]
 
 /** A template's import basis and the last second its archive history may cover. */
 interface Candidate {
@@ -187,13 +236,16 @@ const cutoff = (template: TemplateRecord, now: number): number =>
 const historyEnd = (template: TemplateRecord, firstLive: number | null, now: number): number =>
   Math.min(cutoff(template, now), firstLive === null ? Infinity : firstLive - 1)
 
+const sampleKey = (version: string, snapshotId: number): string =>
+  `sample:${version}:${suffix(snapshotId)}`
+
 /** The stored sample of one template at one snapshot; null counts mark it unknown. */
 const sampleEntry = (
   basis: BackfillBasis,
   { at, id }: ArchiveSnapshot,
-  counts: { readonly correct: number; readonly mismatched: number } | null,
+  counts: Counts | null,
 ): BackfillStatePage[number] => [
-  `sample:${basis.versionId}:${suffix(id)}`,
+  sampleKey(basis.versionId, id),
   {
     at,
     snapshotId: id,
@@ -221,8 +273,8 @@ const progress = (
 })
 
 /**
- * Resumable import with one archive tile read per alarm, scored against every template of the
- * job that covers the tile. A template object imports that template alone; a folder object
+ * Resumable import that reads some of one archive tile's snapshots per alarm and scores them against
+ * every template of the job with artwork on the tile. It keeps each template's counts and no image. A template object imports that template alone; a folder object
  * imports every template below the folder and writes each one's results to its own object.
  * Start, cancel and step must not interleave; `openBackfill` serializes them on every host.
  */
@@ -319,14 +371,11 @@ export class TemplateBackfill implements BackfillImporter {
     return this.plan?.jobId === jobId ? this.plan : null
   }
 
-  /** Which plan tiles each template covers, and the tile that completes its snapshot samples. */
+  /** Which plan tiles each template's artwork lies on, and the tile that completes its snapshot samples. */
   private layoutOf(plan: StoredPlan, bases: readonly BackfillBasis[]) {
     if (this.layout?.jobId === plan.jobId) return this.layout
     const covers = new Map(
-      bases.map((basis) => [
-        basis.versionId,
-        new Set(planTimelapseTiles([basis.bbox]).map(tileKey)),
-      ]),
+      bases.map((basis) => [basis.versionId, new Set(artworkTiles([basis]).map(tileKey))]),
     )
     const last = new Map<string, string>()
     for (const tile of plan.tiles)
@@ -372,7 +421,7 @@ export class TemplateBackfill implements BackfillImporter {
     const candidates = await this.candidates(subject)
     const coverage = await this.coverage(candidates)
     const bases = candidates.map((candidate) => candidate.basis)
-    const tileCount = planTimelapseTiles(bases.map((basis) => basis.bbox)).length
+    const tileCount = artworkTiles(bases).length
     const held = await this.current()
     return subject.kind === 'template'
       ? { basis: candidates[0].basis, ...coverage, tileCount, job: templateJob(held) }
@@ -409,8 +458,12 @@ export class TemplateBackfill implements BackfillImporter {
     const bases = candidates
       .filter((candidate) => candidate.end >= from.at)
       .map((candidate) => candidate.basis)
-    const tiles = planTimelapseTiles(bases.map((basis) => basis.bbox))
+    const tiles = artworkTiles(bases)
     const started = progress(snapshots, tiles)
+    if (started.total > MAX_IMPORT_READS)
+      throw new BackfillError(
+        `This would read ${started.total.toLocaleString('en')} tiles, more than the ${MAX_IMPORT_READS.toLocaleString('en')} one import may. Pick a later day${subject.kind === 'folder' ? ' or a smaller folder' : ''}.`,
+      )
     const summary: ImportJob =
       subject.kind === 'template'
         ? { ...started, basis: candidates[0].basis }
@@ -425,10 +478,10 @@ export class TemplateBackfill implements BackfillImporter {
       jobId: summary.id,
       snapshots,
       tiles,
-      weekly: true,
+      runLength: RUN_SNAPSHOTS,
       bases,
     })
-    await this.storage.put<StoredJob>('job', { summary, runs: {}, reached: null })
+    await this.storage.put<StoredJob>('job', { summary, sums: {}, reached: null })
     return summary
   }
 
@@ -534,50 +587,27 @@ export class TemplateBackfill implements BackfillImporter {
     }
   }
 
-  /** Read one archive tile, unless every template has it already, and store what each scores. */
+  /** Read one archive tile and score it against each of `bases`, which keeps nothing of it. */
   private async readTile(
     snapshot: ArchiveSnapshot,
     tile: TileCoord,
-    active: readonly BackfillBasis[],
-    sink: (templateId: string) => BackfillSink,
+    bases: readonly BackfillBasis[],
   ): Promise<TileRead> {
-    const key = (basis: BackfillBasis) =>
-      `${tilePrefix(basis.versionId, tile)}${suffix(snapshot.id)}`
-    const observations = new Map<string, Observation | undefined>()
     try {
-      const stored = await Promise.all(
-        active.map((basis) => sink(basis.templateId).get<Observation>(key(basis))),
-      )
-      for (const [i, basis] of active.entries()) observations.set(basis.versionId, stored[i])
-      const missing = active.filter((basis) => observations.get(basis.versionId) === undefined)
-      if (missing.length === 0) return { observations, outcome: 'skipped' }
       const pixels = await this.archive.tile(snapshot.id, tile)
-      const scores = await Promise.all(
-        missing.map((basis) =>
-          pixels === null ? { correct: 0, mismatched: 0 } : this.score(basis, tile, pixels),
+      const counts = await Promise.all(
+        bases.map(
+          async (basis) =>
+            [
+              basis.versionId,
+              pixels === null ? null : await this.score(basis, tile, pixels),
+            ] as const,
         ),
       )
-      let hash: string | null = null
-      if (pixels !== null) {
-        const png = await encodeIndexedPng(TILE_SIZE, TILE_SIZE, pixels)
-        hash = await sha256Hex(png)
-        await this.blobs.put('archives', hash, png)
-      }
-      for (const [i, basis] of missing.entries()) {
-        const observation = {
-          at: snapshot.at,
-          snapshotId: snapshot.id,
-          hash,
-          correct: scores[i]?.correct ?? 0,
-          mismatched: scores[i]?.mismatched ?? 0,
-        }
-        await sink(basis.templateId).put([[key(basis), observation]])
-        observations.set(basis.versionId, observation)
-      }
-      return { observations, outcome: hash === null ? 'skipped' : 'imported' }
+      return { counts: new Map(counts), outcome: pixels === null ? 'skipped' : 'imported' }
     } catch (cause) {
       return {
-        observations,
+        counts: new Map(),
         outcome: 'failed',
         failure: {
           message: cause instanceof Error ? cause.message : String(cause),
@@ -587,40 +617,36 @@ export class TemplateBackfill implements BackfillImporter {
     }
   }
 
-  /** A snapshot's counts from its stored tiles, or null while any of the artwork's is unknown. */
-  private async tally(
+  /** Which of a run's snapshots a template already has complete samples of. */
+  private async finished(
     basis: BackfillBasis,
-    snapshot: ArchiveSnapshot,
+    snapshots: readonly ArchiveSnapshot[],
     sink: BackfillSink,
-  ): Promise<{ readonly correct: number; readonly mismatched: number } | null> {
-    let correct = 0
-    let mismatched = 0
-    for (const { tileX: x, tileY: y } of basis.chunks) {
-      const key = `${tilePrefix(basis.versionId, { x, y })}${suffix(snapshot.id)}`
-      const observation = await sink.get<Observation>(key)
-      if (observation === undefined || observation.hash === null) return null
-      correct += observation.correct
-      mismatched += observation.mismatched
-    }
-    return { correct, mismatched }
+  ): Promise<number[]> {
+    const samples = await Promise.all(
+      snapshots.map(({ id }) => sink.get<ArchiveProgressSample>(sampleKey(basis.versionId, id))),
+    )
+    return samples.flatMap((sample, index) => (sample?.correct == null ? [] : [index]))
   }
 
   /**
-   * Read one archive tile and score it against every template still importing there, passing
-   * over reads no template needs. Observations persist before progress advances, making retried
+   * Read one tile's next snapshots and score them against every template still importing there,
+   * passing over reads no template needs. Samples persist before progress advances, making retried
    * alarm deliveries idempotent. A read that fails for a reason that may pass waits its turn while
    * the import carries on, and fails for good after its last try.
    */
   async step(): Promise<void> {
-    const held = await this.storage.get<StoredJob>('job')
-    if (held === undefined || held.summary.status !== 'running') return
+    const startedAt = this.now()
+    const stored = await this.storage.get<StoredJob>('job')
+    if (stored === undefined || stored.summary.status !== 'running') return
     // Rearm before external storage reads too, so a transient D1 failure cannot strand the job.
     await this.storage.setAlarm(this.now() + RETRY_STEP_DELAY_MILLISECONDS)
     // An archive operation is exporting or restoring this state; resume once it ends. The read is
     // fresh because a cached "open" could let this step write after its state was archived.
     if (await this.sql.archiveOperationActive({ fresh: true })) return
-    const plan = await this.readPlan(held)
+    const plan = await this.readPlan(stored)
     if (plan === null) return
+    const held = adopt(stored)
     const bases = plan.bases ?? (isTemplateJob(held.summary) ? [held.summary.basis] : [])
     const { covers, last } = this.layoutOf(plan, bases)
     const sink = this.sinkFor(held.summary)
@@ -640,23 +666,33 @@ export class TemplateBackfill implements BackfillImporter {
       }
       return end
     }
-    /** The templates on a tile and those still importing it; null once every template is gone. */
-    const templatesOn = async (snapshot: ArchiveSnapshot, tile: TileCoord) => {
+    /** The templates still importing a tile at a snapshot; null once every template is gone. */
+    const importing = async (
+      snapshot: ArchiveSnapshot,
+      tile: TileCoord,
+    ): Promise<readonly BackfillBasis[] | null> => {
       const covering = bases.filter((basis) => covers.get(basis.versionId)?.has(tileKey(tile)))
       const coveringEnds = await Promise.all(covering.map(endOf))
       if (coveringEnds.includes(null)) {
         const all = await Promise.all(bases.map(endOf))
         if (all.every((end) => end === null)) return null
       }
-      const active = covering.filter((_, i) => snapshot.at <= (coveringEnds[i] ?? -Infinity))
-      return { covering, active }
+      return covering.filter((_, i) => snapshot.at <= (coveringEnds[i] ?? -Infinity))
     }
 
     let summary = held.summary
     let reached = held.reached ?? null
     let reachedStep = held.reachedStep ?? summary.completed
     let waiting = held.waiting
-    const runs: Record<string, Run> = { ...held.runs }
+    const sums: Record<string, Run> = structuredClone(held.sums ?? {})
+    const owed: Record<string, Owed> = { ...held.owed }
+    /** Each template's finished samples, written together before the job moves on. */
+    const samples = new Map<string, (readonly [string, unknown])[]>()
+    const finish = (basis: BackfillBasis, snapshot: ArchiveSnapshot, counts: Counts | null) => {
+      const entries = samples.get(basis.templateId) ?? []
+      entries.push(sampleEntry(basis, snapshot, counts))
+      samples.set(basis.templateId, entries)
+    }
     const settle = ({ outcome, failure }: Pick<TileRead, 'outcome' | 'failure'>): void => {
       summary = {
         ...summary,
@@ -666,116 +702,155 @@ export class TemplateBackfill implements BackfillImporter {
       }
     }
     /** Settle a read, or have it wait for another try if that could go better. */
-    const settleOrWait = (step: number, tries: number, read: TileRead): void => {
+    const settleOrWait = (step: number, tries: number, read: TileRead): 'settled' | 'waits' => {
       const pause = TILE_RETRY_DELAYS_MILLISECONDS[tries - 1]
-      if (read.failure?.mayPass !== true || pause === undefined) settle(read)
-      else waiting = [...(waiting ?? []), { step, tries, due: this.now() + pause }]
+      if (read.failure?.mayPass !== true || pause === undefined) {
+        settle(read)
+        return 'settled'
+      }
+      waiting = [...(waiting ?? []), { step, tries, due: this.now() + pause }]
+      return 'waits'
     }
     const canAdvance = (): boolean =>
       reachedStep < summary.total && (waiting?.length ?? 0) < MAX_WAITING_TILES
 
-    const firstStep = position(plan, reachedStep)
-    const only = bases[0]
-    // Counters stored before folder imports belong to the run in progress, if one is.
-    if (held.runs === undefined && only !== undefined && firstStep !== null && !firstStep.starts)
-      runs[only.versionId] = {
-        first: firstStep.first,
-        correct: counters(held.correct ?? 0, firstStep.length, 0),
-        mismatched: counters(held.mismatched ?? 0, firstStep.length, 0),
-        incomplete: counters(held.incomplete ?? false, firstStep.length, false),
-      }
-
     const due = waiting?.find((entry) => entry.due <= this.now())
     if (due !== undefined) {
-      const { snapshot, tile } = position(plan, due.step) ?? {}
-      if (snapshot === undefined || tile === undefined) return
-      const templates = await templatesOn(snapshot, tile)
-      if (templates === null) {
+      const step = position(plan, due.step)
+      const snapshot = step?.snapshot
+      const tile = step?.tile
+      if (step === null || snapshot === undefined || tile === undefined) return
+      const active = await importing(snapshot, tile)
+      if (active === null) {
         await this.cancel()
         return
       }
-      const { active } = templates
       const read: TileRead =
         active.length === 0
-          ? { observations: new Map(), outcome: 'skipped' }
-          : await this.readTile(snapshot, tile, active, sink)
+          ? { counts: new Map(), outcome: 'skipped' }
+          : await this.readTile(snapshot, tile, active)
       waiting = waiting?.filter((entry) => entry !== due)
-      settleOrWait(due.step, due.tries + 1, read)
-      // The import may have passed this snapshot already, and stored its sample as unknown.
-      for (const basis of active) {
-        if (read.outcome === 'failed' || !hasChunk(basis, tile)) continue
-        const counts = await this.tally(basis, snapshot, sink(basis.templateId))
-        if (counts === null) continue
-        await sink(basis.templateId).put([sampleEntry(basis, snapshot, counts)])
-      }
+      if (settleOrWait(due.step, due.tries + 1, read) === 'settled')
+        for (const basis of bases) {
+          if (covers.get(basis.versionId)?.has(tileKey(tile)) !== true) continue
+          const counts = read.counts.get(basis.versionId) ?? null
+          const key = `${basis.versionId}:${snapshot.id}`
+          const debt = owed[key]
+          if (debt === undefined) {
+            const run = sums[basis.versionId]
+            const at = run?.first === step.first ? run.waiting.indexOf(step.index) : -1
+            if (run === undefined || at === -1) continue
+            run.waiting.splice(at, 1)
+            if (counts === null) run.incomplete.push(step.index)
+            else {
+              run.correct[step.index] = (run.correct[step.index] ?? 0) + counts.correct
+              run.mismatched[step.index] = (run.mismatched[step.index] ?? 0) + counts.mismatched
+            }
+            continue
+          }
+          // The import has passed this snapshot already, and stored its sample as unknown.
+          const next: Owed = {
+            correct: debt.correct + (counts?.correct ?? 0),
+            mismatched: debt.mismatched + (counts?.mismatched ?? 0),
+            incomplete: debt.incomplete || counts === null,
+            waiting: debt.waiting - 1,
+          }
+          if (next.waiting > 0) owed[key] = next
+          else {
+            delete owed[key]
+            if (!next.incomplete) finish(basis, snapshot, next)
+          }
+        }
     }
 
-    for (let skips = 0; due === undefined && canAdvance() && skips < MAX_SKIPS_PER_STEP; skips++) {
+    /** The one tile this wakeup reads, whose downloaded history serves every read. */
+    let reading: string | null = null
+    let reads = 0
+    for (
+      let passed = 0;
+      due === undefined &&
+      canAdvance() &&
+      passed < MAX_SKIPS_PER_STEP &&
+      reads < MAX_READS_PER_STEP &&
+      (passed === 0 || this.now() - startedAt < LAST_READ_MILLISECONDS);
+      passed++
+    ) {
       const step = position(plan, reachedStep)
       const snapshot = step?.snapshot
       const tile = step?.tile
       if (step === null || snapshot === undefined || tile === undefined) return
-      const runOf = (basis: BackfillBasis): Run => {
-        const run = runs[basis.versionId]
-        const fresh = run === undefined || run.first !== step.first
-        const next: Run = {
-          first: step.first,
-          correct: counters(fresh ? [] : run.correct, step.length, 0),
-          mismatched: counters(fresh ? [] : run.mismatched, step.length, 0),
-          incomplete: counters(fresh ? [] : run.incomplete, step.length, false),
-        }
-        runs[basis.versionId] = next
-        return next
-      }
-
-      const templates = await templatesOn(snapshot, tile)
-      if (templates === null) {
+      if (reading !== null && reading !== tileKey(tile)) break
+      const active = await importing(snapshot, tile)
+      if (active === null) {
         await this.cancel()
         return
       }
-      const { covering, active } = templates
+      const runs: { readonly basis: BackfillBasis; readonly run: Run }[] = []
+      for (const basis of active) {
+        let run = sums[basis.versionId]
+        if (run === undefined || run.first !== step.first) {
+          const snapshots = plan.snapshots.slice(step.first, step.first + step.length)
+          run = {
+            first: step.first,
+            correct: snapshots.map(() => 0),
+            mismatched: snapshots.map(() => 0),
+            incomplete: [],
+            waiting: [],
+            done: await this.finished(basis, snapshots, sink(basis.templateId)),
+          }
+          sums[basis.versionId] = run
+        }
+        runs.push({ basis, run })
+      }
       // A template that has stopped importing leaves this snapshot's sample unknown, should its
       // cutoff move later again before the snapshot's last tile.
-      for (const basis of covering)
-        if (!active.includes(basis)) runOf(basis).incomplete[step.index] = true
+      for (const [version, run] of Object.entries(sums))
+        if (
+          run.first === step.first &&
+          covers.get(version)?.has(tileKey(tile)) &&
+          !active.some((basis) => basis.versionId === version)
+        )
+          run.incomplete.push(step.index)
 
-      if (active.length === 0) {
-        // Every template here has native history or has stopped: nothing to read.
-        settle({ outcome: 'skipped' })
-        reachedStep++
-        continue
+      if (active.length > 0) reached = Math.max(reached ?? snapshot.at, snapshot.at)
+      const needed = runs.filter(({ run }) => !run.done.includes(step.index))
+      let read: TileRead = { counts: new Map(), outcome: 'skipped' }
+      if (needed.length > 0) {
+        if (reads > 0) await yieldToRequests()
+        read = await this.readTile(
+          snapshot,
+          tile,
+          needed.map(({ basis }) => basis),
+        )
+        reads++
+        reading = tileKey(tile)
       }
-
-      const read = await this.readTile(snapshot, tile, active, sink)
-      settleOrWait(reachedStep, 1, read)
+      const waits = settleOrWait(reachedStep, 1, read) === 'waits'
       reachedStep++
-      for (const basis of active) {
-        const observation = read.observations.get(basis.versionId)
-        const run = runOf(basis)
-        run.correct[step.index] = (run.correct[step.index] ?? 0) + (observation?.correct ?? 0)
-        run.mismatched[step.index] =
-          (run.mismatched[step.index] ?? 0) + (observation?.mismatched ?? 0)
-        run.incomplete[step.index] =
-          run.incomplete[step.index] === true ||
-          (hasChunk(basis, tile) && observation?.hash == null)
+      for (const { basis, run } of needed) {
+        const counts = read.counts.get(basis.versionId) ?? null
+        if (waits) run.waiting.push(step.index)
+        else if (counts === null) run.incomplete.push(step.index)
+        else {
+          run.correct[step.index] = (run.correct[step.index] ?? 0) + counts.correct
+          run.mismatched[step.index] = (run.mismatched[step.index] ?? 0) + counts.mismatched
+        }
         // Every tile of this template has now seen the snapshot, so its sample is complete.
         if (last.get(basis.versionId) !== tileKey(tile)) continue
-        const template = sink(basis.templateId)
         const counted = {
           correct: run.correct[step.index] ?? 0,
           mismatched: run.mismatched[step.index] ?? 0,
         }
-        // A tile that had to wait may have been read since, which these counters can't know.
-        const counts =
-          run.incomplete[step.index] !== true
-            ? counted
-            : waiting === undefined
-              ? null
-              : await this.tally(basis, snapshot, template)
-        await template.put([sampleEntry(basis, snapshot, counts)])
+        const incomplete = run.incomplete.includes(step.index)
+        const still = run.waiting.filter((index) => index === step.index).length
+        if (still > 0)
+          owed[`${basis.versionId}:${snapshot.id}`] = { ...counted, incomplete, waiting: still }
+        finish(basis, snapshot, incomplete || still > 0 ? null : counted)
       }
-      reached = Math.max(reached ?? snapshot.at, snapshot.at)
-      break
+      // The run is over for templates whose last tile this was.
+      if (step.index === step.length - 1)
+        for (const { basis } of runs)
+          if (last.get(basis.versionId) === tileKey(tile)) delete sums[basis.versionId]
     }
 
     if (summary.completed === summary.total)
@@ -785,13 +860,15 @@ export class TemplateBackfill implements BackfillImporter {
         // Snapshots past every template's native start were passed over, not imported.
         to: reached ?? summary.from,
       }
+    for (const [templateId, entries] of samples) await sink(templateId).put(entries)
     if (held.snapshots !== undefined) await this.storage.put<StoredPlan>('plan', plan)
     await this.storage.put<StoredJob>('job', {
       summary,
-      runs,
+      sums,
       reached,
       reachedStep,
       ...(waiting === undefined ? {} : { waiting }),
+      ...(Object.keys(owed).length === 0 ? {} : { owed }),
     })
     if (summary.status !== 'running') return
     const soon = this.now() + NEXT_STEP_DELAY_MILLISECONDS

@@ -61,10 +61,13 @@ afterEach(() => {
 })
 
 describe('Wplace Museum archive', () => {
-  it('lists every daily archive snapshot, then one watched moment of each recorded day', async () => {
+  it('lists every daily archive snapshot, then every watched hour of the recording', async () => {
     const { archive } = await openArchive()
     const snapshots = await archive.snapshots()
-    expect(snapshots.map(({ id }) => id - DAY)).toEqual([0, 20, 26, 53, 74])
+    const hours = (from: number, to: number) =>
+      Array.from({ length: to - from + 1 }, (_, at) => from + at)
+    // Nobody recorded from 01:00 to 04:30 on the second day.
+    expect(snapshots.map(({ id }) => id - DAY)).toEqual([0, 20, ...hours(24, 49), ...hours(53, 96)])
     expect(snapshots[0]?.at).toBe(snapshotMs(DAY) / 1_000)
   })
 

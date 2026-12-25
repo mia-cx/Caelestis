@@ -123,4 +123,5 @@ it('publishes a share GIF from the archive and the live canvas, with no stored t
     await rm(directory, { recursive: true, force: true })
   }
   expect((await blobs.list('tiles', { limit: 1 })).keys).toEqual([])
-})
+  // Hundreds of canvas decodes and a GIF: under a second of work, but several on a busy machine.
+}, 30_000)

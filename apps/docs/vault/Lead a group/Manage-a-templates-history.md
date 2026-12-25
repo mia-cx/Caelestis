@@ -48,7 +48,7 @@ Once you've dealt with griefing, right-click the template and choose **Dismiss g
 
 ## Backfill a template or folder
 
-Import a template's history from before your server started watching it. The history comes from [Wplace Museum](Glossary#wplace-museum), with about one snapshot of the Wplace map a day since 9 August 2025. The snapshots up to 10 December 2026 come from [Wplace Daily Archives](https://wplace.eralyon.net) by Hugi-R, and the later ones from the museum's own recording. It works only on a server set to Wplace [season](Glossary#season) 0, the season the museum covers.
+Import a template's history from before your server started watching it. The history comes from [Wplace Museum](Glossary#wplace-museum), with about one snapshot of the Wplace map a day since 9 August 2025, and one an hour since the evening of 10 December 2026. The daily snapshots come from [Wplace Daily Archives](https://wplace.eralyon.net) by Hugi-R, and the hourly ones from the museum's own recording. It works only on a server set to Wplace [season](Glossary#season) 0, the season the museum covers.
 
 1. Right-click a template or folder under your server and choose **Backfill history**. A folder includes the templates in its subfolders.
 2. Under **Backfill from**, pick a day with a dot on the calendar. Each dot is a UTC day with a snapshot. The import starts from that day's first snapshot.
@@ -56,6 +56,8 @@ Import a template's history from before your server started watching it. The his
 4. Click **Backfill**.
 
 ![The Backfill dialog for Pearl Earring before starting: dotted days with a snapshot, 9 August selected, 458 snapshots at 1 tile each, and 9 gaps longer than 36 hours.](images/progress/backfill-template.png) ![The same dialog backfilling Starry Night, 100 of 458 tile observations processed, with Cancel.](images/progress/backfill-running.png)
+
+The server counts the template's pixels in each snapshot and keeps the counts, not the map images. A template on one tile takes a few seconds, and one on 24 tiles a few minutes. Very large imports are refused with the advice to pick a later day.
 
 The import keeps running if you close the dialog or the tab. Open **Backfill history** again to check on it. **Cancel** stops the remaining work and keeps what's already imported. If the museum doesn't answer for a tile, the server tries it again a few times over about 12 minutes while the rest carries on. Use **Retry backfill** after a cancellation or a failure. It downloads only what's missing.
 
