@@ -65,6 +65,7 @@ export async function readWatch(request: Request): Promise<WatchInput> {
   if (!whole(from, 0, Number.MAX_SAFE_INTEGER) || !whole(until, 0, Number.MAX_SAFE_INTEGER))
     error(400, 'Choose a start and an end.')
   if (until <= from || until * 1000 <= Date.now()) error(400, 'Choose an end in the future.')
+  if (until - from < every) error(400, 'Choose an end at least one round after the start.')
   return { ...tiles(asked), name: name.trim(), every, from, until }
 }
 

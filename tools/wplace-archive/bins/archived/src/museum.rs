@@ -119,6 +119,8 @@ pub enum Refusal {
     TooLarge,
     /// Over [`Limits::lasts`].
     TooLong,
+    /// Lasting less than its own pace, so it would end before its first round.
+    TooShort,
     /// Off the canvas, or ending before it begins.
     Invalid,
 }
@@ -280,8 +282,16 @@ pub struct Steering {
 
 impl Steering {
     /// Starts from `orders`, the ones an earlier run saved, beside the config file's `own`, as
-    /// shard `index` of `count`.
-    pub fn new((index, count): (u32, u32), limits: Limits, own: Vec<Watch>, orders: Orders) -> Self {
+    /// shard `index` of `count`. One of `own` that ends before its first round is skipped, as the
+    /// Museum's are.
+    pub fn new((index, count): (u32, u32), limits: Limits, mut own: Vec<Watch>, orders: Orders) -> Self {
+        own.retain(|watch| {
+            let whole = Duration::from_secs(watch.until_unix.saturating_sub(watch.from_unix)) >= watch.every;
+            if !whole {
+                eprintln!("skipping a watch of {} tiles that lasts less than its every, {:?}", watch.tiles.len(), watch.every);
+            }
+            whole
+        });
         let report = Report { shard: index, shards: count, limits, watches: Vec::new(), checks: Vec::new() };
         Self {
             link: Arc::new(Link { fresh: Mutex::new(None), report: Mutex::new(report) }),
@@ -349,7 +359,7 @@ impl Steering {
         let mut counting = Vec::new();
         for order in &self.orders.watches {
             let refused = self.refusal(order);
-            let every = order.every.clamp(self.limits.every, SLOWEST.as_secs());
+            let every = self.pace(order);
             let mine = |tile: &TileId| scheduler.due_at(*tile).is_some();
             let tiles = if refused.is_none() { area(order.x, order.y).filter(mine).count() } else { 0 };
             if refused.is_none() && order.from <= now_unix && now_unix < order.until {
@@ -363,34 +373,26 @@ impl Steering {
                 refused,
             });
         }
-        let limit = f64::from(self.limits.rate);
-        let rate = requests_per_sec(counting.iter().map(|&(at, order)| (order, reports[at].every)));
-        let slower = (rate / limit).max(1.0);
+        // Every shard counts every tile, its own or not, so all of them slow by the same factor.
+        let mut paces: HashMap<TileId, u64> = HashMap::new();
+        for &(at, order) in &counting {
+            for tile in area(order.x, order.y) {
+                let pace = paces.entry(tile).or_insert(u64::MAX);
+                *pace = (*pace).min(reports[at].every);
+            }
+        }
+        let rate = paces.values().fold(0.0, |sum, &every| sum + 1.0 / every as f64);
+        let slower = (rate / f64::from(self.limits.rate)).max(1.0);
         for &(at, _) in &counting {
             let every = (reports[at].every as f64 * slower).ceil() as u64;
             reports[at].every = every.min(SLOWEST.as_secs());
         }
-        // A watch that ends before its first `every` is up would hurry to reach all its tiles.
-        // Those together get what the others leave, and leave out the tiles that don't fit.
-        let left = |order: &WatchOrder| order.until - now_unix;
-        let (short, long): (Vec<_>, Vec<_>) =
-            counting.iter().map(|&(at, order)| (order, reports[at].every)).partition(|&(order, every)| left(order) < every);
-        let hurry = requests_per_sec(short.iter().map(|&(order, _)| (order, left(order))));
-        let spare = limit - requests_per_sec(long);
-        let sweep = |order: &WatchOrder| {
-            let hurried = hurry > spare && short.iter().any(|(short, _)| short.id == order.id);
-            // `spare` can be nothing, when the others already poll the same tiles.
-            let secs = left(order) as f64 * hurry / spare.max(f64::MIN_POSITIVE);
-            hurried.then(|| Duration::from_secs_f64(secs.min(SLOWEST.as_secs_f64())))
-        };
-
         let followed = self.orders.watches.iter().zip(&reports).filter(|(_, report)| report.refused.is_none());
         let watches = followed.map(|(order, report)| Watch {
             tiles: area(order.x, order.y).filter(|tile| scheduler.due_at(*tile).is_some()).collect(),
             every: Duration::from_secs(report.every),
             from_unix: order.from,
             until_unix: order.until,
-            sweep: if order.from <= now_unix && now_unix < order.until { sweep(order) } else { None },
         });
         let watches: Vec<Watch> = watches.chain(self.own.iter().cloned()).collect();
         let mut report = self.link.report.lock().expect("museum report poisoned");
@@ -401,6 +403,11 @@ impl Steering {
                 reports.len(),
                 rate / slower,
             );
+            for WatchReport { id, refused, .. } in &reports {
+                if let Some(refused) = refused {
+                    eprintln!("museum: skipping watch {id}: {refused:?}");
+                }
+            }
         }
         report.watches = reports;
         drop(report);
@@ -415,7 +422,15 @@ impl Steering {
         if order.until - order.from > self.limits.lasts {
             return Some(Refusal::TooLong);
         }
+        if order.until - order.from < self.pace(order) {
+            return Some(Refusal::TooShort);
+        }
         self.area_refusal(order.x, order.y)
+    }
+
+    /// The pace an order asks for, in seconds, held to the fastest and slowest there are.
+    fn pace(&self, order: &WatchOrder) -> u64 {
+        order.every.clamp(self.limits.every, SLOWEST.as_secs())
     }
 
     fn area_refusal(&self, x: [u16; 2], y: [u16; 2]) -> Option<Refusal> {
@@ -539,19 +554,6 @@ impl Steering {
 /// Every tile in the area.
 fn area(x: [u16; 2], y: [u16; 2]) -> impl Iterator<Item = TileId> {
     (y[0]..=y[1]).flat_map(move |y| (x[0]..=x[1]).map(move |x| TileId::new(x, y)))
-}
-
-/// The requests a second that polling each order's area once per its pace in seconds takes.
-/// Every shard counts every tile, its own or not, so all of them slow by the same factor.
-fn requests_per_sec<'a>(orders: impl IntoIterator<Item = (&'a WatchOrder, u64)>) -> f64 {
-    let mut paces: HashMap<TileId, u64> = HashMap::new();
-    for (order, every) in orders {
-        for tile in area(order.x, order.y) {
-            let pace = paces.entry(tile).or_insert(every);
-            *pace = (*pace).min(every);
-        }
-    }
-    paces.values().fold(0.0, |sum, &every| sum + 1.0 / every as f64)
 }
 
 struct Check {

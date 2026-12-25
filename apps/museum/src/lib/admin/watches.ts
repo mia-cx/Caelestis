@@ -24,7 +24,7 @@ export type WatchInput = Tiles & {
 }
 
 /** Why the recorder won't follow an order. */
-export type Refusal = 'too-large' | 'too-long' | 'invalid'
+export type Refusal = 'too-large' | 'too-long' | 'too-short' | 'invalid'
 
 /** How one shard of the recorder follows a watch. */
 export type WatchReport = {
@@ -154,15 +154,9 @@ export function momentName(seconds: number): string {
   })
 }
 
-/** The requests a second a watch adds at most, as if none of its tiles were checked now. One
- * shorter than its pace still checks each tile once. */
-function rateOf(watch: WatchInput): number {
-  return countTiles(watch) / Math.min(watch.every, watch.until - watch.from)
-}
-
-export function addedRate(watch: WatchInput): string {
-  // Times still being chosen may have no length yet.
-  const rate = watch.until > watch.from ? rateOf(watch) : countTiles(watch) / watch.every
+/** The requests a second a watch adds at most, as if none of its tiles were checked now. */
+export function addedRate(area: Tiles, every: number): string {
+  const rate = countTiles(area) / every
   return rate < 0.1 ? 'under 0.1' : rate < 10 ? rate.toFixed(1) : number(Math.ceil(rate))
 }
 
@@ -170,6 +164,8 @@ export function addedRate(watch: WatchInput): string {
 export function problem(watch: WatchInput, now: number, limits?: Limits): string | undefined {
   if (!(watch.until > watch.from)) return 'Choose an end after the start.'
   if (watch.until <= now) return 'Choose an end in the future.'
+  if (watch.until - watch.from < watch.every)
+    return `Choose an end at least ${paceName(watch.every)} after the start.`
   if (!limits) return undefined
   if (watch.until - watch.from > limits.lasts)
     return `Choose an end within ${Math.floor(limits.lasts / DAY)} days of the start.`
@@ -183,9 +179,8 @@ export function areaProblem(area: Tiles, limits?: Limits): string | undefined {
 }
 
 function rateProblem(watch: WatchInput, limits: Limits): string | undefined {
-  if (rateOf(watch) <= limits.rate) return undefined
-  const slower = watch.until - watch.from < watch.every ? 'a later end' : 'a slower pace'
-  return `Choose a smaller area or ${slower}: ${number(limits.rate)} requests/s at most.`
+  if (countTiles(watch) / watch.every > limits.rate)
+    return `Choose a smaller area or a slower pace: ${number(limits.rate)} requests/s at most.`
 }
 
 export type Stage = 'running' | 'planned' | 'finished'
@@ -198,6 +193,7 @@ export function stageOf({ from, until }: WatchInput, now: number): Stage {
 const REFUSED: Record<Refusal, string> = {
   'too-large': 'The recorder refused it: too many tiles.',
   'too-long': 'The recorder refused it: it lasts too long.',
+  'too-short': 'The recorder refused it: it ends before its first round.',
   invalid: 'The recorder refused it.',
 }
 

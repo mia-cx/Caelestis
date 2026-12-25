@@ -400,7 +400,7 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
             format_rfc3339_seconds(watch.until),
         );
         let (from_unix, until_unix) = (watch.from.map_or(0, unix), unix(watch.until));
-        watches.push(Watch { tiles, every: watch.every, from_unix, until_unix, sweep: None });
+        watches.push(Watch { tiles, every: watch.every, from_unix, until_unix });
     }
     let mut steering = steering(config, watches);
     let fetcher = steering.comparing(fetcher);

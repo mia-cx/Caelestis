@@ -98,7 +98,6 @@ fn orders_are_held_to_the_limits() {
         every: Duration::from_secs(7),
         from_unix: NOW,
         until_unix: NOW + 3600,
-        sweep: None,
     };
     let orders = watches(vec![
         watch("eager", [0, 0], 0, NOW + 3600),
@@ -207,34 +206,54 @@ fn a_check() -> Orders {
     Orders { watches: Vec::new(), ..serde_json::from_str(ORDERS).unwrap() }
 }
 
-/// However short a watch is, or late its recorder starts, reaching its tiles takes no more
-/// requests than allowed. Being sent again halfway doesn't hurry it.
+/// Watches that begin together and overlap take no more requests in their first round than each
+/// tile once per its fastest pace. Being sent again halfway doesn't hurry it.
 #[test]
-fn a_short_watch_stays_under_the_rate() {
-    const RATE: u32 = 10;
-    let tiles: Vec<TileId> = (0..100).map(|x| TileId::new(x, 0)).collect();
+fn overlapping_watches_begin_within_the_rate() {
+    let tiles: Vec<TileId> = (0..200).map(|x| TileId::new(x, 0)).collect();
     let (mut scheduler, t0) = recording(tiles.clone());
-    let order = WatchOrder { from: NOW + 60, ..watch("short", [0, 99], 60, NOW + 65) };
-    let orders = watches(vec![order.clone()]);
-    let mut steering = Steering::new((0, 1), Limits::new(Duration::from_secs(5), RATE, 100), Vec::new(), orders);
+    let from = NOW + 60;
+    let both = |revision| {
+        watches(vec![
+            WatchOrder { revision, from, ..watch("half", [100, 199], 10, NOW + 3600) },
+            WatchOrder { revision, from, ..watch("all", [0, 199], 10, NOW + 3600) },
+        ])
+    };
+    let mut steering = Steering::new((0, 1), limits(), Vec::new(), both(1));
     let link = steering.link();
     let mut guided = Guided { scheduler: &mut scheduler, steering: &mut steering };
-    for second in 60..65 {
-        if second == 62 {
-            link.send(watches(vec![WatchOrder { revision: 2, ..order.clone() }]));
+    for second in 60..80 {
+        if second == 65 {
+            link.send(both(2));
         }
         let mut polled = 0;
         for tenth in 0..10 {
             let at = t0 + Duration::from_millis(second * 1_000 + tenth * 100);
-            for tile in guided.next_due(at, 100) {
+            for tile in guided.next_due(at, 200) {
                 guided.record(tile, &Outcome::Empty, at);
                 polled += 1;
             }
         }
-        assert!((RATE - 1..=RATE + 1).contains(&polled), "second {second}: {polled}");
+        // 200 tiles every 10 s, give or take one at each edge of the second.
+        assert!((18..=22).contains(&polled), "second {second}: {polled}");
     }
-    // The tiles it didn't get to go on as before.
-    assert_eq!(guided.next_due(t0 + Duration::from_secs(66), 100), []);
+}
+
+/// A watch that would end before its first round is skipped, from the Museum or the config file;
+/// one lasting exactly a round isn't.
+#[test]
+fn a_watch_shorter_than_its_pace_is_skipped() {
+    let all = [0, 1, 2, 3].map(|x| TileId::new(x, 0));
+    let (mut scheduler, t0) = recording(all);
+    let own = |tile, until_unix| Watch { tiles: [tile].into(), every: Duration::from_secs(60), from_unix: NOW, until_unix };
+    let own = vec![own(all[0], NOW + 59), own(all[1], NOW + 60)];
+    let orders = watches(vec![watch("short", [2, 2], 60, NOW + 59), watch("whole", [3, 3], 60, NOW + 60)]);
+    let mut steering = Steering::new((0, 1), limits(), own, orders);
+    let waits = all.map(|tile| wait_after(&mut steering, &mut scheduler, tile, t0));
+    let watched = Duration::from_secs(60);
+    assert_eq!(waits, [EMPTY_PACE, watched, EMPTY_PACE, watched]);
+    let refused: Vec<_> = steering.link().report().watches.iter().map(|watch| watch.refused).collect();
+    assert_eq!(refused, [Some(Refusal::TooShort), None]);
 }
 
 /// A watch that ends halfway through a check, from the Museum or the config file, takes neither
@@ -246,7 +265,7 @@ async fn a_watch_ending_leaves_a_check_its_looks() {
         let (mut scheduler, t0) = recording([tile]);
         let ends = NOW + 30;
         let ordered = WatchOrder { y: [20, 20], ..watch("ending", [10, 10], 10, ends) };
-        let own = Watch { tiles: [tile].into(), every: Duration::from_secs(10), from_unix: NOW, until_unix: ends, sweep: None };
+        let own = Watch { tiles: [tile].into(), every: Duration::from_secs(10), from_unix: NOW, until_unix: ends };
         let (ordered, own) = if from_museum { (vec![ordered], vec![]) } else { (vec![], vec![own]) };
         let mut steering = Steering::new((0, 1), limits(), own, Orders { watches: ordered, ..a_check() });
         let link = steering.link();

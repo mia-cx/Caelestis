@@ -105,7 +105,7 @@
   </fieldset>
   <footer class="group">
     <p class="label">
-      {countTiles(area) === 1 ? '1 tile' : sizeName(area)} · adds up to {addedRate(input)} requests/s
+      {countTiles(area) === 1 ? '1 tile' : sizeName(area)} · adds up to {addedRate(area, every)} requests/s
     </p>
     {#if error || wrong}<p class="error" role="alert">{error ?? wrong}</p>{/if}
     <div class="choices">

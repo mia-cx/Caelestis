@@ -78,7 +78,8 @@ until  = "2027-01-01T00:00:00Z"
 ```
 
 It begins and ends by itself, so one can be planned well ahead; an archiver that starts in the
-middle of one joins it. Its tiles come due spread over one `every`, never in a burst. Where
+middle of one joins it. A watch lasts at least one `every`; a shorter one is skipped, and one
+joined with less than that left may miss some of its tiles. Its tiles come due spread over one `every`, never in a burst. Where
 watches overlap the fastest counts, and a tile that changes faster keeps its own pace. When one
 ends, its tiles go straight back to the pace learned for them. That pace keeps learning from
 their changes meanwhile, but not from how fast they were polled.
@@ -89,8 +90,7 @@ With `[museum]` (`museum.url` in the chart), watches can also be made on
 whatever the Museum sends: `min_poll_interval`, `max_rate`, `max_tiles` and 31 days. While the
 Museum is down or answers nonsense, the archiver goes on with the last watches it got, which it
 also keeps in `storage.path/museum-watches.json` for a restart. Watches in the config are beside
-these and outside those limits. A watch that ends before its first `every` is up reaches as many
-tiles as `max_rate` allows, and leaves the rest at their own pace.
+these and outside those limits.
 
 The admin page can also ask for a **check**: the archiver looks at an area's tiles at once and
 again a minute later. The first look sets each tile's pace from the age of its newest paint, and

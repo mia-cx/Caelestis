@@ -1,23 +1,22 @@
 import { describe, expect, it } from 'vitest'
-import { addedRate, type Limits, problem, type WatchInput } from './watches.ts'
+import { readWatch } from '../server/watches.ts'
+import { problem, type WatchInput } from './watches.ts'
 
-const LIMITS: Limits = { every: 5, rate: 500, tiles: 20_000, lasts: 31 * 86_400 }
-/** 10,000 tiles for `lasts` seconds. */
-const watch = (every: number, lasts: number): WatchInput => ({
-  name: '',
-  x: [0, 99],
-  y: [0, 99],
-  every,
-  from: 1000,
-  until: 1000 + lasts,
-})
+/** A watch every minute, lasting `lasts` seconds from an hour from now. */
+const watch = (lasts: number): WatchInput => {
+  const from = Math.floor(Date.now() / 1000) + 3600
+  return { name: '', x: [0, 9], y: [0, 9], every: 60, from, until: from + lasts }
+}
+const send = (body: WatchInput) =>
+  readWatch(new Request('https://museum.test', { method: 'POST', body: JSON.stringify(body) }))
 
-describe('the requests a watch adds', () => {
-  it('count every tile once in a watch shorter than its pace', () => {
-    expect(addedRate(watch(60, 3600))).toBe('167')
-    expect(problem(watch(60, 3600), 0, LIMITS)).toBeUndefined()
-    expect(addedRate(watch(60, 5))).toBe('2,000')
-    expect(problem(watch(60, 5), 0, LIMITS)).toMatch(/smaller area or a later end: 500/)
-    expect(problem(watch(10, 3600), 0, LIMITS)).toMatch(/smaller area or a slower pace: 500/)
+describe('a watch shorter than its own pace', () => {
+  it('can be neither saved in the form nor sent to the Worker', async () => {
+    expect(problem(watch(59), 0)).toBe('Choose an end at least 1 min after the start.')
+    await expect(send(watch(59))).rejects.toMatchObject({ status: 400 })
+
+    const whole = watch(60)
+    expect(problem(whole, 0)).toBeUndefined()
+    expect(await send(whole)).toEqual(whole)
   })
 })
