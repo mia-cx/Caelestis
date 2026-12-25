@@ -55,18 +55,26 @@ struct Bindings {
 }
 
 impl Bindings {
-    /// Binds what the map draws with. egui restores its own state after the callback.
-    unsafe fn bind(&self, gl: &glow::Context, program: glow::Program) {
+    /// Binds only the buffers and texture units that `variant` actually reads. egui restores its
+    /// own state after the callback.
+    unsafe fn bind(&self, gl: &glow::Context, program: glow::Program, variant: Variant) {
         unsafe {
             gl.use_program(Some(program));
             gl.bind_vertex_array(Some(self.vertex_array));
             gl.disable(glow::BLEND);
-            for (binding, buffer) in (0..).zip(self.buffers) {
-                gl.bind_buffer_base(glow::UNIFORM_BUFFER, binding, Some(buffer));
+            gl.bind_buffer_base(glow::UNIFORM_BUFFER, VIEW as u32, Some(self.buffers[VIEW]));
+            if variant != Variant::Mips {
+                gl.bind_buffer_base(glow::UNIFORM_BUFFER, PALETTE as u32, Some(self.buffers[PALETTE]));
             }
-            for (unit, texture) in (FIRST_UNIT..).zip(self.textures) {
-                gl.active_texture(glow::TEXTURE0 + unit);
-                gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(texture));
+            gl.bind_buffer_base(glow::UNIFORM_BUFFER, TABLE as u32, Some(self.buffers[TABLE]));
+            let textures: Range<usize> = match variant {
+                Variant::Mips => COLOUR..COLOUR + 1,
+                Variant::Plain => LEVEL_0..COLOUR + 1,
+                Variant::Full => LEVEL_0..self.textures.len(),
+            };
+            for slot in textures {
+                gl.active_texture(glow::TEXTURE0 + FIRST_UNIT + slot as u32);
+                gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(self.textures[slot]));
             }
         }
     }
@@ -85,7 +93,15 @@ struct Picture {
 
 impl Picture {
     /// Draws what changed in the map into the viewport and scissor egui set for the callback.
-    unsafe fn paint(&mut self, gl: &glow::Context, program: glow::Program, info: &egui::PaintCallbackInfo) {
+    /// Skips binding GL state entirely when nothing changed on screen.
+    unsafe fn paint(
+        &mut self,
+        gl: &glow::Context,
+        bindings: &Bindings,
+        program: glow::Program,
+        variant: Variant,
+        info: &egui::PaintCallbackInfo,
+    ) {
         let (at, clip) = (info.viewport_in_pixels(), info.clip_rect_in_pixels());
         let drawn_in = (info.screen_size_px, [clip.left_px, clip.from_bottom_px, clip.width_px, clip.height_px]);
         // Another variant may draw what the last one left out.
@@ -94,6 +110,7 @@ impl Picture {
             self.kept.spoil();
         }
         let parts = self.kept.take_canvas().unwrap_or_else(|| vec![[0, 0, at.width_px as u32, at.height_px as u32]]);
+        let mut bound = false;
         for [x, y, width, height] in parts.into_iter().flat_map(strips).map(|strip| strip.map(|v| v as i32)) {
             // GL counts rows from the bottom.
             let (x, y) = (at.left_px + x, at.from_bottom_px + at.height_px - y - height);
@@ -101,6 +118,10 @@ impl Picture {
             let (bottom, top) = (y.max(clip.from_bottom_px), (y + height).min(clip.from_bottom_px + clip.height_px));
             if left < right && bottom < top {
                 unsafe {
+                    if !bound {
+                        bindings.bind(gl, program, variant);
+                        bound = true;
+                    }
                     gl.scissor(left, bottom, right - left, top - bottom);
                     gl.draw_arrays(glow::TRIANGLES, 0, 3);
                 }
@@ -286,20 +307,20 @@ impl MapGl {
         self.keep(variant, Program { state: State::Linked, ..program })
     }
 
-    /// The program to draw the last frame set with. While its own still links, one that is
-    /// ready: at worst what lies over the map comes a moment later.
-    fn drawable(&self) -> Program {
-        let wanted = self.program(self.variant.get());
+    /// The program to draw the last frame set with, and its variant. While its own still links,
+    /// one that is ready: at worst what lies over the map comes a moment later.
+    fn drawable(&self) -> (Program, Variant) {
+        let variant = self.variant.get();
+        let wanted = self.program(variant);
         if wanted.state != State::Linking {
-            return wanted;
+            return (wanted, variant);
         }
-        let ready = |program: &Program| program.state == State::Linked;
         [Variant::Full, Variant::Plain]
             .into_iter()
-            .filter(|&variant| self.programs.get()[variant as usize].is_some())
-            .map(|variant| self.program(variant))
-            .find(ready)
-            .unwrap_or(wanted)
+            .filter(|&v| self.programs.get()[v as usize].is_some())
+            .map(|v| (self.program(v), v))
+            .find(|(program, _)| program.state == State::Linked)
+            .unwrap_or((wanted, variant))
     }
 
     /// Makes the heat textures, the first time a heatmap is drawn.
@@ -409,16 +430,18 @@ impl Map for MapGl {
                 self.upload(HEAT, layer, Area { columns: 0..width, rows: 0..height }, COUNTS, bytemuck::cast_slice(texels));
             }
         }
-        self.picture().kept.set(frame, &uniforms.view, &uniforms.table);
+        let (view_changed, table_changed) = self.picture().kept.set(frame, &uniforms.view, &uniforms.table);
         self.variant.set(uniforms.view.variant());
-        self.write_buffer(VIEW, bytemuck::bytes_of(&uniforms.view));
-        if !uniforms.table.is_empty() {
+        if view_changed {
+            self.write_buffer(VIEW, bytemuck::bytes_of(&uniforms.view));
+        }
+        if table_changed && !uniforms.table.is_empty() {
             self.write_buffer(TABLE, bytemuck::cast_slice(&uniforms.table));
         }
     }
 
     fn paint(&self, rect: egui::Rect) -> Option<egui::PaintCallback> {
-        let program = self.drawable();
+        let (program, variant) = self.drawable();
         if program.state == State::Linking {
             return None;
         }
@@ -429,8 +452,10 @@ impl Map for MapGl {
             if program.state == State::Linked {
                 // SAFETY: egui runs the callback on the context's thread.
                 unsafe {
-                    bindings.bind(painter.gl(), program.handle);
-                    picture.lock().unwrap_or_else(PoisonError::into_inner).paint(painter.gl(), program.handle, &info);
+                    picture
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .paint(painter.gl(), &bindings, program.handle, variant, &info);
                 }
             }
         };
