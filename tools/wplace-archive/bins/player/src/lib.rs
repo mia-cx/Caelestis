@@ -34,6 +34,7 @@ pub mod playback;
 pub mod theme;
 pub mod timeline;
 pub mod trends;
+pub mod turn;
 pub use wpa_view::frame as view;
 #[cfg(target_arch = "wasm32")]
 pub mod web;

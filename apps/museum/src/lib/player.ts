@@ -162,6 +162,9 @@ export type Player = {
   view: () => View | undefined
   /** How many frames it has drawn. */
   frames: () => number
+  /** Tells it whether frames take this machine longer than a screen shows them: it then takes
+   * in what it loaded a piece a frame. */
+  setSlow: (slow: boolean) => void
   /** Resolves once WebGPU has finished every frame drawn; nothing when it draws with WebGL2. */
   finished: () => Promise<void> | undefined
   /** Shows `element` under the canvas, placed over the map by the player; none hides it. */
@@ -234,6 +237,7 @@ export async function loadPlayer(): Promise<Player> {
           seen = module.frames()
           return seen !== before
         },
+        slow: module.setSlow,
         mark() {
           const finished = module.finished()
           return finished ? markPromise(finished) : markWebgl(canvas)

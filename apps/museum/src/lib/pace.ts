@@ -27,6 +27,8 @@ export type Drawing = {
   /** Marks all it has given the graphics chip so far; what it returns tells whether that is
    * finished. */
   mark: () => () => boolean
+  /** Hears whether frames have come to take longer than a 60 Hz screen shows them. */
+  slow?: (slow: boolean) => void
 }
 
 /** A frame drawn. */
@@ -77,7 +79,10 @@ export function pacedFrames(native: Frames, drawings: Iterable<Drawing>): Frames
         break
       }
       before = unfinished.shift()
+      const wasSlow = usual > SMOOTH_MS
       usual = Math.min(frame.took, last)
+      const slow = usual > SMOOTH_MS
+      if (slow !== wasSlow) for (const drawing of drawings) drawing.slow?.(slow)
       last = frame.took
     }
     return unfinished.length < drawn

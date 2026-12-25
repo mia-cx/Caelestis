@@ -164,6 +164,12 @@ pub fn frames() -> u32 {
     commands::frames()
 }
 
+/// Whether the page finds that frames take this machine longer than a screen shows them.
+#[wasm_bindgen(js_name = setSlow)]
+pub fn set_slow(slow: bool) {
+    crate::turn::set_slow(slow);
+}
+
 /// Resolves once the graphics chip has finished every frame drawn so far with WebGPU;
 /// `undefined` with WebGL2, whose context the page asks itself.
 #[wasm_bindgen]

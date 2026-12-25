@@ -791,6 +791,7 @@ impl PlayerApp {
 
 impl eframe::App for PlayerApp {
     fn ui(&mut self, ui: &mut egui::Ui, backend: &mut eframe::Frame) {
+        crate::turn::begin_frame();
         let look = commands::theme();
         let now = ui.input(|i| i.time);
         if ui.ctx().theme() != look {
