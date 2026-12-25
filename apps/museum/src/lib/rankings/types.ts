@@ -27,6 +27,8 @@ export type Headquarters = {
   alliance: number
   name: string
   at: [x: number, y: number]
+  /** When it was first recorded like this, in Unix milliseconds. */
+  since: number
   picture?: string
   seed?: string
 }
@@ -43,7 +45,7 @@ export type Alliance = {
   picture?: string
   banner?: string
   seed?: string
-  headquarters?: { at: [x: number, y: number]; image?: string }
+  headquarters?: { at: [x: number, y: number] }
   /** When this was recorded, in Unix milliseconds. */
   recorded: number
 }

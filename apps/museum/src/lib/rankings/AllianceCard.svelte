@@ -126,11 +126,15 @@
     display: flex;
     flex: 0 1 auto;
     flex-direction: column;
-    min-height: 200px;
+    min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
     border-top: 1px solid var(--border);
     scrollbar-width: thin;
+  }
+  /* Shrinks where the panel has less room, as every state then scrolls. */
+  .body[aria-busy='true'] {
+    height: 200px;
   }
   .banner {
     display: block;

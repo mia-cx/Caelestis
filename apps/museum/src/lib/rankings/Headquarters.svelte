@@ -5,8 +5,8 @@
   import * as m from '@caelestis/i18n/messages'
   import type { MapSize } from '../export.ts'
   import type { Place } from '../geo.ts'
-  import { arrange, BADGE, type Badge, badgeAt, DOT, neighbour, type Placed, placeBadges } from './badges.ts'
-  import { createFollower } from './follow.ts'
+  import { BADGE, type Badge, badgeAt, DOT, neighbour, type Placed, placeBadges } from './badges.ts'
+  import { followHeadquarters } from './headquarters.ts'
   import Picture from './Picture.svelte'
   import type { Headquarters, Rankings } from './types.ts'
 
@@ -46,22 +46,10 @@
 
   let badges = $state.raw<Badge[]>([])
   $effect(() => {
-    const asked = source
-    const follower = createFollower<Headquarters[]>((shown) => {
-      badges = shown.state === 'ready' ? arranged(shown.answer) : []
-    })
-    $effect(() =>
-      follower.want({ subject: 'headquarters', t: moment, ask: (at, signal) => asked.headquarters(at, signal) }),
-    )
+    const follower = followHeadquarters(source, (standing) => (badges = standing))
+    $effect(() => follower.at(moment))
     return follower.stop
   })
-
-  /** The same answer comes back at every moment of a day, so it is arranged once. */
-  let last: { answer: Headquarters[]; badges: Badge[] } | undefined
-  function arranged(answer: Headquarters[] = []) {
-    if (last?.answer !== answer) last = { answer, badges: arrange(answer) }
-    return last.badges
-  }
 
   const west = $derived((box.width * from) / 100)
   const east = $derived((box.width * to) / 100)

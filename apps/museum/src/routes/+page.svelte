@@ -289,8 +289,15 @@
     ranked = { board: true }
   }
 
-  function openAlliance({ alliance: id, name }: Headquarters, focus: boolean) {
-    ranked = { board: !!ranked?.board, alliance: { id, name, focus } }
+  /** The moment an alliance's card shows: its own side's, when it was opened in a comparison. */
+  const rankedT = $derived.by(() => {
+    const side = ranked?.alliance?.side
+    return side && (side === 'left' ? left : right)
+  })
+
+  /** Opens an alliance's card from its badge, which in a comparison is on one side. */
+  function openAlliance({ alliance: id, name }: Headquarters, focus: boolean, side?: 'left' | 'right') {
+    ranked = { board: !!ranked?.board, alliance: { id, name, focus, side } }
   }
 
   function closeRankings() {
@@ -661,8 +668,8 @@
   {@const layer = { lat, lng, zoom, rankings, size: mapSize, open: ranked?.alliance?.id, isMap: onMap, onOpen: openAlliance }}
   {#await import('../lib/rankings/Headquarters.svelte') then { default: HeadquartersLayer }}
     {#if comparison && left !== undefined && right !== undefined}
-      <HeadquartersLayer {...layer} t={left} to={split} />
-      <HeadquartersLayer {...layer} t={right} from={split} />
+      <HeadquartersLayer {...layer} t={left} to={split} onOpen={(hq, focus) => openAlliance(hq, focus, 'left')} />
+      <HeadquartersLayer {...layer} t={right} from={split} onOpen={(hq, focus) => openAlliance(hq, focus, 'right')} />
     {:else}
       <HeadquartersLayer {...layer} t={view.t} />
     {/if}
@@ -812,6 +819,7 @@
               {rankings}
               {player}
               t={view.t}
+              allianceT={rankedT ?? view.t}
               place={view}
               size={mapSize}
               {opened}

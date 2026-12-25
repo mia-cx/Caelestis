@@ -8,6 +8,7 @@ const hq = (alliance: number, x: number, y: number, picture?: string): Headquart
   alliance,
   name: `Alliance ${alliance}`,
   at: [x, y],
+  since: 0,
   picture,
 })
 const over = (x: number, y: number, zoom: number) => ({ ...fromCanvas(x, y), zoom })
@@ -22,7 +23,7 @@ describe('headquarters badges', () => {
     ])
   })
 
-  it('never overlap, keep every crowded one as a dot, and once shown stay as you zoom in', () => {
+  it('never overlap, are all found where they are drawn, and once shown stay as you zoom in', () => {
     // A tight cluster: 60 headquarters within 1,500 canvas pixels.
     const all = Array.from({ length: 60 }, (_, i) =>
       hq(i + 1, X + ((i * 379) % 1500), Y + ((i * 811) % 1500), i % 3 ? undefined : 'p'),
@@ -32,7 +33,8 @@ describe('headquarters badges', () => {
     let before = new Set<number>()
     for (let zoom = SHOWN_FROM; zoom < 16; zoom += 0.25) {
       const placed = placeBadges(badges, over(X, Y, zoom), wide)
-      expect(placed).toHaveLength(60)
+      for (const { hq, x, y } of placed)
+        expect(badgeAt(placed, x, y)?.hq.alliance).toBe(hq.alliance)
       const full = placed.filter(({ dot }) => !dot)
       for (const [i, a] of full.entries())
         for (const b of full.slice(i + 1))
@@ -52,9 +54,15 @@ describe('headquarters badges', () => {
     }
   })
 
-  it('cross the date line with the map', () => {
-    const [badge] = placeBadges(arrange([hq(1, 2_047_900, Y)]), over(100, Y, 11), SIZE)
-    expect(badge.x).toBe(Math.round(500 - 200 * cssPerPixel(11)))
+  it('cross the date line with the map, and make room for each other over it', () => {
+    const badges = arrange([hq(1, 2_047_900, Y), hq(2, 100, Y)])
+    const far = placeBadges(badges, over(100, Y, 11), SIZE)
+    expect(far.map(({ x, dot }) => [x, dot])).toEqual([
+      [Math.round(500 - 200 * cssPerPixel(11)), false],
+      [500, false],
+    ])
+    const near = placeBadges(badges, over(100, Y, 8), SIZE)
+    expect(near.filter(({ dot }) => !dot)).toHaveLength(1)
   })
 
   it('are found by a pointer on their picture or pointer, and by the arrow keys', () => {

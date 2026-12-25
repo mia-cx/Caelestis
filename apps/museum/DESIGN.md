@@ -272,8 +272,8 @@ Badges on the map, an alliance's card and the leaderboards are one thing: a badg
 the card, and the card's picture or a region's row flies the map there. All of them show the
 moment on screen (`src/lib/rankings/follow.ts`): while the timeline moves they ask at most every
 150 ms and one question at a time, quick answers swap in place, and an answer that nothing
-confirms for half a second gives way to the throbber. An answer recorded after the moment on
-screen never shows.
+confirms for half a second gives way to the throbber. Going back before an answer was recorded
+drops it at once. Badges say since when each stands, so going back takes away only the later ones.
 
 - **A badge** is Wplace's own mark for a headquarters: the picture at 32 px in a `#615dff` frame,
   with a stepped pointer whose tip is the exact spot. It keeps its size at every zoom and looks the
@@ -282,14 +282,15 @@ screen never shows.
   shows a label above it, dark in both themes as Wplace's is: the name and "HQ".
 - **When badges show.** They appear from zoom 7.5, where a country fills the map; at most about 60
   are in view there. Where badges would overlap, one keeps its place and the others shrink to a
-  10 px blue square on their spot, which has the same label and opens the same card. An alliance
+  10 px blue square on their spot, which has the same label and opens the same card. A square whose
+  spot lies under a badge waits until zooming in makes room, so whatever shows can be pressed. An alliance
   with a picture goes first, then the older one, so panning and scrubbing never reshuffle them,
   and zooming in only turns squares into badges.
 - **Gestures stay the map's**: a drag, pinch, wheel or long press that starts on a badge works as
   on the map around it, and only a press that doesn't move opens the card. The badges are one Tab
   stop; the arrow keys go to the next badge that way.
 - **Left out** of the clean view, selecting an area, shared previews, embeds and downloads. In a
-  comparison each side shows its own moment's.
+  comparison each side shows its own moment's, and a badge opens the card as of its side.
 - **The panel** is 320 px wide beside the tools, clear of the credits. On a phone it is a sheet
   along the bottom, always as tall, under the tools' column. Opening it ends a selection, and
   selecting closes it. World or This region heads it as a segmented control. World ranks Players,

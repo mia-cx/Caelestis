@@ -91,6 +91,20 @@ describe('following the moment on screen', () => {
     expect(screen()).toBe('players 1000')
   })
 
+  it('drops an answer at once when the moment moves back before it, and asks again at once', async () => {
+    const { asked, want, screen } = setup()
+    want('players', 5_050)
+    asked[0].answer()
+    await settle()
+    want('players', 5_010)
+    expect(screen()).toBe('players 5000')
+    want('players', 4_990)
+    expect(screen()).toBe('loading')
+    asked.at(-1)?.answer()
+    await settle()
+    expect(screen()).toBe('players 4900')
+  })
+
   it('swaps a quick answer without a blank, and lets go of the old one when the next is slow', async () => {
     const { asked, want, screen } = setup()
     want('players', 1_000)

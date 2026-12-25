@@ -3,7 +3,6 @@
  * The flags are flag-icons', MIT licensed (static/LICENSE-flag-icons.txt), in the order of
  * Wplace's country ids.
  */
-import { writeFile } from 'node:fs/promises'
 import sharp from 'sharp'
 import { CODES, FLAG_COLUMNS } from '../src/lib/rankings/countries.ts'
 
@@ -36,4 +35,3 @@ await sharp({
   .composite(flags)
   .webp({ quality: 75, effort: 6 })
   .toFile('src/lib/rankings/flags.webp')
-await writeFile('static/LICENSE-flag-icons.txt', await get('LICENSE'))

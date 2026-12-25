@@ -15,12 +15,13 @@ const AFTER_FAILURE_MS = 2_000
 /**
  * Follows one subject through time: call `want` with every change of the subject or the moment.
  * It has one question under way at a time and always ends on the latest one wanted. An answer to
- * another subject is never shown, and neither is one recorded after the moment on screen.
+ * another subject is never shown, and one recorded after the moment on screen goes at once.
  */
 export function createFollower<A>(
   show: (shown: Shown<A>) => void,
-  /** When an answer was recorded, where it says so. */
-  recordedAt: (answer: A) => number | undefined = () => undefined,
+  /** The earliest moment an answer is right for: when it was recorded, or, where it doesn't say,
+   * the moment `asked` about. */
+  recordedAt: (answer: A, asked: number) => number = (_, asked) => asked,
 ) {
   type Question = {
     subject: string
@@ -31,6 +32,8 @@ export function createFollower<A>(
   let settled: Question | undefined
   let asking: AbortController | undefined
   let shown: Shown<A> = { state: 'loading' }
+  /** The earliest moment the answer on screen is right for. */
+  let since = Number.NEGATIVE_INFINITY
   let earliest = 0
   let next: ReturnType<typeof setTimeout> | undefined
   let expiry: ReturnType<typeof setTimeout> | undefined
@@ -50,8 +53,23 @@ export function createFollower<A>(
       settled = undefined
       earliest = Math.min(earliest, performance.now() + EVERY_MS)
       set({ state: 'loading' })
-    } else if (shown.state === 'ready') expire()
+    } else if (shown.state === 'ready') {
+      if (question.t >= since) expire()
+      else drop()
+    }
     schedule()
+  }
+
+  /** Lets go of an answer from after the moment on screen. The next question needn't wait: a source
+   * that has read the day answers before the next frame. */
+  function drop() {
+    clearTimeout(expiry)
+    expiry = undefined
+    clearTimeout(next)
+    next = undefined
+    earliest = performance.now()
+    since = Number.NEGATIVE_INFINITY
+    set({ state: 'loading' })
   }
 
   /** Lets go of the answer on screen unless another confirms or replaces it in time. */
@@ -93,11 +111,13 @@ export function createFollower<A>(
     settled = question
     const now = wanted?.t ?? question.t
     const answer = result.state === 'ready' ? result.answer : undefined
-    const since = answer === undefined ? undefined : (recordedAt(answer) ?? question.t)
+    const from = answer === undefined ? Number.NEGATIVE_INFINITY : recordedAt(answer, question.t)
     // When the moment moved back meanwhile, what was recorded after it isn't its answer.
-    if (since === undefined || since <= now) {
+    if (from > now) drop()
+    else {
       clearTimeout(expiry)
       expiry = undefined
+      since = from
       set(result)
       if (now !== question.t && result.state === 'ready') expire()
     }

@@ -7,7 +7,7 @@ import type { Headquarters } from './types.ts'
 /** A badge's picture in its frame, and the pointer under it whose tip marks the spot, in CSS
  * pixels. */
 export const BADGE = { side: 38, pointer: 9 }
-/** The mark of a headquarters whose badge has no room, centred on the spot. */
+/** The mark of a headquarters whose badge has no room, centred on its spot. */
 export const DOT = 10
 /** The web-map zoom badges appear from: a country fills the map, and single drawings begin to
  * show. Any further out they would cover the map rather than mark it. */
@@ -52,15 +52,24 @@ export function arrange(all: readonly Headquarters[]): Badge[] {
         }
       }
     }
-    const key = `${column},${row}`
-    const here = cells.get(key)
-    if (here) here.push({ at: hq.at, scale })
-    else cells.set(key, [{ at: hq.at, scale }])
+    // Once more a world to each side, for neighbours across the date line.
+    for (const x of [-CANVAS_PIXELS, 0, CANVAS_PIXELS].map((world) => hq.at[0] + world)) {
+      const key = `${Math.floor(x / cell)},${row}`
+      const here = cells.get(key)
+      if (here) here.push({ at: [x, hq.at[1]], scale })
+      else cells.set(key, [{ at: [x, hq.at[1]], scale }])
+    }
     return { hq, from: zoomAt(scale) }
   })
 }
 
-/** The badges in view between `west` and `east`, dots first so badges lie over them. */
+const covers = (badge: Placed, x: number, y: number) =>
+  Math.abs(badge.x - x) <= BADGE.side / 2 &&
+  y <= badge.y &&
+  y >= badge.y - BADGE.side - BADGE.pointer
+
+/** The badges in view between `west` and `east`, dots first so badges lie over them. A dot whose
+ * spot a badge covers is left out until there is room to see it. */
 export function placeBadges(
   badges: readonly Badge[],
   place: Place,
@@ -85,18 +94,17 @@ export function placeBadges(
     const dot = place.zoom < from
     ;(dot ? dots : full).push({ hq, x: Math.round(x), y: Math.round(y), dot })
   }
-  return [...dots, ...full]
+  return [...dots.filter(({ x, y }) => !full.some((badge) => covers(badge, x, y))), ...full]
 }
 
-/** The badge under a pointer at `x`, `y`, the topmost first. */
+/** The badge under a pointer at `x`, `y`, or else the nearest dot in reach. */
 export function badgeAt(placed: readonly Placed[], x: number, y: number): Placed | undefined {
-  return placed.findLast((badge) =>
-    badge.dot
-      ? Math.hypot(badge.x - x, badge.y - y) <= DOT_REACH
-      : Math.abs(badge.x - x) <= BADGE.side / 2 &&
-        y <= badge.y &&
-        y >= badge.y - BADGE.side - BADGE.pointer,
-  )
+  const full = placed.find((badge) => !badge.dot && covers(badge, x, y))
+  if (full) return full
+  const away = (dot: Placed) => Math.hypot(dot.x - x, dot.y - y)
+  return placed
+    .filter((badge) => badge.dot && away(badge) <= DOT_REACH)
+    .sort((a, b) => away(a) - away(b))[0]
 }
 
 /** The nearest badge from `from` towards an arrow key's direction, one axis of `dx`, `dy` set. */

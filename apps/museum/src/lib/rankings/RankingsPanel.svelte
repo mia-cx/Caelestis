@@ -3,7 +3,7 @@
    * opened from kept behind it. */
   export type Opened = {
     board: boolean
-    alliance?: { id: number; name: string; focus: boolean }
+    alliance?: { id: number; name: string; focus: boolean; side?: 'left' | 'right' }
   }
 </script>
 
@@ -24,8 +24,10 @@
   type Props = {
     rankings: Rankings
     player: Player
-    /** The moment on screen, in Unix milliseconds. */
+    /** The moment on screen, in Unix milliseconds; in a comparison, the timeline's side. */
     t: number
+    /** The moment of the side an alliance was opened on. */
+    allianceT: number
     place: Place
     size: MapSize
     opened: Opened
@@ -35,7 +37,7 @@
     onRegion: (region: number | undefined) => void
     onClose: () => void
   }
-  let { rankings, player, t, place, size, opened, onChange, onVisit, onSeek, onRegion, onClose }: Props = $props()
+  let { rankings, player, t, allianceT, place, size, opened, onChange, onVisit, onSeek, onRegion, onClose }: Props = $props()
 
   /** What the map shows around a headquarters, in canvas pixels: most claim 250 a side. */
   const AROUND_HQ = 200
@@ -91,7 +93,7 @@
       <AllianceCard
         {rankings}
         {player}
-        {t}
+        t={allianceT}
         {...opened.alliance}
         onBack={opened.board ? back : undefined}
         onVisit={([x, y]) =>
