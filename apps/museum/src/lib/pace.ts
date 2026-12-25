@@ -91,8 +91,9 @@ export function pacedFrames(native: Frames, drawings: Iterable<Drawing>): Frames
       unfinished.shift()
       // Its time starts once the frame it queued behind was finished, so reports that all come
       // equally late add nothing. Nor does its script: only the chip can hold up other windows.
-      const took = frame.end - Math.max(frame.given, ended)
-      ended = frame.end
+      const end = Math.max(frame.end, ended)
+      const took = end - Math.max(frame.given, ended)
+      ended = end
       const wasSlow = usual > SMOOTH_MS
       slowest = Math.max(slowest, took)
       recent = [took, ...recent.slice(0, -1)]

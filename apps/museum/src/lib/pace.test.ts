@@ -208,6 +208,13 @@ it.each([FAST, REFRESH, 34])(
   },
 )
 
+it('rests though short frames finish unseen behind long ones', async () => {
+  const takes = (frame: number) => [40, 25, 1][frame % 3] ?? 0
+  const frames = await drawFor(10_000, takes)
+  const busy = frames.reduce((sum, _, i) => sum + takes(i + 1), 0)
+  expect(busy).toBeLessThanOrEqual(10_000 * 0.75)
+})
+
 it('never rests for its own script, as while the map is dragged', async () => {
   // The clock runs on while a script keeps the page busy, but none of its timers do.
   const SCRIPT = 20
