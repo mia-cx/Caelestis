@@ -270,7 +270,6 @@ For an application running inside the cluster, use the CNPG Helm example instead
 | `CLIENT_IP_HEADER` | unset on Node, `cf-connecting-ip` on Workers | Header your trusted proxy sets to the client's IP, for [linked accounts](#linked-accounts). For `x-forwarded-for`, the server reads the last entry |
 | `CAELESTIS_READ_TOKEN` | required for separate containers | Shared private read-only credential, distinct from `ADMIN_TOKEN` |
 | `BASE_PATH` | `/backend` | Backend mount; `/backend` remains a compatibility alias |
-| `TILE_BLOB_GC_MODE` | `dry-run` | Set `delete` to enable deletion of unreferenced tile blobs |
 | `ARCHIVE_SETTLE_SECONDS` | `2` | How long a [server archive](server-archives.md) restore waits for cached gate reads |
 | `MUSEUM_ARCHIVE_URL` | `https://cdn.wplace.museum` | Where [backfill](../apps/docs/vault/Lead%20a%20group/Manage-a-templates-history.md) and link previews read Wplace Museum's archive, without a trailing slash. A mirror needs the same files and byte ranges |
 | `REPLICAS`, `SHARD_STRATEGY` | `1`, `single` | Other values fail startup |
@@ -376,7 +375,7 @@ SQLite uses the existing D1 migration sequence. PostgreSQL has an equivalent bas
 All adapters record migration checksums and reject modified migration files.
 Coordinator format 1 includes durable JSON state, scheduled wakeups, counters, and retry/idempotency records.
 Counter acceptance and flush acknowledgements retain the existing retry semantics.
-Backfills, alarm verification, tile mirroring, garbage collection, and daily social rendering resume from durable wakeups.
+Backfills, alarm verification, tile mirroring, cleanup, and daily social rendering resume from durable wakeups.
 The social renderer runs in a backend worker thread and reads the backend directly using its private read token.
 It caches OpenStreetMap tiles in object storage beside the GIFs.
 It keeps working when the frontend is stopped. Other jobs run in the main process with bounded concurrency.

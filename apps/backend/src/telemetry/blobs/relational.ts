@@ -2,13 +2,12 @@ import type { Millis } from '@caelestis/shared'
 import { and, asc, eq, inArray, sql } from 'drizzle-orm'
 import { readByIds } from '../../adapters/relational-database.js'
 import { RelationalStore } from '../../adapters/relational-store.js'
-import { tileBlobGcState, tileBlobObjects } from '../../db/schema.js'
+import { tileBlobObjects } from '../../db/schema.js'
 import type {
   TileBlobCandidateResult,
   TileBlobClaimResult,
   TileBlobObject,
   TileBlobReservation,
-  TileBlobScanState,
   TileBlobStore,
 } from './store.js'
 
@@ -288,29 +287,5 @@ export class RelationalTileBlobStore extends RelationalStore implements TileBlob
       `)
         .bind(blobKey),
     ])
-  }
-
-  async readTileBlobScanState(): Promise<TileBlobScanState> {
-    const rows = await this.database.select().from(tileBlobGcState).where(eq(tileBlobGcState.id, 1))
-    const row = rows[0]
-    return row === undefined
-      ? { completedSweeps: 0 }
-      : {
-          ...(row.cursor === null ? {} : { cursor: row.cursor }),
-          completedSweeps: row.completedSweeps,
-        }
-  }
-
-  async writeTileBlobScanState(cursor: string | undefined): Promise<void> {
-    await this.database
-      .insert(tileBlobGcState)
-      .values({ id: 1, cursor: cursor ?? null, completedSweeps: cursor === undefined ? 1 : 0 })
-      .onConflictDoUpdate({
-        target: [tileBlobGcState.id].map((column) => sql`${sql.identifier(column.name)}`),
-        set: {
-          cursor: cursor ?? null,
-          completedSweeps: sql`${tileBlobGcState.completedSweeps} + ${cursor === undefined ? 1 : 0}`,
-        },
-      })
   }
 }

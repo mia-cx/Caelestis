@@ -13,7 +13,6 @@ interface __BaseEnv_Env {
 	OPEN_ACCESS: "false";
 	BASE_PATH: "/backend";
 	ROOT_HOST: "" | "backend.caelest.is";
-	TILE_BLOB_GC_MODE: "dry-run";
 	TELEMETRY: DurableObjectNamespace<import("./worker").TelemetryShard>;
 	ALARM_WATCHER: DurableObjectNamespace<import("./worker").AlarmWatcher>;
 	STATUS_READ_MODEL: DurableObjectNamespace<import("./worker").StatusReadModelObject>;
@@ -38,7 +37,6 @@ declare namespace Cloudflare {
 		OPEN_ACCESS: "false";
 		BASE_PATH: "/backend";
 		ROOT_HOST: "";
-		TILE_BLOB_GC_MODE: "dry-run";
 		TELEMETRY: DurableObjectNamespace<import("./worker").TelemetryShard>;
 		ALARM_WATCHER: DurableObjectNamespace<import("./worker").AlarmWatcher>;
 		STATUS_READ_MODEL: DurableObjectNamespace<import("./worker").StatusReadModelObject>;
@@ -52,7 +50,7 @@ type StringifyValues<EnvType extends Record<string, unknown>> = {
 	[Binding in keyof EnvType]: EnvType[Binding] extends string ? EnvType[Binding] : string;
 };
 declare namespace NodeJS {
-	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "SHARD_STRATEGY" | "SERVER_ID" | "SERVER_NAME" | "SERVER_DESCRIPTION" | "SEASON" | "OPEN_ACCESS" | "BASE_PATH" | "ROOT_HOST" | "TILE_BLOB_GC_MODE">> {}
+	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "SHARD_STRATEGY" | "SERVER_ID" | "SERVER_NAME" | "SERVER_DESCRIPTION" | "SEASON" | "OPEN_ACCESS" | "BASE_PATH" | "ROOT_HOST">> {}
 }
 declare module "*.txt" {
 	const value: string;

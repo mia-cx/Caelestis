@@ -70,7 +70,6 @@ SERVER_DESCRIPTION = ""
 SEASON = "0"
 OPEN_ACCESS = "false"
 BASE_PATH = "/backend"
-TILE_BLOB_GC_MODE = "dry-run"
 
 [observability]
 enabled = true
