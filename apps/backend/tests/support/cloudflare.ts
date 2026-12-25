@@ -34,7 +34,8 @@ export const bundleWorker = async (): Promise<string> => {
  */
 export const openCloudflare = async (
   worker: string,
-  outbound?: (request: Request) => Response | Promise<Response>,
+  outbound: (request: Request) => Response | Promise<Response> = () =>
+    new Response('Tests reach no network.', { status: 503 }),
   vars?: Readonly<Record<string, string>>,
   beforePaintCutover?: (
     db: Awaited<ReturnType<Miniflare['getD1Database']>>,
@@ -65,7 +66,7 @@ export const openCloudflare = async (
         ADMIN_TOKEN: ARCHIVE_ADMIN,
         ARCHIVE_SETTLE_SECONDS: '0',
       },
-      ...(outbound === undefined ? {} : { outboundService: outbound }),
+      outboundService: outbound,
     }),
   )
   const database = await runtime.getD1Database('DB')

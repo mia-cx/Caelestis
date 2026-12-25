@@ -10,12 +10,13 @@ import {
 } from '@caelestis/shared'
 import { type Context, Hono } from 'hono'
 import type { BackendRuntime } from '../runtime/backend-runtime.js'
-import { runBackendHttp } from '../runtime/hono.js'
+import { afterResponse, runBackendHttp } from '../runtime/hono.js'
 import type { TemplateAuthoringInput } from '../templates/authoring.js'
 import {
   createTemplate,
   deleteTemplate,
   dismissTemplateAlarm,
+  observeArtwork,
   patchTemplate,
   readBlob,
   readTemplateRecipe,
@@ -104,7 +105,10 @@ export const createTemplateRoutes = (runtime: BackendRuntime) => {
         png,
         ...parts,
       }),
-      (result) => c.json(result, 201),
+      (result) => {
+        afterResponse(c, runtime.run(observeArtwork(result.templateId)))
+        return c.json(result, 201)
+      },
     )
   })
 
@@ -132,7 +136,10 @@ export const createTemplateRoutes = (runtime: BackendRuntime) => {
         png,
         ...parts,
       }),
-      (result) => c.json(result, 201),
+      (result) => {
+        afterResponse(c, runtime.run(observeArtwork(result.templateId)))
+        return c.json(result, 201)
+      },
     )
   })
 
@@ -173,7 +180,10 @@ export const createTemplateRoutes = (runtime: BackendRuntime) => {
         ...(timelapseFrozen === undefined ? {} : { timelapseFrozen }),
         ...(finished === undefined ? {} : { finished }),
       }),
-      (result) => c.json(result),
+      (result) => {
+        if (published === true) afterResponse(c, runtime.run(observeArtwork(templateId)))
+        return c.json(result)
+      },
     )
   })
 

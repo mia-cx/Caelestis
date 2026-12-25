@@ -190,6 +190,29 @@ export class RelationalTileStore extends RelationalStore implements TileStore {
       )
   }
 
+  async listUnobservedArtworkTiles(
+    season: number,
+    limit: number,
+    templateId?: string,
+  ): Promise<readonly TileCoord[]> {
+    const { results } = await this.client
+      .prepare(`
+        SELECT chunk.tile_x AS x, chunk.tile_y AS y
+        FROM templates AS template
+        INNER JOIN version_tiles AS chunk ON chunk.version_id = template.current_version_id
+        LEFT JOIN template_tile_statuses AS status
+          ON status.template_id = template.id AND status.version_id = chunk.version_id
+          AND status.tile_x = chunk.tile_x AND status.tile_y = chunk.tile_y
+        WHERE template.season = ? AND template.surface_kind = 'world'
+          AND status.template_id IS NULL ${templateId === undefined ? '' : 'AND template.id = ?'}
+        GROUP BY chunk.tile_x, chunk.tile_y
+        ORDER BY random()
+        LIMIT ?`)
+      .bind(season, ...(templateId === undefined ? [] : [templateId]), limit)
+      .all<{ x: number; y: number }>()
+    return results
+  }
+
   async readLatestTile(season: number, tile: { readonly x: number; readonly y: number }) {
     const rows = await this.database
       .select()

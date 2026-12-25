@@ -2,7 +2,7 @@ import { millis, seconds } from '@caelestis/shared'
 import { ACCOUNT_DEVICE_RETENTION_MS } from '../moderation/store.js'
 import { bestEffort } from '../status-read-model/port.js'
 import { ALARM_SCAN_INTERVAL_SECONDS } from '../telemetry/alarms/policy.js'
-import { type FetcherStores, fetchCanvasTiles } from '../telemetry/fetcher.js'
+import { type FetcherStores, fetchCanvasTiles, fetchNewArtwork } from '../telemetry/fetcher.js'
 import { PAINT_MISS_RETENTION_SECONDS, rescoreOwedPaintMisses } from '../telemetry/rescore.js'
 import type { ServerConfig } from './config.js'
 
@@ -26,6 +26,8 @@ export const JOBS = {
    * Finish outstanding rescores and fold the painter history in the same hourly invocation.
    */
   rescore: { cron: '30 */1 * * *', every: HOUR },
+  /** Read the canvas under artwork that has no progress yet, where publishing it couldn't. */
+  newArtwork: { cron: '30 */1 * * *', every: HOUR },
   /** Render each published template's share GIF. */
   social: { cron: '37 7 * * *', every: DAY },
 } as const satisfies Record<string, { readonly cron: string; readonly every: number }>
@@ -52,6 +54,9 @@ export const portableJobs = (
       // reconcile the alarm so that durable work cannot be stranded until the next run.
       await scheduleAlarms()
     }
+  },
+  newArtwork: async (): Promise<void> => {
+    await fetchNewArtwork(stores, { season: config.season })
   },
   rescore: async (): Promise<void> => {
     const credited = await rescoreOwedPaintMisses(stores)

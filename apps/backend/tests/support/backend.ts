@@ -20,6 +20,8 @@ export const createTestBackend = async (
     statusReadModel?: (sql: SqlStore) => StatusReadModelPort
     sql?: (connection: SqliteConnection) => SqlStore
     backfill?: BackfillClients
+    /** Answers for Wplace. Without it the server never asks for a tile. */
+    wplaceFetch?: typeof fetch
     museum?: CanvasRecord
   } = {},
 ) => {
@@ -36,6 +38,7 @@ export const createTestBackend = async (
   const context = makeBackendContext(blobs, sql, options.statusReadModel?.(sql), {
     ...(options.backfill === undefined ? {} : { backfill: options.backfill }),
     ...(options.museum === undefined ? {} : { museum: options.museum }),
+    ...(options.wplaceFetch === undefined ? {} : { wplaceFetch: options.wplaceFetch }),
   })
   const app = createApp(context, {
     server: {

@@ -173,6 +173,16 @@ export interface TileStore {
   readLatestTile(season: number, tile: TileCoord): Promise<LatestTileObservation | null>
 
   /**
+   * Up to `limit` tiles where some template's current artwork has no status yet, or `templateId`'s
+   * does not, in random order so one that keeps failing never holds up the rest.
+   */
+  listUnobservedArtworkTiles(
+    season: number,
+    limit: number,
+    templateId?: string,
+  ): Promise<readonly TileCoord[]>
+
+  /**
    * Record an observation in one atomic batch: verify its blob reservation and activate the object,
    * then write raw history, the current canvas generation, template statuses, measurements, alarm
    * evidence for authoritative fetches, and the projection revision. Null means the reservation

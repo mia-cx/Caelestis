@@ -36,6 +36,9 @@ const museum = async (requests: string[]) => {
     recording: { startMs: snapshotMs(3), endMs: snapshotMs(3), tiles: [] },
   })
   return (request: Request): Response => {
+    // Creating templates also asks Wplace for their tiles.
+    if (new URL(request.url).hostname === 'backend.wplace.live')
+      return new Response(null, { status: 503 })
     requests.push(request.url)
     return serveMuseum(files, request)
   }

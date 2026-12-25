@@ -13,6 +13,7 @@ import {
   PresenceService,
   SqlStoreService,
   StatusReadModelService,
+  WplaceService,
 } from '../runtime/backend-runtime.js'
 import {
   ConflictError,
@@ -22,6 +23,7 @@ import {
   ValidationError,
 } from '../runtime/errors.js'
 import { bestEffort } from '../status-read-model/port.js'
+import { fetchNewArtwork } from '../telemetry/fetcher.js'
 import { rescorePaintMisses } from '../telemetry/rescore.js'
 import { readTileBlob } from '../telemetry/tile-blobs.js'
 import {
@@ -120,6 +122,29 @@ export const dismissTemplateAlarm = (templateId: string, alarmId: string) =>
     const readModel = yield* StatusReadModelService
     yield* Effect.promise(() => bestEffort(() => readModel.notifyAlarmChange(template.season)))
     return { ok: true as const }
+  })
+
+/**
+ * Show a template's progress as soon as its artwork is new, changed or published, from the canvas
+ * as Wplace shows it now. Runs after the reply. What it doesn't reach, the hourly job does, and so
+ * does any painter who sees the tile first.
+ */
+export const observeArtwork = (templateId: string) =>
+  Effect.gen(function* () {
+    const { fetch } = yield* WplaceService
+    if (fetch === null) return
+    const stores = {
+      blobs: yield* BlobStoreService,
+      sql: yield* SqlStoreService,
+      statusReadModel: yield* StatusReadModelService,
+    }
+    yield* Effect.promise(() =>
+      bestEffort(async () => {
+        const template = await stores.sql.readTemplate(templateId)
+        if (template?.surface.kind !== 'world') return
+        await fetchNewArtwork(stores, { season: template.season, templateId, fetchImpl: fetch })
+      }),
+    )
   })
 
 export interface CreateTemplateInput {

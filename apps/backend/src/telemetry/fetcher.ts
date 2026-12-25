@@ -39,6 +39,11 @@ export const FETCHER_USER_ID = 0
 const MAX_FETCH_TILES_PER_RUN = 100
 const MAX_ALARM_PROBES_PER_RUN = 25
 
+/** New artwork is read a few tiles at a time, as a map opening on it would. */
+const NEW_ARTWORK_TILES_AT_ONCE = 4
+/** A Worker lets work after a reply run for 30 seconds. The hourly job picks up the rest. */
+const NEW_ARTWORK_MILLISECONDS = 20_000
+
 export interface FetcherStores {
   readonly blobs: BlobStore
   readonly sql: SqlStore
@@ -283,6 +288,57 @@ export const fetchCanvasTiles = async (
     deferred: work.length - budgeted.length,
     followUpScheduled,
   }
+}
+
+/**
+ * Record the canvas under artwork nobody has reported on yet, so new, changed and just published
+ * templates show their progress without waiting for a painter: one template's as it is published,
+ * or whatever is left of the season's, which the hourly job asks for. At most
+ * `MAX_FETCH_TILES_PER_RUN` tiles each time. Resolves to how many were recorded.
+ */
+export const fetchNewArtwork = async (
+  ports: FetcherStores,
+  options: {
+    readonly season: number
+    readonly templateId?: string
+    readonly fetchImpl?: typeof fetch
+  },
+): Promise<number> => {
+  const { season, templateId } = options
+  const tiles = await ports.sql.listUnobservedArtworkTiles(
+    season,
+    MAX_FETCH_TILES_PER_RUN,
+    templateId,
+  )
+  if (tiles.length === 0) return 0
+  const run = await startRun(ports, options)
+  const signal = AbortSignal.timeout(NEW_ARTWORK_MILLISECONDS)
+  const waiting = tiles.values()
+  let recorded = 0
+  try {
+    await Promise.all(
+      Array.from({ length: NEW_ARTWORK_TILES_AT_ONCE }, async () => {
+        for (const tile of waiting) {
+          if (signal.aborted) return
+          try {
+            const { bytes } = await downloadWplaceTile(season, tile, {
+              fetchImpl: run.fetchImpl,
+              signal,
+            })
+            if (bytes === null) continue
+            const latest = await ports.sql.readLatestTile(season, tile)
+            await mirror(run, season, tile, bytes, latest?.hash ?? null)
+            recorded++
+          } catch (error) {
+            console.error(`new artwork's tile ${season}:${tileKey(tile)} was not recorded`, error)
+          }
+        }
+      }),
+    )
+  } finally {
+    await run.sink.flush()
+  }
+  return recorded
 }
 
 /** Refetch only the templates whose six-hour scan opened a regression episode. */
