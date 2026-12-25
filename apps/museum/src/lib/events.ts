@@ -31,6 +31,10 @@ export const EVENTS: readonly WplaceEvent[] = [
   },
 ]
 
+const NO_EVENTS: WplaceEvent[] = []
+
 /** The events running at `t`, in Unix milliseconds. */
-export const eventsAt = (t: number): WplaceEvent[] =>
-  EVENTS.filter(({ start, end }) => t >= start && t < end)
+export const eventsAt = (t: number): WplaceEvent[] => {
+  const active = EVENTS.filter(({ start, end }) => t >= start && t < end)
+  return active.length > 0 ? active : NO_EVENTS
+}

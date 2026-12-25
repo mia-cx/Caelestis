@@ -207,11 +207,40 @@ enum Drag {
     Overview,
 }
 
+/// Cached ruler ticks for `(window, width)`, avoiding `chrono` formatting every frame.
+struct RulerCache {
+    window: [u64; 2],
+    width: u32,
+    ticks: Vec<(f64, String)>,
+}
+
+/// One cached snapshot (or shared live-edge) mark within a column.
+struct CachedMark {
+    column: usize,
+    manifest: usize,
+    at: u64,
+    is_snapshot: bool,
+}
+
+/// Cached activity curve, snapshot marks, and unwatched spans for `(window, columns, chain)`.
+struct TrackCache {
+    window: [u64; 2],
+    columns: usize,
+    chain_sig: Vec<(u64, u64, usize, usize, usize)>,
+    smooth: Vec<f32>,
+    tallest: f32,
+    unwatched: Vec<[f64; 2]>,
+    marks: Vec<CachedMark>,
+    mark_shares: Vec<f32>,
+}
+
 /// The timeline's state between frames.
 #[derive(Default)]
 pub struct Timeline {
     window: Option<Window>,
     drag: Option<Drag>,
+    ruler_cache: Option<RulerCache>,
+    track_cache: Option<TrackCache>,
 }
 
 impl Timeline {
@@ -325,8 +354,8 @@ impl Timeline {
             draw_overview(&painter, palette, overview, window, bounds, t);
         }
         let x = window.x(t, left, width);
-        draw_ruler(&painter, palette, ruler, window);
-        let hovered = draw_track(&painter, palette, track, chain, window, x);
+        draw_ruler_cached(&painter, palette, ruler, window, &mut self.ruler_cache);
+        let hovered = draw_track_cached(&painter, palette, track, chain, window, x, Some(&mut self.track_cache));
         if commands::pixel() {
             painter.rect_stroke(frame, CornerRadius::ZERO, Stroke::new(PIXEL_EDGE, palette.ink), egui::StrokeKind::Inside);
         }
@@ -413,12 +442,17 @@ fn draw_overview(painter: &egui::Painter, palette: &Palette, rect: Rect, window:
 
 /// The ruler: each tick a short mark above the track with its label centred over it, leaving
 /// out a label that would run off either end.
-fn draw_ruler(painter: &egui::Painter, palette: &Palette, ruler: Rect, window: Window) {
+fn draw_ruler_cached(painter: &egui::Painter, palette: &Palette, ruler: Rect, window: Window, cache: &mut Option<RulerCache>) {
+    let key = ([window.from.to_bits(), window.to.to_bits()], ruler.width().to_bits());
+    let cached = match cache {
+        Some(c) if c.window == key.0 && c.width == key.1 => c,
+        slot => slot.insert(RulerCache { window: key.0, width: key.1, ticks: ticks(window, ruler.width()) }),
+    };
     let font = theme::font(10.0);
-    for (t, label) in ticks(window, ruler.width()) {
-        let x = window.x(t, ruler.left(), ruler.width());
+    for (t, label) in &cached.ticks {
+        let x = window.x(*t, ruler.left(), ruler.width());
         painter.line_segment([Pos2::new(x, ruler.bottom() - 4.0), Pos2::new(x, ruler.bottom() - 1.0)], Stroke::new(1.0, palette.border));
-        let galley = painter.layout_no_wrap(label, font.clone(), palette.muted);
+        let galley = painter.layout_no_wrap(label.clone(), font.clone(), palette.muted);
         let half = galley.size().x / 2.0;
         if x - half < ruler.left() || x + half > ruler.right() {
             continue;
@@ -435,14 +469,154 @@ struct Mark<'a> {
 }
 
 /// Draw snapshot lines and live activity. Return the time of the mark under the pointer.
+#[cfg_attr(not(test), allow(dead_code))]
 fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&Manifest], window: Window, played: f32) -> Option<u64> {
+    draw_track_cached(painter, palette, rect, chain, window, played, None)
+}
+
+fn draw_track_cached(
+    painter: &egui::Painter,
+    palette: &Palette,
+    rect: Rect,
+    chain: &[&Manifest],
+    window: Window,
+    played: f32,
+    cache: Option<&mut Option<TrackCache>>,
+) -> Option<u64> {
     let corner = theme::corner(TRACK_CORNER);
     painter.rect_filled(rect, corner, palette.raised);
     let (left, width) = (rect.left(), rect.width());
     let x = |t: f64| window.x(t, left, width).clamp(left, rect.right());
     let columns = width.max(1.0) as usize;
+    let pointer = painter.ctx().pointer_hover_pos().filter(|&p| rect.contains(p));
+    let window_key = [window.from.to_bits(), window.to.to_bits()];
+
+    // Cached path whenever the pointer isn't over the track (the common case during playback
+    // and idle): snapshot tooltip disambiguation only depends on the pointer position.
+    if pointer.is_none()
+        && let Some(slot) = cache
+    {
+        let hit = slot.as_ref().is_some_and(|c| {
+            c.window == window_key
+                && c.columns == columns
+                && c.chain_sig.len() == chain.len()
+                && c.chain_sig.iter().zip(chain).all(|(&(s, e, a, u, sn), m)| {
+                    s == m.start_ms
+                        && e == m.end_ms
+                        && a == m.activity.counts.len()
+                        && u == m.unwatched.len()
+                        && sn == m.source.as_ref().map_or(0, |src| src.snapshots.len())
+                })
+        });
+        if !hit {
+            let mut heights = vec![0u64; columns];
+            let mut unwatched = Vec::new();
+            let mut marks = Vec::<CachedMark>::new();
+            for (i, manifest) in chain.iter().enumerate() {
+                let [from, to] = chain::span(chain, i).map(|ms| ms as f64);
+                for (at, count) in chain::activity(manifest) {
+                    let start = at as f64;
+                    if start > window.to || start > to || (start == to && i + 1 < chain.len()) {
+                        break;
+                    }
+                    if start < from {
+                        continue;
+                    }
+                    if let Some(sources) = &manifest.source {
+                        if start < window.from {
+                            continue;
+                        }
+                        let column = ((x(start) - left) as usize).min(columns - 1);
+                        heights[column] += count;
+                        let source = sources.at(at);
+                        let seen = marks
+                            .iter()
+                            .rev()
+                            .take_while(|m| m.column == column)
+                            .any(|m| m.is_snapshot && chain[m.manifest].source.as_ref().is_some_and(|s| s.at(m.at) == source));
+                        if !seen {
+                            marks.push(CachedMark { column, manifest: i, at, is_snapshot: true });
+                        }
+                        continue;
+                    }
+                    let end = (start + manifest.activity.bucket_ms as f64).min(to);
+                    if end <= window.from {
+                        continue;
+                    }
+                    let [x0, x1] = [start, end].map(|t| window.x(t, left, width) - left);
+                    let first = x0.max(0.0).ceil() as usize;
+                    let last = (x1 - 1.0).min(columns as f32).floor() as usize;
+                    let range = if first >= last {
+                        let column = ((x0 + x1) / 2.0).clamp(0.0, columns as f32 - 1.0) as usize;
+                        heights[column] += count;
+                        column..column + 1
+                    } else {
+                        for height in &mut heights[first..last] {
+                            *height = (*height).max(count);
+                        }
+                        first..last
+                    };
+                    if let Some(mark) = marks.last()
+                        && range.contains(&mark.column)
+                        && mark.is_snapshot
+                    {
+                        marks.push(CachedMark { column: mark.column, manifest: i, at, is_snapshot: false });
+                    }
+                }
+                for [gap_from, gap_to] in &manifest.unwatched {
+                    let (gap_from, gap_to) = ((*gap_from as f64).max(from), (*gap_to as f64).min(to));
+                    if gap_from < gap_to {
+                        unwatched.push([gap_from, gap_to]);
+                    }
+                }
+            }
+            let shares: Vec<f32> = heights.iter().map(|&h| (h as f32).sqrt()).collect();
+            let mut smooth: Vec<f32> = (0..columns)
+                .map(|c| {
+                    let near = &shares[c.saturating_sub(SMOOTHING)..(c + SMOOTHING + 1).min(columns)];
+                    if shares[c] == 0.0 { 0.0 } else { near.iter().sum::<f32>() / near.len() as f32 }
+                })
+                .collect();
+            let tallest = smooth.iter().copied().fold(0.0, f32::max).max(f32::EPSILON);
+            let mut mark_shares = Vec::new();
+            for group in marks.chunk_by(|a, b| a.column == b.column) {
+                mark_shares.push(std::mem::take(&mut smooth[group[0].column]));
+            }
+            let chain_sig = chain
+                .iter()
+                .map(|m| (m.start_ms, m.end_ms, m.activity.counts.len(), m.unwatched.len(), m.source.as_ref().map_or(0, |s| s.snapshots.len())))
+                .collect();
+            *slot = Some(TrackCache { window: window_key, columns, chain_sig, smooth, tallest, unwatched, marks, mark_shares });
+        }
+        let cached = slot.as_ref().expect("populated above");
+        for &[gap_from, gap_to] in &cached.unwatched {
+            hatch(painter, Rect::from_x_y_ranges(x(gap_from)..=x(gap_to), rect.y_range()), palette.unwatched);
+        }
+        let (foot, room) = (rect.bottom() - 1.0, rect.height() - 6.0);
+        let mut lines = egui::Mesh::default();
+        let baseline = if commands::pixel() { rect.bottom() - PIXEL_EDGE } else { foot };
+        for (group, &share) in cached.marks.chunk_by(|a, b| a.column == b.column).zip(&cached.mark_shares) {
+            let x = left + group[0].column as f32;
+            let step = ((1.0 + share / cached.tallest * room) / group.len() as f32).max(2.0);
+            for (i, mark) in group.iter().enumerate() {
+                let bottom = baseline - i as f32 * step;
+                let colour = if mark.is_snapshot {
+                    palette.snapshot(chain[mark.manifest].source.as_ref().expect("snapshot manifest").at(mark.at))
+                } else {
+                    palette.accent
+                };
+                let colour = if x + 0.5 <= played { colour } else { colour.gamma_multiply(AHEAD) };
+                lines.add_colored_rect(Rect::from_x_y_ranges(x..=x + 1.0, bottom - step..=bottom), colour);
+            }
+        }
+        paint_live_area(painter, palette, rect, played, &cached.smooth, cached.tallest);
+        if !lines.is_empty() {
+            painter.add(lines);
+        }
+        return None;
+    }
+
     let mut heights = vec![0u64; columns];
-    let pointer = painter.ctx().pointer_hover_pos();
     let pointer_time = pointer.map(|p| window.time(p.x, left, width) as u64);
     let mut marks = Vec::<Mark>::new();
     for (i, manifest) in chain.iter().enumerate() {
@@ -534,23 +708,52 @@ fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&
             }
         }
     }
-    // The live recording is continuous, fading towards the foot of the track.
+    paint_live_area(painter, palette, rect, played, &smooth, tallest);
+    painter.add(lines);
+    hovered
+}
+
+/// Emit the live activity area mesh, coalescing collinear runs of equal height and colour so
+/// egui uploads and rasterizes far fewer triangles without changing any pixel.
+fn paint_live_area(
+    painter: &egui::Painter,
+    palette: &Palette,
+    rect: Rect,
+    played: f32,
+    smooth: &[f32],
+    tallest: f32,
+) {
+    let (left, foot, room) = (rect.left(), rect.bottom() - 1.0, rect.height() - 6.0);
     let mut area = egui::Mesh::default();
-    for (column, &share) in smooth.iter().enumerate() {
+    let ahead_top = palette.accent.gamma_multiply(AHEAD);
+    let played_foot = palette.accent.gamma_multiply(AREA_FOOT);
+    let ahead_foot = ahead_top.gamma_multiply(AREA_FOOT);
+    let n = smooth.len();
+    let mut emitted = 0u32;
+    for column in 0..n {
+        let share = smooth[column];
         let x = left + column as f32 + 0.5;
+        let is_played = x <= played;
+        // Skip interior columns of a flat run with identical colour on both sides.
+        if column > 0 && column + 1 < n {
+            let prev_played = left + (column - 1) as f32 + 0.5 <= played;
+            let next_played = left + (column + 1) as f32 + 0.5 <= played;
+            if share == smooth[column - 1] && share == smooth[column + 1] && is_played == prev_played && is_played == next_played {
+                continue;
+            }
+        }
         let top = if share == 0.0 { foot } else { foot - 1.0 - share / tallest * room };
-        let colour = if x <= played { palette.accent } else { palette.accent.gamma_multiply(AHEAD) };
-        area.colored_vertex(Pos2::new(x, foot), colour.gamma_multiply(AREA_FOOT));
-        area.colored_vertex(Pos2::new(x, top), colour);
-        if column > 0 {
-            let at = 2 * column as u32;
+        let (c_top, c_foot) = if is_played { (palette.accent, played_foot) } else { (ahead_top, ahead_foot) };
+        area.colored_vertex(Pos2::new(x, foot), c_foot);
+        area.colored_vertex(Pos2::new(x, top), c_top);
+        if emitted > 0 {
+            let at = 2 * emitted;
             area.add_triangle(at - 2, at - 1, at);
             area.add_triangle(at - 1, at + 1, at);
         }
+        emitted += 1;
     }
     painter.add(area);
-    painter.add(lines);
-    hovered
 }
 
 /// Diagonal lines across `rect`, clipped to it, or a plain shade when it's too narrow for them.
