@@ -79,11 +79,15 @@ pub const PRESENT: u32 = 1 << 31;
 const PIXEL_HEAT: u32 = 1 << 30;
 /// The bits of an entry naming how many levels up its stand-in is.
 const UP_MASK: u32 = 0xff << 16;
-/// Changed rows this close together are uploaded as one write.
+/// Changed rows this close together are uploaded as one write (used by flash and pixel heat).
 pub const JOIN_ROWS: u32 = 4;
-/// Changes on such rows are too, when their columns are this close: painting gathers in a few
-/// places, and whole rows between two of them would be mostly unchanged.
-const JOIN_COLUMNS: u32 = 128;
+/// Vertical gap (in rows) within which nearby dirty spans may merge into one 2D upload area.
+const JOIN_AREA_Y: u32 = 8;
+/// Extra texel bytes we are willing to upload to avoid an additional `texSubImage3D` /
+/// `write_texture` call.
+const UPLOAD_CALL_OVERHEAD: usize = 1024;
+/// Cap on open 2D areas kept during clustering so worst-case clustering stays linear.
+const MAX_ACTIVE_AREAS: usize = 32;
 
 /// Patch of a page, in samples: `columns` of each of `rows`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -102,11 +106,9 @@ impl Area {
         self.columns.len() * self.rows.len()
     }
 
-    /// The area's bytes from `whole`, its rows whole, of `sample` bytes a sample: from its first
-    /// sample to its last, each row [`PAGE`] samples after the one before.
-    pub fn of<'a>(&self, whole: &'a [u8], sample: usize) -> &'a [u8] {
-        let last = (self.rows.len() - 1) * PAGE as usize + self.columns.end as usize;
-        &whole[self.columns.start as usize * sample..last * sample]
+    /// Tightly packed byte size of this area at `level`.
+    pub fn bytes(&self, level: u8) -> usize {
+        self.samples() * sample_bytes(level)
     }
 }
 
@@ -238,7 +240,7 @@ pub trait Map {
     fn set_see_through(&mut self, see_through: bool);
     /// Set the palette: index → sRGB RGBA with straight alpha, as in the manifest.
     fn set_palette(&self, palette: &[[u8; 4]]);
-    /// Write `area` of `page`'s samples (`bytes`, its rows whole) into `slot`.
+    /// Write `area` of `page`'s samples (`bytes`, tightly packed row-major) into `slot`.
     fn write(&self, page: PageId, slot: u32, area: Area, bytes: &[u8]);
     /// Write `rows` of a level-0 slot's per-pixel heat ([`crate::pixels`]): a count per
     /// sample, whole rows.
@@ -742,6 +744,7 @@ impl Map for MapGpu {
     fn write(&self, page: PageId, slot: u32, area: Area, bytes: &[u8]) {
         self.picture().kept.wrote((usize::from(page.level > 0), slot), area.clone());
         let texture = if page.level == 0 { &self.indexed } else { &self.color };
+        let width = area.columns.len() as u32;
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture,
@@ -749,13 +752,13 @@ impl Map for MapGpu {
                 origin: wgpu::Origin3d { x: area.columns.start, y: area.rows.start, z: slot },
                 aspect: wgpu::TextureAspect::All,
             },
-            area.of(bytes, sample_bytes(page.level)),
+            bytes,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(PAGE * sample_bytes(page.level) as u32),
+                bytes_per_row: Some(width * sample_bytes(page.level) as u32),
                 rows_per_image: None,
             },
-            wgpu::Extent3d { width: area.columns.len() as u32, height: area.rows.len() as u32, depth_or_array_layers: 1 },
+            wgpu::Extent3d { width, height: area.rows.len() as u32, depth_or_array_layers: 1 },
         );
     }
 
@@ -886,44 +889,114 @@ fn bind_group(
     })
 }
 
-/// The writes that carry `ranges` (bytes, in order) of `state` (a page at `level`) to its
-/// slot: the areas they touch, joined when close together, each with its rows' bytes.
-pub fn uploads<'a>(
-    ranges: &[Range<u32>],
-    level: u8,
-    state: &'a [u8],
-) -> impl Iterator<Item = (Area, &'a [u8])> + 'a {
-    let sample = sample_bytes(level) as u32;
-    let row = PAGE * sample;
-    let mut areas: Vec<Area> = Vec::new();
-    // The first area a later range may still join: those before it end too far above.
-    let mut open = 0;
-    for range in ranges {
-        let rows = range.start / row..range.end.div_ceil(row);
-        let columns = match rows.len() {
-            1 => range.start % row / sample..(range.end - rows.start * row).div_ceil(sample),
-            _ => 0..PAGE,
-        };
-        while areas.get(open).is_some_and(|area| area.rows.end + JOIN_ROWS < rows.start) {
-            open += 1;
+/// Cluster `ranges` (sorted, disjoint byte ranges of whole samples at `level`) into tight 2D
+/// areas to upload, splitting row-wrapping runs cleanly and merging nearby spans when the extra
+/// bytes cost less than [`UPLOAD_CALL_OVERHEAD`]. Level-0 columns are 4-pixel aligned so row
+/// byte lengths always match WebGL2's default 4-byte unpack alignment with zero GL state calls.
+pub fn upload_areas(ranges: &[Range<u32>], level: u8) -> Vec<Area> {
+    let sample = sample_bytes(level);
+    let sample_u32 = sample as u32;
+    let align_x = |x0: u32, x1: u32| -> (u32, u32) {
+        if level == 0 { (x0 & !3, (x1 + 3) & !3) } else { (x0, x1) }
+    };
+    #[derive(Clone, Copy)]
+    struct Box2d {
+        x0: u32,
+        x1: u32,
+        y0: u32,
+        y1: u32,
+    }
+    impl Box2d {
+        fn area(self) -> usize {
+            ((self.x1 - self.x0) * (self.y1 - self.y0)) as usize
         }
-        let near = |area: &&mut Area| {
-            rows.start <= area.rows.end + JOIN_ROWS
-                && columns.start <= area.columns.end + JOIN_COLUMNS
-                && area.columns.start <= columns.end + JOIN_COLUMNS
-        };
-        match areas[open..].iter_mut().find(near) {
-            Some(area) => {
-                area.rows.end = area.rows.end.max(rows.end);
-                area.columns = area.columns.start.min(columns.start)..area.columns.end.max(columns.end);
-            }
-            None => areas.push(Area { columns, rows }),
+        fn into_area(self) -> Area {
+            Area { columns: self.x0..self.x1, rows: self.y0..self.y1 }
         }
     }
-    areas.into_iter().map(move |area| {
-        let bytes = &state[(area.rows.start * row) as usize..(area.rows.end * row) as usize];
-        (area, bytes)
-    })
+    let mut active: Vec<Box2d> = Vec::new();
+    let mut done: Vec<Area> = Vec::new();
+    let mut push_span = |sy0: u32, sy1: u32, sx0: u32, sx1: u32| {
+        let (sx0, sx1) = align_x(sx0, sx1);
+        let mut i = 0;
+        while i < active.len() {
+            if active[i].y1 + JOIN_AREA_Y < sy0 {
+                done.push(active.swap_remove(i).into_area());
+            } else {
+                i += 1;
+            }
+        }
+        let span_bytes = ((sx1 - sx0) * (sy1 - sy0)) as usize * sample;
+        let mut best: Option<(usize, usize)> = None;
+        for (idx, r) in active.iter().enumerate() {
+            let ux0 = r.x0.min(sx0);
+            let ux1 = r.x1.max(sx1);
+            let uy0 = r.y0.min(sy0);
+            let uy1 = r.y1.max(sy1);
+            let union_bytes = ((ux1 - ux0) * (uy1 - uy0)) as usize * sample;
+            let separate_bytes = r.area() * sample + span_bytes;
+            let extra = union_bytes.saturating_sub(separate_bytes);
+            if extra <= UPLOAD_CALL_OVERHEAD && best.is_none_or(|(_, b)| extra < b) {
+                best = Some((idx, extra));
+            }
+        }
+        if let Some((idx, _)) = best {
+            let r = &mut active[idx];
+            r.x0 = r.x0.min(sx0);
+            r.x1 = r.x1.max(sx1);
+            r.y0 = r.y0.min(sy0);
+            r.y1 = r.y1.max(sy1);
+        } else {
+            if active.len() >= MAX_ACTIVE_AREAS
+                && let Some((oldest, _)) = active.iter().enumerate().min_by_key(|(_, r)| r.y1)
+            {
+                done.push(active.swap_remove(oldest).into_area());
+            }
+            active.push(Box2d { x0: sx0, x1: sx1, y0: sy0, y1: sy1 });
+        }
+    };
+    for range in ranges {
+        let s0 = range.start / sample_u32;
+        let s1 = range.end.div_ceil(sample_u32);
+        if s0 >= s1 {
+            continue;
+        }
+        let (y0, x0) = (s0 / PAGE, s0 % PAGE);
+        let (y1, x1) = ((s1 - 1) / PAGE, (s1 - 1) % PAGE + 1);
+        if y0 == y1 {
+            push_span(y0, y0 + 1, x0, x1);
+        } else if x0 == 0 && x1 == PAGE {
+            push_span(y0, y1 + 1, 0, PAGE);
+        } else {
+            push_span(y0, y0 + 1, x0, PAGE);
+            if y0 + 1 < y1 {
+                push_span(y0 + 1, y1, 0, PAGE);
+            }
+            push_span(y1, y1 + 1, 0, x1);
+        }
+    }
+    done.extend(active.into_iter().map(Box2d::into_area));
+    done
+}
+
+/// Tightly packed row-major bytes of `area` from `state` (a full page at `level`). Zero-copy
+/// for full-width or single-row areas; packs narrow multi-row areas into `scratch`.
+pub fn pack_area<'a>(area: &Area, level: u8, state: &'a [u8], scratch: &'a mut Vec<u8>) -> &'a [u8] {
+    let sample = sample_bytes(level);
+    let width = area.columns.len();
+    let height = area.rows.len();
+    if width == PAGE as usize || height == 1 {
+        let start = (area.rows.start * PAGE + area.columns.start) as usize * sample;
+        return &state[start..start + area.bytes(level)];
+    }
+    let row_bytes = width * sample;
+    scratch.clear();
+    scratch.reserve(area.bytes(level));
+    for y in area.rows.clone() {
+        let at = (y * PAGE + area.columns.start) as usize * sample;
+        scratch.extend_from_slice(&state[at..at + row_bytes]);
+    }
+    scratch.as_slice()
 }
 
 #[cfg(test)]
@@ -972,6 +1045,48 @@ mod tests {
             assert!(color <= slots.color || slots.color == Slots::MAX.color, "{size:?}: {most:?} in {slots:?}");
             assert_eq!(slots.indexed < Slots::MAX.indexed && slots.color < Slots::MAX.color, below_max, "{size:?}: {slots:?}");
             eprintln!("{size:?}: most {most:?}, slots {slots:?}");
+        }
+    }
+
+    /// Scattered, clustered, and row-wrapping dirty ranges produce 4-byte-aligned tight 2D areas
+    /// whose packed bytes reproduce the target page exactly with far fewer uploaded bytes.
+    #[test]
+    fn upload_areas_cover_changes_with_tight_aligned_boxes() {
+        for level in [0u8, 1] {
+            let sample = sample_bytes(level);
+            let mut before = vec![0u8; (PAGE * PAGE) as usize * sample];
+            let mut after = before.clone();
+            let mut ranges = Vec::new();
+            for y in 200..206 {
+                let start = (y * PAGE + 100) as usize * sample;
+                let end = start + 6 * sample;
+                after[start..end].fill(42);
+                ranges.push(start as u32..end as u32);
+            }
+            for &px in &[500 * PAGE + 10, 500 * PAGE + 900, 700 * PAGE + 998] {
+                let len = if px % PAGE == 998 { 5 } else { 1 };
+                let start = px as usize * sample;
+                let end = start + len * sample;
+                after[start..end].fill(99);
+                ranges.push(start as u32..end as u32);
+            }
+            let areas = upload_areas(&ranges, level);
+            let mut total_bytes = 0;
+            let mut scratch = Vec::new();
+            for area in &areas {
+                assert!(area.columns.end <= PAGE && area.rows.end <= PAGE, "{area:?}");
+                assert_eq!((area.columns.len() * sample) % 4, 0, "4-byte row alignment: {area:?}");
+                let bytes = pack_area(area, level, &after, &mut scratch);
+                assert_eq!(bytes.len(), area.bytes(level));
+                total_bytes += bytes.len();
+                let row_bytes = area.columns.len() * sample;
+                for (y, row) in area.rows.clone().zip(bytes.chunks_exact(row_bytes)) {
+                    let at = (y as usize * PAGE as usize + area.columns.start as usize) * sample;
+                    before[at..at + row_bytes].copy_from_slice(row);
+                }
+            }
+            assert_eq!(before, after, "level {level} reconstructed state mismatch");
+            assert!(total_bytes < PAGE as usize * sample, "level {level} uploaded {total_bytes} bytes");
         }
     }
 }

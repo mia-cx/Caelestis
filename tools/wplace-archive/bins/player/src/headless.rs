@@ -203,7 +203,7 @@ pub fn frame(
 mod tests {
     use super::*;
     use crate::flash::Flashes;
-    use crate::gpu::{Area, Overlay, entry, uploads};
+    use crate::gpu::{Area, Overlay, entry, pack_area, upload_areas};
     use crate::pages::Flashed;
     use crate::theme::{DAY, NIGHT};
     use crate::view::Grid;
@@ -282,14 +282,13 @@ mod tests {
         };
 
         decoder.seek(1_000);
-        let whole = 0..decoder.state().len() as u32;
-        for (area, bytes) in uploads(std::slice::from_ref(&whole), 0, decoder.state()) {
-            gpu.write(page, SLOT, area, bytes);
-        }
+        gpu.write(page, SLOT, Area::rows(0..PAGE), decoder.state());
         assert_pixels(&headless.render(&gpu, SIZE), |x, y| colour(&first, x, y));
 
-        for (area, bytes) in uploads(&decoder.seek(2_000), 0, decoder.state()) {
-            gpu.write(page, SLOT, area, bytes);
+        let mut scratch = Vec::new();
+        for area in upload_areas(&decoder.seek(2_000), 0) {
+            let packed = pack_area(&area, 0, decoder.state(), &mut scratch);
+            gpu.write(page, SLOT, area, packed);
         }
         assert_pixels(&headless.render(&gpu, SIZE), |x, y| colour(&later, x, y));
     }
@@ -401,8 +400,9 @@ mod tests {
                                 pages[slot][at..at + bytes].copy_from_slice(if bytes == 1 { &index } else { &colour });
                             }
                         }
-                        let rows = (area.rows.start * PAGE) as usize * bytes..(area.rows.end * PAGE) as usize * bytes;
-                        gpu.write(*page, slot as u32, area, &pages[slot][rows]);
+                        let mut scratch = Vec::new();
+                        let packed = pack_area(&area, page.level, &pages[slot], &mut scratch);
+                        gpu.write(*page, slot as u32, area, packed);
                     }
                 }
                 gpu.set_frame(&view, &table, Overlay::default());
