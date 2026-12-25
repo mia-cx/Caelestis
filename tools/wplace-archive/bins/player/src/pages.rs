@@ -951,8 +951,7 @@ impl Pages {
                 self.filled += page_bytes;
                 let entry = self.entries.get_mut(&page).expect("entry exists");
                 let Some(Segment::Ready(decoder)) = entry.segments.get_mut(&n) else { unreachable!() };
-                decoder.seek(t);
-                let whole = 0..decoder.state().len() as u32;
+                let whole = 0..decoder.state_at(t).len() as u32;
                 for (area, bytes) in uploads(std::slice::from_ref(&whole), page.level, decoder.state()) {
                     write(page, slot, area, bytes);
                 }
