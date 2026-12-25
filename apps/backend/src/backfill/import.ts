@@ -44,6 +44,11 @@ const MAX_WAITING_TILES = 50
 /** Reads one wakeup makes, all of one tile: a day of hourly snapshots, from one download. */
 const MAX_READS_PER_STEP = 24
 /**
+ * No read starts later than this into a step. One read may take 20 seconds, and Cloudflare stops a
+ * step after 30 without keeping anything of it.
+ */
+const LAST_READ_MILLISECONDS = 5_000
+/**
  * The most tile readings one import may take, about 15 hours of work. The largest template allowed,
  * 400 tiles, fits with 12,500 snapshots.
  */
@@ -146,7 +151,6 @@ const yieldToRequests = (): Promise<void> => new Promise((resolve) => setTimeout
 const position = (plan: StoredPlan, completed: number) => {
   const tiles = plan.tiles.length
   let first = 0
-  /** The run's first step. */
   let start = 0
   while (first < plan.snapshots.length) {
     let length = Math.min(plan.runLength ?? 1, plan.snapshots.length - first)
@@ -161,7 +165,6 @@ const position = (plan: StoredPlan, completed: number) => {
     if (within < length * tiles)
       return {
         first,
-        start,
         length,
         index: within % length,
         snapshot: plan.snapshots[first + (within % length)],
@@ -174,34 +177,18 @@ const position = (plan: StoredPlan, completed: number) => {
 }
 
 /**
- * Take over a running job from before imports kept sums. It goes back to the start of its run, a
- * week at most, whose finished snapshots it then passes over.
+ * Take over a running job from before imports kept sums. It starts over, since nothing says which of
+ * its reads had failed, and passes over every snapshot it had finished.
  */
-const adopt = (held: StoredJob, plan: StoredPlan): StoredJob => {
-  if (held.sums !== undefined) return held
-  const { summary } = held
-  const reached = held.reachedStep ?? summary.completed
-  const earliest = Math.min(reached, ...(held.waiting ?? []).map(({ step }) => step))
-  const completed = position(plan, earliest)?.start ?? summary.completed
-  // Whatever is redone leaves the results it was counted in.
-  let redone = summary.completed - completed
-  const without = (count: number): number => {
-    const taken = Math.min(redone, count)
-    redone -= taken
-    return count - taken
-  }
-  const imported = without(summary.imported)
-  const skipped = without(summary.skipped)
-  const failed = without(summary.failed)
-  return {
-    summary: { ...summary, completed, imported, skipped, failed },
-    reachedStep: completed,
-    sums: {},
-    reached: held.reached ?? null,
-    ...(held.snapshots === undefined ? {} : { snapshots: held.snapshots }),
-    ...(held.tiles === undefined ? {} : { tiles: held.tiles }),
-  }
-}
+const adopt = (held: StoredJob): StoredJob =>
+  held.sums !== undefined
+    ? held
+    : {
+        summary: { ...held.summary, completed: 0, imported: 0, skipped: 0, failed: 0, error: null },
+        sums: {},
+        ...(held.snapshots === undefined ? {} : { snapshots: held.snapshots }),
+        ...(held.tiles === undefined ? {} : { tiles: held.tiles }),
+      }
 
 /** What an older import stored for one tile at one snapshot. */
 interface Observation extends ArchiveTileFrame {
@@ -649,6 +636,7 @@ export class TemplateBackfill implements BackfillImporter {
    * the import carries on, and fails for good after its last try.
    */
   async step(): Promise<void> {
+    const startedAt = this.now()
     const stored = await this.storage.get<StoredJob>('job')
     if (stored === undefined || stored.summary.status !== 'running') return
     // Rearm before external storage reads too, so a transient D1 failure cannot strand the job.
@@ -658,7 +646,7 @@ export class TemplateBackfill implements BackfillImporter {
     if (await this.sql.archiveOperationActive({ fresh: true })) return
     const plan = await this.readPlan(stored)
     if (plan === null) return
-    const held = adopt(stored, plan)
+    const held = adopt(stored)
     const bases = plan.bases ?? (isTemplateJob(held.summary) ? [held.summary.basis] : [])
     const { covers, last } = this.layoutOf(plan, bases)
     const sink = this.sinkFor(held.summary)
@@ -746,9 +734,12 @@ export class TemplateBackfill implements BackfillImporter {
         for (const basis of bases) {
           if (covers.get(basis.versionId)?.has(tileKey(tile)) !== true) continue
           const counts = read.counts.get(basis.versionId) ?? null
-          const run = sums[basis.versionId]
-          const at = run?.first === step.first ? run.waiting.indexOf(step.index) : -1
-          if (run !== undefined && at !== -1) {
+          const key = `${basis.versionId}:${snapshot.id}`
+          const debt = owed[key]
+          if (debt === undefined) {
+            const run = sums[basis.versionId]
+            const at = run?.first === step.first ? run.waiting.indexOf(step.index) : -1
+            if (run === undefined || at === -1) continue
             run.waiting.splice(at, 1)
             if (counts === null) run.incomplete.push(step.index)
             else {
@@ -758,9 +749,6 @@ export class TemplateBackfill implements BackfillImporter {
             continue
           }
           // The import has passed this snapshot already, and stored its sample as unknown.
-          const key = `${basis.versionId}:${snapshot.id}`
-          const debt = owed[key]
-          if (debt === undefined) continue
           const next: Owed = {
             correct: debt.correct + (counts?.correct ?? 0),
             mismatched: debt.mismatched + (counts?.mismatched ?? 0),
@@ -783,7 +771,8 @@ export class TemplateBackfill implements BackfillImporter {
       due === undefined &&
       canAdvance() &&
       passed < MAX_SKIPS_PER_STEP &&
-      reads < MAX_READS_PER_STEP;
+      reads < MAX_READS_PER_STEP &&
+      (passed === 0 || this.now() - startedAt < LAST_READ_MILLISECONDS);
       passed++
     ) {
       const step = position(plan, reachedStep)
@@ -823,6 +812,7 @@ export class TemplateBackfill implements BackfillImporter {
         )
           run.incomplete.push(step.index)
 
+      if (active.length > 0) reached = Math.max(reached ?? snapshot.at, snapshot.at)
       const needed = runs.filter(({ run }) => !run.done.includes(step.index))
       let read: TileRead = { counts: new Map(), outcome: 'skipped' }
       if (needed.length > 0) {
@@ -834,7 +824,6 @@ export class TemplateBackfill implements BackfillImporter {
         )
         reads++
         reading = tileKey(tile)
-        reached = Math.max(reached ?? snapshot.at, snapshot.at)
       }
       const waits = settleOrWait(reachedStep, 1, read) === 'waits'
       reachedStep++

@@ -271,6 +271,67 @@ describe('template backfill contract', () => {
     expect(await importer.job()).toMatchObject({ status: 'running', completed: 0, failed: 0 })
   })
 
+  it('fills in snapshots whose tile answers again before the others in their run are read', async () => {
+    let now = 200_000
+    let down = true
+    let reads = 0
+    const { importer, storage } = await createImporter(
+      {
+        snapshots: async () => Array.from({ length: 60 }, (_, id) => ({ id, at: id })),
+        tile: async () => {
+          reads++
+          if (down) throw new Error('HTTP 502')
+          return new Uint8Array(1_000_000).fill(1)
+        },
+      },
+      () => now,
+    )
+    const run = async () => {
+      while ((await importer.job())?.status === 'running') {
+        await importer.step()
+        now = (await storage.getAlarm()) ?? now
+      }
+    }
+    await importer.start(template, [versionId], 0)
+    // So many wait that the import stops short of its last snapshots.
+    for (let step = 0; step < 4; step++) await importer.step()
+    expect(reads).toBeLessThan(60)
+    down = false
+    await run()
+    expect(await importer.job()).toMatchObject({ status: 'completed', imported: 60, to: 59 })
+    const { samples } = await importer.history(versionId)
+    expect(samples.map(({ correct }) => correct)).toEqual(Array.from({ length: 60 }, () => 1))
+
+    // Another import finds nothing left to read, and covers the same days.
+    reads = 0
+    await importer.start(template, [versionId], 0)
+    await run()
+    expect(reads).toBe(0)
+    expect(await importer.job()).toMatchObject({ status: 'completed', from: 0, to: 59 })
+  })
+
+  it('keeps what a wakeup did before the archive turned slow', async () => {
+    let now = 200_000
+    let reads = 0
+    const { importer } = await createImporter(
+      {
+        snapshots: async () => Array.from({ length: 10 }, (_, id) => ({ id, at: id })),
+        tile: async () => {
+          reads++
+          if (reads < 3) return new Uint8Array(1_000_000).fill(1)
+          now += 20_000
+          throw new Error('The operation timed out.')
+        },
+      },
+      () => now,
+    )
+    await importer.start(template, [versionId], 0)
+    await importer.step()
+    // A second slow read would outlast the 30 seconds a wakeup has.
+    expect(reads).toBe(3)
+    expect(await importer.job()).toMatchObject({ status: 'running', completed: 2 })
+  })
+
   it('keeps the samples of snapshots every tile has seen when a job stops part-way through a week', async () => {
     const { importer } = await createImporter(
       {
@@ -344,7 +405,7 @@ describe('template backfill contract', () => {
       bases: [job.basis],
     })
     await storage.put('job', {
-      summary: { ...job, total: 12, completed: 8, imported: 7, skipped: 1 },
+      summary: { ...job, total: 12, completed: 8, imported: 6, skipped: 1, failed: 1 },
       runs: { [versionId]: { first: 2, correct: [0], mismatched: [0], incomplete: [false] } },
       reached: 160,
       reachedStep: 9,
