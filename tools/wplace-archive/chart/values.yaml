@@ -108,6 +108,19 @@ leaderboards:
     storageClass: ''
     size: 20Gi
 
+# The leaderboard recorder also records alliances: where every headquarters is, each hour, and
+# profiles and pictures, each day. Needs leaderboards.enabled; about 50 MB a day more on its
+# volume. See docs/leaderboards.md.
+alliances:
+  enabled: false
+  # Source addresses beside the leaderboards' own, and requests per second from each: about
+  # 15,000 requests a day, so an hour's work.
+  addresses: 2
+  perAddressRate: 2
+  # A one-off Job recording alliances since 2026-08-30 from Hugi-R's daily databases. Run it
+  # again (delete the finished Job, upgrade) to resume after the last day it finished.
+  backfill: false
+
 # A one-off Job building the older timelapse from Wplace Daily Archives (Eralyon) and
 # uploading it under `prefix` in the publish bucket; see docs/backfill-eralyon.md. Run it
 # again (delete the finished Job, upgrade) to resume after the last region it finished.

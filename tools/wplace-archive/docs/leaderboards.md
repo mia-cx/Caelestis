@@ -1,8 +1,8 @@
 # Leaderboard records
 
 `wpa-leaderboards <leaderboards.toml>` records Wplace's leaderboards over time. Wplace shows only
-the current ones, so a ranking nobody recorded is gone at the next reset. Nothing here is
-published: the records stay on the recorder's own volume.
+the current ones, so a ranking nobody recorded is gone at the next reset. With `[alliances]` in
+its config it records alliances too. The records stay on the recorder's own volume.
 
 ## What is recorded, and when
 
@@ -31,13 +31,33 @@ Requests go out from the pod's own /64, at most 4.5 a second from each address. 
 serve only the worldwide boards. A 429 holds its address for at least a minute, and the board
 goes to another.
 
+### Alliances
+
+| What | When |
+| --- | --- |
+| Where every headquarters is | Every hour |
+| The profile, headquarters state and new pictures of each alliance with a headquarters, or on a board since yesterday | Once a day, from the reset on |
+| The same for an alliance whose headquarters came, moved, left or was renamed, or with a newer picture on a board | Within the hour |
+
+Wplace returns at most 200 headquarters for a box of the map, so a sweep splits each full box in
+two: 75 requests found all 3,849 on December 24, 2026. A sweep with a box that has no answer is a
+gap, and runs again after 5 minutes. What changed while the recorder was down waits for the
+alliance's next daily record.
+
+Alliances never cost a leaderboard its record. Their requests leave from addresses of their own,
+2 a second from each by default, and none leaves between the start of the closing sweep and the
+next day's first boards. An error among them is printed and recorded as a gap, and the
+leaderboards go on.
+
 ## Files
 
 ```text
-days/2026-12-26.jsonl.zst   what was recorded that UTC day
-pictures.jsonl.zst          every player picture, once
-*.torn                      bytes a crash left unfinished, set aside at the next start
-lock                        held by the running recorder
+days/2026-12-26.jsonl.zst        what was recorded that UTC day
+pictures.jsonl.zst               every player picture, once
+alliances/2026-12-26.jsonl.zst   the alliances recorded that UTC day
+images/<hash>.png                every alliance picture, banner and headquarters canvas, once
+*.torn                           bytes a crash left unfinished, set aside at the next start
+lock                             held by the running recorder
 ```
 
 Each file is JSON lines in zstd frames, one after the other, which any zstd reader takes as one
@@ -81,13 +101,40 @@ Region `r` covers the 4×4 tiles from `x = r % 512 * 4`, `y = floor(r / 512) * 4
 is an answer: nobody, or no alliance, painted there. Missing sweeps mean the recorder wasn't
 running.
 
-Rows hold what Wplace shows publicly, which for some players includes a Discord name and ID.
-Decide what to leave out before publishing any of it.
+Rows hold what Wplace shows publicly, which for some players includes a Discord name and ID, and
+some profiles have a Discord invite. Decide what to leave out before publishing any of it.
+
+A line of an alliances file is one of four things:
+
+```jsonc
+// Every headquarters, as Wplace's own pins. The first sweep after a start has them all (`all`);
+// later ones only those new or changed, and in `gone` the alliances no longer on the map.
+{"headquarters":[{"allianceId":165,"allianceName":"…","avatarSeed":"…","pictureVersionId":48,"latitude":-55.9,"longitude":-67.2}],"all":false,"gone":[],"at":1798250400012,"ms":19000,"requests":75}
+// An alliance: Wplace's profile, its headquarters' state (null without one), and its pictures,
+// each with the version Wplace gave it. A picture that couldn't be fetched keeps its last version.
+{"alliance":165,"at":1798250420000,"profile":{"name":"…"},"canvas":{"eventHwm":3899967},"images":{"picture":{"v":48,"hash":"0f3c…"}}}
+// An alliance that no longer exists.
+{"alliance":165,"at":1798250420000,"gone":true}
+// A gap: this alliance, or with null a sweep of the headquarters, was due and has no answer.
+{"alliance":null,"at":1798250400012,"error":"HTTP 503"}
+```
+
+An image's hash is the first 32 hex digits of its blake3.
+
+## Before the recorder
+
+`wpa-backfill-alliances <records>` records alliances since August 30, 2026 from Hugi-R's
+[databases](https://huggingface.co/buckets/Hugi-R/wplace-archives/tree/alliances), a crawl on most
+days of every alliance with a headquarters. It downloads one database at a time to the temporary
+directory, writes its day's file whole, and skips days that have one, so running it again resumes.
+It can run beside the recorder. Each line keeps the time of its row, so a crawl that began before
+midnight has some lines of the day before.
 
 ## Size
 
 About 90 bytes a region board and 25 KB a worldwide round, compressed, plus 400 bytes a new
-picture: 20 to 35 MB a day at December 2026's activity.
+picture: 20 to 35 MB a day at December 2026's activity. Alliances add about 20 MB a day, nearly all
+of it the 570 or so headquarters canvases that change, and 40 MB the first day.
 
 ## Is it working?
 
@@ -99,4 +146,5 @@ A status line prints every 10 seconds:
 
 `worldwide` should never be more than 15 minutes old, and `throttled`, `gaps` and `unread stores`
 should stay at 0. The exception is `gaps` at a reset, which counts the regions painted in the day's
-last half minute or so. A restart needs no care: what is due follows from the records themselves.
+last half minute or so. With alliances, `headquarters` should be at most an hour old, or since the
+closing sweep began. A restart needs no care: what is due follows from the records themselves.

@@ -29,6 +29,12 @@ data:
     [egress]
     prefix    = "2001:db8::/64"
     addresses = {{ .addresses }}
+    {{- if $.Values.alliances.enabled }}
+
+    [alliances]
+    addresses        = {{ $.Values.alliances.addresses }}
+    per_address_rate = {{ printf "%.2f" (float64 $.Values.alliances.perAddressRate) }}
+    {{- end }}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -64,7 +70,7 @@ spec:
       labels:
         app.kubernetes.io/name: wplace-archive-leaderboards
       annotations:
-        checksum/config: {{ toJson . | sha256sum }}
+        checksum/config: {{ printf "%s%s" (toJson .) (ternary (toJson (omit $.Values.alliances "backfill")) "" $.Values.alliances.enabled) | sha256sum }}
         k8s.v1.cni.cncf.io/networks: '[{"name": "{{ $.Release.Name }}-lan", "interface": "net1", "mac": "02:00:00:00:00:{{ $id }}"}]'
     spec:
       {{- with $.Values.nodeSelector }}

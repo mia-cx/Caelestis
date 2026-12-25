@@ -70,3 +70,12 @@ The recording of every region painted that UTC day, timed to finish just before 
 
 **Gap**:
 A leaderboard that was due and has no answer, recorded with the reason.
+
+### Alliances
+
+**Headquarters**:
+The one place on the map an alliance claims, with a canvas of its own beside Wplace's.
+_Avoid_: base, HQ (outside code)
+
+**Pin**:
+A headquarters as the map shows it: whose it is, where, and the alliance's name and picture.
