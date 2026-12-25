@@ -727,6 +727,10 @@ impl PlayerApp {
 }
 
 impl eframe::App for PlayerApp {
+    fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
+        self.shown.background.to_normalized_gamma_f32()
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, backend: &mut eframe::Frame) {
         let look = commands::theme();
         let now = ui.input(|i| i.time);
@@ -775,7 +779,7 @@ impl eframe::App for PlayerApp {
             }
         }
         egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(palette.background))
+            .frame(egui::Frame::NONE)
             .show(ui, |ui| self.map(ui, &palette, backend));
 
         let busy = self.parts.iter().any(|part| part.loader.busy()) || self.export.is_some();
