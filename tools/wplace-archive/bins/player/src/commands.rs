@@ -194,11 +194,6 @@ pub(crate) fn fail(message: &str) {
     }
 }
 
-/// Whether time is moving in the last reported view.
-pub(crate) fn playing() -> bool {
-    LAST.with_borrow(|view| view.as_ref().is_some_and(|v| v.playing))
-}
-
 /// The view the player last reported, once playback has started.
 pub fn view() -> Option<View> {
     LAST.with_borrow(Clone::clone)

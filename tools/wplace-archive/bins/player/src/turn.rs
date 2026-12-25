@@ -14,6 +14,7 @@ const START_WITHIN: Duration = Duration::from_millis(4);
 /// longer loading would take: a view of some forty jobs over a minute at a frame a second.
 const JOB_EVERY: Duration = Duration::from_millis(100);
 const MOST_JOBS: u32 = 4;
+const MOST_STRIPS: u32 = 2;
 
 thread_local! {
     /// When this frame began; none outside the player's own frames, where nothing waits.
@@ -78,7 +79,7 @@ pub fn may_start() -> bool {
 /// How many strips of a redraw spread over frames this one draws. They don't count as jobs:
 /// what has loaded must reach the screen however much more is still coming in.
 pub fn strips() -> u32 {
-    ROOM.get()
+    ROOM.get().min(MOST_STRIPS)
 }
 
 /// The room for jobs in a slow machine's frame `since` the one before it.
