@@ -101,6 +101,9 @@ pub struct Beyond {
     pub stand_in: Option<Grid>,
     /// Loaded last and decoded, for a zoom in to land on ([`Frame::finer`]).
     pub finer: Vec<Grid>,
+    /// Leaves out `finer` until the viewer has reached for the map: many visits never zoom, and
+    /// it weighs as much as the view itself.
+    pub untouched: bool,
 }
 
 /// What a frame of playback changed, for [`crate::flash`].
@@ -405,7 +408,7 @@ impl Pages {
         let fallback = self.handoff_fallback.take();
         let destination = destination.filter(|_| fallback.is_none());
         let beyond = fallback.as_ref().unwrap_or(beyond);
-        self.previews = lead == Lead::Still && (beyond.stand_in.is_some() || !beyond.finer.is_empty());
+        self.previews = lead.still() && (beyond.stand_in.is_some() || !beyond.finer.is_empty());
         // The top page first, so it always has a slot and every page stands in from it. Once
         // its slot holds the segment playing it only stands in, so it is brought to `t` only
         // in a frame that draws it: scrubbing re-uploaded it each frame unseen, three
@@ -449,7 +452,8 @@ impl Pages {
             self.resolve_grids(destination, landing, None, t, loader, write);
         }
         let tables = self.resolve_grids(frame, &shown, destination.map(|_| PASSING), t, loader, write);
-        for grid in beyond.stand_in.iter().chain(&beyond.finer) {
+        let finer = beyond.finer.iter().filter(|_| !beyond.untouched);
+        for grid in beyond.stand_in.iter().chain(finer) {
             for page in in_grid(grid, tiles).into_iter().flatten() {
                 if !self.resolved.contains_key(&page) {
                     self.prefetch(page, t, loader);
@@ -467,7 +471,7 @@ impl Pages {
         let visible = || detail.iter().flatten().flatten();
         let pending = |page: &PageId| matches!(self.resolved.get(page), Some(Ready::Pending | Ready::Behind(_)));
         let loading = visible().any(pending);
-        let cold = self.lead == Lead::Still && loading && stand_in.iter().flatten().any(pending)
+        let cold = self.lead.still() && loading && stand_in.iter().flatten().any(pending)
             && !visible().chain(stand_in.iter().flatten()).any(|p| matches!(self.resolved.get(p), Some(Ready::Slot(_))));
         if !cold {
             self.refining_since = None;
@@ -485,7 +489,7 @@ impl Pages {
                 }
             }
         }
-        let hold_from = if loading && self.lead != Lead::Still {
+        let hold_from = if loading && !self.lead.still() {
             // Playback needs its next segment even while a visible tile lags.
             FINER
         } else if loading {
@@ -574,7 +578,7 @@ impl Pages {
             Prefetch::Unavailable => {
                 // Use the renderer's actual coverage and retry decisions. Discard its
                 // provisional slots so the first real draw uploads every page it uses.
-                let beyond = Beyond { stand_in: frame.stand_in(), finer: Vec::new() };
+                let beyond = Beyond { stand_in: frame.stand_in(), ..Beyond::default() };
                 let table = self.table(frame, None, &beyond, tiles, t, lead, loader, &mut |_, _, _, _| {});
                 self.release_slots();
                 self.handoff_fallback = table.iter().any(|&entry| entry != 0).then_some(beyond);
@@ -869,7 +873,7 @@ impl Pages {
             });
         }
 
-        if self.flashed.is_none() || self.jumping || lead == Lead::Still {
+        if self.flashed.is_none() || self.jumping || lead.still() {
             entry.leaving = None;
         }
         let decoder_ready = matches!(entry.segments.get(&n), Some(Segment::Ready(_)));
@@ -888,7 +892,7 @@ impl Pages {
                 let Some(Segment::Ready(decoder)) = entry.segments.get_mut(&n) else { unreachable!() };
                 let before = decoder.applied();
                 // A page back in view may show a moment long past: it catches up quietly.
-                let plays_on = !self.jumping && lead != Lead::Still && entry.synced + 1 >= frame;
+                let plays_on = !self.jumping && !lead.still() && entry.synced + 1 >= frame;
                 let (changed, flashed) = if self.flashed.is_some() && plays_on {
                     flash::seek(decoder, t)
                 } else {
@@ -1010,19 +1014,18 @@ fn may_fill(filled: usize, drawn_held: bool, grid: Option<u8>, bytes: usize) -> 
 
 /// The segments of a page (`segments`, each `[start, end]`) to have loaded beside `n`, the
 /// one drawn at `t`, each with the archive milliseconds
-/// before the playhead enters it. Still, both neighbours, for a seek or scrub either way.
+/// before the playhead enters it. Paused where it opened, the next one, for playing on. Still,
+/// both neighbours, for a seek or scrub either way.
 /// Playing, the next one whatever the lead, then any more the playhead enters within it, up
 /// to [`MAX_AHEAD`].
 fn ahead(segments: &[[u64; 2]], n: usize, t: u64, lead: Lead) -> Vec<(usize, u64)> {
     let next = n + 1;
     // Only the first MAX_AHEAD of a long history are ever looked at.
+    let after = (next < segments.len()).then_some((next, 0));
     let (entered, lead_ms): (Box<dyn Iterator<Item = (usize, u64)>>, u64) = match lead {
+        Lead::Opened => return after.into_iter().collect(),
         Lead::Still => {
-            return [n.checked_sub(1), (next < segments.len()).then_some(next)]
-                .into_iter()
-                .flatten()
-                .map(|k| (k, 0))
-                .collect();
+            return n.checked_sub(1).map(|before| (before, 0)).into_iter().chain(after).collect();
         }
         Lead::Ahead(Direction::Forward, ms) => {
             (Box::new((next..segments.len()).map(|k| (k, segments[k][0].saturating_sub(t)))), ms)
@@ -1167,8 +1170,8 @@ mod tests {
         assert_eq!(mb([3840.0, 2160.0]), MAX_DECODERS >> 20);
     }
 
-    /// Which segments load beside the one playing: both neighbours when still, otherwise
-    /// the next one whatever the lead and any more the playhead enters within it, each with
+    /// Which segments load beside the one playing: the next one as it opens, both neighbours
+    /// when still, otherwise the next one whatever the lead and any more the playhead enters within it, each with
     /// how soon, in the direction of play.
     #[test]
     fn the_segments_ahead_follow_the_playhead_within_the_lead() {
@@ -1178,7 +1181,9 @@ mod tests {
         let backward = |ms| Lead::Ahead(Direction::Backward, ms);
         // The lead, the segment playing, and each segment ahead with how soon it plays.
         type Case = (Lead, usize, &'static [(usize, u64)]);
-        let cases: [Case; 7] = [
+        let cases: [Case; 9] = [
+            (Lead::Opened, 1, &[(2, 0)]),
+            (Lead::Opened, 4, &[]),
             (Lead::Still, 1, &[(0, 0), (2, 0)]),
             (Lead::Still, 0, &[(1, 0)]),
             (forward(100), 1, &[(2, 500)]),

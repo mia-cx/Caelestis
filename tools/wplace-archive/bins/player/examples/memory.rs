@@ -109,7 +109,7 @@ impl Session {
         let Part { loader, pages, manifest } = &mut self.parts[now];
         let lead = self.playback.lead(loader.latency());
         // As the app: the stand-in, and the look-ahead around the centre, as a phone has no pointer.
-        let beyond = Beyond { stand_in: frame.stand_in(), finer: frame.finer(None) };
+        let beyond = Beyond { stand_in: frame.stand_in(), finer: frame.finer(None), ..Beyond::default() };
         pages.table(&frame, None, &beyond, manifest.tiles, t, lead, loader, &mut |_, _, _, _| {});
         let (before, rest) = self.parts.split_at_mut(now);
         let (drawing, after) = rest.split_first_mut().expect("the part playing is in the chain");

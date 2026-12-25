@@ -120,7 +120,7 @@ impl PinnedMap {
                 eprintln!("wpa-player: {error}");
             }
         }
-        let beyond = Beyond { stand_in: frame.stand_in(), finer: Vec::new() };
+        let beyond = Beyond { stand_in: frame.stand_in(), ..Beyond::default() };
         let gpu = &*self.gpu;
         let mut write = |page, slot, area, bytes: &[u8]| gpu.write(page, slot, area, bytes);
         let table = self.pages.table(frame, None, &beyond, tiles, at, playback::Lead::Still, &mut self.loader, &mut write);
@@ -143,6 +143,16 @@ fn paint_map(ui: &egui::Ui, gpu: &dyn Map, clip: Rect) {
     } else {
         ui.ctx().request_repaint();
     }
+}
+
+/// Where the playhead stands to the moment the player opened on.
+#[derive(Clone, Copy, PartialEq)]
+enum Opened {
+    /// Nothing has drawn yet.
+    Loading,
+    /// On it still.
+    At(f64),
+    Left,
 }
 
 pub struct PlayerApp {
@@ -176,6 +186,10 @@ pub struct PlayerApp {
     inertia: Inertia,
     /// The clock, once the manifests say how long the timeline is.
     playback: Option<Playback>,
+    /// The moment the map first drew, until the playhead leaves it ([`playback::Lead::Opened`]).
+    opened_at: Opened,
+    /// Whether a pointer or finger has been over the map.
+    reached: bool,
     /// What is drawn over the timelapse: the page sets it, keys change it.
     layers: Layers,
     flashes: Flashes,
@@ -235,6 +249,8 @@ impl PlayerApp {
             flight: None,
             inertia: Inertia::default(),
             playback: None,
+            opened_at: Opened::Loading,
+            reached: false,
             layers: Layers::default(),
             flashes: Flashes::default(),
             legend: None,
@@ -585,6 +601,7 @@ impl PlayerApp {
             let p = pinch.map_or(pointer, |touch| touch.center_pos);
             [p.x - rect.left(), p.y - rect.top()].map(|v| f64::from(v) * ppp)
         });
+        self.reached |= anchor.is_some();
         if let Some(at) = anchor {
             let (scroll, spread) = ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta()));
             let factor = f64::from(spread * (scroll * SCROLL_ZOOM).exp());
@@ -642,7 +659,13 @@ impl PlayerApp {
         // Keep the old image aligned with the camera until the incoming recording
         // can draw. A seek back to the current recording cancels the switch.
         let mut held = None;
+        if matches!(self.opened_at, Opened::At(at) if at != playback.t) {
+            self.opened_at = Opened::Left;
+        }
         let mut lead = playback.lead(self.parts[now].loader.latency());
+        if lead == playback::Lead::Still && self.opened_at != Opened::Left {
+            lead = playback::Lead::Opened;
+        }
         if now != self.drawing {
             let incoming = &mut self.parts[now];
             let manifest = incoming.manifest.as_ref().expect("a chained part has a manifest");
@@ -669,6 +692,7 @@ impl PlayerApp {
         let beyond = Beyond {
             stand_in: landing.as_ref().unwrap_or(&frame).stand_in(),
             finer: if landing.is_some() { Vec::new() } else { frame.finer(anchor) },
+            untouched: !self.reached,
         };
         let sources = self.parts.iter().filter(|part| part.manifest.is_some()).map(|part| part.source.clone()).collect();
         let Part { loader, pages, heatmap, manifest, .. } = &mut self.parts[self.drawing];
@@ -680,6 +704,10 @@ impl PlayerApp {
         pages.flash(self.layers.flash, jumped);
         let table = pages.table(&frame, landing.as_ref(), &beyond, tiles, draw_t, lead, loader, &mut write);
         self.drawn_at = table.iter().any(|&entry| entry != 0).then_some(draw_t);
+        // A link's own seek and speed come before the first picture.
+        if self.opened_at == Opened::Loading && self.drawn_at.is_some() {
+            self.opened_at = Opened::At(playback.t);
+        }
         let flashed = pages.take_flashed();
         let (mut overlay, legend) = heatmap.update(&self.layers, &frame, draw_t, pages, loader, gpu);
         if self.layers.flash {
