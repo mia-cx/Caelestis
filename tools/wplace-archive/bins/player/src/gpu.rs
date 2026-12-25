@@ -438,6 +438,8 @@ pub struct MapGpu {
     table: wgpu::Buffer,
     uniforms: Uniforms,
     target: wgpu::TextureFormat,
+    /// Copy pipeline for `copy.wgsl`, built once and reused across window resizes.
+    copy_pipeline: Arc<OnceLock<wgpu::RenderPipeline>>,
     picture: Arc<Mutex<Picture>>,
 }
 
@@ -455,12 +457,11 @@ struct Picture {
 struct PictureTexture {
     size: [u32; 2],
     view: wgpu::TextureView,
-    copy: wgpu::RenderPipeline,
     bind_group: wgpu::BindGroup,
 }
 
 impl PictureTexture {
-    fn new(device: &wgpu::Device, format: wgpu::TextureFormat, size: [u32; 2]) -> Self {
+    fn new(device: &wgpu::Device, format: wgpu::TextureFormat, copy: &wgpu::RenderPipeline, size: [u32; 2]) -> Self {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("kept picture"),
             size: wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
@@ -471,30 +472,13 @@ impl PictureTexture {
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
         });
-        let shader = device.create_shader_module(wgpu::include_wgsl!("copy.wgsl"));
-        let copy = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("copy the kept picture"),
-            layout: None,
-            vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(format.into())],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
         let view = texture.create_view(&Default::default());
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("kept picture"),
             layout: &copy.get_bind_group_layout(0),
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) }],
         });
-        Self { size, view, copy, bind_group }
+        Self { size, view, bind_group }
     }
 }
 
@@ -609,8 +593,31 @@ impl MapGpu {
             table,
             uniforms: Uniforms::new(target.is_srgb(), theme),
             target,
+            copy_pipeline: Arc::default(),
             picture: Arc::default(),
         }
+    }
+
+    fn copy_pipeline(&self) -> &wgpu::RenderPipeline {
+        self.copy_pipeline.get_or_init(|| {
+            let shader = self.device.create_shader_module(wgpu::include_wgsl!("copy.wgsl"));
+            self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("copy the kept picture"),
+                layout: None,
+                vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(self.target.into())],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        })
     }
 
     /// The pipeline of the last frame set.
@@ -687,7 +694,7 @@ impl MapGpu {
         };
         let texture = match &mut picture.texture {
             Some(texture) if texture.size == picture.size => texture,
-            other => other.insert(PictureTexture::new(&self.device, self.target, picture.size)),
+            other => other.insert(PictureTexture::new(&self.device, self.target, self.copy_pipeline(), picture.size)),
         };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("kept picture"),
@@ -708,7 +715,7 @@ impl MapGpu {
         let picture = self.picture();
         match &picture.texture {
             Some(texture) if picture.copies => {
-                pass.set_pipeline(&texture.copy);
+                pass.set_pipeline(self.copy_pipeline());
                 pass.set_bind_group(0, &texture.bind_group, &[]);
                 pass.draw(0..3, 0..1);
             }
@@ -785,11 +792,13 @@ impl Map for MapGpu {
                 );
             }
         }
-        picture.kept.set(frame, &uniforms.view, &uniforms.table);
+        let (view_changed, table_changed) = picture.kept.set(frame, &uniforms.view, &uniforms.table);
         picture.size = picture_size(frame);
         *self.variant.lock().unwrap_or_else(PoisonError::into_inner) = uniforms.view.variant();
-        self.queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&uniforms.view));
-        if !uniforms.table.is_empty() {
+        if view_changed {
+            self.queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&uniforms.view));
+        }
+        if table_changed && !uniforms.table.is_empty() {
             self.queue.write_buffer(&self.table, 0, bytemuck::cast_slice(&uniforms.table));
         }
     }

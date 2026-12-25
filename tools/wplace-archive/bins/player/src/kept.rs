@@ -22,6 +22,8 @@ pub type Patch = [u32; 4];
 
 /// Redraws at most this many parts one by one; more of them redraw the whole picture.
 const MAX_PARTS: usize = 256;
+/// Extra screen pixels we will shade to merge two nearby dirty patches into one draw call.
+const MERGE_OVERHEAD: u64 = 4096;
 /// The most pixels one draw covers, about an eighth of a laptop's map. A graphics chip turns to
 /// other windows between draws, not within one, so on a slow chip none may take long.
 const MAX_DRAW: u32 = 1 << 17;
@@ -41,6 +43,8 @@ pub enum Redraw {
 
 #[derive(Default)]
 pub struct Kept {
+    /// Whether `view` and `table` hold a frame already sent to the GPU.
+    has_frame: bool,
     /// What the last frame drew with.
     view: View,
     table: Vec<u32>,
@@ -67,11 +71,13 @@ impl Kept {
     }
 
     /// The next frame to draw is `frame`, with these uniforms. More frames may be set than
-    /// are drawn: what each changed adds up until [`Kept::take`].
-    pub fn set(&mut self, frame: &Frame, view: &View, table: &[u32]) {
-        self.still = !view.flashes()
-            && bytemuck::bytes_of(view) == bytemuck::bytes_of(&self.view)
-            && table.len() == self.table.len();
+    /// are drawn: what each changed adds up until [`Kept::take`]. Returns `(view_changed,
+    /// table_changed)` so callers can skip redundant uniform buffer writes.
+    pub fn set(&mut self, frame: &Frame, view: &View, table: &[u32]) -> (bool, bool) {
+        let view_changed = !self.has_frame || bytemuck::bytes_of(view) != bytemuck::bytes_of(&self.view);
+        let table_changed = !self.has_frame || table != self.table.as_slice();
+        self.has_frame = true;
+        self.still = !view.flashes() && !view_changed && table.len() == self.table.len();
         self.drawn &= self.still;
         if self.drawn {
             self.mark(frame, table);
@@ -80,8 +86,13 @@ impl Kept {
             self.drawn = self.parts.len() <= MAX_PARTS && area < width as usize * height as usize;
         }
         self.written.clear();
-        self.view = *view;
-        table.clone_into(&mut self.table);
+        if view_changed {
+            self.view = *view;
+        }
+        if table_changed {
+            table.clone_into(&mut self.table);
+        }
+        (view_changed, table_changed)
     }
 
     /// Adds the pixels that draw from what was written, or from a page whose table entry is
@@ -124,7 +135,7 @@ impl Kept {
         if !self.still {
             return Redraw::Direct;
         }
-        let parts = std::mem::take(&mut self.parts);
+        let parts = coalesce(std::mem::take(&mut self.parts));
         if std::mem::replace(&mut self.drawn, true) { Redraw::Parts(parts) } else { Redraw::Whole }
     }
 }
@@ -143,8 +154,40 @@ impl Kept {
         let [now, last] = &mut self.covered;
         parts.extend(joined(last.iter().chain(&*now).copied()));
         last.clone_from(now);
-        std::mem::replace(&mut self.drawn, true).then_some(parts)
+        std::mem::replace(&mut self.drawn, true).then(|| coalesce(parts))
     }
+}
+
+/// Merge overlapping or nearby patches when their bounding union adds at most [`MERGE_OVERHEAD`]
+/// extra pixels, avoiding duplicate shading across blended levels and trimming draw calls.
+fn coalesce(parts: Vec<Patch>) -> Vec<Patch> {
+    let mut merged: Vec<Patch> = Vec::with_capacity(parts.len().min(32));
+    for mut p in parts {
+        loop {
+            let p_area = u64::from(p[2]) * u64::from(p[3]);
+            let (px1, py1) = (p[0] + p[2], p[1] + p[3]);
+            let mut best: Option<(usize, u64)> = None;
+            for (i, &[x, y, w, h]) in merged.iter().enumerate() {
+                let (ux0, uy0) = (x.min(p[0]), y.min(p[1]));
+                let (ux1, uy1) = ((x + w).max(px1), (y + h).max(py1));
+                let u_area = u64::from(ux1 - ux0) * u64::from(uy1 - uy0);
+                let r_area = u64::from(w) * u64::from(h);
+                let extra = u_area.saturating_sub(r_area + p_area);
+                if extra <= MERGE_OVERHEAD && best.is_none_or(|(_, e)| extra < e) {
+                    best = Some((i, extra));
+                }
+            }
+            let Some((idx, _)) = best else {
+                merged.push(p);
+                break;
+            };
+            let [x, y, w, h] = merged.swap_remove(idx);
+            let (ux0, uy0) = (x.min(p[0]), y.min(p[1]));
+            let (ux1, uy1) = ((x + w).max(px1), (y + h).max(py1));
+            p = [ux0, uy0, ux1 - ux0, uy1 - uy0];
+        }
+    }
+    merged
 }
 
 /// `patch` in strips of at most [`MAX_DRAW`] pixels, each to draw on its own.
