@@ -90,9 +90,6 @@ OPEN_ACCESS = "false"
 BASE_PATH = "/backend"
 # The dedicated backend hostname also serves the API without the shared-site prefix.
 ROOT_HOST = "backend.caelest.is"
-# The first production rollout only inventories candidates. Change this only after its logs have
-# been reviewed; `delete` enables fenced physical R2 reclamation.
-TILE_BLOB_GC_MODE = "dry-run"
 
 [observability]
 enabled = true
@@ -158,7 +155,6 @@ OPEN_ACCESS = "false"
 BASE_PATH = "/backend"
 # Staging has no dedicated backend hostname; the API lives under staging.caelest.is/backend only.
 ROOT_HOST = ""
-TILE_BLOB_GC_MODE = "dry-run"
 
 [[env.staging.queues.producers]]
 binding = "SOCIAL_REFRESH"

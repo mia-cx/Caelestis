@@ -4,7 +4,6 @@ import { bestEffort } from '../status-read-model/port.js'
 import { ALARM_SCAN_INTERVAL_SECONDS } from '../telemetry/alarms/policy.js'
 import { type FetcherStores, fetchCanvasTiles } from '../telemetry/fetcher.js'
 import { PAINT_MISS_RETENTION_SECONDS, rescoreOwedPaintMisses } from '../telemetry/rescore.js'
-import { runTileBlobGc } from '../telemetry/tile-blobs.js'
 import type { ServerConfig } from './config.js'
 
 const SCAN_INTERVAL_MS = ALARM_SCAN_INTERVAL_SECONDS * 1_000
@@ -19,8 +18,8 @@ export const JOBS = {
   /** Refetch template tiles and their surroundings, so timelapses keep moving. */
   mirror: { cron: '0 */6 * * *', every: SCAN_INTERVAL_MS },
   /**
-   * Expire region claims, drop month-old moderation sightings and paint misses, and reclaim
-   * unreferenced tile blobs.
+   * Expire region claims and drop month-old moderation sightings and paint misses. Stored canvas
+   * images are never deleted: they are the only detailed record from before 10 December 2026.
    */
   gc: { cron: '0 */6 * * *', every: SCAN_INTERVAL_MS },
   /**
@@ -42,7 +41,7 @@ export const jobsAt = (cron: string): readonly JobName[] =>
 /** The jobs both hosts run the same way. Social refresh renders per host. */
 export const portableJobs = (
   stores: FetcherStores,
-  config: Pick<ServerConfig, 'season' | 'tileGc'>,
+  config: Pick<ServerConfig, 'season'>,
   scheduleAlarms: () => Promise<void>,
 ) => ({
   mirror: async (): Promise<void> => {
@@ -66,7 +65,6 @@ export const portableJobs = (
     await Promise.all([
       stores.sql.regions.expireRegions(Date.now()),
       stores.sql.pruneAccountDevices(millis(Date.now() - ACCOUNT_DEVICE_RETENTION_MS)),
-      runTileBlobGc(stores, { mode: config.tileGc }),
       stores.sql.prunePaintMisses(
         seconds(Math.floor(Date.now() / 1_000) - PAINT_MISS_RETENTION_SECONDS),
       ),

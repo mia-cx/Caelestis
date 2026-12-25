@@ -60,5 +60,5 @@ known count, and stored images come first.
 - Times the museum wasn't recording, or hasn't published yet, stay unknown. One read spends at most
   4 seconds on the archive, and later reads carry on with the rest.
 
-Blob garbage collection also removes measurements for reclaimed hashes once no retained history or
-current canvas references them. Current and retained measurements survive folding and GC.
+Nothing deletes a stored canvas image or a measurement, so both survive the folding of older
+history.

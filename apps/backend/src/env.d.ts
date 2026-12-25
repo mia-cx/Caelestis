@@ -51,9 +51,6 @@ declare namespace Cloudflare {
     /** Dedicated hostname that also serves requests without BASE_PATH. */
     ROOT_HOST?: string
 
-    /** `dry-run` inventories candidates; `delete` also performs fenced physical reclamation. */
-    TILE_BLOB_GC_MODE?: string
-
     /**
      * The daily share-GIF refresh: the cron enqueues one message per published template and this
      * Worker's Queue consumer renders it. Without the binding, share images keep their first poster.
@@ -78,7 +75,6 @@ interface Env {
   readonly EVENT_SERVER?: string
   readonly BASE_PATH?: string
   readonly ROOT_HOST?: string
-  readonly TILE_BLOB_GC_MODE?: string
   readonly ARCHIVE_SETTLE_SECONDS?: string
   readonly MUSEUM_ARCHIVE_URL?: string
 }

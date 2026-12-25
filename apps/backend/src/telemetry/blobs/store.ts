@@ -13,7 +13,7 @@ export interface TileBlobObject {
   readonly reclaimedAt: Millis | null
 }
 
-/** A live ingest claim. GC may not fence this hash until the claim commits or expires. */
+/** A live ingest claim. No deletion may fence this hash until the claim commits or expires. */
 export interface TileBlobReservation {
   readonly id: string
   readonly hash: string
@@ -24,14 +24,11 @@ export interface TileBlobReservation {
 export type TileBlobCandidateResult = 'candidate' | 'referenced' | 'deleting' | 'deleted'
 export type TileBlobClaimResult = 'claimed' | 'blocked' | 'missing'
 
-export interface TileBlobScanState {
-  readonly cursor?: string
-  readonly completedSweeps: number
-}
-
 /**
- * Tile bytes' lifecycle: ingest reserves an object, `TileStore.commitTileObservation` consumes the
- * reservation, and garbage collection fences and reclaims one.
+ * Tile bytes' lifecycle: ingest reserves an object and `TileStore.commitTileObservation` consumes the
+ * reservation. Nothing starts deleting stored images. A server that once ran the garbage collector
+ * may still hold a deletion it never finished, which an upload of the same image completes before
+ * storing it anew.
  */
 export interface TileBlobStore {
   /** The preferred readable physical object for a hash, if one is registered and unfenced. */
@@ -62,7 +59,7 @@ export interface TileBlobStore {
 
   releaseTileBlobReservation(reservationId: string): Promise<void>
 
-  /** Record one object found by a bounded scan and classify it against live SQL references. */
+  /** Register an object stored before objects were tracked, classified by live SQL references. */
   noteTileBlobObject(hash: string, blobKey: string, now: Millis): Promise<TileBlobCandidateResult>
 
   /** Deleting rows come first so interrupted work resumes before new candidates start. */
@@ -73,8 +70,4 @@ export interface TileBlobStore {
 
   /** Finalize an idempotent delete. Only a fenced row can become deleted. */
   finishTileBlobDeletion(blobKey: string, reclaimedAt: Millis): Promise<void>
-
-  readTileBlobScanState(): Promise<TileBlobScanState>
-
-  writeTileBlobScanState(cursor: string | undefined): Promise<void>
 }

@@ -72,8 +72,6 @@ An archive leaves out:
 - Deployment configuration and secrets: `ADMIN_TOKEN`, the stored frontend read token,
   database, S3, and R2 credentials, `SERVER_ID`, `SERVER_NAME`, and `SEASON`. Configure them on
   the destination before you restore.
-- The tile garbage collector's listing cursor. It belongs to one object store, so the restored
-  server starts its scan from the beginning.
 - Caches and sessions that rebuild themselves: manifest caches, presence rooms, open sockets,
   and scheduled wakeups that the restored data recomputes.
 
