@@ -8,7 +8,7 @@ import {
 } from '@caelestis/shared'
 import { afterEach, expect, it, vi } from 'vitest'
 import { portableJobs } from '../src/server/jobs.js'
-import { FETCHER_USER_ID } from '../src/telemetry/fetcher.js'
+import { FETCHER_USER_ID, fetchNewArtwork } from '../src/telemetry/fetcher.js'
 import { authorized, createTestBackend } from './support/backend.js'
 
 type Backend = Awaited<ReturnType<typeof createTestBackend>>
@@ -155,5 +155,48 @@ it('publishes all the same while Wplace is down, and catches up afterwards', asy
   } finally {
     vi.unstubAllGlobals()
   }
+  expect(await progress(server)).toEqual([{ correct: 1, wrong: 0, blank: 0 }])
+})
+
+it('counts artwork on tiles nobody has painted as blank, and asks for each once', async () => {
+  let requests = 0
+  const server = await createTestBackend({
+    wplaceFetch: async () => {
+      requests++
+      return new Response('not found', { status: 404 })
+    },
+  })
+  const templateId = await create(server, 3, [1, _, 1])
+  await vi.waitFor(async () =>
+    expect(await progress(server)).toEqual([{ correct: 0, wrong: 0, blank: 2 }]),
+  )
+  const response = await server.app.fetch(
+    authorized(`/admin/templates/${templateId}/versions`, await artwork(3, [2, 2, 2], {})),
+  )
+  expect(response.status).toBe(201)
+  await vi.waitFor(async () =>
+    expect(await progress(server)).toEqual([{ correct: 0, wrong: 0, blank: 3 }]),
+  )
+  await fetchNewArtwork(server, { season: SEASON, fetchImpl: () => Promise.reject(new Error()) })
+  expect(requests).toBe(2)
+})
+
+it('does not take a painted tile for blank when Wplace says it has none', async () => {
+  const { answer } = await wplace([1])
+  let painted = true
+  const server = await createTestBackend({
+    wplaceFetch: async () => (painted ? answer() : new Response(null, { status: 404 })),
+  })
+  await create(server, 1, [])
+  await vi.waitFor(async () =>
+    expect(await progress(server)).toEqual([{ correct: 1, wrong: 0, blank: 0 }]),
+  )
+  painted = false
+  await create(server, 1, [])
+  const report = await fetchNewArtwork(server, {
+    season: SEASON,
+    fetchImpl: async () => new Response(null, { status: 404 }),
+  })
+  expect(report).toBe(0)
   expect(await progress(server)).toEqual([{ correct: 1, wrong: 0, blank: 0 }])
 })

@@ -1,4 +1,4 @@
-import type { TileCoord } from '@caelestis/shared'
+import { encodeIndexedPng, TILE_SIZE, type TileCoord, TRANSPARENT_INDEX } from '@caelestis/shared'
 import { readBoundedBody } from '../routes/body.js'
 
 /** The largest canvas tile image the server accepts, from Wplace or a reporter. */
@@ -12,6 +12,14 @@ export interface WplaceTile {
   /** The tile's current image, or null when Wplace refused it or sent an unusable size. */
   readonly bytes: Uint8Array | null
 }
+
+/** What a tile nobody has painted looks like. */
+export const blankTile = (): Promise<Uint8Array> =>
+  encodeIndexedPng(
+    TILE_SIZE,
+    TILE_SIZE,
+    new Uint8Array(TILE_SIZE * TILE_SIZE).fill(TRANSPARENT_INDEX),
+  )
 
 export const downloadWplaceTile = async (
   season: number,

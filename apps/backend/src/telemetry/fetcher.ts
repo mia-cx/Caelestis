@@ -24,7 +24,7 @@ import {
   mirrorTile,
   type ProjectionSink,
 } from './ingest.js'
-import { downloadWplaceTile } from './wplace-tile.js'
+import { blankTile, downloadWplaceTile } from './wplace-tile.js'
 
 export const FETCHER_DISPLAY_NAME = 'Caelestis tile fetcher'
 
@@ -293,7 +293,8 @@ export const fetchCanvasTiles = async (
 /**
  * Record the canvas under artwork nobody has reported on yet, so new, changed and just published
  * templates show their progress without waiting for a painter: one template's as it is published,
- * or whatever is left of the season's, which the hourly job asks for. At most
+ * or whatever is left of the season's, which the hourly job asks for. A tile nobody has painted counts
+ * as blank, unless the server has seen something else on it. At most
  * `MAX_FETCH_TILES_PER_RUN` tiles each time. Resolves to how many were recorded.
  */
 export const fetchNewArtwork = async (
@@ -314,6 +315,7 @@ export const fetchNewArtwork = async (
   const run = await startRun(ports, options)
   const signal = AbortSignal.timeout(NEW_ARTWORK_MILLISECONDS)
   const waiting = tiles.values()
+  let blank: Promise<{ readonly bytes: Uint8Array; readonly hash: string }> | undefined
   let recorded = 0
   try {
     await Promise.all(
@@ -321,13 +323,18 @@ export const fetchNewArtwork = async (
         for (const tile of waiting) {
           if (signal.aborted) return
           try {
-            const { bytes } = await downloadWplaceTile(season, tile, {
+            const { status, bytes } = await downloadWplaceTile(season, tile, {
               fetchImpl: run.fetchImpl,
               signal,
             })
-            if (bytes === null) continue
-            const latest = await ports.sql.readLatestTile(season, tile)
-            await mirror(run, season, tile, bytes, latest?.hash ?? null)
+            const latest = (await ports.sql.readLatestTile(season, tile))?.hash ?? null
+            if (bytes !== null) await mirror(run, season, tile, bytes, latest)
+            else if (status === 404) {
+              blank ??= blankTile().then(async (bytes) => ({ bytes, hash: await sha256Hex(bytes) }))
+              const unpainted = await blank
+              if (latest !== null && latest !== unpainted.hash) continue
+              await mirror(run, season, tile, unpainted.bytes, latest)
+            } else continue
             recorded++
           } catch (error) {
             console.error(`new artwork's tile ${season}:${tileKey(tile)} was not recorded`, error)
