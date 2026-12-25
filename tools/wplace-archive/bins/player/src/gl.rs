@@ -1,6 +1,6 @@
 //! The map drawn with WebGL2, for browsers without WebGPU: `map.wgsl` translated to GLSL by
 //! `build.rs`. While the camera holds still, keep the shaded map in an RGBA8 framebuffer
-//! and redraw only the changed strips. Blit it under egui's controls on every paint.
+//! and redraw only the changed strips. Copy it under egui's controls on every paint.
 
 use std::cell::Cell;
 use std::ops::Range;
@@ -20,6 +20,41 @@ use crate::view::Frame;
 /// `map.wgsl` in GLSL ES 3.00, and the names its bindings took.
 mod shader {
     include!(concat!(env!("OUT_DIR"), "/map_glsl.rs"));
+}
+
+// Copy the cache with one unfiltered sample per pixel. On software WebGL2,
+// blitFramebuffer alone took 10 ms for a 1440 × 682 map.
+const COPY_VERTEX: &str = "#version 300 es
+out vec2 uv;
+void main() {
+    uv = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0;
+    gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);
+}";
+const COPY_FRAGMENT: &str = "#version 300 es
+precision highp float;
+uniform highp sampler2D image;
+in vec2 uv;
+out vec4 colour;
+void main() {
+    colour = texture(image, uv);
+}";
+
+unsafe fn link(gl: &glow::Context, vertex: &str, fragment: &str) -> glow::Program {
+    unsafe {
+        let program = gl.create_program().expect("creating the map's program");
+        let shaders = [(glow::VERTEX_SHADER, vertex), (glow::FRAGMENT_SHADER, fragment)].map(|(kind, source)| {
+            let shader = gl.create_shader(kind).expect("creating a map shader");
+            gl.shader_source(shader, source);
+            gl.compile_shader(shader);
+            gl.attach_shader(program, shader);
+            shader
+        });
+        gl.link_program(program);
+        for shader in shaders {
+            gl.delete_shader(shader);
+        }
+        program
+    }
 }
 
 /// [`Bindings::buffers`], by what they hold.
@@ -43,6 +78,7 @@ const EXTENSION_PARALLEL_COMPILE: &str = "KHR_parallel_shader_compile";
 #[derive(Clone, Copy)]
 struct Bindings {
     program: glow::Program,
+    copy: glow::Program,
     /// Empty: the vertex shader makes its triangle from the vertex index.
     vertex_array: glow::VertexArray,
     /// At WGSL bindings 0 to 2: view, palette, page table.
@@ -74,7 +110,7 @@ impl Bindings {
 /// can clear the damage: egui may discard an earlier pass, or clip it away.
 #[derive(Default)]
 struct Cache {
-    target: Option<(glow::Framebuffer, glow::Renderbuffer, [i32; 2])>,
+    target: Option<(glow::Framebuffer, glow::Texture, [i32; 2])>,
     unavailable: bool,
     direct: bool,
     view: Vec<u8>,
@@ -112,36 +148,37 @@ impl Cache {
         if let Some((fbo, colour, _)) = self.target.take() {
             unsafe {
                 gl.delete_framebuffer(fbo);
-                gl.delete_renderbuffer(colour);
+                gl.delete_texture(colour);
             }
         }
     }
 
     /// Allocate once per size. A device short on graphics memory can still draw directly.
-    unsafe fn allocate(&mut self, gl: &glow::Context, [w, h]: [i32; 2], canvas: Option<glow::Framebuffer>) -> Option<glow::Framebuffer> {
+    unsafe fn allocate(&mut self, gl: &glow::Context, [w, h]: [i32; 2], canvas: Option<glow::Framebuffer>) -> Option<(glow::Framebuffer, glow::Texture)> {
         unsafe {
-            if let Some((fbo, _, size)) = self.target && size == [w, h] {
-                return Some(fbo);
+            if let Some((fbo, colour, size)) = self.target && size == [w, h] {
+                return Some((fbo, colour));
             }
             self.drop_target(gl);
             self.dirty = None;
             let fbo = gl.create_framebuffer().ok()?;
-            let Ok(colour) = gl.create_renderbuffer() else {
+            let Ok(colour) = gl.create_texture() else {
                 gl.delete_framebuffer(fbo);
                 return None;
             };
-            gl.bind_renderbuffer(glow::RENDERBUFFER, Some(colour));
-            gl.renderbuffer_storage(glow::RENDERBUFFER, glow::RGBA8, w, h);
-            gl.bind_renderbuffer(glow::RENDERBUFFER, None);
+            gl.bind_texture(glow::TEXTURE_2D, Some(colour));
+            gl.tex_storage_2d(glow::TEXTURE_2D, 1, glow::RGBA8, w, h);
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::NEAREST as i32);
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::NEAREST as i32);
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
-            gl.framebuffer_renderbuffer(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::RENDERBUFFER, Some(colour));
+            gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(colour), 0);
             self.target = Some((fbo, colour, [w, h]));
             if gl.check_framebuffer_status(glow::FRAMEBUFFER) != glow::FRAMEBUFFER_COMPLETE {
                 gl.bind_framebuffer(glow::FRAMEBUFFER, canvas);
                 self.drop_target(gl);
                 return None;
             }
-            Some(fbo)
+            Some((fbo, colour))
         }
     }
 
@@ -150,15 +187,14 @@ impl Cache {
         let (w, h) = (vp.width_px, vp.height_px);
         unsafe {
             let target = if self.direct { None } else { self.allocate(gl, [w, h], canvas) };
-            let Some(fbo) = target else {
+            let Some((fbo, colour)) = target else {
                 self.unavailable |= !self.direct;
                 bindings.bind(gl);
                 gl.draw_arrays(glow::TRIANGLES, 0, 3);
                 return;
             };
-            gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(fbo));
             if self.dirty.as_ref().is_none_or(|rects| !rects.is_empty()) {
-                gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(fbo));
+                gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
                 gl.viewport(0, 0, w, h);
                 bindings.bind(gl);
                 if let Some(rects) = &mut self.dirty {
@@ -174,10 +210,14 @@ impl Cache {
             }
             let clip = info.clip_rect_in_pixels();
             gl.scissor(clip.left_px, clip.from_bottom_px, clip.width_px, clip.height_px);
-            gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, canvas);
-            let (x, y) = (vp.left_px, vp.from_bottom_px);
-            gl.blit_framebuffer(0, 0, w, h, x, y, x + w, y + h, glow::COLOR_BUFFER_BIT, glow::NEAREST);
-            gl.bind_framebuffer(glow::READ_FRAMEBUFFER, canvas);
+            gl.bind_framebuffer(glow::FRAMEBUFFER, canvas);
+            gl.viewport(vp.left_px, vp.from_bottom_px, w, h);
+            gl.disable(glow::BLEND);
+            gl.use_program(Some(bindings.copy));
+            gl.bind_vertex_array(Some(bindings.vertex_array));
+            gl.active_texture(glow::TEXTURE0);
+            gl.bind_texture(glow::TEXTURE_2D, Some(colour));
+            gl.draw_arrays(glow::TRIANGLES, 0, 3);
         }
     }
 }
@@ -239,6 +279,7 @@ impl Drop for MapGl {
             }
             self.gl.delete_vertex_array(bindings.vertex_array);
             self.gl.delete_program(bindings.program);
+            self.gl.delete_program(bindings.copy);
         }
     }
 }
@@ -266,18 +307,6 @@ impl MapGl {
     pub fn new(gl: Arc<glow::Context>, theme: &Palette, pools: Slots) -> Self {
         // SAFETY: every call is on the context's own thread, with objects made on it.
         let bindings = unsafe {
-            let program = gl.create_program().expect("creating the map's program");
-            let shaders = [(glow::VERTEX_SHADER, shader::VERTEX), (glow::FRAGMENT_SHADER, shader::FRAGMENT)].map(|(kind, source)| {
-                let shader = gl.create_shader(kind).expect("creating a map shader");
-                gl.shader_source(shader, source);
-                gl.compile_shader(shader);
-                gl.attach_shader(program, shader);
-                shader
-            });
-            gl.link_program(program);
-            for shader in shaders {
-                gl.delete_shader(shader);
-            }
             let buffer = |size: usize| {
                 let buffer = gl.create_buffer().expect("creating a map buffer");
                 gl.bind_buffer(glow::UNIFORM_BUFFER, Some(buffer));
@@ -287,7 +316,8 @@ impl MapGl {
             let buffers = [buffer(size_of::<View>()), buffer(256 * 16), buffer(MAX_ENTRIES * 4)];
             gl.bind_buffer(glow::UNIFORM_BUFFER, None);
             Bindings {
-                program,
+                program: link(&gl, shader::VERTEX, shader::FRAGMENT),
+                copy: link(&gl, COPY_VERTEX, COPY_FRAGMENT),
                 vertex_array: gl.create_vertex_array().expect("creating the map's vertex array"),
                 buffers,
                 textures: [
@@ -327,16 +357,19 @@ impl MapGl {
             return state;
         }
         let gl = &self.gl;
-        let program = self.bindings.get().program;
+        let Bindings { program, copy, .. } = self.bindings.get();
         // SAFETY: as in `new`.
         unsafe {
-            if gl.supported_extensions().contains(EXTENSION_PARALLEL_COMPILE) && !gl.get_program_completion_status(program) {
+            if gl.supported_extensions().contains(EXTENSION_PARALLEL_COMPILE) && [program, copy].into_iter().any(|p| !gl.get_program_completion_status(p)) {
                 return Program::Linking;
             }
             if !gl.get_program_link_status(program) {
                 crate::commands::fail(&format!("The map can't draw here: {}", gl.get_program_info_log(program)));
                 self.program.set(Program::Broken);
                 return Program::Broken;
+            }
+            if !gl.get_program_link_status(copy) {
+                self.cache.lock().unwrap().unavailable = true;
             }
             gl.use_program(Some(program));
             for &(name, binding) in shader::BLOCKS {
