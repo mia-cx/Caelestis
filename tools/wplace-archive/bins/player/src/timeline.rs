@@ -581,14 +581,19 @@ fn track_shapes(ctx: &egui::Context, palette: &Palette, rect: Rect, chain: &[&Ma
     }
     // The live recording is continuous, fading towards the foot of the track.
     let mut area = egui::Mesh::default();
+    let flat = |column: usize| smooth.get(column).is_none_or(|&share| share == 0.0);
     for (column, &share) in smooth.iter().enumerate() {
+        // Its triangles would have no height; a slope starts at the flat column beside it.
+        if flat(column) && flat(column.wrapping_sub(1)) && flat(column + 1) {
+            continue;
+        }
         let x = left + column as f32 + 0.5;
         let top = if share == 0.0 { foot } else { foot - 1.0 - share / tallest * room };
         let colour = if column < played { palette.accent } else { palette.accent.gamma_multiply(AHEAD) };
+        let at = area.vertices.len() as u32;
         area.colored_vertex(Pos2::new(x, foot), colour.gamma_multiply(AREA_FOOT));
         area.colored_vertex(Pos2::new(x, top), colour);
-        if column > 0 {
-            let at = 2 * column as u32;
+        if at > 0 {
             area.add_triangle(at - 2, at - 1, at);
             area.add_triangle(at - 1, at + 1, at);
         }
