@@ -13,8 +13,10 @@ const redirect: RequestHandler = async (event) => {
       (entry) => entry.id === event.params.id && entry.published,
     )
     if (template === undefined) return new Response(null, { status: 404 })
-    const location = (templateCard(manifest, template) ?? serverPreview(event.url, manifest.server))
-      .image
+    const card = templateCard(manifest, template)
+    const fallback = new URL(serverPreview(event.url, manifest.server).image)
+    // A path stays on the address the visitor used, whichever origin the server takes itself for.
+    const location = card?.image ?? fallback.pathname + fallback.search
     return new Response(null, { status: 302, headers: { location, 'cache-control': 'no-store' } })
   } catch (error) {
     console.error('template preview redirect failed', error)

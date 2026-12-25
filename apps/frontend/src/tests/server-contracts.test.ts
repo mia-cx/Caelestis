@@ -545,12 +545,12 @@ describe('public social metadata', () => {
         }
         expect(await visit()).toEqual([302, tags(data)['og:image'], 'no-store'])
         data = { ...data, season: 1 }
-        expect(await visit()).toEqual([302, `${dashboard}/social/site.png`, 'no-store'])
+        expect(await visit()).toEqual([302, `${BASE_PATH}/social/site.png`, 'no-store'])
         const previewImage = { etag: 'b'.repeat(64), contentType: 'image/webp' as const }
         data = { ...data, server: { ...data.server, previewImage } }
-        const uploaded = tags(data)['og:image']
-        expect(uploaded).toContain(previewImage.etag)
-        expect(await visit()).toEqual([302, uploaded, 'no-store'])
+        const uploaded = new URL(tags(data)['og:image'])
+        expect(uploaded.href).toContain(previewImage.etag)
+        expect(await visit()).toEqual([302, uploaded.pathname + uploaded.search, 'no-store'])
         data = recorded({ published: false })
         expect(await visit()).toEqual([404, null, null])
       },
