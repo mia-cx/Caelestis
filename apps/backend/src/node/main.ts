@@ -1,6 +1,5 @@
 import { resolve } from 'node:path'
-import { pathToFileURL, URL } from 'node:url'
-import { Worker } from 'node:worker_threads'
+import { pathToFileURL } from 'node:url'
 import { closeObjectStorage, nodeObjectStorage } from '@caelestis/storage/node'
 import { readNodeConfig } from './config.js'
 import { openNodeRuntime } from './runtime.js'
@@ -44,18 +43,6 @@ try {
       ownershipFailure = error
       void shutdown(error)
     },
-    refreshSocial: (api, readToken) =>
-      new Promise<void>((resolveJob, rejectJob) => {
-        const worker = new Worker(new URL('./social-worker.js', import.meta.url), {
-          workerData: { api, readToken, museumArchiveUrl: config.museumArchiveUrl },
-        })
-        worker.once('error', rejectJob)
-        worker.once('exit', (code) =>
-          code === 0
-            ? resolveJob()
-            : rejectJob(new Error(`Social refresh worker exited with ${code}`)),
-        )
-      }),
   })
   await hold(() => runtime.close())
   if (process.argv.includes('migrate')) {

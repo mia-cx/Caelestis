@@ -105,12 +105,7 @@ test('validated releases skip only pure checks and retain deployment and portabl
   assert.match(step(deploy, 'Build the app and its dependencies'), scope)
   assert.match(step(deploy, 'Check code'), scope)
   assert.match(deploy, /APP: \$\{\{ inputs.app \}\}/)
-  const backendOnly = [
-    'Check D1 access',
-    'Apply backend database migrations',
-    'Ensure share image queue',
-    'Deploy backend',
-  ]
+  const backendOnly = ['Check D1 access', 'Apply backend database migrations', 'Deploy backend']
   for (const name of [...backendOnly, 'Build the app and its dependencies', 'Deploy the app']) {
     assert.match(step(deploy, name), /run:/)
     assert.doesNotMatch(step(deploy, name), /validated/)

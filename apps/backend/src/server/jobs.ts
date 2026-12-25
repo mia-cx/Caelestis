@@ -8,7 +8,6 @@ import type { ServerConfig } from './config.js'
 
 const SCAN_INTERVAL_MS = ALARM_SCAN_INTERVAL_SECONDS * 1_000
 const HOUR = 60 * 60 * 1_000
-const DAY = 24 * HOUR
 
 /**
  * Every periodic job. The Worker runs a job when Cloudflare fires its cron, which wrangler.toml
@@ -28,8 +27,6 @@ export const JOBS = {
   rescore: { cron: '30 */1 * * *', every: HOUR },
   /** Read the canvas under artwork that has no progress yet, where publishing it couldn't. */
   newArtwork: { cron: '30 */1 * * *', every: HOUR },
-  /** Render each published template's share GIF. */
-  social: { cron: '37 7 * * *', every: DAY },
 } as const satisfies Record<string, { readonly cron: string; readonly every: number }>
 
 export type JobName = keyof typeof JOBS
@@ -40,12 +37,12 @@ export const JOB_NAMES = Object.keys(JOBS) as readonly JobName[]
 export const jobsAt = (cron: string): readonly JobName[] =>
   JOB_NAMES.filter((name) => JOBS[name].cron === cron)
 
-/** The jobs both hosts run the same way. Social refresh renders per host. */
+/** What each job runs, the same way on both hosts. */
 export const portableJobs = (
   stores: FetcherStores,
   config: Pick<ServerConfig, 'season'>,
   scheduleAlarms: () => Promise<void>,
-) => ({
+): Record<JobName, () => Promise<void>> => ({
   mirror: async (): Promise<void> => {
     try {
       await fetchCanvasTiles(stores, { season: config.season })

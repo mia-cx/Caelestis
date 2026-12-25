@@ -1,6 +1,3 @@
-import type { Manifest } from '@caelestis/shared'
-import type { ReadApi } from '@caelestis/social'
-import { R2ObjectStorage } from '@caelestis/storage/r2'
 import {
   alarmWatcher,
   cloudflareBindings,
@@ -9,21 +6,16 @@ import {
 } from './adapters/cloudflare/bindings.js'
 import { recoverPaintCounters } from './adapters/cloudflare/do-counter-store.js'
 import { durableLiveSync } from './adapters/cloudflare/do-status-read-model.js'
-import { IN_PROCESS_READ } from './auth/middleware.js'
 import { measureRequest } from './metrics/request-metrics.js'
 import { type Backend, composeBackend } from './server/compose.js'
 import { unmounted } from './server/config.js'
-import { type JobName, jobsAt } from './server/jobs.js'
-import { publishSocialImages } from './server/social.js'
+import { jobsAt } from './server/jobs.js'
 
 export { AlarmWatcher } from './alarm-watcher.js'
 export { PresenceObject } from './presence-object.js'
 export { StatusReadModelObject } from './status-read-model-object.js'
 export { TelemetryShard } from './telemetry-shard.js'
 export { TemplateBackfillObject } from './template-backfill-object.js'
-
-/** Cloudflare's limit on messages per `sendBatch`. */
-const QUEUE_BATCH_LIMIT = 100
 
 const backends = new WeakMap<Env, Backend>()
 
@@ -63,30 +55,6 @@ const requestAtBasePath = (
   return unmounted(request, basePath)
 }
 
-/** Read this deployment's own API in-process: no network hop and no stored token. */
-const readSelf =
-  (env: Env): ReadApi =>
-  async (path) => {
-    const response = await backendFor(env).app.fetch(
-      new Request(new URL(path, 'https://self.invalid/v1/').href),
-      { [IN_PROCESS_READ]: true },
-    )
-    if (!response.ok) throw new Error(`${path}: HTTP ${response.status}`)
-    return response
-  }
-
-/** Queue one share-GIF render per published template; the queue consumer renders each. */
-const enqueueSocialRefresh = async (env: Env): Promise<void> => {
-  const queue = env.SOCIAL_REFRESH
-  if (queue === undefined) return
-  const manifest = (await (await readSelf(env)('manifest')).json()) as Manifest
-  const messages = manifest.templates
-    .filter((template) => template.published)
-    .map((template) => ({ body: { templateId: template.id } }))
-  for (let start = 0; start < messages.length; start += QUEUE_BATCH_LIMIT)
-    await queue.sendBatch(messages.slice(start, start + QUEUE_BATCH_LIMIT))
-}
-
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const mountedRequest = requestAtBasePath(request, cloudflareConfig(env).basePath, env.ROOT_HOST)
@@ -111,18 +79,7 @@ export default {
 
   async scheduled(controller, env, ctx): Promise<void> {
     await recoverPaintCounters(env)
-    const jobs: Record<JobName, () => Promise<void>> = {
-      ...backendFor(env).jobs,
-      social: () => enqueueSocialRefresh(env),
-    }
+    const { jobs } = backendFor(env)
     for (const name of jobsAt(controller.cron)) ctx.waitUntil(jobs[name]())
   },
-
-  // One template per batch (max_batch_size = 1). A throw retries it, and its previous GIF stays.
-  async queue(batch, env): Promise<void> {
-    const objects = new R2ObjectStorage(env.BLOBS)
-    const { museumArchiveUrl } = cloudflareConfig(env)
-    for (const message of batch.messages)
-      await publishSocialImages(readSelf(env), objects, museumArchiveUrl, message.body.templateId)
-  },
-} satisfies ExportedHandler<Env, { templateId: string }>
+} satisfies ExportedHandler<Env>
