@@ -1,0 +1,28 @@
+[package]
+name = "wpa-rankings"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+base64 = "0.22"
+blake3 = "1"
+bytes = "1"
+clap = { version = "4.5", features = ["derive"] }
+flate2 = "1"
+futures = "0.3"
+humantime = "2.1"
+object_store = { version = "0.14", default-features = false, features = ["aws", "fs"] }
+pulldown-cmark = { version = "0.13", default-features = false }
+serde.workspace = true
+serde_json = "1"
+tokio.workspace = true
+wpa-contracts.workspace = true
+wpa-leaderboards = { path = "../leaderboards" }
+wpa-publish = { path = "../../crates/publish" }
+
+[dev-dependencies]
+tempfile = "3"
+wpa-publish = { path = "../../crates/publish", features = ["mock"] }
