@@ -61,9 +61,11 @@ type Scene = {
   /** The canvas's size, in CSS pixels. */
   size?: [number, number]
   zoom?: number
-  /** How long each shader takes to link, in milliseconds, in the order they are asked for; the
-   * last goes for the rest. */
+  /** How long each shader takes to link, in milliseconds, in the order they are asked for, egui's
+   * own first and then the map's; the last goes for the rest. Below 0, it never will. */
   links?: number[]
+  /** Hands over the stage before the map is in. */
+  early?: boolean
 }
 type Stage = {
   player: Player
@@ -84,7 +86,7 @@ type Stage = {
 async function openStage(
   origin: string,
   load: (url: string) => Promise<unknown>,
-  { sources = ['data'], size = [600, 400], zoom = 12, links = [0] }: Scene,
+  { sources = ['data'], size = [600, 400], zoom = 12, links = [0], early = false }: Scene,
 ): Promise<Stage> {
   // Browsers that link in the background say when they are done; this one is made to.
   const COMPLETION_STATUS = 0x91b1
@@ -93,11 +95,13 @@ async function openStage(
   const ready = new WeakMap<WebGLProgram, number>()
   let takes = links
   context.linkProgram = function (program) {
-    ready.set(program, performance.now() + (takes[0] ?? 0))
+    const ms = takes[0] ?? 0
+    ready.set(program, ms < 0 ? ms : performance.now() + ms)
     if (takes.length > 1) takes = takes.slice(1)
     linkProgram.call(this, program)
   }
   context.getProgramParameter = function (program, name) {
+    if (name === this.LINK_STATUS && Number(ready.get(program)) < 0) return false
     if (name !== COMPLETION_STATUS) return getProgramParameter.call(this, program, name)
     return performance.now() >= (ready.get(program) ?? 0)
   }
@@ -150,7 +154,8 @@ async function openStage(
     wait,
   }
   const until = performance.now() + 20_000
-  while (player.view()?.loading !== false || stage.pixel(0.8, 0.3)[2] !== 255) {
+  const shown = () => player.view()?.loading === false && stage.pixel(0.8, 0.3)[2] === 255
+  while (early ? !player.view() : !shown()) {
     if (failure || performance.now() > until) throw new Error(failure ?? 'the map never loads')
     await wait(20)
   }
@@ -216,33 +221,75 @@ describe.runIf(canRun)('on WebGL2', () => {
     }
   }, 40_000)
 
-  it('has the grid and a flash right after opening, while other shaders still link', async () => {
+  it.each([
+    ['others link', [0, 0, 0, 3000]],
+    ['the one with everything links last', [0, 3500, 0]],
+  ])(
+    'has the grid and a flash right after opening, while %s',
+    async (_, links) => {
+      const seen = await browser.run(
+        onStage(
+          async ({ player, pixel, frames, wait }) => {
+            await wait(200)
+            player.setLayers(undefined, 'week', 1, true, 1, false)
+            await frames(3)
+            const grid = pixel(0.5, 0.5)
+            player.setLayers(undefined, 'week', 1, false, 1, true)
+            player.seek(1_800_000)
+            await wait(280)
+            player.setSpeed(1_000_000)
+            player.setPlaying(true)
+            // Neither red nor blue has any green: a flash is white.
+            let green = 0
+            for (let i = 0; i < 120 && green < 100; i++) {
+              await frames(1)
+              green = Math.max(green, pixel(0.8, 0.3)[1])
+            }
+            return { grid, green }
+          },
+          { links },
+        ),
+      )
+      // Light lines over the blue, not the background in its place.
+      expect(seen.grid).not.toEqual(BLUE)
+      expect(seen.grid[2]).toBe(255)
+      expect(seen.green).toBeGreaterThanOrEqual(100)
+    },
+    40_000,
+  )
+
+  it('loads, and holds playback, until the map can draw', async () => {
     const seen = await browser.run(
       onStage(
-        async ({ player, pixel, frames, wait }) => {
-          await wait(200)
-          player.setLayers(undefined, 'week', 1, true, 1, false)
-          await frames(3)
-          const grid = pixel(0.5, 0.5)
-          player.setLayers(undefined, 'week', 1, false, 1, true)
+        async ({ player, colours, frames }) => {
           player.seek(1_800_000)
-          await wait(280)
-          player.setSpeed(5_000_000)
+          player.setSpeed(500_000)
           player.setPlaying(true)
-          // Neither red nor blue has any green: a flash is white.
-          let green = 0
-          for (let i = 0; i < 65; i++) {
+          await frames(3)
+          const steps: string[] = []
+          while (player.view()?.playing && !steps.at(-1)?.startsWith('0,0,255')) {
+            const { clock, loading } = player.view() ?? {}
+            const at = clock === 1_800_000 ? 'held' : 'on'
+            const step = `${colours().join(' and ')} ${loading ? 'loading' : 'loaded'} ${at}`
+            if (step !== steps.at(-1)) steps.push(step)
             await frames(1)
-            green = Math.max(green, pixel(0.8, 0.3)[1])
           }
-          return { grid, green }
+          return steps
         },
-        // egui's own, and two of the map's.
-        { links: [0, 0, 0, 3000] },
+        { links: [0, 1500], early: true },
       ),
     )
-    expect(seen.grid).not.toEqual(BLUE)
-    expect(seen.green).toBeGreaterThanOrEqual(100)
+    const [before, ...after] = seen
+    expect(before).toMatch(/ loading held$/)
+    expect(before).not.toMatch(/255/)
+    // Then from red into blue, as far as it is watched.
+    expect(after.find((step) => step.endsWith(' on'))).toMatch(`${RED.join()} `)
+    expect(after.at(-1)).toMatch(`${BLUE.join()} `)
+  }, 40_000)
+
+  it("says so when the map's shader won't link", async () => {
+    const opened = browser.run(onStage(async () => 'opened', { links: [0, -1] }))
+    await expect(opened).rejects.toThrow("The map can't draw here")
   }, 40_000)
 
   // Everything here goes for a machine that can't keep up, told so by `setSlow`.

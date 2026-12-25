@@ -267,8 +267,11 @@ pub trait Map {
     /// Set this frame's view and page table (each grid's entries in turn, as `frame.grids`),
     /// and what it draws over the map. A heat grid's texels are uploaded when they changed.
     fn set_frame(&self, frame: &Frame, table: &[u32], overlay: Overlay<'_>);
-    /// Draws the frame set by [`Map::set_frame`] into `rect`; `None` while the map can't draw
-    /// yet (its shaders still compiling), when the caller asks for another frame.
+    /// Whether the map can draw, or never will: not while its shaders still compile.
+    fn ready(&self) -> bool {
+        true
+    }
+    /// Draws the frame set by [`Map::set_frame`] into `rect`; `None` until [`Map::ready`].
     fn paint(&self, rect: egui::Rect) -> Option<egui::PaintCallback>;
     /// This frame leaves the map out, as Compare's divider at an edge does.
     fn hidden(&self) {}

@@ -115,7 +115,7 @@ impl PinnedMap {
         Self { source: part.source.clone(), loader: part.loader.for_comparison(), pages: Pages::new(slots), gpu }
     }
 
-    /// Draws the map at `at` into `clip`. Whether pages are still loading.
+    /// Draws the map at `at` into `clip`. Whether it is still loading.
     #[allow(clippy::too_many_arguments)]
     fn draw(&mut self, ui: &egui::Ui, frame: &Frame, clip: Rect, tiles: TileBounds, at: u64, layers: Layers, background: Color32) -> bool {
         for fetched in self.loader.drain() {
@@ -128,33 +128,35 @@ impl PinnedMap {
         let mut write = |page, slot, area, bytes: &[u8]| gpu.write(page, slot, area, bytes);
         let table = self.pages.table(frame, None, &beyond, tiles, at, playback::Lead::Still, &mut self.loader, &mut write);
         gpu.set_frame(frame, &table, crate::gpu::Overlay { art: layers.art, grid: layers.grid, ..Default::default() });
-        paint_map(ui, gpu, clip, background);
+        let ready = paint_map(ui, gpu, clip, background);
         if self.loader.busy() {
             ui.ctx().request_repaint();
         }
         if let Some(after) = self.pages.next_frame() {
             ui.ctx().request_repaint_after(after);
         }
-        self.pages.waiting() > 0 || self.pages.stalled() > 0
+        !ready || self.pages.waiting() > 0 || self.pages.stalled() > 0
     }
 }
 
 /// Keep one viewport for both sides. Only the scissor changes as the divider moves.
-/// Every pixel of `clip` is written: by the map, or with `background` until its shaders are
-/// ready.
-fn paint_map(ui: &egui::Ui, gpu: &dyn Map, clip: Rect, background: Color32) {
+/// Every pixel of `clip` is written: by the map, or with `background` until it is ready.
+/// Whether it is.
+fn paint_map(ui: &egui::Ui, gpu: &dyn Map, clip: Rect, background: Color32) -> bool {
     let painter = ui.painter().with_clip_rect(clip);
     if !clip.is_positive() {
         // egui leaves the paint out, and Compare's other side may draw over where this was.
         gpu.hidden();
-        return;
-    }
-    let Some(paint) = gpu.paint(ui.max_rect()) else {
+    } else if let Some(paint) = gpu.paint(ui.max_rect()) {
+        painter.add(paint);
+    } else {
         painter.rect_filled(clip, CornerRadius::ZERO, background);
+    }
+    let ready = gpu.ready();
+    if !ready {
         ui.ctx().request_repaint();
-        return;
-    };
-    painter.add(paint);
+    }
+    ready
 }
 
 /// The pixels of `map` that `shapes` draw over, but for the maps themselves.
@@ -755,7 +757,7 @@ impl PlayerApp {
         }
         self.legend = legend;
         gpu.set_frame(&frame, &table, overlay);
-        paint_map(ui, gpu, active, palette.background);
+        let ready = paint_map(ui, gpu, active, palette.background);
         self.map_drawn = Some(rect);
 
         self.export = self.export.take().and_then(|job| job.work(EXPORT_BUDGET));
@@ -774,7 +776,7 @@ impl PlayerApp {
             popup: egui::Popup::is_any_open(ui.ctx()),
             speed: playback.speed,
             // Not the loader's own busyness: while playing it is always fetching ahead.
-            loading: held.is_some() || pin_loading || pages.waiting() > 0 || pages.stalled() > 0,
+            loading: !ready || held.is_some() || pin_loading || pages.waiting() > 0 || pages.stalled() > 0,
             layers: self.layers,
             legend: self.legend,
             credit,
@@ -821,7 +823,8 @@ impl eframe::App for PlayerApp {
         }
         self.keys(ui);
         let dt = f64::from(ui.input(|i| i.stable_dt));
-        if let Some(playback) = &mut self.playback {
+        // Playing on before the map can draw would show none of it.
+        if let Some(playback) = self.playback.as_mut().filter(|_| self.gpu.ready()) {
             playback.advance(dt.min(MAX_STEP));
         }
         if commands::bar() {

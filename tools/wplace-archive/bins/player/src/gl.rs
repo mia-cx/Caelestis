@@ -304,10 +304,15 @@ impl MapGl {
     }
 
     /// The program to draw the last frame set with: its variant's, or while that links the one
-    /// that draws everything, pixel for pixel the same.
+    /// that draws everything, pixel for pixel the same. Nothing draws before that one can: the
+    /// first grid or flash would find no program, and the map would go.
     fn drawable(&self) -> Program {
+        let full = self.program(Variant::Full);
+        if full.state == State::Linking {
+            return full;
+        }
         let wanted = self.program(self.variant.get());
-        if wanted.state == State::Linking { self.program(Variant::Full) } else { wanted }
+        if wanted.state == State::Linking { full } else { wanted }
     }
 
     /// Makes the heat textures, the first time a heatmap is drawn.
@@ -419,6 +424,10 @@ impl Map for MapGl {
         if table_changed && !uniforms.table.is_empty() {
             self.write_buffer(TABLE, bytemuck::cast_slice(&uniforms.table));
         }
+    }
+
+    fn ready(&self) -> bool {
+        self.program(Variant::Full).state != State::Linking
     }
 
     fn paint(&self, rect: egui::Rect) -> Option<egui::PaintCallback> {
