@@ -9,13 +9,14 @@ use std::time::Duration;
 use axum::Router;
 use axum::extract::Request;
 use axum::middleware::{self, Next};
-use serde_json::Value;
+use serde_json::{Value, json};
 use tempfile::TempDir;
 use wpa_contracts::{Lane, LanePool};
 use wpa_fetch::ApiFetcher;
 use wpa_leaderboards::Recorder;
 use wpa_leaderboards::alliance_log::{AllianceLog, Images, day_path, image_path};
 use wpa_leaderboards::alliances::Alliances;
+use wpa_leaderboards::board::{Board, RegionId};
 use wpa_leaderboards::clock::{Clock, HOUR, MINUTE, SECOND};
 use wpa_leaderboards::log::Log;
 use wpa_mock::World;
@@ -135,7 +136,7 @@ async fn changes_are_recorded_within_the_hour() {
     let lines = lines(dir.path(), SATURDAY);
     let sweep = lines.iter().filter(|line| line.get("headquarters").is_some()).nth(1).unwrap();
     let moved: Vec<_> = sweep["headquarters"].as_array().unwrap().iter().map(|pin| pin["allianceId"].as_u64().unwrap()).collect();
-    assert_eq!((sweep["all"].as_bool(), moved, &sweep["gone"]), (Some(false), vec![2, 4], &serde_json::json!([3, 5])));
+    assert_eq!((sweep["all"].as_bool(), moved, &sweep["gone"]), (Some(false), vec![2, 4], &json!([3, 5])));
     let mut again: Vec<_> = profiles(&lines)[6..].iter().map(|line| line["alliance"].as_u64().unwrap()).collect();
     again.sort_unstable();
     assert_eq!(again, [2, 3, 4]);
@@ -199,4 +200,57 @@ async fn a_restart_asks_only_for_what_is_missing() {
     assert_eq!(profiles(&lines(dir.path(), SATURDAY)).len(), 5);
     let asked = asked.lock().unwrap();
     assert!(asked.iter().all(|path| !path.starts_with("/alliances/") || path.contains("pins")), "{asked:?}");
+}
+
+/// Proves a restart still records an alliance whose headquarters change was found but not yet
+/// followed up, and one that was only ever seen on a board.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restart_follows_up_what_was_found_before_it() {
+    let dir = TempDir::new().unwrap();
+    let world = World::of(4);
+    world.change(4, |alliance| alliance.headquarters = None);
+    let (url, _) = serve(&world).await;
+    let noon = DAY + 12 * HOUR;
+    {
+        // The leaderboards saw alliance 4, and a second sweep found that 2 moved. Then it stopped.
+        let mut boards = Log::open(dir.path(), noon).unwrap();
+        let board = Board::RegionAlliances(RegionId(9));
+        assert!(boards.answer(board, noon, 5, br#"[{"id":4,"name":"Four","pixelsPainted":1}]"#).unwrap());
+        boards.flush().unwrap();
+        let pins = |latitude: f64| (1..=3).map(|id| (id, json!({"allianceId": id, "latitude": latitude * f64::from(id == 2)}))).collect();
+        let mut log = AllianceLog::open(dir.path(), noon).unwrap();
+        log.sweep(noon, 5, 1, pins(0.0)).unwrap();
+        for id in 1..=3 {
+            log.profile(id, noon, json!({"id": id}), None, Images::default()).unwrap();
+        }
+        log.sweep(noon + SECOND, 5, 1, pins(1.0)).unwrap();
+    }
+    let restarted = recorder(&url, dir.path(), noon + MINUTE);
+    run_until(&restarted, dir.path(), SATURDAY, |lines| profiles(lines).len() >= 5).await;
+    let mut again: Vec<_> = profiles(&lines(dir.path(), SATURDAY))[3..].iter().map(|line| line["alliance"].as_u64().unwrap()).collect();
+    again.sort_unstable();
+    assert_eq!(again, [2, 4]);
+}
+
+/// Proves records written after a failed write can be read, and that what failed is written too.
+#[test]
+fn a_failed_write_costs_no_later_record() {
+    let dir = TempDir::new().unwrap();
+    let mut log = AllianceLog::open(dir.path(), DAY).unwrap();
+    log.gone(1, DAY).unwrap();
+    log.flush().unwrap();
+    // The disk fills up, with room for part of the next frame only.
+    let path = day_path(dir.path(), SATURDAY);
+    let whole = fs::read(&path).unwrap();
+    fs::remove_file(&path).unwrap();
+    std::os::unix::fs::symlink("/dev/full", &path).unwrap();
+    log.gone(2, DAY + 1).unwrap();
+    assert!(log.flush().is_err());
+    fs::remove_file(&path).unwrap();
+    fs::write(&path, [&whole, &whole[..whole.len() / 2]].concat()).unwrap();
+
+    log.gone(3, DAY + 2).unwrap();
+    log.flush().unwrap();
+    let ended: Vec<_> = lines(dir.path(), SATURDAY).iter().map(|line| line["alliance"].as_u64().unwrap()).collect();
+    assert_eq!(ended, [1, 2, 3]);
 }

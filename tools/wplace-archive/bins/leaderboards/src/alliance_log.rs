@@ -76,7 +76,11 @@ pub struct AllianceLog {
     dir: PathBuf,
     day: u64,
     lines: Vec<u8>,
+    /// Whether the last write failed, so the day's file may end in part of a frame.
+    torn: bool,
     known: HashMap<u32, Known>,
+    /// Alliances whose headquarters changed since their profile was recorded.
+    changed: HashSet<u32>,
     /// The alliances recorded by earlier runs, and when.
     restored: HashMap<u32, u64>,
     /// Every headquarters in the last sweep; `None` before this run's first.
@@ -96,17 +100,23 @@ impl AllianceLog {
         let mut names: Vec<_> = fs::read_dir(&days)?.map(|entry| Ok(entry?.file_name())).collect::<std::io::Result<_>>()?;
         names.retain(|name| name.to_string_lossy().ends_with(DAY_SUFFIX));
         names.sort();
-        let mut known: HashMap<u32, Known> = HashMap::new();
-        let mut swept = 0;
+        let (mut known, mut changed, mut swept) = (HashMap::<u32, Known>::new(), HashSet::new(), 0);
         for name in names.iter().skip(names.len().saturating_sub(2)) {
             recover(&days.join(name), |line| {
                 match serde_json::from_slice(line)? {
-                    Line::<Value>::Sweep { at, .. } => swept = swept.max(at),
+                    Line::<Value>::Sweep { at, all, headquarters, gone, .. } => {
+                        swept = swept.max(at);
+                        if !all {
+                            changed.extend(headquarters.iter().filter_map(|pin| id(pin, "allianceId")).chain(gone));
+                        }
+                    }
                     Line::Profile { alliance, at, images, .. } => {
                         known.insert(alliance, Known { at, images });
+                        changed.remove(&alliance);
                     }
                     Line::Gone { alliance, .. } => {
                         known.remove(&alliance);
+                        changed.remove(&alliance);
                     }
                     Line::Gap { .. } => {}
                 }
@@ -114,11 +124,26 @@ impl AllianceLog {
             })?;
         }
         let restored = known.iter().map(|(&id, known)| (id, known.at)).collect();
-        Ok(Self { dir: dir.to_owned(), day: day_start(now), lines: Vec::new(), known, restored, pins: None, swept })
+        Ok(Self {
+            dir: dir.to_owned(),
+            day: day_start(now),
+            lines: Vec::new(),
+            torn: false,
+            known,
+            changed,
+            restored,
+            pins: None,
+            swept,
+        })
     }
 
     pub fn known(&self) -> &HashMap<u32, Known> {
         &self.known
+    }
+
+    /// The alliances whose headquarters came, changed or left since their profile was recorded.
+    pub fn changed(&self) -> &HashSet<u32> {
+        &self.changed
     }
 
     /// The alliances recorded by earlier runs, and when each last was.
@@ -136,31 +161,36 @@ impl AllianceLog {
     }
 
     /// Record a whole sweep of `requests` requests that found `pins`, and make it durable.
-    /// Returns the alliances whose pin is new, changed or gone since this run's last sweep.
-    pub fn sweep(&mut self, at: u64, ms: u64, requests: usize, pins: BTreeMap<u32, Value>) -> anyhow::Result<HashSet<u32>> {
+    pub fn sweep(&mut self, at: u64, ms: u64, requests: usize, pins: BTreeMap<u32, Value>) -> anyhow::Result<()> {
         let all = self.pins.is_none();
         let before = self.pins.take().unwrap_or_default();
         let gone: Vec<_> = before.keys().filter(|id| !pins.contains_key(id)).copied().collect();
         let changed: Vec<_> = pins.iter().filter(|(id, pin)| before.get(id) != Some(pin)).collect();
-        let ids = if all { HashSet::new() } else { changed.iter().map(|(id, _)| **id).chain(gone.iter().copied()).collect() };
+        if !all {
+            self.changed.extend(changed.iter().map(|(id, _)| **id).chain(gone.iter().copied()));
+        }
         let headquarters = changed.into_iter().map(|(_, pin)| pin).collect();
         let line = Line::<_, (), ()>::Sweep { headquarters, all, gone, at, ms, requests };
         self.line(at, &line)?;
         self.pins = Some(pins);
         self.swept = at;
-        self.flush()?;
-        Ok(ids)
+        self.flush()
     }
 
     /// Record an alliance's answers. Its images must be [stored](store_image) already.
     pub fn profile(&mut self, alliance: u32, at: u64, profile: Value, canvas: Option<Value>, images: Images) -> anyhow::Result<()> {
-        self.known.insert(alliance, Known { at, images: images.clone() });
-        self.line(at, &Line::<Value>::Profile { alliance, at, profile, canvas, images })
+        let known = Known { at, images: images.clone() };
+        self.line(at, &Line::<Value>::Profile { alliance, at, profile, canvas, images })?;
+        self.known.insert(alliance, known);
+        self.changed.remove(&alliance);
+        Ok(())
     }
 
     pub fn gone(&mut self, alliance: u32, at: u64) -> anyhow::Result<()> {
+        self.line(at, &Line::<Value>::Gone { alliance, at, gone: true })?;
         self.known.remove(&alliance);
-        self.line(at, &Line::<Value>::Gone { alliance, at, gone: true })
+        self.changed.remove(&alliance);
+        Ok(())
     }
 
     pub fn gap(&mut self, alliance: Option<u32>, at: u64, error: String) -> anyhow::Result<()> {
@@ -177,9 +207,22 @@ impl AllianceLog {
         if self.lines.len() >= FRAME_BYTES { self.flush() } else { Ok(()) }
     }
 
+    /// Write and sync every waiting line. After a failure they wait for the next call, which
+    /// first sets aside what the failed write left: nothing behind a torn frame can be read.
     pub fn flush(&mut self) -> anyhow::Result<()> {
-        append_frame(&day_path(&self.dir, &rfc3339(self.day)[..10]), &mut self.lines)
+        let path = day_path(&self.dir, &rfc3339(self.day)[..10]);
+        if self.torn {
+            recover(&path, |_| Ok(()))?;
+        }
+        let written = append_frame(&path, &mut self.lines);
+        self.torn = written.is_err();
+        written
     }
+}
+
+/// The id in `field` of one of Wplace's answers.
+pub(crate) fn id(of: &Value, field: &str) -> Option<u32> {
+    u32::try_from(of.get(field)?.as_u64()?).ok()
 }
 
 /// The alliances' file of `day` (`2026-12-26`) among the records in `dir`.

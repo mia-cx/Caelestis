@@ -59,6 +59,8 @@ struct Line {
     board: Option<String>,
     at: u64,
     error: Option<String>,
+    #[serde(default)]
+    rows: Vec<Value>,
 }
 
 /// A line of the pictures' file: a data URL and what it hashes to.
@@ -87,7 +89,7 @@ pub struct Log {
     pictures: HashSet<String>,
     /// When each board was last asked with an answer, today.
     answered: HashMap<String, u64>,
-    /// The alliances on any board answered since the log was opened.
+    /// The alliances on any board answered since yesterday, or since the log was opened.
     sightings: HashMap<u32, Sighting>,
     _lock: File,
 }
@@ -109,16 +111,19 @@ impl Log {
         // Answers asked for just before midnight can be written just after, so the last two
         // days' files are the ones a crash may have torn.
         let today = day_start(now);
-        let mut answered = HashMap::new();
+        let (mut answered, mut sightings) = (HashMap::new(), HashMap::new());
         let mut names: Vec<_> = fs::read_dir(&days)?.map(|entry| Ok(entry?.file_name())).collect::<std::io::Result<_>>()?;
         names.retain(|name| name.to_string_lossy().ends_with(DAY_SUFFIX));
         names.sort();
         for name in names.iter().rev().take(2) {
             recover(&days.join(name), |line| {
                 let line: Line = serde_json::from_slice(line)?;
-                if let Line { board: Some(board), at, error: None } = line && at >= today {
-                    let last = answered.entry(board).or_default();
-                    *last = at.max(*last);
+                if let Line { board: Some(board), at, error: None, rows } = line {
+                    rows.iter().for_each(|row| see(&mut sightings, &board, at, row));
+                    if at >= today {
+                        let last = answered.entry(board).or_default();
+                        *last = at.max(*last);
+                    }
                 }
                 Ok(())
             })?;
@@ -130,7 +135,7 @@ impl Log {
             new_pictures: Vec::new(),
             pictures,
             answered,
-            sightings: HashMap::new(),
+            sightings,
             _lock: lock,
         })
     }
@@ -140,7 +145,7 @@ impl Log {
         self.answered.get(&board.to_string()).copied().unwrap_or(0)
     }
 
-    /// Each alliance on a board answered since the log was opened.
+    /// Each alliance on a board answered since yesterday, or since the log was opened.
     pub fn sightings(&self) -> HashMap<u32, Sighting> {
         self.sightings.clone()
     }
@@ -151,15 +156,9 @@ impl Log {
         let Ok(mut rows) = serde_json::from_slice::<Vec<Value>>(body) else {
             return Ok(false);
         };
-        let of_alliances = matches!(board, Board::RegionAlliances(_) | Board::Worldwide { kind: "alliance", .. });
+        let board = board.to_string();
         for row in &mut rows {
-            let number = |field| row.get(field).and_then(Value::as_u64).unwrap_or(0);
-            let alliance = number(if of_alliances { "id" } else { "allianceId" });
-            if let Ok(alliance @ 1..) = u32::try_from(alliance) {
-                let picture = number("pictureVersionId");
-                let sighting = self.sightings.entry(alliance).or_default();
-                *sighting = Sighting { at: sighting.at.max(at), picture: sighting.picture.max(picture) };
-            }
+            see(&mut self.sightings, &board, at, row);
             let Some(picture) = row.get_mut("picture") else { continue };
             if let Value::String(data) = picture {
                 let hash = blake3::hash(data.as_bytes()).to_hex()[..32].to_owned();
@@ -169,7 +168,6 @@ impl Log {
                 *picture = Value::String(hash);
             }
         }
-        let board = board.to_string();
         self.line(at, &Answer { board: &board, at, ms, rows })?;
         self.answered.insert(board, at);
         Ok(true)
@@ -204,5 +202,17 @@ impl Log {
         append_frame(&self.dir.join(PICTURES_FILE), &mut self.new_pictures)?;
         let name = format!("{}{DAY_SUFFIX}", &rfc3339(self.day)[..10]);
         append_frame(&self.dir.join(DAYS_DIR).join(name), &mut self.lines)
+    }
+}
+
+/// Note the alliance in `row` of `board`: its own on a board of alliances, else its player's.
+fn see(sightings: &mut HashMap<u32, Sighting>, board: &str, at: u64, row: &Value) {
+    let of_alliances = board.starts_with("alliance/") || board.starts_with("region/alliances/");
+    let number = |field| row.get(field).and_then(Value::as_u64).unwrap_or(0);
+    let alliance = number(if of_alliances { "id" } else { "allianceId" });
+    if let Ok(alliance @ 1..) = u32::try_from(alliance) {
+        let sighting = sightings.entry(alliance).or_default();
+        let picture = sighting.picture.max(number("pictureVersionId"));
+        *sighting = Sighting { at: sighting.at.max(at), picture };
     }
 }

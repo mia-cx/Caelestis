@@ -4,7 +4,7 @@
 //! The leaderboards come first. This asks over addresses of its own, slowly, and nothing at all
 //! during the closing sweep; its log is its own, and an error here is printed, never raised.
 
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -15,7 +15,7 @@ use serde_json::Value;
 use wpa_contracts::LanePool;
 use wpa_fetch::Reply;
 
-use crate::alliance_log::{AllianceLog, Image, Images, store_image};
+use crate::alliance_log::{AllianceLog, Image, Images, id, store_image};
 use crate::clock::{DAY, HOUR, MINUTE, day_start};
 use crate::{ATTEMPTS, FAILED, GAPS, MIN_HOLD, RETRY_AFTER_FAILURE, Recorder, THROTTLED};
 
@@ -50,29 +50,24 @@ type Box = [f64; 4];
 impl<L: LanePool> Recorder<L> {
     /// Record alliances until dropped.
     pub(crate) async fn record_alliances(&self, alliances: &Alliances<L>) {
-        // Alliances whose pin changed since their profile was recorded.
-        let mut changed = HashSet::new();
         loop {
             let now = self.clock.now();
             let hour = now - now % HOUR;
             let mut again = hour + HOUR;
-            if alliances.log.lock().expect("log poisoned").swept() < hour {
-                match self.sweep_headquarters(alliances).await {
-                    Ok(ids) => changed.extend(ids),
-                    Err(error) => {
-                        eprintln!("recording headquarters: {error:#}");
-                        self.metrics.incr(GAPS);
-                        let (at, error) = (self.clock.now(), format!("{error:#}"));
-                        let gap = self.write_to(&alliances.log, move |log| {
-                            log.gap(None, at, error)?;
-                            log.flush()
-                        });
-                        report(gap.await);
-                        again = again.min(at + SWEEP_RETRY);
-                    }
-                }
+            if alliances.log.lock().expect("log poisoned").swept() < hour
+                && let Err(error) = self.sweep_headquarters(alliances).await
+            {
+                eprintln!("recording headquarters: {error:#}");
+                self.metrics.incr(GAPS);
+                let (at, error) = (self.clock.now(), format!("{error:#}"));
+                let gap = self.write_to(&alliances.log, move |log| {
+                    log.gap(None, at, error)?;
+                    log.flush()
+                });
+                report(gap.await);
+                again = again.min(at + SWEEP_RETRY);
             }
-            let due = self.due(alliances, &changed);
+            let due = self.due(alliances);
             *alliances.progress.lock().expect("progress poisoned") = (0, due.len());
             let recorded = stream::iter(due)
                 // What the hour has no time for is still due after the next sweep.
@@ -85,15 +80,10 @@ impl<L: LanePool> Recorder<L> {
                 .buffer_unordered(CONCURRENCY);
             let mut recorded = std::pin::pin!(recorded);
             while let Some((id, recorded)) = recorded.next().await {
-                match recorded {
-                    Ok(()) => {
-                        changed.remove(&id);
-                    }
-                    Err(error) => {
-                        self.metrics.incr(GAPS);
-                        let (at, error) = (self.clock.now(), format!("{error:#}"));
-                        report(self.write_to(&alliances.log, move |log| log.gap(Some(id), at, error)).await);
-                    }
+                if let Err(error) = recorded {
+                    self.metrics.incr(GAPS);
+                    let (at, error) = (self.clock.now(), format!("{error:#}"));
+                    report(self.write_to(&alliances.log, move |log| log.gap(Some(id), at, error)).await);
                 }
             }
             report(self.write_to(&alliances.log, AllianceLog::flush).await);
@@ -104,7 +94,7 @@ impl<L: LanePool> Recorder<L> {
     /// The alliances to ask for now: those whose pin changed, those with a newer picture on a
     /// board, and those not recorded today, of all with a headquarters or on a board since
     /// yesterday.
-    fn due(&self, alliances: &Alliances<L>, changed: &HashSet<u32>) -> Vec<u32> {
+    fn due(&self, alliances: &Alliances<L>) -> Vec<u32> {
         let today = day_start(self.clock.now());
         let sightings = self.log.lock().expect("log poisoned").sightings();
         let log = alliances.log.lock().expect("log poisoned");
@@ -112,17 +102,15 @@ impl<L: LanePool> Recorder<L> {
         let version = |id: &u32| log.known().get(id).and_then(|known| known.images.picture.as_ref()).map_or(0, |image| image.v);
         let seen = sightings.iter().filter(|(_, seen)| seen.at >= today - DAY);
         let repainted = seen.clone().filter(|(id, seen)| seen.picture > version(id) && seen.at > at(id));
-        // What was on a board yesterday isn't known after a restart, but was recorded yesterday.
         let restored = log.restored().iter().filter(|(_, at)| **at >= today - DAY).map(|(id, _)| id);
         let daily = restored.chain(log.pinned()).chain(seen.map(|(id, _)| id)).filter(|id| at(id) < today);
-        let first: BTreeMap<u32, ()> = changed.iter().chain(repainted.map(|(id, _)| id)).map(|id| (*id, ())).collect();
+        let first: BTreeMap<u32, ()> = log.changed().iter().chain(repainted.map(|(id, _)| id)).map(|id| (*id, ())).collect();
         let daily: BTreeMap<u32, ()> = daily.filter(|id| !first.contains_key(id)).map(|id| (*id, ())).collect();
         first.into_keys().chain(daily.into_keys()).collect()
     }
 
     /// Find every headquarters by splitting the map until no box is full, and record them.
-    /// Returns the alliances whose pin changed.
-    async fn sweep_headquarters(&self, alliances: &Alliances<L>) -> anyhow::Result<HashSet<u32>> {
+    async fn sweep_headquarters(&self, alliances: &Alliances<L>) -> anyhow::Result<()> {
         let mut pins = BTreeMap::new();
         let mut boxes: VecDeque<Box> = VecDeque::from([[-90.0, 90.0, -180.0, 180.0]]);
         let (mut started, mut requests) = (None, 0);
@@ -249,10 +237,6 @@ fn report(written: anyhow::Result<()>) {
     if let Err(error) = written {
         eprintln!("recording alliances: {error:#}");
     }
-}
-
-fn id(of: &Value, field: &str) -> Option<u32> {
-    u32::try_from(of.get(field)?.as_u64()?).ok()
 }
 
 /// Both halves of `area`, cut across its longer side.
