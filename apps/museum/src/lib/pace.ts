@@ -35,8 +35,12 @@ type Frame = {
   began: number
   /** How long its script ran, in milliseconds. */
   script: number
-  /** It was asked after before it had finished. */
-  late: boolean
+  /** How long it took until it was finished, in milliseconds, once that is known. */
+  took?: number
+  /** When that was, if it was watched for. */
+  end?: number
+  /** It wasn't finished when first asked, so its end is watched for. */
+  late?: boolean
 }
 
 type Frames = Pick<Window, 'requestAnimationFrame' | 'cancelAnimationFrame'>
@@ -50,6 +54,8 @@ export function pacedFrames(native: Frames, drawings: Iterable<Drawing>): Frames
   let held = false
   /** The frames drawn that aren't known to be finished, oldest first. */
   const unfinished: Frame[] = []
+  /** The last one known to be. */
+  let before: Frame | undefined
   /** How long the last finished frame took, and the quicker of the last two, in milliseconds:
    * one slow frame among quick ones, as when a page of the map comes in, changes nothing. */
   let last = 0
@@ -62,31 +68,29 @@ export function pacedFrames(native: Frames, drawings: Iterable<Drawing>): Frames
 
   /** Takes in the frames that have finished. Whether any has. */
   const settle = () => {
-    const before = unfinished.length
+    const drawn = unfinished.length
     for (let frame = unfinished[0]; frame; frame = unfinished[0]) {
-      const since = performance.now() - frame.began
-      if (since < MOST_WAIT_MS && !frame.marks.every((mark) => mark())) {
-        frame.late = true
+      // Finished when first asked, only its script can have been slow.
+      if (!frame.late && isFinished(frame)) frame.took = frame.script
+      if (frame.took === undefined) {
+        if (!frame.late) watch(frame, before)
         break
       }
-      unfinished.shift()
-      // Finished when first asked, only its script can have been slow.
-      const took = frame.late ? since : frame.script
-      usual = Math.min(took, last)
-      last = took
+      before = unfinished.shift()
+      usual = Math.min(frame.took, last)
+      last = frame.took
     }
-    return unfinished.length < before
+    return unfinished.length < drawn
   }
 
   const run = async (now: number) => {
-    let settled = settle()
-    while (unfinished.length > (usual > SMOOTH_MS ? 0 : 1)) {
-      await after(0)
-      settled = settle() || settled
-    }
-    const rest = Math.min(usual, 2 * (usual - SMOOTH_MS), MOST_REST_MS)
-    if (settled && rest > 0) {
-      await after(rest)
+    const settled = settle()
+    const rest = settled ? Math.min(usual, 2 * (usual - SMOOTH_MS), MOST_REST_MS) : 0
+    const most = usual > SMOOTH_MS ? 0 : 1
+    if (rest > 0 || unfinished.length > most) {
+      if (rest > 0) await after(rest)
+      while (unfinished.length > most && unfinished[0]?.took === undefined) await after(0)
+      // Drawn outside a refresh, a frame could be drawn over before it was ever shown.
       return next()
     }
     const began = performance.now()
@@ -101,7 +105,7 @@ export function pacedFrames(native: Frames, drawings: Iterable<Drawing>): Frames
     }
     const marks = [...drawings].filter((drawing) => drawing.drew()).map((drawing) => drawing.mark())
     if (marks.length) {
-      unfinished.push({ marks, began, script: performance.now() - began, late: false })
+      unfinished.push({ marks, began, script: performance.now() - began })
     }
     next()
   }
@@ -116,6 +120,18 @@ export function pacedFrames(native: Frames, drawings: Iterable<Drawing>): Frames
       if (!waiting.delete(id)) native.cancelAnimationFrame(id)
     },
   }
+}
+
+const isFinished = (frame: Frame) => frame.marks.every((mark) => mark())
+
+/** Notes when `frame` finishes, between the page's other work. Its time starts once `before`,
+ * the frame it may have queued behind, was finished. */
+async function watch(frame: Frame, before?: Frame) {
+  frame.late = true
+  do await after(0)
+  while (!isFinished(frame) && performance.now() - frame.began < MOST_WAIT_MS)
+  frame.end = performance.now()
+  frame.took = frame.end - Math.max(frame.began, before?.end ?? 0)
 }
 
 const after = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))

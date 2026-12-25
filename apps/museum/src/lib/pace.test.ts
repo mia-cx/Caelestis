@@ -7,15 +7,15 @@ const REFRESH = 1000 / 60
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())
 
-/** Draws without pause for `ms`, each frame taking the graphics chip as long as `takes` says.
+/** Draws without pause for `ms` on a screen refreshed every `refresh` milliseconds, each frame taking the graphics chip as long as `takes` says.
  * When each started and finished. */
-async function drawFor(ms: number, takes: (frame: number) => number) {
+async function drawFor(ms: number, takes: (frame: number) => number, refresh = REFRESH) {
   const frames: { start: number; end: number }[] = []
   const began = performance.now()
   const native = {
     requestAnimationFrame: (callback: FrameRequestCallback) => {
-      const into = (performance.now() - began) % REFRESH
-      return Number(setTimeout(() => callback(performance.now()), REFRESH - into))
+      const into = (performance.now() - began) % refresh
+      return Number(setTimeout(() => callback(performance.now()), refresh - into))
     },
     cancelAnimationFrame: (id: number) => clearTimeout(id),
   }
@@ -39,6 +39,12 @@ async function drawFor(ms: number, takes: (frame: number) => number) {
 
 it('draws at every refresh while frames are quick', async () => {
   expect((await drawFor(1000, () => 5)).length).toBeGreaterThanOrEqual(58)
+})
+
+it('takes a frame that finishes just after the next refresh for quick', async () => {
+  // On a 144 Hz screen, frames that overlap the next one's script.
+  const frames = await drawFor(1000, () => 12, 1000 / 144)
+  expect(frames.length).toBeGreaterThanOrEqual(75)
 })
 
 it('keeps drawing at every refresh after a lone slow frame', async () => {
