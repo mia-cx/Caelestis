@@ -3,13 +3,13 @@
 //! urgent one ([`decode`]), so what the view needs now never waits behind a queue.
 //!
 //! On the web each worker is a web worker running a second instance of this same wasm module,
-//! which calls [`decode_parts`]: the WebP keyframe and the zstd events, the costly half of
+//! handed over compiled, which calls [`decode_parts`]: the WebP keyframe and the zstd events, the costly half of
 //! opening a segment. A lossy keyframe (a mip's) decodes with the browser's own WebP decoder
 //! where it has one (`webp.js`, which states how near it comes), and with image-webp
 //! elsewhere, as every keyframe does natively. The decoded buffers come back transferred, not copied, and the main
 //! thread builds the [`Decoder`] from them ([`Decoder::from_parts`]), which only parses the
 //! events, a bounded amount a frame ([`settle`]). The pool starts with the player ([`start`]),
-//! so the workers have loaded the module by the time the first segment arrives. A worker that
+//! so the workers have instantiated the module by the time the first segment arrives. A worker that
 //! can't start (its module fails to load, or the wasm to instantiate) fails every decode
 //! waiting on the workers, and decoding moves to the page's thread, a segment a frame.
 //!
@@ -87,15 +87,20 @@ export function cores() {
 }
 
 // A module worker that loads this same wasm-bindgen module, from the snippet's own URL
-// (snippets/<crate>/inline0.js beside wpa_player.js), and decodes what it is sent. One that
+// (snippets/<crate>/inline0.js beside wpa_player.js), around `module`, the wasm this page
+// compiled, and decodes what it is sent. One that
 // can't start says so with `failed`: its module didn't load (an error event), or the wasm
 // didn't instantiate.
-export function spawn(receive) {
+export function spawn(receive, module) {
   const glue = new URL('../../wpa_player.js', import.meta.url).href
   const source = `import init, { decode_parts } from ${JSON.stringify(glue)}
-const ready = init()
-ready.catch((error) => postMessage({ failed: true, error: String(error) }))
-onmessage = async ({ data: { id, bytes, palette } }) => {
+let ready
+onmessage = async ({ data: { module, id, bytes, palette } }) => {
+  if (module) {
+    ready = init({ module_or_path: module })
+    ready.catch((error) => postMessage({ failed: true, error: String(error) }))
+    return
+  }
   try {
     await ready
     const { sample, keyframe, events } = await decode_parts(new Uint8Array(bytes), new Uint8Array(palette))
@@ -108,6 +113,7 @@ onmessage = async ({ data: { id, bytes, palette } }) => {
   const worker = new Worker(url, { type: 'module' })
   worker.onmessage = ({ data }) => receive(data)
   worker.onerror = (event) => receive({ failed: true, error: event.message || 'A decode worker failed to start.' })
+  worker.postMessage({ module })
   return worker
 }
 
@@ -122,7 +128,7 @@ export function post(worker, id, bytes, palette) {
     extern "C" {
         fn cores() -> u32;
         #[wasm_bindgen(catch)]
-        fn spawn(receive: &Closure<dyn FnMut(JsValue)>) -> Result<JsValue, JsValue>;
+        fn spawn(receive: &Closure<dyn FnMut(JsValue)>, module: &JsValue) -> Result<JsValue, JsValue>;
         fn post(worker: &JsValue, id: u32, bytes: Uint8Array, palette: Uint8Array);
         fn terminate(worker: &JsValue);
     }
@@ -228,7 +234,7 @@ export function post(worker, id, bytes, palette) {
         fn start() -> Self {
             let receive = Closure::<dyn FnMut(JsValue)>::new(receive);
             let workers = (0..workers(cores() as usize))
-                .map_while(|_| spawn(&receive).ok())
+                .map_while(|_| spawn(&receive, &wasm_bindgen::module()).ok())
                 .collect();
             Self { workers, id: 0, pending: HashMap::new(), landed: VecDeque::new(), _receive: receive }
         }
