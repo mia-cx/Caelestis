@@ -1,7 +1,7 @@
 //! Which pages are on the GPU, and at what time.
 //!
 //! Every frame the player asks for the pages in view at a time `t` and gets back the page
-//! table. A page that is ready has its decoder seeked to `t` and only the rows that changed
+//! table. A page that is ready has its decoder seeked to `t` and only the regions that changed
 //! written to its GPU slot, so a slot always mirrors its decoder. A page still loading or
 //! waiting for an upload draws from its nearest ancestor at the playhead. Only if none
 //! is ready does it keep the old image. A page stays transparent until its first capture.
@@ -34,7 +34,7 @@ use wpa_pyramid::{PAGE_SAMPLES, PageId, TOP, sample_bytes};
 use wpa_view::flash;
 
 use crate::flash::Slot;
-use crate::gpu::{Slots, entry, uploads};
+use crate::gpu::{Region, Slots, entry, uploads};
 use crate::loader::{Fetched, Job, Loader, RETRY, SNAPSHOT, due};
 use crate::playback::{Direction, Lead};
 use crate::view::{Frame, Grid};
@@ -112,8 +112,8 @@ pub struct Flashed {
     pub changed: Vec<(Slot, Vec<u32>)>,
 }
 
-/// Writes whole rows of a page into its GPU slot.
-pub type Write<'a> = dyn FnMut(PageId, u32, Range<u32>, &[u8]) + 'a;
+/// Writes a rectangle of a page into its GPU slot, at the page's original stride.
+pub type Write<'a> = dyn FnMut(PageId, u32, Region, &[u8]) + 'a;
 
 pub struct Pages {
     entries: HashMap<PageId, Entry>,
@@ -381,7 +381,7 @@ impl Pages {
     /// The page table for `frame` at time `t`: each grid's entries in turn, row by row.
     /// Pages outside `tiles` are empty. Requests what is missing from `loader`, and what the
     /// pages in view play next as `lead` says, then focuses the loader on all of it; writes
-    /// changed rows through `write`.
+    /// changed regions through `write`.
     ///
     /// In flight to `destination`, its pages normally come first and the views passed on the way
     /// load only with what is left over, so the place lands ready rather than after it.
@@ -910,8 +910,8 @@ impl Pages {
                 };
                 if let Some(spent) = budget {
                     *spent += bytes;
-                    for (rows, bytes) in uploads(&changed, page.level, decoder.state()) {
-                        write(page, slot, rows, bytes);
+                    for (region, bytes) in uploads(&changed, page.level, decoder.state()) {
+                        write(page, slot, region, bytes);
                     }
                     if let Some(out) = self.flashed.as_mut().filter(|_| !flashed.is_empty()) {
                         out.changed.push(((pool(page), slot), flashed));
@@ -950,8 +950,8 @@ impl Pages {
                 let Some(Segment::Ready(decoder)) = entry.segments.get_mut(&n) else { unreachable!() };
                 let state = decoder.state_at(t);
                 let whole = 0..state.len() as u32;
-                for (rows, bytes) in uploads(std::slice::from_ref(&whole), page.level, state) {
-                    write(page, slot, rows, bytes);
+                for (region, bytes) in uploads(std::slice::from_ref(&whole), page.level, state) {
+                    write(page, slot, region, bytes);
                 }
                 if let Some(left) = entry.leaving.take().filter(|_| kept)
                     && let Some(out) = &mut self.flashed

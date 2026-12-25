@@ -168,8 +168,8 @@ pub fn frame(
                 failing = Some((since, error));
             }
         }
-        let table = resident.table(&view, None, &Beyond::default(), manifest.tiles, t, Lead::Still, &mut loader, &mut |page, slot, rows, bytes| {
-            gpu.write(page, slot, rows, bytes)
+        let table = resident.table(&view, None, &Beyond::default(), manifest.tiles, t, Lead::Still, &mut loader, &mut |page, slot, region, bytes| {
+            gpu.write(page, slot, region, bytes)
         });
         heatmap.update(&layers, &view, t, &mut resident, &mut loader, &gpu);
         // What failed to load and waits to be fetched again keeps the render waiting.
@@ -258,16 +258,19 @@ mod tests {
     }
 
     /// At one screen pixel per canvas pixel, a frame at time t shows exactly the decoded
-    /// level-0 page at t: after a whole-page upload, and after the rows a later seek
+    /// level-0 page at t: after a whole-page upload, and after the regions a later seek
     /// reports. Unpainted canvas shows the background.
     #[test]
     fn a_rendered_frame_shows_the_decoded_page() {
         let Some((_turn, headless, gpu)) = gpu() else { return };
         let first: Vec<u8> = (0..PAGE_SAMPLES).map(|i| ((i / 7 + i / 1000) % 6) as u8).collect();
         let mut later = first.clone();
-        for i in (0..PAGE_SAMPLES).step_by(997) {
+        // Isolated samples, a narrow patch spanning several rows, and a run across row ends.
+        for i in (0..PAGE_SAMPLES).step_by(9_997) {
             later[i] = (later[i] + 1) % 6;
         }
+        later[52_345..52_348].fill(5);
+        later[54_344..54_350].fill(3);
         later[123_456..140_000].fill(4);
         let mut writer = SegmentWriter::new(1_000, &first, &PALETTE).unwrap();
         writer.push(2_000, &later).unwrap();
@@ -282,13 +285,13 @@ mod tests {
 
         decoder.seek(1_000);
         let whole = 0..decoder.state().len() as u32;
-        for (rows, bytes) in uploads(std::slice::from_ref(&whole), 0, decoder.state()) {
-            gpu.write(page, SLOT, rows, bytes);
+        for (region, bytes) in uploads(std::slice::from_ref(&whole), 0, decoder.state()) {
+            gpu.write(page, SLOT, region, bytes);
         }
         assert_pixels(&headless.render(&gpu, SIZE), |x, y| colour(&first, x, y));
 
-        for (rows, bytes) in uploads(&decoder.seek(2_000), 0, decoder.state()) {
-            gpu.write(page, SLOT, rows, bytes);
+        for (region, bytes) in uploads(&decoder.seek(2_000), 0, decoder.state()) {
+            gpu.write(page, SLOT, region, bytes);
         }
         assert_pixels(&headless.render(&gpu, SIZE), |x, y| colour(&later, x, y));
     }
@@ -300,7 +303,7 @@ mod tests {
     fn a_change_flashes_white_and_fades() {
         let Some((_turn, headless, gpu)) = gpu() else { return };
         let page = PageId::new(0, 1036, 703);
-        gpu.write(page, SLOT, 0..PAGE, &vec![1; PAGE_SAMPLES]);
+        gpu.write(page, SLOT, [0..PAGE, 0..PAGE], &vec![1; PAGE_SAMPLES]);
         let mut flashes = Flashes::default();
         // The clock comes round every 5.1 s.
         let start = 5.0;
@@ -337,7 +340,7 @@ mod tests {
         let view = Frame::new(&Camera { center: [2500.5, 500.5], zoom: 1.0 }, size.map(f64::from));
         let table: Vec<_> = view.grids[0].pages().enumerate().map(|(i, page)| {
             let slot = SLOT + i as u32;
-            gpu.write(page, slot, 500..501, &[i as u8 + 1; PAGE as usize]);
+            gpu.write(page, slot, [0..PAGE, 500..501], &[i as u8 + 1; PAGE as usize]);
             entry(slot, 0)
         }).collect();
         gpu.set_frame(&view, &table, Overlay::default());
@@ -378,7 +381,7 @@ mod tests {
         let Some((_turn, headless, gpu)) = gpu() else { return };
         let page = PageId::new(1, 518, 351);
         let samples = colour_page();
-        gpu.write(page, SLOT, 0..PAGE, &samples);
+        gpu.write(page, SLOT, [0..PAGE, 0..PAGE], &samples);
         frame_of(&gpu,page.origin(), 0.5, page, entry(SLOT, 0));
         assert_pixels(&headless.render(&gpu, SIZE), |x, y| sample(&samples, x, y));
     }
@@ -391,7 +394,7 @@ mod tests {
         let child = PageId::new(0, 1037, 703);
         let parent = child.parent().unwrap();
         let samples = colour_page();
-        gpu.write(parent, SLOT, 0..PAGE, &samples);
+        gpu.write(parent, SLOT, [0..PAGE, 0..PAGE], &samples);
         frame_of(&gpu,child.origin(), 1.0, child, entry(SLOT, 1));
         let quarter = [(child.x % 2) as u32 * PAGE / 2, (child.y % 2) as u32 * PAGE / 2];
         assert_pixels(&headless.render(&gpu, SIZE), |x, y| sample(&samples, quarter[0] + x / 2, quarter[1] + y / 2));
@@ -406,9 +409,9 @@ mod tests {
         let (east, west) = (PageId::new(0, 2047, 703), PageId::new(0, 0, 703));
         let parent = east.parent().unwrap();
         let parent_samples = colour_page();
-        gpu.write(parent, SLOT, 0..PAGE, &parent_samples);
+        gpu.write(parent, SLOT, [0..PAGE, 0..PAGE], &parent_samples);
         let indices: Vec<u8> = (0..PAGE_SAMPLES).map(|i| ((i / 7 + i / 1000) % 6) as u8).collect();
-        gpu.write(west, SLOT + 1, 0..PAGE, &indices);
+        gpu.write(west, SLOT + 1, [0..PAGE, 0..PAGE], &indices);
 
         let view = Frame::new(&Camera { center: [0.0, 703_500.0], zoom: 1.0 }, SIZE.map(f64::from));
         let table: Vec<u32> = view.grids[0]
@@ -456,7 +459,7 @@ mod tests {
                 [r, g, b, (a * 255.0).round() as u8]
             })
             .collect();
-        gpu.write(page, SLOT, 0..PAGE, &samples);
+        gpu.write(page, SLOT, [0..PAGE, 0..PAGE], &samples);
         for palette in [&NIGHT, &DAY] {
             gpu.set_theme(palette);
             gpu.set_see_through(false);
@@ -486,7 +489,7 @@ mod tests {
         let Some((_turn, headless, mut gpu)) = gpu() else { return };
         let page = PageId::new(0, 1036, 703);
         let indices: Vec<u8> = (0..PAGE_SAMPLES).map(|i| (i % PALETTE.len()) as u8).collect();
-        gpu.write(page, SLOT, 0..PAGE, &indices);
+        gpu.write(page, SLOT, [0..PAGE, 0..PAGE], &indices);
         let half = Overlay { art: 0.5, ..Overlay::default() };
         let linear = |c: [u8; 4]| c.map(|v| srgb_to_linear(f32::from(v) / 255.0));
         for palette in [&NIGHT, &DAY] {
@@ -524,7 +527,7 @@ mod tests {
     fn heat_opacity_leaves_unheated_art_opaque() {
         let Some((_turn, headless, mut gpu)) = gpu() else { return };
         let page = PageId::new(0, 1036, 703);
-        gpu.write(page, SLOT, 0..PAGE, &vec![1; PAGE_SAMPLES]);
+        gpu.write(page, SLOT, [0..PAGE, 0..PAGE], &vec![1; PAGE_SAMPLES]);
         gpu.set_see_through(true);
         let overlay = Overlay {
             heat: Some(crate::heat::Heat::Activity),

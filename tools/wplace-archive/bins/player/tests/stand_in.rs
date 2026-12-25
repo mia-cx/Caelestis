@@ -21,7 +21,7 @@ use common::{Server, wait_until};
 use wpa_player::pages::{Beyond, Pages};
 use wpa_player::playback::{Direction, Lead};
 use wpa_player::view::Frame;
-use wpa_pyramid::{PageId, TOP, sample_bytes};
+use wpa_pyramid::{PAGE, PageId, TOP, sample_bytes};
 
 const PALETTE: [[u8; 4]; 3] = [[0, 0, 0, 0], [255, 0, 0, 255], [0, 0, 255, 255]];
 const TILES: TileBounds = TileBounds { x: [0, 2047], y: [0, 2047] };
@@ -93,10 +93,14 @@ impl Screen {
             assert_eq!(pages.receive(fetched), None);
         }
         let slots = &mut self.pages;
-        self.table = pages.table(frame, None, &self.beyond, TILES, t, Lead::Still, loader, &mut |page, _, rows, bytes| {
+        self.table = pages.table(frame, None, &self.beyond, TILES, t, Lead::Still, loader, &mut |page, _, [cols, rows], bytes| {
             let state = slots.entry(page).or_insert_with(|| vec![0; PAGE_SAMPLES * sample_bytes(page.level)]);
-            let row = bytes.len() / rows.len();
-            state[rows.start as usize * row..][..bytes.len()].copy_from_slice(bytes);
+            let sample = sample_bytes(page.level);
+            let start = (rows.start * PAGE + cols.start) as usize * sample;
+            for (row, src) in bytes.chunks(PAGE as usize * sample).enumerate() {
+                let at = start + row * PAGE as usize * sample;
+                state[at..][..cols.len() * sample].copy_from_slice(&src[..cols.len() * sample]);
+            }
         });
     }
 

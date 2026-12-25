@@ -159,6 +159,9 @@ impl Default for Overlay<'_> {
     }
 }
 
+/// A rectangle in a page, in samples: its columns and rows.
+pub type Region = [Range<u32>; 2];
+
 /// What draws the map: its slots, its uniforms, and the draw itself.
 pub trait Map {
     /// Draw in `palette`'s colours: its background behind the map and through unpainted
@@ -169,8 +172,8 @@ pub trait Map {
     fn set_see_through(&mut self, see_through: bool);
     /// Set the palette: index → sRGB RGBA with straight alpha, as in the manifest.
     fn set_palette(&self, palette: &[[u8; 4]]);
-    /// Write `rows` of `page`'s samples (`bytes`, whole rows) into `slot`.
-    fn write(&self, page: PageId, slot: u32, rows: Range<u32>, bytes: &[u8]);
+    /// Write `region` into `slot` from its first byte, with a stride of `PAGE` samples.
+    fn write(&self, page: PageId, slot: u32, region: Region, bytes: &[u8]);
     /// Write `rows` of a level-0 slot's per-pixel heat ([`crate::pixels`]): a count per
     /// sample, whole rows.
     fn write_pixel_heat(&self, slot: u32, rows: Range<u32>, counts: &[u8]);
@@ -535,13 +538,13 @@ impl Map for MapGpu {
         self.queue.write_buffer(&self.palette, 0, bytemuck::cast_slice(&palette_colours(palette)));
     }
 
-    fn write(&self, page: PageId, slot: u32, rows: Range<u32>, bytes: &[u8]) {
+    fn write(&self, page: PageId, slot: u32, [cols, rows]: Region, bytes: &[u8]) {
         let texture = if page.level == 0 { &self.indexed } else { &self.color };
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture,
                 mip_level: 0,
-                origin: wgpu::Origin3d { x: 0, y: rows.start, z: slot },
+                origin: wgpu::Origin3d { x: cols.start, y: rows.start, z: slot },
                 aspect: wgpu::TextureAspect::All,
             },
             bytes,
@@ -550,7 +553,7 @@ impl Map for MapGpu {
                 bytes_per_row: Some(PAGE * sample_bytes(page.level) as u32),
                 rows_per_image: None,
             },
-            wgpu::Extent3d { width: PAGE, height: rows.len() as u32, depth_or_array_layers: 1 },
+            wgpu::Extent3d { width: cols.len() as u32, height: rows.len() as u32, depth_or_array_layers: 1 },
         );
     }
 
@@ -662,25 +665,34 @@ fn bind_group(
     })
 }
 
-/// The writes that carry `ranges` (bytes) of `state` (a page at `level`) to its slot: the
-/// rows they touch, joined when close together, with those rows' bytes.
+/// Rectangles covering the changed byte ranges of a page and their samples, at
+/// the page's original stride. Join nearby rows to keep upload counts bounded.
 pub fn uploads<'a>(
     ranges: &[Range<u32>],
     level: u8,
     state: &'a [u8],
-) -> impl Iterator<Item = (Range<u32>, &'a [u8])> + 'a {
-    let row = PAGE * sample_bytes(level) as u32;
-    let mut joined: Vec<Range<u32>> = Vec::new();
+) -> impl Iterator<Item = (Region, &'a [u8])> + 'a {
+    let sample = sample_bytes(level) as u32;
+    let mut joined: Vec<Region> = Vec::new();
     for range in ranges {
-        let rows = range.start / row..range.end.div_ceil(row);
+        let start = range.start / sample;
+        let last = range.end / sample - 1;
+        let rows = start / PAGE..last / PAGE + 1;
+        let cols = if rows.len() == 1 { start % PAGE..last % PAGE + 1 } else { 0..PAGE };
         match joined.last_mut() {
-            Some(last) if rows.start <= last.end + JOIN_ROWS => last.end = last.end.max(rows.end),
-            _ => joined.push(rows),
+            Some([x, y]) if rows.start <= y.end + JOIN_ROWS => {
+                x.start = x.start.min(cols.start);
+                x.end = x.end.max(cols.end);
+                y.end = y.end.max(rows.end);
+            }
+            _ => joined.push([cols, rows]),
         }
     }
-    joined
-        .into_iter()
-        .map(move |rows| (rows.clone(), &state[(rows.start * row) as usize..(rows.end * row) as usize]))
+    joined.into_iter().map(move |[cols, rows]| {
+        let start = (rows.start * PAGE + cols.start) * sample;
+        let end = ((rows.end - 1) * PAGE + cols.end) * sample;
+        ([cols, rows], &state[start as usize..end as usize])
+    })
 }
 
 #[cfg(test)]

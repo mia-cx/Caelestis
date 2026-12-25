@@ -12,7 +12,7 @@ use eframe::glow::{self, HasContext as _};
 use wpa_pyramid::{PAGE, PageId};
 
 use crate::flash::Slot;
-use crate::gpu::{MAX_ENTRIES, Map, Overlay, Slots, UP_MASK, Uniforms, View, palette_colours};
+use crate::gpu::{MAX_ENTRIES, Map, Overlay, Region, Slots, UP_MASK, Uniforms, View, palette_colours};
 use crate::heat::HEAT_SIDE;
 use crate::theme::Palette;
 use crate::view::Frame;
@@ -115,7 +115,7 @@ struct Cache {
     direct: bool,
     view: Vec<u8>,
     table: Vec<u32>,
-    writes: Vec<(PageId, Range<u32>)>,
+    writes: Vec<(PageId, Region)>,
     /// Screen rectangles, or None to shade the whole view.
     dirty: Option<Vec<[i32; 4]>>,
 }
@@ -222,9 +222,9 @@ impl Cache {
     }
 }
 
-/// Project changed rows to the screen, including the filter footprint and up to
+/// Project changed rectangles to the screen, including the filter footprint and up to
 /// two pixels for rounding the camera and the physical viewport.
-fn changed_strips(frame: &Frame, writes: &[(PageId, Range<u32>)], rects: &mut Vec<[i32; 4]>) {
+fn changed_strips(frame: &Frame, writes: &[(PageId, Region)], rects: &mut Vec<[i32; 4]>) {
     let [x, y] = [0, 1].map(|i| frame.reference[i] + frame.origin[i]);
     for grid in &frame.grids {
         let stride = f64::from(1u32 << grid.level);
@@ -236,9 +236,9 @@ fn changed_strips(frame: &Frame, writes: &[(PageId, Range<u32>)], rects: &mut Ve
         for (i, page) in grid.pages().enumerate() {
             let col = grid.columns.start + (i % grid.columns.len()) as i32;
             let row = i32::from(page.y);
-            for (_, rows) in writes.iter().filter(|(p, _)| *p == page) {
-                let left = (screen(col, 0, x) - pad).max(0);
-                let right = (screen(col, PAGE, x) + pad).min(frame.size[0].ceil() as i32);
+            for (_, [cols, rows]) in writes.iter().filter(|(p, _)| *p == page) {
+                let left = (screen(col, cols.start, x) - pad).max(0);
+                let right = (screen(col, cols.end, x) + pad).min(frame.size[0].ceil() as i32);
                 let top = (screen(row, rows.start, y) - pad).max(0);
                 let bottom = (screen(row, rows.end, y) + pad).min(frame.size[1].ceil() as i32);
                 if left < right && top < bottom {
@@ -414,14 +414,23 @@ impl MapGl {
         self.bindings.set(bindings);
     }
 
-    /// Writes `rows` of layer `layer` of [`Bindings::textures`]`[texture]`, `width` texels wide.
-    fn upload(&self, texture: usize, layer: u32, rows: Range<u32>, width: u32, [format, ty]: [u32; 2], bytes: &[u8]) {
+    /// Writes a rectangle to layer `layer` of [`Bindings::textures`]`[texture]`.
+    fn upload(&self, texture: usize, layer: u32, [cols, rows]: Region, [format, ty]: [u32; 2], bytes: &[u8]) {
         let gl = &self.gl;
-        // SAFETY: as in `new`; `bytes` holds the rows whole.
+        // Only page updates can be cropped. Heat grids are tightly packed.
+        let cropped = matches!(texture, LEVEL_0 | COLOUR) && cols.len() < PAGE as usize && rows.len() > 1;
+        // SAFETY: as in `new`; cropped rows are still PAGE samples apart.
         unsafe {
             gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(self.bindings.get().textures[texture]));
-            let [y, width, height] = [rows.start, width, rows.len() as u32].map(|v| v as i32);
-            gl.tex_sub_image_3d(glow::TEXTURE_2D_ARRAY, 0, 0, y, layer as i32, width, height, 1, format, ty, glow::PixelUnpackData::Slice(Some(bytes)));
+            if cropped {
+                gl.pixel_store_i32(glow::UNPACK_ROW_LENGTH, PAGE as i32);
+            }
+            let (x, y) = (cols.start as i32, rows.start as i32);
+            let (w, h) = (cols.len() as i32, rows.len() as i32);
+            gl.tex_sub_image_3d(glow::TEXTURE_2D_ARRAY, 0, x, y, layer as i32, w, h, 1, format, ty, glow::PixelUnpackData::Slice(Some(bytes)));
+            if cropped {
+                gl.pixel_store_i32(glow::UNPACK_ROW_LENGTH, 0);
+            }
         }
     }
 
@@ -456,20 +465,20 @@ impl Map for MapGl {
         self.write_buffer(PALETTE, bytemuck::cast_slice(&palette_colours(palette)));
     }
 
-    fn write(&self, page: PageId, slot: u32, rows: Range<u32>, bytes: &[u8]) {
-        self.cache.lock().unwrap().writes.push((page, rows.clone()));
+    fn write(&self, page: PageId, slot: u32, region: Region, bytes: &[u8]) {
+        self.cache.lock().unwrap().writes.push((page, region.clone()));
         let (texture, format) = if page.level == 0 { (LEVEL_0, INDICES) } else { (COLOUR, COLOURS) };
-        self.upload(texture, slot, rows, PAGE, format, bytes);
+        self.upload(texture, slot, region, format, bytes);
     }
 
     fn write_pixel_heat(&self, slot: u32, rows: Range<u32>, counts: &[u8]) {
         self.heat();
-        self.upload(PIXEL_HEAT, slot, rows, PAGE, INDICES, counts);
+        self.upload(PIXEL_HEAT, slot, [0..PAGE, rows], INDICES, counts);
     }
 
     fn write_flash(&self, (pool, slot): Slot, rows: Range<u32>, stamps: &[u8]) {
         self.flash();
-        self.upload(FLASH + pool, slot, rows, PAGE, INDICES, stamps);
+        self.upload(FLASH + pool, slot, [0..PAGE, rows], INDICES, stamps);
     }
 
     fn set_frame(&self, frame: &Frame, table: &[u32], overlay: Overlay<'_>) {
@@ -481,7 +490,7 @@ impl Map for MapGl {
         if let Some(grid) = uniforms.upload {
             let [width, height] = grid.size();
             for (layer, texels) in (0..).zip(&grid.texels) {
-                self.upload(HEAT, layer, 0..height, width, COUNTS, bytemuck::cast_slice(texels));
+                self.upload(HEAT, layer, [0..width, 0..height], COUNTS, bytemuck::cast_slice(texels));
             }
         }
         self.write_buffer(VIEW, bytemuck::bytes_of(&uniforms.view));
