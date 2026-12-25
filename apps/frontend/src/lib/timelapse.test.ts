@@ -105,6 +105,17 @@ describe('when a scope’s graph and its timelapse run', () => {
       running,
     })
   })
+
+  it('end at the freeze when progress counts from after it', () => {
+    const templates = [{ ...created(300, 800), timelapseFrozenAt: millis(600_000) }]
+    const history = historyPeriod(templates, [], 1_000)
+    expect(history).toEqual({ from: 800, to: 1_000 })
+    expect(timelapsePeriod(templates, history, 1_000)).toEqual({
+      from: 600,
+      to: 600,
+      running: false,
+    })
+  })
 })
 
 describe('the group a folder opens on', () => {

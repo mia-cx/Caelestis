@@ -65,7 +65,9 @@ export const timelapsePeriod = (
       Math.min(countsUntil(template), Math.floor((template.timelapseFrozenAt ?? Infinity) / 1_000)),
     ),
   )
-  return { from: history.from, to: Math.max(history.from, Math.min(now, end)), running: end > now }
+  const to = Math.min(now, end)
+  // Progress can be set to count from after the freeze.
+  return { from: Math.min(history.from, to), to, running: end > now }
 }
 
 /**

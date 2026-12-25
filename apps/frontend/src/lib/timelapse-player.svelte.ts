@@ -153,7 +153,9 @@ export class TimelapsePlayer {
       if (this.#session === 0) return
       const start = this.#from * 1_000
       const end = this.#running ? undefined : this.#to * 1_000
-      this.#send(end === undefined ? { type: 'span', start } : { type: 'span', start, end })
+      if (end === undefined) this.#send({ type: 'span', start })
+      // One moment is no span; the embed's address already ends there.
+      else if (start < end) this.#send({ type: 'span', start, end })
       // A new span starts at its beginning, so put the playhead and playback back.
       untrack(() => {
         this.#send({ type: 'seek', time: this.playhead * 1_000 })
@@ -279,7 +281,7 @@ export class TimelapsePlayer {
     if (this.#at === null) {
       this.#at = this.#from
       this.#send({ type: 'seek', time: this.#from * 1_000 })
-      this.#play(this.#from >= this.#newest)
+      this.#play(this.#from >= Math.min(this.#newest, this.#to))
     } else this.#play(pastNewest || this.playhead >= this.#newest)
   }
 

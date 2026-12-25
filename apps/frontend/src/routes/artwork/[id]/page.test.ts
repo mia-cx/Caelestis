@@ -382,6 +382,20 @@ it('ends a frozen timelapse where it was frozen, while the graph runs on', async
   expect(museum.embed.state).toMatchObject({ time: (start + 1_800) * 1_000, playing: false })
 })
 
+it('stands on the freeze when progress counts from after it, even when played', async () => {
+  fixture.app.manifest = manifest({
+    season: 0,
+    templates: [{ ...frozen, progressWindow: { start: seconds(start + 5_000), end: null } }],
+  })
+  await show()
+  const still = { playing: false, time: (start + 3_600) * 1_000 }
+  expect(museum.embed.state).toMatchObject(still)
+  click('play timelapse')
+  await settle()
+  expect(museum.embed.state).toMatchObject(still)
+  expect(paused()).toBe(true)
+})
+
 it('runs a frozen template’s graph on without a museum too', async () => {
   fixture.app.manifest = manifest({ season: 1, templates: [frozen] })
   await show()
