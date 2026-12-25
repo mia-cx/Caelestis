@@ -11,6 +11,8 @@
 //! The functions are generic over the `wpa-contracts` traits, so the binary runs them against the
 //! real HTTP fetcher and IPv6 lanes while tests run them against a local mock over loopback.
 
+pub mod museum;
+
 use std::fs::{self, File};
 use std::io::{self, BufReader, BufWriter, Write};
 use std::net::IpAddr;

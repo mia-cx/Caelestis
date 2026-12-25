@@ -1,0 +1,210 @@
+/* A panel of settings over the map (DESIGN.md, Export): a header, groups and collapsible sections,
+   and a footer that stays in sight. Global, as the panels that share it are separate components;
+   everything is under `.panel`. */
+.panel.caelestis-panel-surface {
+  position: fixed;
+  z-index: 2;
+  box-sizing: border-box;
+  width: 296px;
+  color: var(--text);
+  font: var(--size) / 1.4 var(--font);
+  display: flex;
+  flex-direction: column;
+}
+.panel > * {
+  flex: none;
+}
+/* The settings scroll between the panel's choices and its result, so what a setting changes,
+   and Download, stay in sight. */
+.panel .scroll {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+/* Too short to pin them, as on a phone held sideways: the whole panel scrolls. */
+@media (max-height: 640px) {
+  .panel.caelestis-panel-surface {
+    display: block;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .panel .scroll {
+    overflow: visible;
+  }
+}
+/* Pixel draws the panel as Wplace's (caelestis-panel-surface), its fields and buttons as
+   Wplace's (caelestis-field, caelestis-bevel); classic keeps its own chrome here. */
+[data-caelestis-style="classic"] .panel.caelestis-panel-surface {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-glass);
+}
+/* On a phone: along the bottom, above the control bar. */
+.panel.sheet {
+  left: 12px;
+  right: 12px;
+  bottom: calc(var(--bar) + 12px);
+  width: auto;
+  max-height: min(60vh, calc(100vh - var(--bar) - 24px));
+}
+.panel header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 8px 12px 12px;
+}
+.panel .close {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--text);
+  cursor: pointer;
+  --caelestis-bevel-size: 28px;
+}
+[data-caelestis-style="classic"] .panel .close {
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+}
+[data-caelestis-style="classic"] .panel .close:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+/* Groups divide with a rule, not boxes: the panel is the one surface. */
+.panel .group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 12px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  min-width: 0;
+}
+.panel fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+/* A section's settings, under its heading. */
+.panel .body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 12px 12px;
+}
+.panel .settings {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 8px 12px;
+}
+.panel .settings > label,
+.panel .label {
+  color: var(--muted);
+  font-size: var(--size-small);
+}
+.panel .label {
+  margin: 0;
+}
+.panel .caelestis-field {
+  box-sizing: border-box;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  color: var(--text);
+  font: var(--size) var(--font);
+}
+[data-caelestis-style="classic"] .panel .caelestis-field {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--raised);
+  font: 13px var(--font);
+}
+/* A time field takes the panel's width under its label, so its whole date and time shows
+ * beside its Now button. */
+.panel .settings > label:has(+ .when),
+.panel .when {
+  grid-column: 1 / -1;
+}
+/* Nearer its own field than the one above. */
+.panel .settings > label:has(+ .when) {
+  margin-bottom: -4px;
+}
+.panel .when {
+  display: flex;
+  gap: 6px;
+}
+.panel .when input {
+  flex: 1;
+}
+.panel .switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+}
+.panel .error {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--size-small);
+}
+.panel button.primary,
+.panel button.secondary {
+  height: 32px;
+  padding: 0 14px;
+  color: var(--text);
+  font: 500 var(--size) var(--font);
+  cursor: pointer;
+  --caelestis-bevel-size: 32px;
+}
+/* Pixel's primary button is Wplace's blue one. */
+.panel button.primary {
+  --caelestis-pixel-button: var(--caelestis-primary);
+  --caelestis-pixel-button-light: var(--caelestis-pixel-primary-light);
+  --caelestis-pixel-button-shade: var(--caelestis-pixel-primary-shade);
+  color: var(--caelestis-primary-content);
+}
+[data-caelestis-style="classic"] .panel :is(button.primary, button.secondary) {
+  border-radius: 6px;
+}
+[data-caelestis-style="classic"] .panel button.primary {
+  border: 0;
+  background: var(--accent);
+  color: var(--background);
+}
+[data-caelestis-style="classic"] .panel button.primary:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+[data-caelestis-style="classic"] .panel button.secondary {
+  border: 1px solid var(--border);
+  background: var(--raised);
+}
+[data-caelestis-style="classic"] .panel button.secondary:hover {
+  background: var(--hover);
+}
+/* As tall as the field beside it. */
+.panel button.now {
+  height: 30px;
+  padding: 0 10px;
+  font-size: var(--size-small);
+  --caelestis-bevel-size: 30px;
+}
+[data-caelestis-style="classic"] .panel button.now {
+  font-size: 13px;
+}
+.panel button:focus-visible,
+.panel input:focus-visible,
+.panel select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.panel fieldset:disabled {
+  opacity: 0.6;
+}

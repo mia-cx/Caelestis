@@ -71,6 +71,12 @@ spec:
           env:
             - name: WPA_SHARD_INDEX
               value: {{ $k | quote }}
+            {{- if $.Values.museum.url }}
+            - name: WPA_MUSEUM_TOKEN
+              valueFrom:
+                # Optional, so recording never waits for it.
+                secretKeyRef: { name: {{ $.Values.museum.existingSecret }}, key: WPA_MUSEUM_TOKEN, optional: true }
+            {{- end }}
           securityContext:
             {{- include "wpa.restricted" $ | nindent 12 }}
           resources:

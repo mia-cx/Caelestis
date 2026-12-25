@@ -46,6 +46,16 @@ data:
     until  = {{ .until | quote }}
     {{- end }}
 
+    {{- with .Values.museum }}
+    {{- if .url }}
+
+    [museum]
+    url       = {{ .url | quote }}
+    max_rate  = {{ .maxRate }}
+    max_tiles = {{ .maxTiles }}
+    {{- end }}
+    {{- end }}
+
     [storage]
     path      = "/data/store"
     # The encoder writes it; the shard frees the captures it has encoded.

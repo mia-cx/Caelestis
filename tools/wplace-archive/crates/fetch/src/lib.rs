@@ -13,6 +13,7 @@ mod classify;
 mod tile;
 
 pub use tile::{MAX_TILE_BYTES, PALETTE};
+pub use tile::changed_pixels;
 
 use std::collections::HashMap;
 use std::net::IpAddr;

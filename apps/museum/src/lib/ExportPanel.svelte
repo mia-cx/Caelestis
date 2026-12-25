@@ -32,6 +32,7 @@
   import Section from './Section.svelte'
   import Segments from './Segments.svelte'
   import Switch from './Switch.svelte'
+  import './panel.css'
   import type { Theme } from './theme.ts'
 
   type Props = {
@@ -601,59 +602,6 @@
 </section>
 
 <style>
-  .panel {
-    position: fixed;
-    z-index: 2;
-    box-sizing: border-box;
-    width: 296px;
-    color: var(--text);
-    font: var(--size) / 1.4 var(--font);
-    display: flex;
-    flex-direction: column;
-  }
-  .panel > * {
-    flex: none;
-  }
-  /* The settings scroll between the panel's choices and its result, so what a setting changes,
-     and Download, stay in sight. */
-  .scroll {
-    flex: 0 1 auto;
-    min-height: 0;
-    overflow-y: auto;
-    scrollbar-width: thin;
-  }
-  /* Too short to pin them, as on a phone held sideways: the whole panel scrolls. */
-  @media (max-height: 640px) {
-    .panel {
-      display: block;
-      overflow-y: auto;
-      scrollbar-width: thin;
-    }
-    .scroll {
-      overflow: visible;
-    }
-  }
-  /* Pixel draws the panel as Wplace's (caelestis-panel-surface), its fields and buttons as
-     Wplace's (caelestis-field, caelestis-bevel); classic keeps its own chrome here. */
-  :global([data-caelestis-style='classic']) .panel {
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--surface-glass);
-  }
-  /* On a phone: along the bottom, above the control bar. */
-  .sheet {
-    left: 12px;
-    right: 12px;
-    bottom: calc(var(--bar) + 12px);
-    width: auto;
-    max-height: min(60vh, calc(100vh - var(--bar) - 24px));
-  }
-  header {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 12px 8px 12px 12px;
-  }
   /* Share or Download heads the panel, so it reads at the panel's size. */
   .mode {
     flex: 1;
@@ -662,114 +610,14 @@
     font-size: var(--size);
     font-weight: 500;
   }
-  .close {
-    display: grid;
-    place-items: center;
-    width: 28px;
-    height: 28px;
-    padding: 0;
-    color: var(--text);
-    cursor: pointer;
-    --caelestis-bevel-size: 28px;
-  }
-  :global([data-caelestis-style='classic']) .close {
-    border: 0;
-    border-radius: 6px;
-    background: none;
-    color: var(--muted);
-  }
-  :global([data-caelestis-style='classic']) .close:hover {
-    background: var(--hover);
-    color: var(--text);
-  }
-  /* Groups divide with a rule, not boxes: the panel is the one surface. */
-  .group {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    margin: 0;
-    padding: 12px;
-    border: 0;
-    border-top: 1px solid var(--border);
-    min-width: 0;
-  }
-  fieldset {
-    margin: 0;
-    padding: 0;
-    border: 0;
-    min-width: 0;
-  }
-  /* A section's settings, under its heading. */
-  .body {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: 4px 12px 12px;
-  }
-  .settings {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    align-items: center;
-    gap: 8px 12px;
-  }
-  .settings > label,
-  .label {
-    color: var(--muted);
-    font-size: var(--size-small);
-  }
-  .label {
-    margin: 0;
-  }
-  .caelestis-field {
-    box-sizing: border-box;
-    min-width: 0;
-    height: 30px;
-    padding: 0 8px;
-    color: var(--text);
-    font: var(--size) var(--font);
-  }
-  :global([data-caelestis-style='classic']) .caelestis-field {
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--raised);
-    font: 13px var(--font);
-  }
   input[type='number'] {
     width: 72px;
-  }
-  /* A time field takes the panel's width under its label, so its whole date and time shows
-   * beside its Now button. */
-  .settings > label:has(+ .when),
-  .when {
-    grid-column: 1 / -1;
-  }
-  /* Nearer its own field than the one above. */
-  .settings > label:has(+ .when) {
-    margin-bottom: -4px;
-  }
-  .when {
-    display: flex;
-    gap: 6px;
-  }
-  .when input {
-    flex: 1;
   }
   .amount {
     display: flex;
     align-items: center;
     gap: 6px;
     color: var(--muted);
-    font-size: var(--size-small);
-  }
-  .switch {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    cursor: pointer;
-  }
-  .error {
-    margin: 0;
-    color: var(--text);
     font-size: var(--size-small);
   }
   /* Two equal halves, so neither shifts as its label changes. */
@@ -820,59 +668,5 @@
   }
   :global([data-caelestis-style='pixel']) progress::-moz-progress-bar {
     border-radius: 0;
-  }
-  button.primary,
-  button.secondary {
-    height: 32px;
-    padding: 0 14px;
-    color: var(--text);
-    font: 500 var(--size) var(--font);
-    cursor: pointer;
-    --caelestis-bevel-size: 32px;
-  }
-  /* Pixel's primary button is Wplace's blue one. */
-  button.primary {
-    --caelestis-pixel-button: var(--caelestis-primary);
-    --caelestis-pixel-button-light: var(--caelestis-pixel-primary-light);
-    --caelestis-pixel-button-shade: var(--caelestis-pixel-primary-shade);
-    color: var(--caelestis-primary-content);
-  }
-  :global([data-caelestis-style='classic']) :is(button.primary, button.secondary) {
-    border-radius: 6px;
-  }
-  :global([data-caelestis-style='classic']) button.primary {
-    border: 0;
-    background: var(--accent);
-    color: var(--background);
-  }
-  :global([data-caelestis-style='classic']) button.primary:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
-  }
-  :global([data-caelestis-style='classic']) button.secondary {
-    border: 1px solid var(--border);
-    background: var(--raised);
-  }
-  :global([data-caelestis-style='classic']) button.secondary:hover {
-    background: var(--hover);
-  }
-  /* As tall as the field beside it. */
-  button.now {
-    height: 30px;
-    padding: 0 10px;
-    font-size: var(--size-small);
-    --caelestis-bevel-size: 30px;
-  }
-  :global([data-caelestis-style='classic']) button.now {
-    font-size: 13px;
-  }
-  button:focus-visible,
-  input:focus-visible,
-  select:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
-  fieldset:disabled {
-    opacity: 0.6;
   }
 </style>

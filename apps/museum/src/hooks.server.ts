@@ -2,6 +2,7 @@ import { env } from 'cloudflare:workers'
 import type { Handle } from '@sveltejs/kit/hooks'
 import { building } from '$app/env'
 import { parsePermalink } from './lib/permalink.ts'
+import { isAdmin } from './lib/server/access.ts'
 import { LIVE, timelapse } from './lib/server/archive.ts'
 import { ABOUT, APP, hasView, metaTags, preview } from './lib/server/preview.ts'
 import { CDN, MUSEUM } from './lib/startup.ts'
@@ -85,6 +86,8 @@ const MAP_INTRO = `<header id="map-intro">
  * `X-Robots-Tag`; static files get theirs from `_headers`.
  */
 export const handle: Handle = async ({ event, resolve }) => {
+  const admin = event.route.id?.startsWith('/admin')
+  if (admin && !(await isAdmin(event.request))) return new Response('Not Found', { status: 404 })
   // The prerender crawler follows links from /about to the player without a query.
   const link =
     !building && event.route.id === '/' ? parsePermalink(event.url.searchParams) : undefined
@@ -106,10 +109,17 @@ export const handle: Handle = async ({ event, resolve }) => {
       } else if (event.route.id === '/embed') {
         head = `<title>Wplace timelapse · ${MUSEUM}</title>
           <meta name="description" content="Watch a replay of the Wplace map in ${MUSEUM}." />${PRELOADS}`
+      } else if (admin) {
+        head = `<title>Watches · ${MUSEUM}</title>${PRELOADS}`
       }
       return html.replace('%map-intro%', link ? MAP_INTRO : '').replace('%museum-head%', () => head)
     },
   })
+  if (admin) {
+    response.headers.set('cache-control', 'private, no-store')
+    // No other site may put it in a frame and trick a click out of Mia.
+    response.headers.set('content-security-policy', "frame-ancestors 'none'")
+  }
   // A prerendered page has no Worker env; it's a static file, which `_headers` covers.
   if (building || !env.ROBOTS) return response
   // A cached response's headers can't change; a copy's can.

@@ -15,6 +15,17 @@ binding = "ASSETS"
 # The www redirect must also run for static files and prerendered pages.
 run_worker_first = true
 
+# The areas the admin page asks the recorder to watch (src/lib/server/watch-object.ts). The
+# deploy creates it. /admin and /recorder also need the secrets ACCESS_TEAM, ACCESS_AUD and
+# RECORDER_TOKEN, and answer nobody without them (docs/admin.md).
+[[durable_objects.bindings]]
+name = "WATCHES"
+class_name = "Watches"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Watches"]
+
 # Main's latest commit, deployed on each push by .github/workflows/staging.yml.
 [env.staging]
 name = "wplace-timelapse-staging"
@@ -27,3 +38,8 @@ routes = [
 # Keeps staging out of search (src/hooks.server.ts).
 [env.staging.vars]
 ROBOTS = "noindex"
+
+# An env inherits no bindings, but it does inherit the migrations.
+[[env.staging.durable_objects.bindings]]
+name = "WATCHES"
+class_name = "Watches"

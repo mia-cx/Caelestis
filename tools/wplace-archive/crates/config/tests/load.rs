@@ -227,6 +227,26 @@ fn a_watch_is_an_area_a_cadence_and_its_times() {
     }
 }
 
+/// The Museum's token never travels in the clear beyond this machine.
+#[test]
+fn the_museum_is_reached_over_https_or_on_this_machine() {
+    assert!(load_toml(TOML).unwrap().museum.is_none());
+    let load = |url: &str| load_toml(&format!("{TOML}\n[museum]\nurl = \"{url}\"\n"));
+    for url in ["https://wplace.museum", "http://127.0.0.1:8788", "http://localhost", "http://[::1]:8788"] {
+        assert_eq!(load(url).unwrap().museum.unwrap().url, url);
+    }
+    for url in [
+        "http://wplace.museum",
+        "http://127.0.0.1.example.com",
+        "http://localhost:8788@example.com",
+        "http://127.0.0.1:pass@example.com/",
+        "ftp://localhost",
+        "wplace.museum",
+    ] {
+        assert!(format!("{:#}", load(url).unwrap_err()).contains("museum.url"), "{url}");
+    }
+}
+
 /// The archiver runs until Ctrl-C unless told to stop after one capture or a duration.
 #[test]
 fn stop_after_is_a_capture_or_a_duration() {

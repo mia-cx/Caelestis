@@ -27,7 +27,9 @@
 //! each band. It only captures: `wpa-encoder` encodes and uploads the timelapse. With
 //! `storage.timelapse`, the archiver checks that timelapse's manifest every minute, on a thread
 //! of its own, and once the encoder has moved on deletes the captures it consumed and the
-//! journal lines the activity counts have consumed too ([`wpa_archive::free_encoded`]).
+//! journal lines the activity counts have consumed too ([`wpa_archive::free_encoded`]). With
+//! `[museum]`, it asks Wplace Museum every 10 seconds which areas to watch or check
+//! ([`wpa_archive::museum`]).
 //!
 //!   wplace-archive [config.toml]   (defaults to ./config.toml)
 
@@ -42,11 +44,12 @@ use anyhow::{Context, bail};
 use humantime::{format_duration, format_rfc3339_seconds};
 use url::{Host, Url};
 use wpa_activity::{Activity, ActivityPrior, BandPrior, BandTiles, HOUR_SECS, HourlyRates};
+use wpa_archive::museum::{Guided, Limits, ORDERS_FILE, Orders, POLL_EVERY, Steering, poll, saved_orders};
 use wpa_archive::{
     EMPTY, ERRORS, FixedLanePool, Learned, PAINTED, Pacing, Stop, THROTTLED, UNCHANGED,
     append_watched_span, encoded_offset, free_encoded, probe, run, write_atomically,
 };
-use wpa_config::{Config, Egress, Shard, Spread, StopAfter};
+use wpa_config::{Config, Egress, MUSEUM_TOKEN, Shard, Spread, StopAfter};
 use wpa_contracts::{LanePool, TileId};
 use wpa_fetch::HttpFetcher;
 use wpa_lanes::{AddressPool, RoundRobinLanePool};
@@ -132,6 +135,27 @@ fn now_unix() -> u64 {
 fn now_ms() -> u64 {
     let since_epoch = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock before 1970");
     u64::try_from(since_epoch.as_millis()).expect("Unix milliseconds fit in u64")
+}
+
+/// What steers the scheduler: the config file's watches, `own`, and with `[museum]` those asked
+/// for on its admin page, starting from the ones an earlier run saved. Nothing about the Museum
+/// keeps the archiver from starting; without its token it only goes unasked.
+fn steering(config: &Config, own: Vec<Watch>) -> Steering {
+    let shard = config.shard.map_or((0, 1), |shard| (shard.index, shard.count));
+    let fastest = config.politeness.min_poll_interval;
+    let Some(museum) = &config.museum else {
+        return Steering::new(shard, Limits::new(fastest, 1, 1), own, Orders::default());
+    };
+    let saved = config.storage.path.join(ORDERS_FILE);
+    let limits = Limits::new(fastest, museum.max_rate, museum.max_tiles);
+    let steering = Steering::new(shard, limits, own, saved_orders(&saved));
+    match std::env::var(MUSEUM_TOKEN) {
+        Ok(token) if !token.trim().is_empty() => {
+            tokio::spawn(poll(steering.link(), museum.url.clone(), token.trim().to_owned(), saved, POLL_EVERY));
+        }
+        _ => eprintln!("museum: not asked for watches: {MUSEUM_TOKEN} isn't set"),
+    }
+    steering
 }
 
 /// Save the checkpoint after its revisions are durable, then record its watched span.
@@ -378,7 +402,8 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
         let (from_unix, until_unix) = (watch.from.map_or(0, unix), unix(watch.until));
         watches.push(Watch { tiles, every: watch.every, from_unix, until_unix });
     }
-    scheduler.watch(watches, Instant::now());
+    let mut steering = steering(config, watches);
+    let fetcher = steering.comparing(fetcher);
     let only_capture = config.runtime.stop_after == Some(StopAfter::Capture);
     if let Some(timelapse) = &config.storage.timelapse {
         spawn_freeing(store.clone(), timelapse.clone())?;
@@ -485,8 +510,9 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
         if !pending.is_empty() {
             println!("capture: asking the {} tiles it lacks, latest change first", pending.len());
             let pacing = Pacing { capture: Some(&pending), ..pacing };
-            let ran = run(&lanes, &fetcher, &*store, &mut scheduler, &temporal, &metrics, pacing, now_unix(), &stop.child(), |scheduler| {
-                checkpoints.in_background(snapshot(scheduler));
+            let mut guided = Guided { scheduler: &mut scheduler, steering: &mut steering };
+            let ran = run(&lanes, &fetcher, &*store, &mut guided, &temporal, &metrics, pacing, now_unix(), &stop.child(), |guided| {
+                checkpoints.in_background(snapshot(guided.scheduler));
             })
             .await;
             ran?;
@@ -499,8 +525,9 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
     }
 
     if !only_capture && !stop.is_stopped() {
-        let ran = run(&lanes, &fetcher, &*store, &mut scheduler, &temporal, &metrics, pacing, now_unix(), &stop, |scheduler| {
-            checkpoints.in_background(snapshot(scheduler));
+        let mut guided = Guided { scheduler: &mut scheduler, steering: &mut steering };
+        let ran = run(&lanes, &fetcher, &*store, &mut guided, &temporal, &metrics, pacing, now_unix(), &stop, |guided| {
+            checkpoints.in_background(snapshot(guided.scheduler));
         })
         .await;
         ran?;

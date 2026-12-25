@@ -237,9 +237,9 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
 
     /// Makes `watches` the watches, in place of those before. Each one's tiles are polled at
     /// least every [`Watch::every`] from its beginning, or from `now` when that has passed,
-    /// until its end, the first poll within that long, or by its end if that is sooner. Where watches overlap the fastest counts,
-    /// and a tile that changes faster keeps its own cadence. Tiles outside the working set are
-    /// ignored. A tile no longer watched, or less often, waits out its cadence from its last
+    /// until its end, the first poll within that long; one joined with less than that left may
+    /// miss some of its tiles. Where watches overlap the fastest counts, and a tile that changes
+    /// faster keeps its own cadence. Tiles outside the working set are ignored. A tile no longer watched, or less often, waits out its cadence from its last
     /// poll, rather than being polled once more at the old one.
     pub fn watch(&mut self, watches: Vec<Watch>, now: Instant) {
         let now_unix = self.unix(now);
@@ -257,24 +257,26 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
                 self.release(tile, now_unix);
             }
         }
-        let mut due = Vec::new();
+        // Each tile once, at its fastest pace, so together they take tiles / pace requests a second.
+        let mut paces: HashMap<TileId, Duration> = HashMap::new();
         for watch in &self.running {
-            // Spread over one cadence, which the tiles then keep, rather than polled in waves. A
-            // watch too short for one still reaches every tile.
-            let left = Duration::from_secs(watch.until_unix - now_unix);
-            let spread = watch.every.min(left).div_f64(watch.tiles.len().max(1) as f64);
-            for (rank, &tile) in watch.tiles.iter().enumerate() {
-                // A tile already kept to this pace stays as it is.
-                let kept = self.tiles.get(&tile).is_some_and(|state| {
-                    state.last_polled.is_some_and(|last| state.next_due <= self.instant(last) + watch.every)
-                });
-                if !kept {
-                    due.push((tile, now + spread.mul_f64(rank as f64)));
-                }
+            for &tile in &watch.tiles {
+                let pace = paces.entry(tile).or_insert(watch.every);
+                *pace = (*pace).min(watch.every);
             }
         }
-        for (tile, by) in due {
-            self.hasten(tile, by);
+        // One due in time as it is stays so, also when the same watches are handed over again.
+        paces.retain(|tile, pace| self.tiles.get(tile).is_some_and(|state| state.next_due > now + *pace));
+        let mut late: HashMap<Duration, Vec<TileId>> = HashMap::new();
+        for (tile, pace) in paces {
+            late.entry(pace).or_default().push(tile);
+        }
+        for (pace, tiles) in late {
+            // Spread over one cadence, which the tiles then keep, rather than polled in waves.
+            let spread = pace.div_f64(tiles.len() as f64);
+            for (rank, tile) in tiles.into_iter().enumerate() {
+                self.hasten(tile, now + spread.mul_f64(rank as f64));
+            }
         }
     }
 
@@ -302,6 +304,16 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
         let own = self.instant(last) + state.interval;
         state.next_due = state.next_due.max(state.nudged.map_or(own, |nudged| own.min(nudged)));
         self.put(tile, state);
+    }
+
+    /// How often `tile` is polled now, watches included, if it is in the working set.
+    pub fn pace(&self, tile: TileId) -> Option<Duration> {
+        self.tiles.get(&tile).map(|state| state.interval)
+    }
+
+    /// Whether `tile` showed paint when it last answered.
+    pub fn painted(&self, tile: TileId) -> bool {
+        self.tiles.get(&tile).is_some_and(|state| state.class() == Class::Active)
     }
 
     /// When `tile` is next due, if it is in the working set.
@@ -489,7 +501,7 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
 
     /// Makes `tile` due by `by`, unless it is already, is being polled, or isn't in the
     /// working set. It still waits [`SchedulerConfig::min_interval`] after its last poll.
-    fn hasten(&mut self, tile: TileId, by: Instant) {
+    pub fn hasten(&mut self, tile: TileId, by: Instant) {
         let last = self.tiles.get(&tile).and_then(|state| state.last_polled);
         let by = last.map_or(by, |last| by.max(self.instant(last) + self.config.min_interval));
         if self.tiles.get(&tile).is_some_and(|state| !state.leased && state.next_due > by) {
@@ -504,7 +516,8 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
         self.tiles.insert(tile, state);
     }
 
-    fn unix(&self, at: Instant) -> u64 {
+    /// Wall-clock Unix seconds of `at`, on the scheduler's clock.
+    pub fn unix(&self, at: Instant) -> u64 {
         self.unix_ms(at) / MILLIS_PER_SEC
     }
 
@@ -1066,22 +1079,19 @@ mod tests {
         assert_close(scheduler.due_at(tile).unwrap() - t0, Duration::from_secs(120));
     }
 
-    /// A watch shorter than its cadence still polls each tile once before it ends, and one that
-    /// begins right after a poll leaves the tile its shortest wait.
+    /// A watch that begins right after a tile's poll leaves it its shortest wait.
     #[test]
-    fn a_short_watch_reaches_every_tile() {
+    fn a_watch_beginning_keeps_the_shortest_wait() {
         let all = tiles(10);
         let mut scheduler = AdaptiveScheduler::new(Constant(HOURLY), config(0.0), all.clone());
         let t0 = scheduler.created;
         for &tile in &all {
             scheduler.record(tile, &Outcome::Empty, t0);
         }
-        let watch = watch_of(&scheduler, &all, 300, Duration::ZERO, Duration::from_secs(20));
+        let watch = watch_of(&scheduler, &all, 300, Duration::ZERO, HOUR);
         scheduler.watch(vec![watch], t0);
-        let due = all.iter().map(|&tile| scheduler.due_at(tile).unwrap() - t0);
-        let (first, last) = (due.clone().min().unwrap(), due.max().unwrap());
-        assert_close(first, MIN);
-        assert!(last < Duration::from_secs(20), "{last:?}");
+        let first = all.iter().map(|&tile| scheduler.due_at(tile).unwrap()).min().unwrap();
+        assert_close(first - t0, MIN);
     }
 
     /// Paint landing beside a watched tile still has it asked again soon, though the watch ends
