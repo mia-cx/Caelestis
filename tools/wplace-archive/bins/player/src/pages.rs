@@ -479,18 +479,25 @@ impl Pages {
             self.refining_since = None;
         }
         let head_start = cold && self.refining_since.get_or_insert_with(Instant::now).elapsed() < HEAD_START;
-        // A stand-in's recording can wait. Only previews at the requested
-        // resolution need replacing before we move on to other times.
+        // Only refine previews that can still contribute. On a large screen a
+        // crowded edge can keep drawing a stand-in even after detail loads.
+        let covered = self.previews && visible().all(|p| matches!(self.resolved.get(p), Some(Ready::Slot(_) | Ready::Empty)));
         let mut refinements = 0;
-        for ((tier, ..), job) in &mut self.wanted {
+        self.wanted.retain_mut(|((tier, ..), job)| {
             if *tier == REFINE && let Job::Segment(page, n) = job {
-                if visible().any(|p| p == page) && matches!(self.entries[page].segments.get(n), Some(Segment::Loading)) {
+                let detail = visible().any(|p| p == page);
+                if !detail && covered {
+                    return false;
+                }
+                let entry = self.entries.get_mut(page).expect("a preview has an entry");
+                if matches!(entry.request(*page, *n, loader), Segment::Loading) && detail {
                     refinements += 1;
                 } else {
                     *tier = AHEAD;
                 }
             }
-        }
+            true
+        });
         let hold_from = if loading && !self.lead.still() {
             // Playback needs its next segment even while a visible tile lags.
             FINER
@@ -859,7 +866,10 @@ impl Pages {
                 .chain(ahead.iter().map(|&(k, ms)| ((AHEAD, ms, seq), k)))
                 .chain(held.clone().map(|k| ((AHEAD, u64::MAX, seq), k)));
             for (urgency, k) in wanted {
-                entry.request(page, k, loader);
+                // Only focus knows whether the recording behind a preview is needed.
+                if urgency.0 != REFINE {
+                    entry.request(page, k, loader);
+                }
                 self.wanted.push((urgency, Job::Segment(page, k)));
             }
             let drawn = entry.slot.and_then(|(_, segment)| segment).filter(|&k| k != n);
