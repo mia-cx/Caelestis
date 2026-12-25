@@ -30,13 +30,6 @@ const EPOCH_MS = Date.parse('2025-01-01T00:00:00Z')
 const hourMs = (id: number): number => EPOCH_MS + id * HOUR_MS
 const hourOf = (ms: number): number => Math.floor((ms - EPOCH_MS) / HOUR_MS)
 
-/**
- * The museum records every change, and imports take one moment of it this often: each day at the
- * hour Wplace Daily Archives' last snapshots were taken. Lower the interval for more points.
- */
-const RECORDING_SNAPSHOT_HOURS = 24
-const RECORDING_SNAPSHOT_UTC_HOUR = 2
-
 /** One tile's reads share this, so a stalled archive can't outlast an import step's 30 seconds. */
 const READ_TIMEOUT_MS = 20_000
 /** Uploads land an hour apart, and the archive keeps the packs of the manifest before the last. */
@@ -181,16 +174,22 @@ const partsOf = (segment: SegmentEntry): readonly Location[] => {
 const watched = ({ startMs, endMs, unwatched }: Timelapse, ms: number): boolean =>
   ms >= startMs && ms <= endMs && !unwatched.some(([from, to]) => ms >= from && ms < to)
 
-/** One moment of the recording per interval: the first hour of it the museum was watching. */
-const recordingSnapshots = (recording: Timelapse): number[] => {
+/** Imports take each hour the museum was recording. */
+const IMPORT_HOURS = 1
+/**
+ * A time from before the recording is compared with the recording a day at a time, at the hour the
+ * daily snapshots were taken: in its first hours the museum hadn't seen every tile yet.
+ */
+const COMPARISON_HOURS = 24
+const COMPARISON_UTC_HOUR = 2
+
+/** One moment of the recording every `hours`: the first hour of each the museum was watching. */
+const recordingSnapshots = (recording: Timelapse, hours: number): number[] => {
   const ids: number[] = []
-  const offset = RECORDING_SNAPSHOT_UTC_HOUR % RECORDING_SNAPSHOT_HOURS
-  const first =
-    Math.ceil((hourOf(recording.startMs - 1) + 1 - offset) / RECORDING_SNAPSHOT_HOURS) *
-      RECORDING_SNAPSHOT_HOURS +
-    offset
-  for (let from = first; hourMs(from) <= recording.endMs; from += RECORDING_SNAPSHOT_HOURS)
-    for (let id = from; id < from + RECORDING_SNAPSHOT_HOURS; id++)
+  const offset = COMPARISON_UTC_HOUR % hours
+  const first = Math.ceil((hourOf(recording.startMs - 1) + 1 - offset) / hours) * hours + offset
+  for (let from = first; hourMs(from) <= recording.endMs; from += hours)
+    for (let id = from; id < from + hours; id++)
       if (watched(recording, hourMs(id))) {
         ids.push(id)
         break
@@ -221,12 +220,15 @@ interface Sighting {
 
 const segmentKey = ({ timelapse, entry }: Sighting): string => `${timelapse.url}:${entry.join()}`
 
-/** Every snapshot of the known timelapses, oldest first. */
-const snapshotIds = ({ dailyArchives, recording }: Partial<Archive>): readonly number[] =>
+/** Every snapshot of the known timelapses, oldest first, with the recording's every `hours`. */
+const snapshotIds = (
+  { dailyArchives, recording }: Partial<Archive>,
+  hours: number,
+): readonly number[] =>
   [
     ...new Set([
       ...(dailyArchives?.changedHours ?? []),
-      ...(recording === undefined ? [] : recordingSnapshots(recording)),
+      ...(recording === undefined ? [] : recordingSnapshots(recording, hours)),
     ]),
   ].sort((a, b) => a - b)
 
@@ -244,7 +246,7 @@ const momentsAround = (
   if (recording !== undefined && byMs >= recording.startMs)
     return watched(recording, byMs) ? [{ timelapse: recording, ms: byMs }] : []
   if (dailyArchives === undefined) return null
-  const ids = snapshotIds(known)
+  const ids = snapshotIds(known, COMPARISON_HOURS)
   const before = ids.findLast((id) => hourMs(id + 1) <= fromMs)
   if (before === undefined) return []
   const after = ids.find((id) => hourMs(id) > byMs)
@@ -325,7 +327,10 @@ export class MuseumArchive implements ArchiveSource, CanvasRecord {
       current('dailyArchives'),
       current('recording'),
     ])
-    return snapshotIds({ dailyArchives, recording }).map((id) => ({ id, at: hourMs(id) / 1_000 }))
+    return snapshotIds({ dailyArchives, recording }, IMPORT_HOURS).map((id) => ({
+      id,
+      at: hourMs(id) / 1_000,
+    }))
   }
 
   async tile(snapshotId: number, tile: TileCoord): Promise<Uint8Array | null> {
