@@ -46,9 +46,10 @@ export type Drawing = {
 /** A frame drawn. */
 type Frame = {
   marks: (() => boolean)[]
-  began: number
-  /** How long its script ran, in milliseconds. */
-  script: number
+  /** When its script was done, and the rest was up to the graphics chip. */
+  given: number
+  /** When it was last known not to be finished. */
+  working: number
   /** When it was finished, once that is known. */
   end?: number
   /** It wasn't finished when first asked, so its end is watched for. */
@@ -89,8 +90,8 @@ export function pacedFrames(native: Frames, drawings: Iterable<Drawing>): Frames
       if (frame.end === undefined) break
       unfinished.shift()
       // Its time starts once the frame it queued behind was finished, so reports that all come
-      // equally late add nothing.
-      const took = Math.max(frame.script, frame.end - Math.max(frame.began, ended))
+      // equally late add nothing. Nor does its script: only the chip can hold up other windows.
+      const took = frame.end - Math.max(frame.given, ended)
       ended = frame.end
       const wasSlow = usual > SMOOTH_MS
       slowest = Math.max(slowest, took)
@@ -114,7 +115,7 @@ export function pacedFrames(native: Frames, drawings: Iterable<Drawing>): Frames
     const [oldest] = unfinished
     if (!oldest) return true
     if (usual <= SMOOTH_MS) {
-      return unfinished.length === 1 || performance.now() - oldest.began < LATE_MS
+      return unfinished.length === 1 || performance.now() - oldest.given < LATE_MS
     }
     return unfinished.length === 1 && tries()
   }
@@ -134,7 +135,6 @@ export function pacedFrames(native: Frames, drawings: Iterable<Drawing>): Frames
       // Drawn outside a refresh, a frame could be drawn over before it was ever shown.
       return next()
     }
-    const began = performance.now()
     // Those asked for by now, but for any another of them cancels first.
     for (const id of [...waiting.keys()]) {
       const callback = waiting.get(id)
@@ -155,11 +155,12 @@ export function pacedFrames(native: Frames, drawings: Iterable<Drawing>): Frames
       }
     }
     if (marks.length) {
-      const frame: Frame = { marks, began, script: performance.now() - began }
+      const given = performance.now()
+      const frame: Frame = { marks, given, working: given }
       unfinished.push(frame)
       drawn++
       // Where refreshes come further apart, the next one is too late to tell a slow frame.
-      after(SMOOTH_MS - frame.script).then(() => ask(frame))
+      after(SMOOTH_MS).then(() => ask(frame))
     }
     next()
   }
@@ -190,16 +191,19 @@ function isFinished(frame: Frame): boolean {
 async function ask(frame: Frame) {
   if (frame.end !== undefined) return
   const now = performance.now()
-  if (isFinished(frame) || now - frame.began >= MOST_WAIT_MS) {
-    // Finished when first asked, only its script can have been slow.
-    frame.end = frame.late ? now : frame.began + frame.script
-  } else if (!frame.late) {
-    frame.late = true
-    do {
-      await after(0)
-      ask(frame)
-    } while (frame.end === undefined)
+  if (isFinished(frame) || now - frame.given >= MOST_WAIT_MS) {
+    // Not looked at for longer, it finished behind some script, no telling when.
+    const seen = frame.late && now - frame.working <= 2 * TIMER_MS
+    frame.end = seen ? now : frame.working
+    return
   }
+  frame.working = now
+  if (frame.late) return
+  frame.late = true
+  do {
+    await after(0)
+    ask(frame)
+  } while (frame.end === undefined)
 }
 
 const after = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))

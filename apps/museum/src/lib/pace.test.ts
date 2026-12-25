@@ -208,6 +208,22 @@ it.each([FAST, REFRESH, 34])(
   },
 )
 
+it('never rests for its own script, as while the map is dragged', async () => {
+  // The clock runs on while a script keeps the page busy, but none of its timers do.
+  const SCRIPT = 20
+  let scripts = 0
+  const now = performance.now.bind(performance)
+  vi.spyOn(performance, 'now').mockImplementation(() => now() + scripts)
+  const takes = () => {
+    scripts += SCRIPT
+    return SCRIPT + 1
+  }
+  const frames = await drawFor(2000, takes, FAST, () => 8)
+  vi.restoreAllMocks()
+  // The script, and the wait for the next refresh.
+  expect(longestGap(frames)).toBeLessThanOrEqual(SCRIPT + 1.5 * FAST)
+})
+
 it('draws at every refresh again after a slow spell, though told late at 60 Hz', async () => {
   const takes = (frame: number) => (frame < 12 ? 50 : 2)
   const frames = await drawFor(5000, takes, REFRESH, () => 29)
