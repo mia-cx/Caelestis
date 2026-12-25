@@ -21,7 +21,7 @@ use wpa_pyramid::{PAGE, PageId, TILE, sample_bytes};
 
 use crate::flash::Slot;
 use crate::kept::{Kept, Patch, Redraw, picture_size, strips};
-use crate::heat::{HEAT_SIDE, Heat, ramp_stops, srgb_to_linear};
+use crate::heat::{HEAT_SIDE, Heat, linear_to_srgb, ramp_stops, srgb_to_linear};
 use crate::theme::Palette;
 use crate::trends::{CONTESTED_SUPPORT, HeatGrid};
 use crate::view::{Frame, MARGIN};
@@ -147,6 +147,8 @@ struct HeatView {
 #[derive(Clone, Copy, Default, Pod, Zeroable)]
 pub struct View {
     background: [f32; 4],
+    bg_srgb: [f32; 4],
+    inv_strides: [f32; 4],
     origin: [f32; 2],
     size: [f32; 2],
     scale: f32,
@@ -170,38 +172,38 @@ impl View {
     pub fn flashes(&self) -> bool {
         self.flash != 0.0
     }
-
-    /// The least of the shader that draws this.
-    pub fn variant(&self) -> Variant {
-        if self.flashes() || self.heat_mode != 0 || self.grid_alpha > 0.0 {
-            Variant::Full
-        } else if self.grids[0].level == 0 {
-            Variant::Plain
-        } else {
-            Variant::Mips
-        }
-    }
 }
 
-/// How much of `map.wgsl` a pipeline holds; each draws what those before it do, too.
+/// How much of `map.wgsl` a pipeline holds.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Variant {
-    /// The art of the levels above 0.
+    /// Resident in-bounds trilinear colour levels (levels 1+) with no overlays.
+    MipsResident,
+    /// Resident in-bounds level 0 with no overlays.
+    IndexedResident,
+    /// The art of the levels above 0 (supports stand-ins and world edges).
     #[default]
     Mips,
-    /// The art of every level.
+    /// The art of every level (supports stand-ins and world edges).
     Plain,
     /// Flashes, the heatmap and the tile grid too.
     Full,
 }
 
 impl Variant {
-    pub const COUNT: usize = 3;
+    pub const COUNT: usize = 5;
 
     /// The values of `map.wgsl`'s overrides; `build.rs` translates it to GLSL with the same.
-    fn overrides(self) -> [(&'static str, f64); 2] {
+    fn overrides(self) -> [(&'static str, f64); 3] {
         let on = |on| f64::from(u8::from(on));
-        [("decorated", on(self == Self::Full)), ("level_0", on(self != Self::Mips))]
+        let (decorated, level_0, resident) = match self {
+            Self::MipsResident => (false, false, true),
+            Self::IndexedResident => (false, true, true),
+            Self::Mips => (false, false, false),
+            Self::Plain => (false, true, false),
+            Self::Full => (true, true, false),
+        };
+        [("decorated", on(decorated)), ("level_0", on(level_0)), ("resident", on(resident))]
     }
 }
 
@@ -271,6 +273,8 @@ pub struct Uniforms {
     srgb_target: bool,
     /// The theme's background and heat ramp, in linear light.
     background: [f32; 4],
+    /// `srgb(background.rgb)`, precomputed for `map.wgsl`.
+    bg_srgb: [f32; 3],
     ramp: [[f32; 4]; 5],
     /// Unpainted canvas is transparent rather than `background`, for a map under it to show.
     see_through: bool,
@@ -286,6 +290,8 @@ pub struct FrameUniforms<'a> {
     pub heat: bool,
     /// The heat grid to upload: set when its texels aren't in the heat texture yet.
     pub upload: Option<&'a HeatGrid>,
+    /// The specialized shader variant safe for this frame.
+    pub variant: Variant,
 }
 
 impl Uniforms {
@@ -295,6 +301,7 @@ impl Uniforms {
         let mut uniforms = Self {
             srgb_target,
             background: [0.0; 4],
+            bg_srgb: [0.0; 3],
             ramp: [[0.0; 4]; 5],
             see_through: false,
             heat_version: Arc::new(AtomicU64::new(NO_HEAT)),
@@ -307,6 +314,7 @@ impl Uniforms {
     pub fn set_theme(&mut self, palette: &Palette) {
         let [r, g, b, _] = palette.background.to_array().map(|c| srgb_to_linear(f32::from(c) / 255.0));
         self.background = [r, g, b, 1.0];
+        self.bg_srgb = [r, g, b].map(linear_to_srgb);
         self.ramp = ramp_stops(&palette.ramp);
     }
 
@@ -322,14 +330,19 @@ impl Uniforms {
         let tiles = frame.reference.map(|r| r / f64::from(TILE));
         let tile_pixels = f64::from(TILE) / frame.scale;
         let fade = ((tile_pixels - GRID_FROM_PIXELS) / (GRID_FULL_PIXELS - GRID_FROM_PIXELS)).clamp(0.0, 1.0);
+        let scale = frame.scale as f32;
+        let lod = frame.lod as f32;
+        let inv_stride = |i: usize| frame.grids.get(i).map_or(1.0, |g| 1.0 / (1u32 << g.level) as f32);
         let mut view = View {
             // Seen through, the background's colour stays but its alpha is 0: the shader then
             // leaves unpainted canvas transparent and matches its look over that colour.
             background: if self.see_through { [self.background[0], self.background[1], self.background[2], 0.0] } else { self.background },
+            bg_srgb: [self.bg_srgb[0], self.bg_srgb[1], self.bg_srgb[2], 1.0 / scale],
+            inv_strides: [inv_stride(0), inv_stride(1), lod - lod.floor(), 0.0],
             origin: frame.origin.map(|v| v as f32),
             size: frame.size.map(|v| v as f32),
-            scale: frame.scale as f32,
-            lod: frame.lod as f32,
+            scale,
+            lod,
             srgb_target: u32::from(self.srgb_target),
             grid_alpha: if overlay.grid { (fade * GRID_OPACITY) as f32 } else { 0.0 },
             tile0: tiles.map(|t| (t - t.floor()) as f32),
@@ -391,8 +404,53 @@ impl Uniforms {
             };
             base += size[0] * size[1];
         }
-        FrameUniforms { view, table, heat: overlay.heat.is_some(), upload }
+        let variant = choose_variant(&view, &table, frame);
+        FrameUniforms { view, table, heat: overlay.heat.is_some(), upload, variant }
     }
+}
+
+/// Pick the narrowest shader [`Variant`] guaranteed to render `frame` identically.
+fn choose_variant(view: &View, table: &[u32], frame: &Frame) -> Variant {
+    if view.flashes() || view.heat_mode != 0 || view.grid_alpha > 0.0 {
+        return Variant::Full;
+    }
+    let grid_dense_and_covered = |g: &Grid, inv_stride: f32| -> bool {
+        if frame.size[0] <= 0.0 || frame.size[1] <= 0.0 || g.size[0] == 0 || g.size[1] == 0 {
+            return false;
+        }
+        let cells = (g.size[0] * g.size[1]) as usize;
+        let base = g.base as usize;
+        let Some(entries) = table.get(base..base + cells) else { return false };
+        if !entries.iter().all(|&e| (e & (PRESENT | UP_MASK)) == PRESENT) {
+            return false;
+        }
+        let max_px = [0, 1].map(|i| (frame.size[i] - 1.0).max(0.0).floor());
+        for (axis, &max_px) in max_px.iter().enumerate() {
+            let s_min = (f64::from(view.origin[axis]) + 0.5 * f64::from(view.scale)) * f64::from(inv_stride) + f64::from(g.offset[axis]);
+            let s_max = (f64::from(view.origin[axis]) + (max_px + 0.5) * f64::from(view.scale)) * f64::from(inv_stride) + f64::from(g.offset[axis]);
+            let limit = f64::from(g.size[axis] * PAGE);
+            if s_min < 1.5 || s_max > limit - 1.5 {
+                return false;
+            }
+        }
+        true
+    };
+    if view.lod <= 0.0 {
+        let fine = &view.grids[0];
+        if fine.level == 0 && grid_dense_and_covered(fine, view.inv_strides[0]) {
+            return Variant::IndexedResident;
+        }
+    } else {
+        let [fine, coarse] = &view.grids;
+        if fine.level > 0
+            && coarse.level > 0
+            && grid_dense_and_covered(fine, view.inv_strides[0])
+            && grid_dense_and_covered(coarse, view.inv_strides[1])
+        {
+            return Variant::MipsResident;
+        }
+    }
+    if view.grids[0].level == 0 { Variant::Plain } else { Variant::Mips }
 }
 
 /// `palette` (index → sRGB RGBA, straight alpha) as the shader reads it: linear light,
@@ -732,6 +790,17 @@ impl MapGpu {
             pass.draw(0..3, 0..1);
         }
     }
+
+    #[cfg(test)]
+    pub(crate) fn variant(&self) -> Variant {
+        *self.variant.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_variant(&self, variant: Variant) {
+        *self.variant.lock().unwrap_or_else(PoisonError::into_inner) = variant;
+        self.picture().kept.spoil();
+    }
 }
 
 impl Map for MapGpu {
@@ -794,7 +863,7 @@ impl Map for MapGpu {
         }
         let (view_changed, table_changed) = picture.kept.set(frame, &uniforms.view, &uniforms.table);
         picture.size = picture_size(frame);
-        *self.variant.lock().unwrap_or_else(PoisonError::into_inner) = uniforms.view.variant();
+        *self.variant.lock().unwrap_or_else(PoisonError::into_inner) = uniforms.variant;
         if view_changed {
             self.queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&uniforms.view));
         }

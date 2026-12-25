@@ -19,6 +19,8 @@
 override decorated: bool = true;
 // Whether the view draws from level 0.
 override level_0: bool = true;
+// Whether every sampled pixel is guaranteed resident at its own level (up == 0) and in-bounds.
+override resident: bool = false;
 
 const PAGE: u32 = 1000u;
 const TILE: f32 = 1000.0;
@@ -54,6 +56,8 @@ struct Heat {
 
 struct View {
     background: vec4<f32>,
+    bg_srgb: vec4<f32>,     // srgb(background.rgb), 1.0 / scale
+    inv_strides: vec4<f32>, // 1/(1<<grids[0].level), 1/(1<<grids[1].level), fract(lod), 0
     origin: vec2<f32>, // the canvas point at the area's top left, relative to the reference point
     size: vec2<f32>,   // the drawing area, in physical pixels
     scale: f32,        // canvas pixels per physical pixel
@@ -159,14 +163,49 @@ fn filtered(g: Grid, s: vec2<f32>, sharpness: f32) -> vec4<f32> {
     let p = s - 0.5;
     let corner = floor(p);
     let f = clamp((p - corner - 0.5) * sharpness + 0.5, vec2<f32>(0.0), vec2<f32>(1.0));
+    if resident {
+        let at = vec2<u32>(corner);
+        let c0 = at / PAGE;
+        let l0 = at - c0 * PAGE;
+        let nx = l0.x + 1u;
+        let cx = nx == PAGE;
+        let l1x = select(nx, 0u, cx);
+        let c1x = c0.x + u32(cx);
+        let ny = l0.y + 1u;
+        let cy = ny == PAGE;
+        let l1y = select(ny, 0u, cy);
+        let c1y = c0.y + u32(cy);
+        let s00 = page_entry(g, c0) & 0xffffu;
+        let s10 = page_entry(g, vec2<u32>(c1x, c0.y)) & 0xffffu;
+        let s01 = page_entry(g, vec2<u32>(c0.x, c1y)) & 0xffffu;
+        let s11 = page_entry(g, vec2<u32>(c1x, c1y)) & 0xffffu;
+        var t00: vec4<f32>;
+        var t10: vec4<f32>;
+        var t01: vec4<f32>;
+        var t11: vec4<f32>;
+        if level_0 {
+            t00 = palette[textureLoad(indexed, l0, s00, 0).r];
+            t10 = palette[textureLoad(indexed, vec2<u32>(l1x, l0.y), s10, 0).r];
+            t01 = palette[textureLoad(indexed, vec2<u32>(l0.x, l1y), s01, 0).r];
+            t11 = palette[textureLoad(indexed, vec2<u32>(l1x, l1y), s11, 0).r];
+        } else {
+            t00 = textureLoad(color, l0, s00, 0);
+            t10 = textureLoad(color, vec2<u32>(l1x, l0.y), s10, 0);
+            t01 = textureLoad(color, vec2<u32>(l0.x, l1y), s01, 0);
+            t11 = textureLoad(color, vec2<u32>(l1x, l1y), s11, 0);
+        }
+        let top = mix(t00, t10, f.x);
+        let bottom = mix(t01, t11, f.x);
+        return mix(top, bottom, f.y);
+    }
     let at = vec2<i32>(corner);
     let top = mix(texel(g, at), texel(g, at + vec2<i32>(1, 0)), f.x);
     let bottom = mix(texel(g, at + vec2<i32>(0, 1)), texel(g, at + vec2<i32>(1, 1)), f.x);
     return mix(top, bottom, f.y);
 }
 
-fn at_level(g: Grid, canvas: vec2<f32>) -> vec2<f32> {
-    return canvas / f32(1u << g.level) + g.offset;
+fn at_level(g: Grid, canvas: vec2<f32>, inv_stride: f32) -> vec2<f32> {
+    return canvas * inv_stride + g.offset;
 }
 
 fn srgb(c: vec3<f32>) -> vec3<f32> {
@@ -182,7 +221,7 @@ fn srgb(c: vec3<f32>) -> vec3<f32> {
 // map's roads and labels the result stays close.
 fn see_through(rgb: vec3<f32>, a: f32, bg: vec3<f32>) -> vec4<f32> {
     let want = srgb(rgb + bg * (1.0 - a));
-    let under = srgb(bg);
+    let under = view.bg_srgb.xyz;
     // p = want - under * (1 - alpha) must lie in [0, alpha]: brighter than the background needs
     // alpha >= (want - under) / (1 - under), darker needs alpha >= 1 - want / under.
     let brighter = (want - under) / max(1.0 - under, vec3<f32>(1e-6));
@@ -241,7 +280,7 @@ fn pixel_count(g: Grid, at: vec2<i32>) -> i32 {
 fn heat_at(canvas: vec2<f32>) -> f32 {
     let fine = view.grids[0];
     if view.pixel_top > 0.0 && fine.level == 0u {
-        let s = at_level(fine, canvas);
+        let s = at_level(fine, canvas, view.inv_strides.x);
         let low = vec2<i32>(floor(s - 0.5 * view.scale));
         let high = min(vec2<i32>(floor(s + 0.499 * view.scale)), low + 1);
         var count = -1;
@@ -266,13 +305,22 @@ fn fs(in: Varyings) -> @location(0) vec4<f32> {
     let canvas = view.origin + (floor(in.pixel) + 0.5) * view.scale;
     let fine = view.grids[0];
     var c: vec4<f32>;
-    if view.lod <= 0.0 {
-        c = filtered(fine, at_level(fine, canvas), 1.0 / view.scale);
+    if resident && level_0 {
+        c = filtered(fine, canvas + fine.offset, view.bg_srgb.w);
+    } else if resident {
+        let coarse = view.grids[1];
+        c = mix(
+            filtered(fine, at_level(fine, canvas, view.inv_strides.x), 1.0),
+            filtered(coarse, at_level(coarse, canvas, view.inv_strides.y), 1.0),
+            view.inv_strides.z,
+        );
+    } else if view.lod <= 0.0 {
+        c = filtered(fine, at_level(fine, canvas, view.inv_strides.x), view.bg_srgb.w);
     } else {
-        c = filtered(fine, at_level(fine, canvas), 1.0);
+        c = filtered(fine, at_level(fine, canvas, view.inv_strides.x), 1.0);
         let coarse = view.grids[1];
         if coarse.size.x > 0u {
-            c = mix(c, filtered(coarse, at_level(coarse, canvas), 1.0), fract(view.lod));
+            c = mix(c, filtered(coarse, at_level(coarse, canvas, view.inv_strides.y), 1.0), view.inv_strides.z);
         }
     }
     // Faded art covers less of the pixel; premultiplied, so its colour scales with it.
