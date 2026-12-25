@@ -323,8 +323,7 @@ impl Decoder {
             ..
         } = parse_events(&payload, sample, |range, new| {
             let old = &mut state[range];
-            delta.extend(old.iter().zip(new).map(|(old, new)| old ^ new));
-            old.copy_from_slice(new);
+            delta.extend(old.iter_mut().zip(new).map(|(old, &new)| std::mem::replace(old, new) ^ new));
         })?;
         delta.shrink_to_fit();
         let applied = list.len();
@@ -680,9 +679,10 @@ fn decompress_events(mut frames: &[u8], sample: usize) -> anyhow::Result<Vec<u8>
 /// Decompress the zstd frame at the start of `frames`, moving past it; more than `limit`
 /// bytes is an error.
 fn decompress_frame(frames: &mut &[u8], limit: u64) -> anyhow::Result<Vec<u8>> {
-    let mut out = Vec::new();
-    ruzstd::decoding::StreamingDecoder::new(&mut *frames)
-        .context("opening the segment's zstd frame")?
+    let decoder = ruzstd::decoding::StreamingDecoder::new(&mut *frames)
+        .context("opening the segment's zstd frame")?;
+    let mut out = Vec::with_capacity(decoder.decoder.content_size().min(limit) as usize + 1);
+    decoder
         .take(limit + 1)
         .read_to_end(&mut out)
         .context("decompressing the segment's events")?;
@@ -700,9 +700,9 @@ struct Events {
     /// Every event's runs, in order.
     runs: Vec<Run>,
     /// Where the events begin in the decompressed bytes, and where each ends after that.
-    #[cfg_attr(not(feature = "write"), allow(dead_code))]
+    #[cfg(feature = "write")]
     at: usize,
-    #[cfg_attr(not(feature = "write"), allow(dead_code))]
+    #[cfg(feature = "write")]
     ends: Vec<usize>,
 }
 
@@ -719,9 +719,11 @@ fn parse_events(
     };
     let start_ms = reader.varint()?;
     let count = reader.varint()?;
+    #[cfg(feature = "write")]
     let events_at = reader.at;
     let mut events = Vec::new();
     let mut runs = Vec::new();
+    #[cfg(feature = "write")]
     let mut event_ends = Vec::new();
     let mut at_ms = start_ms;
     let mut delta = 0u32;
@@ -757,6 +759,7 @@ fn parse_events(
             at_ms,
             runs_end: runs.len(),
         });
+        #[cfg(feature = "write")]
         event_ends.push(reader.at - events_at);
     }
     if reader.at != payload.len() {
@@ -769,7 +772,9 @@ fn parse_events(
         start_ms,
         list: events,
         runs,
+        #[cfg(feature = "write")]
         at: events_at,
+        #[cfg(feature = "write")]
         ends: event_ends,
     })
 }
