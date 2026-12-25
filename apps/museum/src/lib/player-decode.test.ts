@@ -39,16 +39,16 @@ it('leaves keyframes to image-webp where the browser has no ImageDecoder', async
   expect(await decodeWebp(new Uint8Array(KEYFRAME))).toBeUndefined()
 })
 
-/** Runs in the page: the fixture's keyframe through the player's worker path, `decode_parts`,
+/** Runs in the page: the fixture's keyframe through the player's worker path, `open_segment`,
  * once with the browser's ImageDecoder and once with it removed, compared pixel by pixel. */
 async function compareInPage(origin: string) {
   const decode = (hide: boolean) =>
     new Promise<Uint8Array>((resolve, reject) => {
       const source = `${hide ? 'delete globalThis.ImageDecoder' : ''}
-const { default: init, decode_parts } = await import('${origin}/player/wpa_player.js')
+const { default: init, open_segment } = await import('${origin}/player/wpa_player.js')
 await init()
 const segment = new Uint8Array(await (await fetch('${origin}/segment')).arrayBuffer())
-postMessage((await decode_parts(segment, new Uint8Array(0))).keyframe)`
+postMessage((await open_segment(segment, new Uint8Array(0))).arrays[0])`
       const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }))
       const worker = new Worker(url, { type: 'module' })
       worker.onmessage = ({ data }) => resolve(data)
