@@ -1,7 +1,7 @@
 <script lang="ts">
 import * as m from '@caelestis/i18n/messages'
 import type { Template } from '@caelestis/shared'
-import { osmZoomFor } from '@caelestis/social'
+import { osmZoomFor } from '#lib/osm-geometry.js'
 import { FrameImages, timelapseLayout } from '#lib/render.js'
 import { useApp } from '#lib/state/app.svelte.js'
 

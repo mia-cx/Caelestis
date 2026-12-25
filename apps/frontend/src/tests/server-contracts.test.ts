@@ -1,17 +1,19 @@
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import * as m from '@caelestis/i18n/messages'
 import { getLocale } from '@caelestis/i18n/runtime'
-import type { Manifest, TemplateStatus } from '@caelestis/shared'
-import { socialImageKey } from '@caelestis/social'
+import {
+  type Manifest,
+  millis,
+  seconds,
+  type Template,
+  type TemplateStatus,
+  WORLD_PIXELS,
+} from '@caelestis/shared'
 import { COMPONENT_EMBED_MAX_BYTES } from '@caelestis/social/discord'
-import type { ObjectInfo } from '@caelestis/storage'
-import { FilesystemObjectStorage } from '@caelestis/storage/filesystem'
 import type { RequestEvent } from '@sveltejs/kit'
 import { render } from 'svelte/server'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { getPlatformProxy } from 'wrangler'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cssPerPixel, toCanvas } from '../../../museum/src/lib/geo.ts'
+import { parsePermalink } from '../../../museum/src/lib/permalink.ts'
 import { handle } from '../hooks.server'
 import { BASE_PATH } from '../lib/base-path'
 import SocialMetadata from '../lib/components/SocialMetadata.svelte'
@@ -107,39 +109,28 @@ describe('server-side read boundaries', () => {
     expect(requests[0].headers.get('accept')).toContain('frontend')
   })
 
-  it('reads the backend and image bucket from Worker bindings on Cloudflare', async () => {
-    // Local bindings from the real wrangler.toml, so a renamed binding fails here too.
-    const platform = await getPlatformProxy<App.HostEnv>({ persist: false })
-    try {
-      const gif = new Uint8Array([71, 73, 70])
-      await platform.env.SOCIAL_IMAGES?.put(socialImageKey(1, template()), gif)
-      const backendRequests: Request[] = []
-      workers.env = {
-        SOCIAL_IMAGES: platform.env.SOCIAL_IMAGES,
-        CAELESTIS_READ_TOKEN: adminToken,
-        CAELESTIS_BACKEND: {
-          fetch: async (request) => {
-            backendRequests.push(request)
-            return Response.json(manifest())
-          },
+  it('reads the backend from its Worker binding on Cloudflare', async () => {
+    const backendRequests: Request[] = []
+    workers.env = {
+      CAELESTIS_READ_TOKEN: adminToken,
+      CAELESTIS_BACKEND: {
+        fetch: async (request) => {
+          backendRequests.push(request)
+          return Response.json(manifest())
         },
-      }
-      const url = `https://frontend.test/social/template/${template().id}.gif`
-      // Cloudflare's adapter passes no platform, so the hook alone fills locals.
-      const event = Object.assign(requestEvent(url, fetch), {
-        params: { id: template().id },
-        route: { id: '/social/template/[id].gif' as const },
-        locals: {} as App.Locals,
-      })
-      const response = await handle({ event, resolve: async () => imageGet(event) })
-      expect(response.status).toBe(200)
-      expect(new Uint8Array(await response.arrayBuffer())).toEqual(gif)
-      expect(backendRequests.map((request) => request.headers.get('authorization'))).toEqual([
-        `Bearer ${adminToken}`,
-      ])
-    } finally {
-      await platform.dispose()
+      },
     }
+    // Cloudflare's adapter passes no platform, so the hook alone fills locals.
+    const event = Object.assign(requestEvent('https://frontend.test/api/v1/manifest', fetch), {
+      params: { path: 'v1/manifest' },
+      route: { id: '/api/[...path]' as const },
+      locals: {} as App.Locals,
+    })
+    const response = await handle({ event, resolve: async () => proxy(event) })
+    expect(await response.json()).toEqual(manifest())
+    expect(backendRequests.map((request) => request.headers.get('authorization'))).toEqual([
+      `Bearer ${adminToken}`,
+    ])
   })
 
   it('forwards /docs paths to the docs site without reaching any route', async () => {
@@ -383,9 +374,183 @@ describe('server-side read boundaries', () => {
   })
 })
 
-describe('public social metadata and stored image routes', () => {
+describe('public social metadata', () => {
   /** The dashboard as this build serves it: under /frontend when run with the official base. */
   const dashboard = `https://frontend.test${BASE_PATH}`
+
+  describe('template previews drawn by Wplace Museum', () => {
+    const at = (time: string) => millis(Date.parse(time))
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'], now: at('2026-12-25T14:40:10Z') })
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    const running = { createdAt: at('2026-12-01T09:30:05Z') }
+    /** A server on the canvas the museum records, with one template. */
+    const recorded = (changes: Partial<Template> = {}, server = {}) => {
+      const data = manifest({ season: 0, templates: [template({ ...running, ...changes })] })
+      return { ...data, server: { ...data.server, ...server } }
+    }
+    /** The content of each preview tag on the template's page. */
+    const tags = (data: Manifest) => {
+      const metadata = socialMetadata(new URL(`${dashboard}/artwork/${template().id}`), {
+        server: data.server,
+        manifest: data,
+        statuses: [],
+      })
+      const { head } = render(SocialMetadata, { props: { metadata } })
+      const read = Object.fromEntries(
+        [...head.matchAll(/<meta (?:property|name)="([^"]+)" content="([^"]*)"/g)].map(
+          ([, name, content]) => [name, content.replaceAll('&amp;', '&')],
+        ),
+      )
+      return { ...read, embed: metadata.discordEmbed } as Record<string, string>
+    }
+    /** What the museum draws for a card's address. */
+    const drawn = (address: string) => {
+      const url = new URL(address)
+      expect(`${url.origin}${url.pathname}`).toBe('https://wplace.museum/card.webp')
+      const { place, span, t } = parsePermalink(url.searchParams)
+      if (place === undefined) throw new Error('Expected a place')
+      const time = (ms?: number) => ms !== undefined && new Date(ms).toISOString()
+      return { place, plays: span && [time(span.start), time(span.end)], shows: time(t) }
+    }
+
+    it('plays a running template up to the last midnight, with a still for X', () => {
+      const page = tags(recorded())
+      const midnight = '2026-12-25T00:00:00.000Z'
+      expect(drawn(page['og:image']).plays).toEqual(['2026-12-01T09:30:05.000Z', midnight])
+      expect(page).toMatchObject({
+        'og:image:type': 'image/webp',
+        'og:image:width': '1920',
+        'og:image:height': '1128',
+        'og:image:alt': 'Painting timelapse of Artwork on Wplace',
+        'twitter:image:alt': 'Artwork on Wplace',
+      })
+      expect(JSON.parse(page.embed)).toMatchObject({
+        component: {
+          components: expect.arrayContaining([
+            { type: 12, items: [expect.objectContaining({ media: { url: page['og:image'] } })] },
+          ]),
+        },
+      })
+      const still = drawn(page['twitter:image'])
+      expect([still.plays, still.shows]).toEqual([undefined, midnight])
+
+      vi.setSystemTime(at('2026-12-25T23:59:59Z'))
+      expect(tags(recorded())['og:image']).toBe(page['og:image'])
+      vi.setSystemTime(at('2026-12-26T00:00:00Z'))
+      expect(tags(recorded())['og:image']).not.toBe(page['og:image'])
+    })
+
+    it.each<[string, Partial<Template>, string]>([
+      [
+        'finished',
+        { finished: true, finishedAt: at('2026-12-20T10:00:07Z') },
+        '2026-12-20T10:00:07.000Z',
+      ],
+      [
+        'frozen',
+        { timelapseFrozen: true, timelapseFrozenAt: at('2026-12-25T11:00:00Z') },
+        '2026-12-25T11:00:00.000Z',
+      ],
+      [
+        'past its progress window',
+        { progressWindow: { start: null, end: seconds(at('2026-12-10T00:00:00Z') / 1_000) } },
+        '2026-12-09T23:59:59.000Z',
+      ],
+    ])('ends for good once a template is %s', (_, changes, end) => {
+      const page = tags(recorded(changes))
+      expect(drawn(page['og:image']).plays?.[1]).toBe(end)
+      vi.setSystemTime(at('2027-02-01T00:00:00Z'))
+      expect(tags(recorded(changes))['og:image']).toBe(page['og:image'])
+    })
+
+    const pastWindow = { start: null, end: seconds(at('2026-11-20T00:00:00Z') / 1_000) }
+    it.each<[string, Partial<Template>, string]>([
+      ['today', { createdAt: at('2026-12-25T08:00:00Z') }, '2026-12-25T14:00:00.000Z'],
+      [
+        'after its progress window ended',
+        { progressWindow: pastWindow },
+        '2026-12-25T00:00:00.000Z',
+      ],
+      [
+        'after its progress window ended, and finished since',
+        { progressWindow: pastWindow, finished: true, finishedAt: at('2026-12-02T10:00:00Z') },
+        '2026-12-02T10:00:00.000Z',
+      ],
+    ])('shows a still of a template created %s', (_, changes, moment) => {
+      const page = tags(recorded(changes))
+      const card = drawn(page['og:image'])
+      expect([card.plays, card.shows]).toEqual([undefined, moment])
+      expect(page['og:image:alt']).toBe('Artwork on Wplace')
+      expect(page['twitter:image']).toBe(page['og:image'])
+    })
+
+    it.each([
+      ['tiny', { minX: 637_327, minY: 1_028_818, maxX: 637_343, maxY: 1_028_831 }],
+      ['tall', { minX: 325_051, minY: 1_781_650, maxX: 326_663, maxY: 1_784_234 }],
+      ['wide', { minX: 340_025, minY: 1_780_124, maxX: 342_057, maxY: 1_780_308 }],
+      ['wrapped around the edge', { minX: WORLD_PIXELS - 100, minY: 500, maxX: 200, maxY: 700 }],
+    ])('frames %s artwork whole, filling most of the card', (_, bbox) => {
+      const { place } = drawn(tags(recorded({ bbox }))['og:image'])
+      const [x, y] = toCanvas(place.lat, place.lng)
+      const scale = cssPerPixel(place.zoom)
+      const width = (bbox.maxX - bbox.minX + WORLD_PIXELS) % WORLD_PIXELS
+      const left =
+        960 + (((bbox.minX - x + WORLD_PIXELS * 1.5) % WORLD_PIXELS) - WORLD_PIXELS / 2) * scale
+      const top = 540 + (bbox.minY - y) * scale
+      const [right, bottom] = [left + width * scale, top + (bbox.maxY - bbox.minY) * scale]
+      expect(Math.min(left, top, 1920 - right, 1080 - bottom)).toBeGreaterThan(20)
+      expect(Math.max((right - left) / 1920, (bottom - top) / 1080)).toBeGreaterThan(0.7)
+    })
+
+    it.each([
+      ['another season', { ...recorded(), season: 1 }],
+      ['an event server', recorded({}, { capture: 1 })],
+      ['an unpublished template', recorded({ published: false, name: 'Secret plan' })],
+    ])('keeps the default preview for %s', (_, data) => {
+      const page = tags(data)
+      expect(page['og:image']).toBe(`${dashboard}/social/site.png`)
+      expect(page['twitter:image']).toBe(page['og:image'])
+      expect(JSON.stringify(page)).not.toMatch(/wplace\.museum|Secret plan/)
+    })
+
+    it.each([
+      ['GET', imageGet],
+      ['HEAD', imageHead],
+    ] as const)(
+      'sends %s requests for an old share GIF to the current preview',
+      async (method, serve) => {
+        let data = recorded()
+        const fetcher: typeof fetch = async (input) => {
+          expect(String(input)).toBe('https://backend.test/v1/manifest')
+          return Response.json(data)
+        }
+        const visit = async () => {
+          const url = `${dashboard}/social/template/${template().id}.gif?v=old`
+          const response = await serve(
+            Object.assign(requestEvent(url, fetcher, { method }), {
+              params: { id: template().id },
+              route: { id: '/social/template/[id].gif' as const },
+            }),
+          )
+          return [
+            response.status,
+            response.headers.get('location'),
+            response.headers.get('cache-control'),
+          ]
+        }
+        expect(await visit()).toEqual([302, tags(data)['og:image'], 'no-store'])
+        data = { ...data, season: 1 }
+        expect(await visit()).toEqual([302, `${BASE_PATH}/social/site.png`, 'no-store'])
+        data = recorded({ published: false })
+        expect(await visit()).toEqual([404, null, null])
+      },
+    )
+  })
 
   it('only published templates receive template metadata and strips private query parameters', async () => {
     const data = manifest()
@@ -459,33 +624,6 @@ describe('public social metadata and stored image routes', () => {
           style: 5,
           url: `${dashboard}/folder/folder-1`,
           label: expect.stringMatching(/\S/),
-        },
-      ])
-    })
-
-    it('shows published template progress over its timelapse, falling back to the site image', async () => {
-      const data = manifest()
-      const url = new URL(`${dashboard}/artwork/${template().id}`)
-      const context = {
-        server: data.server,
-        manifest: data,
-        statuses: [{ templateId: template().id, correct: 2, total: 4 } as TemplateStatus],
-      }
-      const animated = embedOf(
-        await socialMetadata(url, context, async () => ({ etag: 'gif-1' }) as ObjectInfo),
-      )
-      expect(text(animated)).toContain('50%')
-      expect(gallery(animated)).toEqual([
-        {
-          media: { url: `${dashboard}/social/template/${template().id}.gif?v=gif-1` },
-          description: expect.stringContaining('Artwork'),
-        },
-      ])
-      const still = embedOf(await socialMetadata(url, context, async () => null))
-      expect(gallery(still)).toEqual([
-        {
-          media: { url: `${dashboard}/social/site.png` },
-          description: expect.any(String),
         },
       ])
     })
@@ -575,52 +713,6 @@ describe('public social metadata and stored image routes', () => {
       expect(fallback.head).not.toContain('discord:component-embed')
       expect(fallback.head).toContain('<meta property="og:image"')
     })
-  })
-
-  it('revalidates publication even for conditional requests and serves HEAD without a body', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'caelestis-social-'))
-    const objects = new FilesystemObjectStorage(directory)
-    try {
-      const data = manifest()
-      const info = await objects.put(socialImageKey(1, template()), new Uint8Array([71, 73, 70]), {
-        contentType: 'image/gif',
-      })
-      let published = true
-      const fetcher: typeof fetch = async (input) => {
-        expect(String(input)).toBe('https://backend.test/v1/manifest')
-        return Response.json(published ? data : manifest({ templates: [] }))
-      }
-      const event = Object.assign(
-        requestEvent(`https://frontend.test/social/template/${template().id}.gif`, fetcher),
-        {
-          params: { id: template().id },
-          route: { id: '/social/template/[id].gif' as const },
-          locals: {
-            objectStorage: objects,
-            backendEnvironment: {
-              CAELESTIS_SERVER: 'https://backend.test',
-              CAELESTIS_READ_TOKEN: adminToken,
-            },
-          },
-        },
-      )
-      const reads = vi.spyOn(objects, 'get')
-      const get = await imageGet(event)
-      expect(new Uint8Array(await get.arrayBuffer())).toEqual(new Uint8Array([71, 73, 70]))
-      expect(get.headers.get('cache-control')).toBe('public, no-cache')
-      event.request = new Request(event.url, { method: 'HEAD' })
-      const head = await imageHead(event)
-      expect(await head.text()).toBe('')
-      expect(head.headers.get('content-length')).toBe('3')
-      event.request = new Request(event.url, { headers: { 'if-none-match': `W/"${info?.etag}"` } })
-      expect((await imageGet(event)).status).toBe(304)
-      // HEAD and revalidation answer from metadata; only the full GET reads the image.
-      expect(reads).toHaveBeenCalledTimes(1)
-      published = false
-      expect((await imageGet(event)).status).toBe(404)
-    } finally {
-      await rm(directory, { recursive: true, force: true })
-    }
   })
 })
 

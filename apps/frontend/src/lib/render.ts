@@ -10,10 +10,10 @@ import {
   timelapseCaptureRect,
   WORLD_PIXELS,
 } from '@caelestis/shared'
-import { osmSpan } from '@caelestis/social'
 import { chunkImageUrl } from '#lib/api/client.js'
 import { ShownTiles } from '#lib/canvas-tiles.js'
 import { loadImage } from '#lib/image.js'
+import { osmSpan } from '#lib/osm-geometry.js'
 
 interface TilePlacement {
   readonly key: TileKey

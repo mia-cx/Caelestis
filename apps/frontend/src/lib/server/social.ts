@@ -1,12 +1,13 @@
 import * as m from '@caelestis/i18n/messages'
-import type { Manifest, ServerInfo, Template, TemplateStatus } from '@caelestis/shared'
+import type { Manifest, ServerInfo, TemplateStatus } from '@caelestis/shared'
 import { API_VERSION_PATH, progressFromStatus, serverAssetPath } from '@caelestis/shared'
-import { DEFAULT_SOCIAL_IMAGE, SOCIAL_IMAGE_HEIGHT, SOCIAL_IMAGE_WIDTH } from '@caelestis/social'
 import { discordComponentEmbed } from '@caelestis/social/discord'
-import type { ObjectInfo } from '@caelestis/storage'
 import { BASE_PATH, READ_PROXY_PATH } from '#lib/base-path.js'
+import { TEMPLATE_CARD_SIZE, templateCard } from '#lib/server/template-card.js'
 import { pageTitle } from '#lib/server-info.js'
-import { resolve } from '$app/paths'
+
+/** The preview of a page without one of its own. */
+export const DEFAULT_SOCIAL_IMAGE = `${BASE_PATH}/social/site.png`
 
 interface SocialContext {
   server: ServerInfo | null
@@ -20,6 +21,8 @@ interface SocialImage {
   imageWidth: number | null
   imageHeight: number | null
   imageAlt: string
+  /** For X, which doesn't play an animated `image`. */
+  still?: { image: string; alt: string }
 }
 
 /**
@@ -45,12 +48,8 @@ const configuredPreview = (url: URL, server: ServerInfo | null): SocialImage | n
  * Build public, crawler-readable metadata without depending on browser credentials or state,
  * plus the Discord component embed derived from it.
  */
-export const socialMetadata = async (
-  url: URL,
-  context: SocialContext,
-  ensureImage?: (template: Template) => Promise<ObjectInfo | null>,
-) => {
-  const metadata = await pageMetadata(url, context, ensureImage)
+export const socialMetadata = (url: URL, context: SocialContext) => {
+  const metadata = pageMetadata(url, context)
   return {
     ...metadata,
     discordEmbed: discordComponentEmbed(
@@ -61,11 +60,7 @@ export const socialMetadata = async (
   }
 }
 
-const pageMetadata = async (
-  url: URL,
-  context: SocialContext,
-  ensureImage?: (template: Template) => Promise<ObjectInfo | null>,
-) => {
+const pageMetadata = (url: URL, context: SocialContext) => {
   const { server, manifest, statuses } = context
   const siteName = server?.name ?? 'Caelestis'
   const metadata: SocialImage & {
@@ -79,7 +74,7 @@ const pageMetadata = async (
     siteName,
     url: new URL(url.pathname, url.origin).href,
     ...(configuredPreview(url, server) ?? {
-      image: new URL(`${BASE_PATH}${DEFAULT_SOCIAL_IMAGE}`, url.origin).href,
+      image: new URL(DEFAULT_SOCIAL_IMAGE, url.origin).href,
       imageType: 'image/png',
       imageWidth: 1200,
       imageHeight: 630,
@@ -105,7 +100,7 @@ const pageMetadata = async (
   }
   if (kind !== 'artwork') return metadata
   const template = manifest?.templates.find((entry) => entry.id === id && entry.published)
-  if (template === undefined) return metadata
+  if (manifest == null || template === undefined) return metadata
   metadata.title = pageTitle(server?.name, template.name)
   const progress = progressFromStatus(
     template.totalPixels,
@@ -119,21 +114,16 @@ const pageMetadata = async (
           pixels: template.totalPixels,
           percent: Math.round((progress.completed / progress.total) * 100),
         })
-  const image = await ensureImage?.(template)
-  if (image != null) {
-    const imageUrl = new URL(
-      resolve('/social/template/[id].gif', { id: encodeURIComponent(template.id) }),
-      url.origin,
-    )
-    imageUrl.searchParams.set('v', image.etag)
-    return {
-      ...metadata,
-      image: imageUrl.href,
-      imageType: 'image/gif',
-      imageWidth: SOCIAL_IMAGE_WIDTH,
-      imageHeight: SOCIAL_IMAGE_HEIGHT,
-      imageAlt: m.social_timelapse_alt({ name: template.name }),
-    }
+  const card = templateCard(manifest, template)
+  if (card === null) return metadata
+  const alt = m.social_still_alt({ name: template.name })
+  return {
+    ...metadata,
+    image: card.image,
+    imageType: 'image/webp',
+    imageWidth: TEMPLATE_CARD_SIZE.width,
+    imageHeight: TEMPLATE_CARD_SIZE.height,
+    imageAlt: card.animated ? m.social_timelapse_alt({ name: template.name }) : alt,
+    still: { image: card.still, alt },
   }
-  return metadata
 }

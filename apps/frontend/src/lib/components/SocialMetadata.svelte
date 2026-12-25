@@ -2,7 +2,7 @@
   import { discordEmbedScript } from '@caelestis/social/discord'
   import type { socialMetadata } from '#lib/server/social.js'
 
-  let { metadata }: { metadata: Awaited<ReturnType<typeof socialMetadata>> } = $props()
+  let { metadata }: { metadata: ReturnType<typeof socialMetadata> } = $props()
 </script>
 
 <svelte:head>
@@ -23,7 +23,7 @@
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content={metadata.title} />
   <meta name="twitter:description" content={metadata.description} />
-  <meta name="twitter:image" content={metadata.image} />
-  <meta name="twitter:image:alt" content={metadata.imageAlt} />
+  <meta name="twitter:image" content={metadata.still?.image ?? metadata.image} />
+  <meta name="twitter:image:alt" content={metadata.still?.alt ?? metadata.imageAlt} />
   {@html discordEmbedScript(metadata.discordEmbed)}
 </svelte:head>
