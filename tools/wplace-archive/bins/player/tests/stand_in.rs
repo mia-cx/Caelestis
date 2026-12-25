@@ -93,10 +93,14 @@ impl Screen {
             assert_eq!(pages.receive(fetched), None);
         }
         let slots = &mut self.pages;
-        self.table = pages.table(frame, None, &self.beyond, TILES, t, Lead::Still, loader, &mut |page, _, rows, bytes| {
-            let state = slots.entry(page).or_insert_with(|| vec![0; PAGE_SAMPLES * sample_bytes(page.level)]);
-            let row = bytes.len() / rows.len();
-            state[rows.start as usize * row..][..bytes.len()].copy_from_slice(bytes);
+        self.table = pages.table(frame, None, &self.beyond, TILES, t, Lead::Still, loader, &mut |page, _, rect, bytes| {
+            let sample = sample_bytes(page.level);
+            let state = slots.entry(page).or_insert_with(|| vec![0; PAGE_SAMPLES * sample]);
+            let row = rect.width as usize * sample;
+            for (i, line) in bytes.chunks_exact(row).enumerate() {
+                let at = ((rect.y as usize + i) * wpa_pyramid::PAGE as usize + rect.x as usize) * sample;
+                state[at..at + row].copy_from_slice(line);
+            }
         });
     }
 

@@ -202,7 +202,7 @@ pub fn frame(
 mod tests {
     use super::*;
     use crate::flash::Flashes;
-    use crate::gpu::{Overlay, entry, uploads};
+    use crate::gpu::{Overlay, UploadRect, entry, pack_rect, upload_rects};
     use crate::pages::Flashed;
     use crate::theme::{DAY, NIGHT};
     use crate::view::Grid;
@@ -281,14 +281,12 @@ mod tests {
         };
 
         decoder.seek(1_000);
-        let whole = 0..decoder.state().len() as u32;
-        for (rows, bytes) in uploads(std::slice::from_ref(&whole), 0, decoder.state()) {
-            gpu.write(page, SLOT, rows, bytes);
-        }
+        gpu.write(page, SLOT, UploadRect::WHOLE, decoder.state());
         assert_pixels(&headless.render(&gpu, SIZE), |x, y| colour(&first, x, y));
 
-        for (rows, bytes) in uploads(&decoder.seek(2_000), 0, decoder.state()) {
-            gpu.write(page, SLOT, rows, bytes);
+        let mut scratch = Vec::new();
+        for rect in upload_rects(&decoder.seek(2_000), 0) {
+            gpu.write(page, SLOT, rect, pack_rect(rect, 0, decoder.state(), &mut scratch));
         }
         assert_pixels(&headless.render(&gpu, SIZE), |x, y| colour(&later, x, y));
     }
@@ -300,7 +298,7 @@ mod tests {
     fn a_change_flashes_white_and_fades() {
         let Some((_turn, headless, gpu)) = gpu() else { return };
         let page = PageId::new(0, 1036, 703);
-        gpu.write(page, SLOT, 0..PAGE, &vec![1; PAGE_SAMPLES]);
+        gpu.write(page, SLOT, UploadRect::WHOLE, &vec![1; PAGE_SAMPLES]);
         let mut flashes = Flashes::default();
         // The clock comes round every 5.1 s.
         let start = 5.0;
@@ -337,7 +335,7 @@ mod tests {
         let view = Frame::new(&Camera { center: [2500.5, 500.5], zoom: 1.0 }, size.map(f64::from));
         let table: Vec<_> = view.grids[0].pages().enumerate().map(|(i, page)| {
             let slot = SLOT + i as u32;
-            gpu.write(page, slot, 500..501, &[i as u8 + 1; PAGE as usize]);
+            gpu.write(page, slot, UploadRect::rows(500..501), &[i as u8 + 1; PAGE as usize]);
             entry(slot, 0)
         }).collect();
         gpu.set_frame(&view, &table, Overlay::default());
@@ -378,7 +376,7 @@ mod tests {
         let Some((_turn, headless, gpu)) = gpu() else { return };
         let page = PageId::new(1, 518, 351);
         let samples = colour_page();
-        gpu.write(page, SLOT, 0..PAGE, &samples);
+        gpu.write(page, SLOT, UploadRect::WHOLE, &samples);
         frame_of(&gpu,page.origin(), 0.5, page, entry(SLOT, 0));
         assert_pixels(&headless.render(&gpu, SIZE), |x, y| sample(&samples, x, y));
     }
@@ -391,7 +389,7 @@ mod tests {
         let child = PageId::new(0, 1037, 703);
         let parent = child.parent().unwrap();
         let samples = colour_page();
-        gpu.write(parent, SLOT, 0..PAGE, &samples);
+        gpu.write(parent, SLOT, UploadRect::WHOLE, &samples);
         frame_of(&gpu,child.origin(), 1.0, child, entry(SLOT, 1));
         let quarter = [(child.x % 2) as u32 * PAGE / 2, (child.y % 2) as u32 * PAGE / 2];
         assert_pixels(&headless.render(&gpu, SIZE), |x, y| sample(&samples, quarter[0] + x / 2, quarter[1] + y / 2));
@@ -406,9 +404,9 @@ mod tests {
         let (east, west) = (PageId::new(0, 2047, 703), PageId::new(0, 0, 703));
         let parent = east.parent().unwrap();
         let parent_samples = colour_page();
-        gpu.write(parent, SLOT, 0..PAGE, &parent_samples);
+        gpu.write(parent, SLOT, UploadRect::WHOLE, &parent_samples);
         let indices: Vec<u8> = (0..PAGE_SAMPLES).map(|i| ((i / 7 + i / 1000) % 6) as u8).collect();
-        gpu.write(west, SLOT + 1, 0..PAGE, &indices);
+        gpu.write(west, SLOT + 1, UploadRect::WHOLE, &indices);
 
         let view = Frame::new(&Camera { center: [0.0, 703_500.0], zoom: 1.0 }, SIZE.map(f64::from));
         let table: Vec<u32> = view.grids[0]
@@ -456,7 +454,7 @@ mod tests {
                 [r, g, b, (a * 255.0).round() as u8]
             })
             .collect();
-        gpu.write(page, SLOT, 0..PAGE, &samples);
+        gpu.write(page, SLOT, UploadRect::WHOLE, &samples);
         for palette in [&NIGHT, &DAY] {
             gpu.set_theme(palette);
             gpu.set_see_through(false);
@@ -486,7 +484,7 @@ mod tests {
         let Some((_turn, headless, mut gpu)) = gpu() else { return };
         let page = PageId::new(0, 1036, 703);
         let indices: Vec<u8> = (0..PAGE_SAMPLES).map(|i| (i % PALETTE.len()) as u8).collect();
-        gpu.write(page, SLOT, 0..PAGE, &indices);
+        gpu.write(page, SLOT, UploadRect::WHOLE, &indices);
         let half = Overlay { art: 0.5, ..Overlay::default() };
         let linear = |c: [u8; 4]| c.map(|v| srgb_to_linear(f32::from(v) / 255.0));
         for palette in [&NIGHT, &DAY] {
@@ -524,7 +522,7 @@ mod tests {
     fn heat_opacity_leaves_unheated_art_opaque() {
         let Some((_turn, headless, mut gpu)) = gpu() else { return };
         let page = PageId::new(0, 1036, 703);
-        gpu.write(page, SLOT, 0..PAGE, &vec![1; PAGE_SAMPLES]);
+        gpu.write(page, SLOT, UploadRect::WHOLE, &vec![1; PAGE_SAMPLES]);
         gpu.set_see_through(true);
         let overlay = Overlay {
             heat: Some(crate::heat::Heat::Activity),
@@ -622,7 +620,7 @@ mod tests {
         for (i, (dx, dy)) in [(0, 0), (1, 0), (0, 1), (1, 1)].into_iter().enumerate() {
             let page = PageId::new(0, 1036 + dx, 703 + dy);
             let samples: Vec<u8> = (0..PAGE_SAMPLES).map(|p| ((p / 5 + p / 1000 + i) % PALETTE.len()) as u8).collect();
-            gpu.write(page, SLOT + i as u32, 0..PAGE, &samples);
+            gpu.write(page, SLOT + i as u32, UploadRect::WHOLE, &samples);
         }
         let view_l0 = Frame::new(&Camera { center: [1_037_000.25, 704_000.75], zoom: 1.75 }, size.map(f64::from));
         let table_l0: Vec<u32> = view_l0.grids[0]
@@ -656,7 +654,7 @@ mod tests {
                         px[0] = px[0].wrapping_add(bump);
                     }
                 }
-                gpu.write(page, next_slot, 0..PAGE, &samples);
+                gpu.write(page, next_slot, UploadRect::WHOLE, &samples);
                 table_c.push(entry(next_slot, 0));
                 next_slot += 1;
             }

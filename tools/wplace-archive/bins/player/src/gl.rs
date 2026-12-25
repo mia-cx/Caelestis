@@ -13,7 +13,7 @@ use eframe::glow::{self, HasContext as _};
 use wpa_pyramid::{PAGE, PageId};
 
 use crate::flash::Slot;
-use crate::gpu::{MAX_ENTRIES, Map, Overlay, ShaderPath, Slots, Uniforms, View, palette_colours};
+use crate::gpu::{MAX_ENTRIES, Map, Overlay, ShaderPath, Slots, Uniforms, UploadRect, View, palette_colours};
 use crate::heat::HEAT_SIDE;
 use crate::theme::Palette;
 use crate::view::Frame;
@@ -262,15 +262,20 @@ impl MapGl {
         self.bindings.set(bindings);
     }
 
-    /// Writes `rows` of layer `layer` of [`Bindings::textures`]`[texture]`, `width` texels wide.
-    fn upload(&self, texture: usize, layer: u32, rows: Range<u32>, width: u32, [format, ty]: [u32; 2], bytes: &[u8]) {
+    /// Writes `rect` of layer `layer` of [`Bindings::textures`]`[texture]`.
+    fn upload_rect(&self, texture: usize, layer: u32, rect: UploadRect, [format, ty]: [u32; 2], bytes: &[u8]) {
         let gl = &self.gl;
-        // SAFETY: as in `new`; `bytes` holds the rows whole.
+        // SAFETY: as in `new`; `bytes` holds `rect` tightly packed, with 4-byte-aligned rows.
         unsafe {
             gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(self.bindings.get().textures[texture]));
-            let [y, width, height] = [rows.start, width, rows.len() as u32].map(|v| v as i32);
-            gl.tex_sub_image_3d(glow::TEXTURE_2D_ARRAY, 0, 0, y, layer as i32, width, height, 1, format, ty, glow::PixelUnpackData::Slice(Some(bytes)));
+            let [x, y, width, height] = [rect.x, rect.y, rect.width, rect.height].map(|v| v as i32);
+            gl.tex_sub_image_3d(glow::TEXTURE_2D_ARRAY, 0, x, y, layer as i32, width, height, 1, format, ty, glow::PixelUnpackData::Slice(Some(bytes)));
         }
+    }
+
+    /// Writes `rows` of layer `layer` of [`Bindings::textures`]`[texture]`, `width` texels wide.
+    fn upload(&self, texture: usize, layer: u32, rows: Range<u32>, width: u32, format: [u32; 2], bytes: &[u8]) {
+        self.upload_rect(texture, layer, UploadRect { x: 0, y: rows.start, width, height: rows.len() as u32 }, format, bytes);
     }
 
     /// Writes `bytes` at the start of [`Bindings::buffers`]`[buffer]`.
@@ -303,9 +308,9 @@ impl Map for MapGl {
         self.write_buffer(PALETTE, bytemuck::cast_slice(&palette_colours(palette)));
     }
 
-    fn write(&self, page: PageId, slot: u32, rows: Range<u32>, bytes: &[u8]) {
+    fn write(&self, page: PageId, slot: u32, rect: UploadRect, bytes: &[u8]) {
         let (texture, format) = if page.level == 0 { (LEVEL_0, INDICES) } else { (COLOUR, COLOURS) };
-        self.upload(texture, slot, rows, PAGE, format, bytes);
+        self.upload_rect(texture, slot, rect, format, bytes);
     }
 
     fn write_pixel_heat(&self, slot: u32, rows: Range<u32>, counts: &[u8]) {

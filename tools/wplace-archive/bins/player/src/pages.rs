@@ -34,7 +34,7 @@ use wpa_pyramid::{PAGE_SAMPLES, PageId, TOP, sample_bytes};
 use wpa_view::flash;
 
 use crate::flash::Slot;
-use crate::gpu::{Slots, entry, uploads};
+use crate::gpu::{Slots, UploadRect, entry, pack_rect, upload_rects};
 use crate::loader::{Fetched, Job, Loader, RETRY, SNAPSHOT, due};
 use crate::playback::{Direction, Lead};
 use crate::view::{Frame, Grid};
@@ -112,8 +112,8 @@ pub struct Flashed {
     pub changed: Vec<(Slot, Vec<u32>)>,
 }
 
-/// Writes whole rows of a page into its GPU slot.
-pub type Write<'a> = dyn FnMut(PageId, u32, Range<u32>, &[u8]) + 'a;
+/// Writes a sub-rectangle of a page into its GPU slot.
+pub type Write<'a> = dyn FnMut(PageId, u32, UploadRect, &[u8]) + 'a;
 
 pub struct Pages {
     entries: HashMap<PageId, Entry>,
@@ -152,6 +152,8 @@ pub struct Pages {
     flashed: Option<Flashed>,
     /// The playhead jumped, and pages are still catching up with it.
     jumping: bool,
+    /// Scratch buffer for tightly packing narrow multi-row upload rectangles.
+    upload_scratch: Vec<u8>,
 }
 
 struct Pool {
@@ -275,6 +277,7 @@ impl Pages {
             retrying: false,
             flashed: None,
             jumping: false,
+            upload_scratch: Vec::new(),
         }
     }
 
@@ -902,9 +905,10 @@ impl Pages {
                 } else {
                     (decoder.seek(t), Vec::new())
                 };
-                let bytes: usize = uploads(&changed, page.level, decoder.state()).map(|(_, bytes)| bytes.len()).sum();
+                let rects = upload_rects(&changed, page.level);
+                let bytes: usize = rects.iter().map(|r| r.bytes(page.level)).sum();
                 // The top page can be the last current image for the whole view. If the
-                // changed rows used their allowance, try the remaining fill budget.
+                // changed pixels used their allowance, try the remaining fill budget.
                 let budget = if self.changed + bytes <= CHANGE_BUDGET {
                     Some(&mut self.changed)
                 } else if page == TOP_PAGE && may_fill(self.filled, self.drawn_held[1], grid, bytes) {
@@ -914,8 +918,9 @@ impl Pages {
                 };
                 if let Some(spent) = budget {
                     *spent += bytes;
-                    for (rows, bytes) in uploads(&changed, page.level, decoder.state()) {
-                        write(page, slot, rows, bytes);
+                    for rect in rects {
+                        let packed = pack_rect(rect, page.level, decoder.state(), &mut self.upload_scratch);
+                        write(page, slot, rect, packed);
                     }
                     if let Some(out) = self.flashed.as_mut().filter(|_| !flashed.is_empty()) {
                         out.changed.push(((pool(page), slot), flashed));
@@ -953,10 +958,7 @@ impl Pages {
                 let entry = self.entries.get_mut(&page).expect("entry exists");
                 let Some(Segment::Ready(decoder)) = entry.segments.get_mut(&n) else { unreachable!() };
                 decoder.seek(t);
-                let whole = 0..decoder.state().len() as u32;
-                for (rows, bytes) in uploads(std::slice::from_ref(&whole), page.level, decoder.state()) {
-                    write(page, slot, rows, bytes);
-                }
+                write(page, slot, UploadRect::WHOLE, decoder.state());
                 if let Some(left) = entry.leaving.take().filter(|_| kept)
                     && let Some(out) = &mut self.flashed
                 {
