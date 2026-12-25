@@ -2,9 +2,12 @@
 //!
 //! A database holds one crawl: a row per alliance with a headquarters, with Wplace's own
 //! answers and pictures. It becomes the file of the day it is named for, written whole or not
-//! at all, so a run that stopped carries on at the first day without a file.
+//! at all, so a run that stopped carries on at the first day without a file. The recorder's own
+//! records win: a day with a file, and today, which may get one, are left alone.
 
-use std::fs::{self, File};
+use std::fs::{self, File, Permissions};
+use std::io::ErrorKind;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
@@ -12,6 +15,7 @@ use anyhow::{Context, ensure};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
 use wpa_leaderboards::alliance_log::{ALLIANCES_DIR, IMAGES_DIR, Image, Images, Line, day_path, store_image};
+use wpa_leaderboards::clock::rfc3339;
 use wpa_leaderboards::frames::{append_frame, push};
 
 /// The day a database's name says (`alliances_2026-08-30T11-40-11Z.db`).
@@ -21,13 +25,14 @@ pub fn day(name: &str) -> Option<&str> {
     Some(day)
 }
 
-/// Whether the records in `records` have a file for `day` already.
-pub fn is_recorded(records: &Path, day: &str) -> bool {
-    day_path(records, day).exists()
+/// Whether `day` is over at `now` and has no file among `records`.
+pub fn is_due(records: &Path, day: &str, now: u64) -> bool {
+    day < &rfc3339(now)[..10] && !day_path(records, day).exists()
 }
 
-/// Record the crawl in `database` as `day` among `records`, and return its alliances.
-pub fn convert(database: &Path, records: &Path, day: &str) -> anyhow::Result<usize> {
+/// Record the crawl in `database` as `day` among `records`, and return its alliances; `None` if
+/// the day has a file by the time it is done, which stays as it is.
+pub fn convert(database: &Path, records: &Path, day: &str) -> anyhow::Result<Option<usize>> {
     for dir in [ALLIANCES_DIR, IMAGES_DIR] {
         fs::create_dir_all(records.join(dir))?;
     }
@@ -77,10 +82,15 @@ pub fn convert(database: &Path, records: &Path, day: &str) -> anyhow::Result<usi
     push(&mut lines, &sweep)?;
 
     let path = day_path(records, day);
-    let unfinished = path.with_extension("new");
-    File::create(&unfinished)?;
-    append_frame(&unfinished, &mut lines)?;
-    fs::rename(&unfinished, &path)?;
-    File::open(records.join(ALLIANCES_DIR))?.sync_all()?;
-    Ok(count)
+    let folder = records.join(ALLIANCES_DIR);
+    // Private by default, but others may read the records.
+    let unfinished = tempfile::Builder::new().permissions(Permissions::from_mode(0o644)).tempfile_in(&folder)?;
+    append_frame(unfinished.path(), &mut lines)?;
+    match unfinished.persist_noclobber(&path) {
+        Ok(_) => {}
+        Err(error) if error.error.kind() == ErrorKind::AlreadyExists => return Ok(None),
+        Err(error) => return Err(error.error).with_context(|| format!("storing {}", path.display())),
+    }
+    File::open(folder)?.sync_all()?;
+    Ok(Some(count))
 }

@@ -127,7 +127,8 @@ An image's hash is the first 32 hex digits of its blake3.
 [databases](https://huggingface.co/buckets/Hugi-R/wplace-archives/tree/alliances), a crawl on most
 days of every alliance with a headquarters. It downloads one database at a time to the temporary
 directory, writes its day's file whole, and skips days that have one, so running it again resumes.
-It can run beside the recorder. Each line keeps the time of its row, so a crawl that began before
+It can run beside the recorder, whose own records win: it leaves alone any day with a file, and
+today. Each line keeps the time of its row, so a crawl that began before
 midnight has some lines of the day before.
 
 ## Size
