@@ -30,7 +30,7 @@ The timelapse plays [Wplace Museum](World-timelapse)'s recording of the map arou
 2. Drag **Template overlay** to compare the target with what's on the map.
 3. Press play below the map, or click the map. Choose a speed, or under **Whole history in** choose **10 s**, **30 s** or **1 min** to play everything in that time.
 4. Drag the timeline to jump to a date. You can also click the **Progress & pace** graph, or drag the line on it, to move the map to that moment.
-5. Drag the timeline to its end to see the newest recording. The museum runs up to an hour behind Wplace, so the time beside the timeline is when that picture was taken. A frozen template's timeline ends where it was frozen.
+5. Drag the timeline to its end to see the newest recording. The museum runs up to an hour behind Wplace, so the time beside the timeline is when that picture was taken. A frozen template's timeline ends where it was frozen, while its graph carries on.
 
 ![The speed menu open above the timelapse controls, with speed presets and Whole history in 10 s, 30 s and 1 min.](images/dashboard/timelapse.png)
 

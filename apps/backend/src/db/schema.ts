@@ -341,7 +341,7 @@ export const templates = sqliteTable(
      *
      * A finished artwork's history is an archive, not a cache. The decay sweeper must exempt
      * `tile_history` rows on a frozen template's tiles and their one-tile ring at or before this
-     * instant.
+     * instant, or before the finish of a template finished later. Finishing keeps an earlier freeze.
      */
     timelapseFrozenAt: integer('timelapse_frozen_at_ms').$type<Millis>(),
     /** When an administrator marked this artwork complete, or null while work is live. */

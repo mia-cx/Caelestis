@@ -364,7 +364,13 @@ export class RelationalTemplateStore extends RelationalStore implements Template
           ...(patch.publishedAt === undefined ? {} : { publishedAt: patch.publishedAt }),
           ...(patch.timelapseFrozenAt === undefined
             ? {}
-            : { timelapseFrozenAt: patch.timelapseFrozenAt }),
+            : {
+                // In the write itself, so of two requests at once the first freeze stands.
+                timelapseFrozenAt:
+                  patch.timelapseFrozenAt === null
+                    ? null
+                    : sql`COALESCE(${templates.timelapseFrozenAt}, ${patch.timelapseFrozenAt})`,
+              }),
           ...(patch.finishedAt === undefined ? {} : { finishedAt: patch.finishedAt }),
           ...(patch.progressWindow === undefined
             ? {}

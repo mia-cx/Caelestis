@@ -496,27 +496,32 @@ describe('frontend API client against the built backend', () => {
     // Seeding 181 templates and replaying every one twice takes seconds, not a flaky wait.
   }, 30_000)
 
-  it('reads when a template’s timelapse was frozen, and nothing once it is thawed', async () => {
+  it('reads when a template’s timelapse was frozen, which finishing it later doesn’t move', async () => {
     const { backend, template } = await createPublishedTemplate()
     vi.stubGlobal('fetch', frontendFetch(backend.app))
-    const freeze = async (timelapseFrozen: boolean) => {
+    const patchAt = async (at: number, change: Record<string, boolean>) => {
+      vi.mocked(Date.now).mockReturnValue(at)
       const response = await backend.app.fetch(
-        authorized(`/admin/templates/${template.templateId}`, {
-          method: 'PATCH',
-          ...json({ timelapseFrozen }),
-        }),
+        authorized(`/admin/templates/${template.templateId}`, { method: 'PATCH', ...json(change) }),
       )
       expect(response.status).toBe(200)
       return (await getManifest(3)).templates[0]
     }
-    const before = Date.now()
-    const frozen = await freeze(true)
-    expect(frozen?.timelapseFrozen).toBe(true)
-    expect(frozen?.timelapseFrozenAt).toBeGreaterThanOrEqual(before)
-    expect(frozen?.timelapseFrozenAt).toBeLessThanOrEqual(Date.now())
-    const thawed = await freeze(false)
-    expect(thawed?.timelapseFrozen).toBe(false)
+    const monday = fixtureNow * 1_000
+    const friday = monday + 4 * 86_400_000
+    const [frozen, finished] = [{ timelapseFrozen: true }, { finished: true }]
+    expect(await patchAt(monday, frozen)).toMatchObject({ ...frozen, timelapseFrozenAt: monday })
+    expect(await patchAt(friday, frozen)).toMatchObject({ ...frozen, timelapseFrozenAt: monday })
+    expect(await patchAt(friday, finished)).toMatchObject({
+      finishedAt: friday,
+      timelapseFrozenAt: monday,
+    })
+
+    const thawed = await patchAt(friday, { finished: false, timelapseFrozen: false })
+    expect(thawed).toMatchObject({ finishedAt: null, timelapseFrozen: false })
     expect(thawed).not.toHaveProperty('timelapseFrozenAt')
+    // Finishing one that isn't frozen freezes it then.
+    expect(await patchAt(friday, finished)).toMatchObject({ timelapseFrozenAt: friday })
   })
 
   it('reads populated telemetry from real canvas and paint reports', async () => {

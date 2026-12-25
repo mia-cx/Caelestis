@@ -10,7 +10,7 @@
   import TimelapsePanel from '#lib/components/TimelapsePanel.svelte'
   import { pageTitle } from '#lib/server-info.js'
   import { useApp } from '#lib/state/app.svelte.js'
-  import { museumRecords, scopePeriod } from '#lib/timelapse.js'
+  import { historyPeriod, museumRecords, timelapsePeriod } from '#lib/timelapse.js'
   import { resolve } from '$app/paths'
   import { TimelapsePlayer } from '#lib/timelapse-player.svelte.js'
 
@@ -62,12 +62,12 @@
   const period = $derived(
     reads.history === null || templates.length === 0
       ? undefined
-      : scopePeriod(templates, reads.archiveSamples, stats.clock.now),
+      : historyPeriod(templates, reads.archiveSamples, stats.clock.now),
   )
   const recorded = $derived(museumRecords(app.manifest, app.server))
   const player = new TimelapsePlayer({
     templates: () => templates,
-    period: () => period,
+    period: () => period && timelapsePeriod(templates, period, stats.clock.now),
   })
   /** The graph moves the timelapse once there is one to move. */
   const linked = $derived(recorded && player.status === 'ready')
@@ -120,7 +120,7 @@
         {reads}
         {progress}
         {period}
-        playhead={linked && !player.atEnd ? player.playhead : null}
+        playhead={linked && period && player.playhead < period.to ? player.playhead : null}
         onSeek={linked ? player.seekTo : undefined}
         onScrub={linked ? player.scrub : undefined}
       />

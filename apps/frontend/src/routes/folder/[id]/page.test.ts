@@ -157,11 +157,7 @@ it('plays from the first to the last date its templates count over', async () =>
   expect(fixture.stats?.scope.templates.find(({ id }) => id === top.id)?.progressWindow).toEqual(
     folderWindow,
   )
-  expect(fixture.stats?.period).toEqual({
-    from: start + 100,
-    to: start + 4_999,
-    running: false,
-  })
+  expect(fixture.stats?.period).toEqual({ from: start + 100, to: start + 4_999 })
   expect(museum.sent('span')).toEqual([
     { type: 'span', start: (start + 100) * 1_000, end: (start + 4_999) * 1_000 },
   ])

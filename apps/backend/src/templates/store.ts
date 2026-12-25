@@ -123,7 +123,7 @@ export interface TemplatePatch {
   readonly nodeId?: string | null
   /** Null unpublishes; absent leaves publication alone. */
   readonly publishedAt?: Millis | null
-  /** Null thaws; absent leaves the freeze alone. */
+  /** Null thaws; a timestamp freezes, unless it is frozen already; absent leaves the freeze alone. */
   readonly timelapseFrozenAt?: Millis | null
   /** Null reopens; a timestamp finishes; absent leaves the lifecycle alone. */
   readonly finishedAt?: Millis | null

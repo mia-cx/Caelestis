@@ -117,7 +117,6 @@ export class TimelapsePlayer {
   readonly transport = $derived(transportScale(this.#from, this.#to))
   /** Recorded seconds that playback covers. */
   readonly span = $derived(this.#to - this.#from)
-  readonly atEnd = $derived(this.#at === null)
   readonly playhead = $derived(Math.min(this.#to, Math.max(this.#from, this.#at ?? this.#to)))
   /** The moment the map shows, which stays at the museum's newest while the playhead passes it. */
   readonly shownTime = $derived(Math.min(this.playhead, this.#newest))

@@ -22,41 +22,50 @@ export const museumRecords = (
   server: ServerInfo | null,
 ): boolean => manifest?.season === MUSEUM_SEASON && !isEventServer(server)
 
+type Dated = Pick<Template, 'createdAt' | 'finishedAt' | 'progressWindow' | 'timelapseFrozenAt'>
+
+/** The last second a template's progress counts, or Infinity while it carries on. */
+const countsUntil = ({ finishedAt, progressWindow }: Dated): number =>
+  // A window's end is the first second it leaves out.
+  Math.min(Math.floor((finishedAt ?? Infinity) / 1_000), (progressWindow?.end ?? Infinity) - 1)
+
+/**
+ * When a scope's history runs, in Unix seconds: from its first imported snapshot, or where its
+ * earliest template was created or started counting, until its last template was finished or
+ * stopped counting, or now.
+ */
+export const historyPeriod = (
+  templates: readonly Dated[],
+  imported: readonly { readonly at: number; readonly total: number }[],
+  now: number,
+): TimeWindow => {
+  const to = Math.min(now, Math.max(...templates.map(countsUntil)))
+  // A snapshot outside every template's dates sums no pixels.
+  const firstImport = imported.find((sample) => sample.total > 0)?.at ?? Infinity
+  const starts = templates.map(({ createdAt, progressWindow }) =>
+    Math.max(progressWindow?.start ?? 0, Math.floor(createdAt / 1_000)),
+  )
+  return { from: Math.min(to, firstImport, ...starts), to }
+}
+
 /** When a timelapse plays, in Unix seconds. */
 export interface TimelapsePeriod extends TimeWindow {
   /** It ends now, and so moves on with the clock. */
   readonly running: boolean
 }
 
-/**
- * When a scope's timelapse plays: from its first imported snapshot, or where its earliest template
- * was created or started counting, until its last template was frozen, finished or stopped
- * counting, or now.
- */
-export const scopePeriod = (
-  templates: readonly Pick<
-    Template,
-    'createdAt' | 'finishedAt' | 'progressWindow' | 'timelapseFrozenAt'
-  >[],
-  imported: readonly { readonly at: number; readonly total: number }[],
+/** The part of a scope's `history` its timelapse plays: it ends once every template is frozen. */
+export const timelapsePeriod = (
+  templates: readonly Dated[],
+  history: TimeWindow,
   now: number,
 ): TimelapsePeriod => {
-  const ends = templates.map(({ finishedAt, progressWindow, timelapseFrozenAt }) =>
-    Math.min(
-      Math.floor((finishedAt ?? Infinity) / 1_000),
-      Math.floor((timelapseFrozenAt ?? Infinity) / 1_000),
-      // A window's end is the first second it leaves out.
-      (progressWindow?.end ?? Infinity) - 1,
+  const end = Math.max(
+    ...templates.map((template) =>
+      Math.min(countsUntil(template), Math.floor((template.timelapseFrozenAt ?? Infinity) / 1_000)),
     ),
   )
-  const end = Math.max(...ends)
-  const to = Math.min(now, end)
-  // A snapshot outside every template's dates sums no pixels.
-  const firstImport = imported.find((sample) => sample.total > 0)?.at ?? Infinity
-  const starts = templates.map(({ createdAt, progressWindow }) =>
-    Math.max(progressWindow?.start ?? 0, Math.floor(createdAt / 1_000)),
-  )
-  return { from: Math.min(to, firstImport, ...starts), to, running: end > now }
+  return { from: history.from, to: Math.max(history.from, Math.min(now, end)), running: end > now }
 }
 
 /**

@@ -391,6 +391,7 @@ export class RelationalTileStore extends RelationalStore implements TileStore {
     const frozenTemplates = await this.database
       .select({
         frozenAt: templates.timelapseFrozenAt,
+        finishedAt: templates.finishedAt,
         minX: templateVersions.minX,
         minY: templateVersions.minY,
         maxX: templateVersions.maxX,
@@ -419,7 +420,8 @@ export class RelationalTileStore extends RelationalStore implements TileStore {
             tile,
           ),
         )
-        .map((template) => template.frozenAt ?? -1),
+        // Progress carries on after a freeze, so finished artwork keeps its detail to the finish.
+        .map((template) => template.finishedAt ?? template.frozenAt ?? -1),
     )
 
     for (const edge of TILE_HISTORY_DECAY_EDGES) {

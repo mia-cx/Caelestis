@@ -348,25 +348,45 @@ it('keeps the newest picture for a template the museum hasn’t caught up with',
   expect(museum.embed.state).toMatchObject({ playing: false, time: museum.range[1] })
 })
 
-it('ends a frozen timelapse, and the graph with it, where it was frozen', async () => {
-  fixture.app.manifest = manifest({
-    season: 0,
-    templates: [
-      {
-        ...template,
-        timelapseFrozen: true,
-        timelapseFrozenAt: millis((start + 3_600) * 1_000),
-      },
-    ],
-  })
+const graphEnd = () =>
+  Number(document.querySelector('[data-handle="tail"]')?.getAttribute('aria-valuemax'))
+const frozen = {
+  ...template,
+  timelapseFrozen: true,
+  timelapseFrozenAt: millis((start + 3_600) * 1_000),
+}
+
+it('ends a frozen timelapse where it was frozen, while the graph runs on', async () => {
+  fixture.app.manifest = manifest({ season: 0, templates: [frozen] })
   await show()
   expect(museum.sent('span')).toEqual([
     { type: 'span', start: start * 1_000, end: (start + 3_600) * 1_000 },
   ])
   expect(position()).toBe(3_600)
-  expect(
-    Number(document.querySelector('[data-handle="tail"]')?.getAttribute('aria-valuemax')),
-  ).toBe(start + 3_600)
+  expect(graphEnd()).toBe(start + 7_200)
+  // The graph shows where the timelapse stops, so it can be dragged from there.
+  expect(playheadX()).toBeCloseTo(px(start + 3_600), 5)
+
+  clickChart(start + 1_000)
+  expect(position()).toBe(1_000)
+  clickChart(start + 6_000)
+  expect(position()).toBe(3_600)
+  chart()?.dispatchEvent(pointer('pointerdown', { clientX: px(start + 3_600) }))
+  window.dispatchEvent(pointer('pointermove', { clientX: px(start + 7_000) }))
+  flushSync()
+  expect(position()).toBe(3_600)
+  window.dispatchEvent(pointer('pointermove', { clientX: px(start + 1_800) }))
+  window.dispatchEvent(pointer('pointerup', { clientX: px(start + 1_800) }))
+  await settle()
+  expect(position()).toBe(1_800)
+  expect(museum.embed.state).toMatchObject({ time: (start + 1_800) * 1_000, playing: false })
+})
+
+it('runs a frozen template’s graph on without a museum too', async () => {
+  fixture.app.manifest = manifest({ season: 1, templates: [frozen] })
+  await show()
+  expect(document.querySelector('iframe')).toBeNull()
+  expect(graphEnd()).toBe(start + 7_200)
 })
 
 it('ends a finished timelapse at its finish', async () => {
