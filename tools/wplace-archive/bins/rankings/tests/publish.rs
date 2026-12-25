@@ -187,6 +187,16 @@ fn only_listed_fields_are_published() {
     for private in ["PRIVATE", "discord", "https:", "\"v\""] {
         assert!(!published.contains(private), "{private}");
     }
+    // A headquarters' row ends with its alliance's pixels, or with when they were recorded.
+    let mut lengths = Vec::new();
+    for row in unpack(&objects).iter().filter_map(|chunk| chunk.get("headquarters")?.as_array()).flatten() {
+        let row = row.as_array().unwrap();
+        assert!(row[6..].iter().all(Value::is_u64), "{row:?}");
+        lengths.push(row.len());
+    }
+    lengths.sort_unstable();
+    lengths.dedup();
+    assert_eq!(lengths, [9, 10]);
     // A canvas is published as it was recorded, unless nothing is painted on it.
     let painted = canvas([7, 3, ((RESET + 7) / DAY) as u8, 255]);
     assert!(objects.values().any(|bytes| *bytes == painted));

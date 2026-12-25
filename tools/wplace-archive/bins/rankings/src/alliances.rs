@@ -398,7 +398,7 @@ impl Alliances {
             let ends = if to < span.end { to } else { 0 };
             let seed = if picture.is_empty() { seed } else { "" };
             let mut row = vec![json!(id), json!(name), json!(x), json!(y), json!(picture), json!(seed), json!(from), json!(ends)];
-            row.extend(self.pixels(id, from.max(span.start), to.min(span.end)).into_iter().flatten().map(Value::from));
+            row.extend(self.pixels(id, from.max(span.start), to.min(span.end)).into_iter().flatten().flatten().map(Value::from));
             row
         }).collect();
         Stays { since, headquarters: rows }
