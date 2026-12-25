@@ -5,6 +5,7 @@
  * `chromium` on the PATH), and is skipped without both.
  */
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -133,10 +134,11 @@ describe.runIf(build && chromium)('in Chromium', () => {
     await new Promise((resolve) => socket.addEventListener('open', resolve, { once: true }))
   }, 30_000)
 
-  afterAll(() => {
+  afterAll(async () => {
     socket?.close()
-    browser?.kill()
     server?.close()
+    // Chromium can still write to its profile while shutting down.
+    if (browser?.kill()) await once(browser, 'close')
     if (profile) rmSync(profile, { recursive: true, force: true })
   })
 
