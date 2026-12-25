@@ -7,23 +7,34 @@ const REFRESH = 1000 / 60
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())
 
-/** Draws without pause for `ms` on a screen refreshed every `refresh` milliseconds, each frame taking the graphics chip as long as `takes` says.
- * When each started and finished. */
-async function drawFor(ms: number, takes: (frame: number) => number, refresh = REFRESH) {
+/** Draws without pause for `ms` on a screen refreshed every `refresh` milliseconds, each frame
+ * taking the graphics chip as long as `takes` says, and reported finished `late` milliseconds
+ * after it was. When each started and finished. */
+async function drawFor(
+  ms: number,
+  takes: (frame: number) => number,
+  refresh = REFRESH,
+  late: (frame: number) => number = () => 0,
+) {
   const frames: { start: number; end: number }[] = []
   const began = performance.now()
+  let told = 0
   const native = {
     requestAnimationFrame: (callback: FrameRequestCallback) => {
-      const into = (performance.now() - began) % refresh
-      return Number(setTimeout(() => callback(performance.now()), refresh - into))
+      const into = performance.now() - began
+      // Timers run on whole milliseconds, so up to one early: that is still this refresh.
+      const next = (Math.floor((into + 1) / refresh) + 1) * refresh
+      return Number(setTimeout(() => callback(performance.now()), next - into))
     },
     cancelAnimationFrame: (id: number) => clearTimeout(id),
   }
   const drawing = {
     drew: () => true,
     mark: () => {
-      const end = frames.at(-1)?.end ?? 0
-      return () => performance.now() >= end
+      // Reports come in the order of the work.
+      told = Math.max(told, (frames.at(-1)?.end ?? 0) + late(frames.length - 1))
+      const at = told
+      return () => performance.now() >= at
     },
   }
   const { requestAnimationFrame } = pacedFrames(native, [drawing])
@@ -37,6 +48,10 @@ async function drawFor(ms: number, takes: (frame: number) => number, refresh = R
   return frames
 }
 
+/** The longest from one frame's start to the next's, in milliseconds. */
+const longestGap = (frames: { start: number }[]) =>
+  Math.max(...frames.slice(1).map(({ start }, i) => start - (frames[i]?.start ?? 0)))
+
 it('draws at every refresh while frames are quick', async () => {
   expect((await drawFor(1000, () => 5)).length).toBeGreaterThanOrEqual(58)
 })
@@ -45,6 +60,64 @@ it('takes a frame that finishes just after the next refresh for quick', async ()
   // On a 144 Hz screen, frames that overlap the next one's script.
   const frames = await drawFor(1000, () => 12, 1000 / 144)
   expect(frames.length).toBeGreaterThanOrEqual(75)
+})
+
+/** A 144 Hz screen's refresh, in milliseconds. */
+const FAST = 1000 / 144
+
+it.each([
+  ['one', () => FAST],
+  ['two', () => 2 * FAST],
+  ['three', () => 3 * FAST],
+  ['one to three', (frame: number) => (1 + ((frame * 7919) % 3)) * FAST],
+])('skips no refresh at 144 Hz when told %s refreshes late', async (_, late) => {
+  const frames = await drawFor(5000, (frame) => 1 + (frame % 2), FAST, late)
+  expect(longestGap(frames)).toBeLessThan(1.5 * FAST)
+})
+
+it('takes late reports for no slow frames after a slow spell either', async () => {
+  // Opening the map: ten long frames, then quick ones again.
+  const takes = (frame: number) => (frame < 10 ? 60 : 2)
+  const frames = await drawFor(5000, takes, FAST, () => 3 * FAST)
+  const recovered = (frames[10]?.start ?? 0) + 500
+  expect(longestGap(frames.filter(({ start }) => start > recovered))).toBeLessThan(1.5 * FAST)
+})
+
+it.each([
+  ['144 Hz', FAST, 25],
+  ['144 Hz', FAST, 100],
+  ['60 Hz', REFRESH, 25],
+  ['29 Hz', 34, 32],
+])('still rests at %s when told late of an overloaded chip', async (_, refresh, work) => {
+  // Quick at first, so as many frames as may be are under way when it turns slow.
+  const frames = await drawFor(
+    10_000,
+    (frame) => (frame < 50 ? 2 : work),
+    refresh,
+    () => 15,
+  )
+  const slow = frames.slice(50)
+  const queued = slow.map(
+    ({ start }) => slow.filter((f) => f.start < start && f.end > start).length,
+  )
+  expect(Math.max(...queued)).toBeLessThanOrEqual(4)
+  const span = 10_000 - (slow[0]?.start ?? 0)
+  expect(slow.length * work).toBeLessThanOrEqual(span * 0.65)
+})
+
+it('skips no refresh at 30 Hz for a frame the chip has rested from by then', async () => {
+  const frames = await drawFor(2000, () => 20, 1000 / 30)
+  expect(longestGap(frames)).toBeLessThan(1.5 * (1000 / 30))
+})
+
+it('skips no refresh at 60 Hz when told a refresh late', async () => {
+  const frames = await drawFor(
+    2000,
+    () => 2,
+    REFRESH,
+    () => 17,
+  )
+  expect(longestGap(frames)).toBeLessThan(1.5 * REFRESH)
 })
 
 it('keeps drawing at every refresh after a lone slow frame', async () => {
@@ -114,17 +187,21 @@ it('rests on a screen too slow to tell by its refreshes', async () => {
   expect(busy).toBeLessThanOrEqual(4000 * 0.55)
 })
 
-it('shows more frames than drawing the whole view each time, while pages keep landing', async () => {
-  // Every tenth frame a page lands, redrawn over the eight after it (`kept.rs`).
-  const [quick, piece] = [20, 60]
-  const paced = await drawFor(20_000, (frame) => quick + (frame % 10 < 8 ? piece : 0))
-  const whole = 20_000 / (quick + 8 * piece)
-  expect(paced.length).toBeGreaterThan(3 * whole)
-  // The first few tell it that frames are slow.
-  const known = paced.slice(3)
-  const gaps = known.slice(1).map(({ start }, i) => start - (known[i]?.start ?? 0))
-  expect(Math.max(...gaps)).toBeLessThanOrEqual(2 * (quick + piece) + 3 * REFRESH)
-})
+it.each([0, 1, 2, 3, 4])(
+  'shows more frames than drawing the whole view each time, while pages keep landing (from %i)',
+  async (phase) => {
+    // Every tenth frame a page lands, redrawn over the eight after it (`kept.rs`).
+    const [quick, piece] = [20, 60]
+    const paced = await drawFor(20_000, (frame) => quick + ((frame + phase) % 10 < 8 ? piece : 0))
+    const whole = 20_000 / (quick + 8 * piece)
+    expect(paced.length).toBeGreaterThan(3 * whole)
+    // The first few tell it that frames are slow.
+    const known = paced.slice(3)
+    const gaps = known.slice(1).map(({ start }, i) => start - (known[i]?.start ?? 0))
+    // Its own time, at most one queued before it, and a rest.
+    expect(Math.max(...gaps)).toBeLessThanOrEqual(3 * (quick + piece))
+  },
+)
 
 it('skips a callback that another in the same refresh cancels', async () => {
   const native = {

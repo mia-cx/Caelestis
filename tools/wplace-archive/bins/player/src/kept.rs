@@ -56,9 +56,6 @@ pub struct Kept {
     still: bool,
     /// The texture, or the canvas, holds the frame, but for `parts`.
     drawn: bool,
-    /// Keep a slow opening or interrupted redraw in strips even if a
-    /// short frame between uploads briefly lifts the page's pacing.
-    spreading: bool,
     parts: Vec<Patch>,
     /// Where egui draws over the map on the canvas: in this frame, and in the last one drawn.
     covered: [Vec<Patch>; 2],
@@ -91,10 +88,7 @@ impl Kept {
             self.mark(frame, table);
             let area: usize = self.parts.iter().map(|&[.., width, height]| width as usize * height as usize).sum();
             let [width, height] = picture_size(frame);
-            if self.parts.len() > MAX_PARTS || area >= width as usize * height as usize {
-                self.parts.clear();
-                self.parts.push([0, 0, width, height]);
-            }
+            self.drawn = self.parts.len() <= MAX_PARTS && area < width as usize * height as usize;
         }
         self.written.clear();
         if view_changed {
@@ -141,36 +135,12 @@ impl Kept {
         }
     }
 
-    /// The parts to draw in this frame. On a slow machine no more than a few strips' worth
-    /// ([`crate::turn::strips`]), the rest in the frames after: a page landing, even while it
-    /// plays, then never makes one long frame. Small changes go first, so a large one coming in
-    /// holds up no playback. New writes add to the rest. A change of view invalidates the
-    /// picture, so a moving camera never shows strips from different views.
-    fn take_parts(&mut self) -> Vec<Patch> {
-        let parts = std::mem::take(&mut self.parts);
-        if self.clear.is_some() {
-            self.spreading |= crate::turn::slow();
-            return parts;
-        }
-        let spreading = std::mem::take(&mut self.spreading);
-        if !self.drawn || !(spreading || crate::turn::slow()) {
-            return parts;
-        }
-        let (draw, rest) = within(coalesce(parts), u64::from(crate::turn::strips() * MAX_DRAW / 2));
-        if !rest.is_empty() {
-            self.spreading = true;
-            crate::commands::wake();
-        }
-        self.parts = rest;
-        draw
-    }
-
-    /// How to draw the last frame set, keeping unfinished parts for the next turn.
+    /// How to draw the last frame set. The caller draws it so: the texture then holds it.
     pub fn take(&mut self) -> Redraw {
+        let parts = std::mem::take(&mut self.parts);
         if !self.still && self.clear.is_none() {
             return Redraw::Direct;
         }
-        let parts = self.take_parts();
         if std::mem::replace(&mut self.drawn, true) { Redraw::Parts(coalesce(parts)) } else { Redraw::Whole }
     }
 }
@@ -184,7 +154,7 @@ impl Kept {
     /// The parts to draw again, on a canvas that kept the last frame; `None` for all of it.
     /// The caller draws them: the canvas then holds the last frame set.
     pub fn take_canvas(&mut self) -> Option<Vec<Patch>> {
-        let mut parts = self.take_parts();
+        let mut parts = std::mem::take(&mut self.parts);
         // What egui drew there goes, and what it draws now starts from the bare map.
         let [now, last] = &mut self.covered;
         parts.extend(joined(last.iter().chain(&*now).copied()));
@@ -225,36 +195,10 @@ fn coalesce(parts: Vec<Patch>) -> Vec<Patch> {
     merged
 }
 
-/// `parts` split into what `pixels` pay for, smallest first, and what is left. Always some, so
-/// they come to an end. What is left of a part stays whole: on a large screen, splitting it all
-/// at once could trip [`MAX_PARTS`] and start the redraw over every frame.
-fn within(mut parts: Vec<Patch>, mut pixels: u64) -> (Vec<Patch>, Vec<Patch>) {
-    let area = |[.., width, height]: Patch| u64::from(width) * u64::from(height);
-    parts.sort_by_key(|&part| area(part));
-    let (mut draw, mut rest) = (Vec::new(), Vec::new());
-    for part @ [x, y, width, height] in parts {
-        let affordable = (pixels / u64::from(width.max(1))).min(u64::from(height)) as u32;
-        let rows = if draw.is_empty() { affordable.max(1) } else { affordable };
-        if rows > 0 {
-            draw.push([x, y, width, rows]);
-        }
-        if rows < height {
-            rest.push([x, y + rows, width, height - rows]);
-        }
-        pixels = pixels.saturating_sub(area(part));
-    }
-    (draw, rest)
-}
-
 /// `patch` in strips of at most [`MAX_DRAW`] pixels, each to draw on its own.
 pub fn strips([left, top, width, height]: Patch) -> impl Iterator<Item = Patch> {
-    let rows = strip_height(width);
+    let rows = (MAX_DRAW / width.max(1)).max(1);
     (0..height).step_by(rows as usize).map(move |y| [left, top + y, width, rows.min(height - y)])
-}
-
-fn strip_height(width: u32) -> u32 {
-    let limit = if crate::turn::slow() { MAX_DRAW / 2 } else { MAX_DRAW };
-    (limit / width.max(1)).max(1)
 }
 
 /// `parts` with those that overlap joined: a tooltip's shadow, frame and text are one part.
@@ -287,41 +231,4 @@ fn pixels(frame: &Frame, axis: usize, level: u8, page: i32, [first, end]: [i64; 
     let from = (at(first as f64 - 0.5) - SLACK).floor().clamp(0.0, side);
     let to = (at(end as f64 + 0.5) + SLACK).ceil().clamp(0.0, side);
     [from as u32, to as u32]
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A page landing during playback redraws the whole view over frames that each cost the
-    /// same, while what plays meanwhile is on screen in the frame it changes.
-    #[test]
-    fn a_large_redraw_takes_many_small_frames_and_small_changes_none() {
-        const VIEW: Patch = [0, 0, 1366, 692];
-        const PIXELS: u64 = 1 << 17;
-        let area = |parts: &[Patch]| parts.iter().map(|&[.., w, h]| u64::from(w) * u64::from(h)).sum::<u64>();
-        let mut rows = vec![false; VIEW[3] as usize];
-        let (mut parts, mut frames) = (vec![VIEW], 0);
-        while !parts.is_empty() {
-            let playing = [100 + frames, 300, 20, 20];
-            parts.push(playing);
-            let (draw, rest) = within(parts, PIXELS);
-            assert!(draw.contains(&playing), "frame {frames}");
-            assert!(area(&draw) <= PIXELS, "frame {frames}: {draw:?}");
-            for [x, y, width, height] in draw {
-                if (x, width) == (VIEW[0], VIEW[2]) {
-                    rows[y as usize..(y + height) as usize].fill(true);
-                }
-            }
-            (parts, frames) = (rest, frames + 1);
-        }
-        assert!(rows.into_iter().all(|drawn| drawn));
-        assert_eq!(frames, 8, "945,272 pixels, about 130,000 a frame");
-    }
-
-    /// Wider than it can pay for, a part still draws a row a frame.
-    #[test]
-    fn a_redraw_always_moves_on() {
-        assert_eq!(within(vec![[0, 0, 4_000, 2]], 10), (vec![[0, 0, 4_000, 1]], vec![[0, 1, 4_000, 1]]));
-    }
 }
