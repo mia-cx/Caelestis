@@ -36,6 +36,8 @@ recorded.
 // manifest.json. A part is a pack and where its chunks begin and end: chunk n is at[n]..at[n+1].
 {
   "format": 1,
+  "start": {"boards": 1798189200000, "alliances": 1788048000000}, // the first record of each,
+                                                     // left out while there is none
   "end": 1798261200000,                              // the newest record
   "days": {"2026-12-26": {
     "world": {"pack": "…", "at": [0, 5180, …]},       // 16 chunks: player, alliance, country and
@@ -54,7 +56,7 @@ recorded.
 | A worldwide board | Every answer of the day: `{"entrants": [[id, name, …]], "boards": {"player/today": [[at, …], [[entrant, pixels, entrant, pixels, …], 0, …]]}}`. 0 stands for the same rows as the answer before |
 | Where the blocks are | `{"<block>": [from, to]}`. Block `b` is the 8×8 regions from column `b % 64 * 8`, row `floor(b / 64) * 8` |
 | A block of regions | The same as a worldwide board, for `players/<region>` and `alliances/<region>` |
-| The headquarters | `{"since": …, "headquarters": [[alliance, name, x, y, picture, seed, from, to]]}` for each that stood during the month. `to` is 0 while it stands |
+| The headquarters | `{"since": …, "headquarters": [[alliance, name, x, y, picture, seed, from, to]]}` for each that stood during the month, `from` when it was first recorded like this. `to` is 0 while it stands |
 | A bucket of alliances | `{"<alliance>": [profiles, [[at, profile, pixels, members]]]}`, starting with the last record before the month. Profile -1 is an alliance that ended |
 
 An entrant is `[id, name, picture, seed, alliance, allianceName, country]` for a player,

@@ -20,6 +20,8 @@ let server: Server
 /** The requests answered, and files that are gone. */
 let asked: string[]
 let gone: Set<string>
+/** A manifest to answer with instead of the published one. */
+let manifest: string | undefined
 /** Holds back each answer until it resolves. */
 let held: Promise<void> | undefined
 
@@ -31,6 +33,7 @@ beforeAll(async () => {
     await held
     const body = await readFile(PUBLISHED + name).catch(() => undefined)
     if (!body || gone.has(name)) return response.writeHead(404).end()
+    if (manifest && name === 'manifest.json') return response.end(manifest)
     const range = /^bytes=(\d+)-(\d+)$/.exec(request.headers.range ?? '')
     if (!range) return response.end(body)
     response.writeHead(206).end(body.subarray(Number(range[1]), Number(range[2]) + 1))
@@ -50,6 +53,7 @@ beforeEach(async () => {
   asked = []
   gone = new Set()
   held = undefined
+  manifest = undefined
   const opened = await openRankings()
   if (!opened) throw new Error('nothing published')
   rankings = opened
@@ -62,6 +66,19 @@ afterEach(() => {
 it('has no rankings while none are published', async () => {
   gone.add('manifest.json')
   expect(await openRankings()).toBeUndefined()
+})
+
+it('says when the first of each was recorded', async () => {
+  expect(rankings.start).toEqual({
+    boards: RESET - 15 * HOUR,
+    alliances: RESET - 30 * 24 * HOUR,
+  })
+  const { start, ...rest } = JSON.parse(await readFile(`${PUBLISHED}manifest.json`, 'utf8'))
+  manifest = JSON.stringify({ ...rest, start: { boards: start.boards } })
+  expect((await openRankings())?.start).toEqual({
+    boards: RESET - 15 * HOUR,
+    alliances: Infinity,
+  })
 })
 
 describe("a worldwide board is the period's last record at or before a moment", () => {
@@ -163,8 +180,10 @@ describe('alliances', () => {
       name: 'Seven',
       at: [1_536_000, 1_024_000],
       picture,
+      since: NOVEMBER,
     })
-    expect((await place(RESET))?.at).toEqual([1_536_000, 736_716])
+    // It moved, so it stands like this since the reset.
+    expect(await place(RESET + HOUR)).toMatchObject({ at: [1_536_000, 736_716], since: RESET })
   })
 
   it('gives the same headquarters again while none changed', async () => {

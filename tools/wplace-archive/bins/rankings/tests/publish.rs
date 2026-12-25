@@ -275,7 +275,7 @@ fn a_backfill_publishes_the_months_it_changes() {
     at_once.runtime.block_on(publisher(dir.path(), &at_once, KEEP).tick()).unwrap();
     let months = |bucket: &MockBucket| {
         let manifest: Manifest = serde_json::from_slice(&bucket.objects()["rankings/manifest.json"]).unwrap();
-        (manifest.months, manifest.read)
+        (manifest.months, manifest.start, manifest.read)
     };
     assert_eq!(months(&bucket), months(&at_once));
 }

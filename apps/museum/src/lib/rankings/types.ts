@@ -29,6 +29,8 @@ export type Headquarters = {
   at: [x: number, y: number]
   picture?: string
   seed?: string
+  /** When it was first recorded like this, in Unix milliseconds. */
+  since: number
 }
 
 export type Alliance = {
@@ -51,6 +53,8 @@ export type Alliance = {
 /** Every answer is what was last recorded at or before `t` (Unix milliseconds), or undefined when
  * nothing was: before recording began, or in a period with no record yet. */
 export interface Rankings {
+  /** When the first of each was recorded, in Unix milliseconds. */
+  readonly start: { boards: number; alliances: number }
   world(
     kind: BoardKind,
     period: Period,

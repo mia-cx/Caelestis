@@ -124,11 +124,13 @@ impl Publisher {
             }
             manifest.days.insert(date(name).to_owned(), day);
             manifest.read.insert(name.clone(), records.read);
+            manifest.start.boards = manifest.start.boards.into_iter().chain(records.start).min();
             manifest.end = manifest.end.max(records.end);
             // Only the newest day still grows, but for a few lines just after its end.
             self.days.retain(|other, _| other > name);
             self.days.insert(name.clone(), records);
         }
+        manifest.start.alliances = self.alliances.start;
         manifest.end = manifest.end.max(self.alliances.end);
         if manifest != *before {
             self.published.put_manifest(&manifest).await?;

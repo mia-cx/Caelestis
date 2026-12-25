@@ -127,6 +127,8 @@ pub struct Alliances {
     dir: PathBuf,
     /// How much of each file is in here.
     pub read: BTreeMap<String, u64>,
+    /// The first and the newest record's time.
+    pub start: Option<u64>,
     pub end: u64,
     records: BTreeMap<u32, Vec<Record>>,
     profiles: Table<Profile>,
@@ -148,6 +150,7 @@ impl Alliances {
         Self {
             dir: dir.to_owned(),
             read: BTreeMap::new(),
+            start: None,
             end: 0,
             records: BTreeMap::new(),
             profiles: Table::new(),
@@ -238,6 +241,7 @@ impl Alliances {
             }
             Line::Gap { .. } => return Ok(()),
         };
+        self.start = self.start.into_iter().chain([at]).min();
         self.end = self.end.max(at);
         if new {
             self.changed_from = Some(self.changed_from.map_or(at, |from| from.min(at)));

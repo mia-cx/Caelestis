@@ -11,6 +11,8 @@ import type { Alliance, BoardKind, Headquarters, Period, Ranking, Rankings, Row 
 /** Consecutive chunks of a pack: chunk `n` is its bytes `at[n]` to `at[n + 1]`. */
 type Part = { pack: string; at: number[] }
 type Manifest = {
+  /** The first record's time, without one before there is any. */
+  start: { boards?: number; alliances?: number }
   /** The newest record's time. */
   end: number
   /** By UTC day. */
@@ -142,6 +144,11 @@ function read(manifest: Manifest): Rankings {
   }
 
   return {
+    get start() {
+      const { boards = Infinity, alliances = Infinity } = manifest.start
+      return { boards, alliances }
+    },
+
     world: (kind, period, t, signal) =>
       ask(t, signal, async () => {
         const n = KINDS.indexOf(kind) * PERIODS.length + PERIODS.indexOf(period)
@@ -202,12 +209,12 @@ function read(manifest: Manifest): Rankings {
   }
 }
 
-function headquartersOf([alliance, name, x, y, picture, seed]: Pin): Headquarters {
-  return { alliance, name, at: [x, y], ...face(picture, seed) }
+function headquartersOf([alliance, name, x, y, picture, seed, since]: Pin): Headquarters {
+  return { alliance, name, at: [x, y], ...face(picture, seed), since }
 }
 
-/** Whether two pins, perhaps from different months, show the same but for how long. */
-const same = (a: Pin, b: Pin) => a === b || a.every((field, i) => i >= 6 || field === b[i])
+/** Whether two pins, perhaps from different months, are the same but for their end. */
+const same = (a: Pin, b: Pin) => a === b || a.every((field, i) => i === 7 || field === b[i])
 
 function allianceOf(
   id: number,

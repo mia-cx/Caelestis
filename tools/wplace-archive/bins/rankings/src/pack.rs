@@ -29,6 +29,7 @@ const MANIFEST_CACHING: &str = "public, max-age=60";
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 pub struct Manifest {
     pub format: u32,
+    pub start: Start,
     /// The newest record's time, in Unix milliseconds.
     pub end: u64,
     /// By UTC day, the boards' chunks.
@@ -41,6 +42,15 @@ pub struct Manifest {
     /// Players' pictures that can't be published, by hash: Wplace sent a link, or no PNG.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub unusable: BTreeSet<String>,
+}
+
+/// When the first record of each kind was made, in Unix milliseconds; `None` before there is one.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+pub struct Start {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub boards: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub alliances: Option<u64>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
