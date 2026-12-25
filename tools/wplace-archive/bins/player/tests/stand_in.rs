@@ -354,6 +354,41 @@ fn the_top_page_follows_the_playhead_only_while_it_stands_in() {
     assert_eq!(top_first(&screen), 2);
 }
 
+/// Criterion: the intermediate stand-in is brought to the playhead only in a frame where a
+/// page stands in from it, so playing or scrubbing a loaded view writes nothing of it.
+#[test]
+fn the_stand_in_follows_the_playhead_only_while_it_stands_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let (here, there) = (PageId::new(0, 1, 1), PageId::new(0, 6, 6));
+    let coarse = PageId::new(3, 0, 0);
+    for page in [TOP_PAGE, coarse, here, there] {
+        write_page(dir.path(), page, 1_000);
+    }
+    write_manifest(dir.path(), 1_000);
+    let mut loader = Loader::new(dir.path().to_str().unwrap(), || {});
+    loader.manifest();
+    let view = view_of(here);
+    let mut pages = pages_for(SCREEN);
+    let mut screen = Screen {
+        beyond: Beyond { stand_in: view.stand_in(), finer: Vec::new() },
+        ..Screen::default()
+    };
+
+    // Loaded before the event at 1.5 s, then past it: the view draws itself, so the stand-in waits.
+    screen.settle(&mut pages, &mut loader, &view, 1_200);
+    assert_eq!(screen.pages[&coarse][0], 1);
+    screen.draw(&mut pages, &mut loader, &view, 1_800);
+    assert_eq!(screen.up(&view, here), Some(0));
+    assert_eq!(screen.pages[&here][0], 2);
+    assert_eq!(screen.pages[&coarse][0], 1, "the stand-in waits while unseen");
+
+    // Pan to an unloaded neighbour under the same stand-in: now it stands in and catches up.
+    let away = view_of(there);
+    screen.draw(&mut pages, &mut loader, &away, 1_800);
+    assert_eq!(screen.up(&away, there), Some(3));
+    assert_eq!(screen.pages[&coarse][0], 2);
+}
+
 /// Criterion: a big seek spreads writes over frames, but every tile shown follows the
 /// playhead even when it moves again before those writes finish.
 #[test]

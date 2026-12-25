@@ -441,8 +441,16 @@ impl Pages {
         if missing_top || fallback.is_some() {
             self.fallback_level = beyond.stand_in.as_ref().map(|grid| grid.level);
         } else {
+            // Once a stand-in's slot already mirrors the segment playing at `t`, keep its
+            // decoder and slot alive without seeking or uploading it unless a page in view
+            // actually falls back to it this frame.
             for &page in stand_in.iter().flatten() {
-                self.resolve(page, Some(0), t, loader, write);
+                if self.mirrors(page, t) {
+                    let entry = self.entries.get_mut(&page).expect("mirrored, so it has an entry");
+                    entry.touched = self.frame;
+                } else {
+                    self.resolve(page, Some(0), t, loader, write);
+                }
             }
         }
         if let (Some(destination), Some(landing)) = (destination, &landing) {
@@ -451,7 +459,7 @@ impl Pages {
         let tables = self.resolve_grids(frame, &shown, destination.map(|_| PASSING), t, loader, write);
         for grid in beyond.stand_in.iter().chain(&beyond.finer) {
             for page in in_grid(grid, tiles).into_iter().flatten() {
-                if !self.resolved.contains_key(&page) {
+                if !self.resolved.contains_key(&page) && !self.mirrors(page, t) {
                     self.prefetch(page, t, loader);
                 }
             }
