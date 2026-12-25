@@ -387,12 +387,27 @@ describe('template backfill contract', () => {
   })
 
   it('refuses an import too large to finish in a day, saying what to do', async () => {
-    const { importer } = await createImporter({
-      snapshots: async () => Array.from({ length: 5_000_001 }, (_, id) => ({ id, at: 1 })),
+    const { importer, sql } = await createImporter({
+      snapshots: async () => Array.from({ length: 12_501 }, (_, id) => ({ id, at: 1 })),
       tile: async () => null,
     })
-    await expect(importer.start(template, [versionId], 0)).rejects.toThrow(
-      'This would read 5,000,001 tiles, more than the 5,000,000 one import may. Pick a later day.',
+    await sql.addTemplateVersion({
+      templateId,
+      versionId: nextVersionId,
+      surface: WORLD_TEMPLATE_SURFACE,
+      createdWithToken: 'b'.repeat(64),
+      createdByUserId: null,
+      createdAt: millis(2),
+      bbox: { minX: 0, minY: 0, maxX: 20_000, maxY: 20_000 },
+      totalPixels: 400_000_000,
+      chunks: Array.from({ length: 400 }, (_, at) => ({
+        tileX: at % 20,
+        tileY: Math.floor(at / 20),
+        hash: chunkHash,
+      })),
+    })
+    await expect(importer.start(template, [nextVersionId], 0)).rejects.toThrow(
+      'This would read 5,000,400 tiles, more than the 5,000,000 one import may. Pick a later day.',
     )
     expect(await importer.job()).toBeNull()
   })
