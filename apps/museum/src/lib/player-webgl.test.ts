@@ -319,4 +319,30 @@ describe.runIf(canRun)('on WebGL2', () => {
     )
     expect(seen).toEqual([BLUE, BLUE, RED, RED].map((side) => [side, side]))
   }, 60_000)
+
+  it('flashes and fades back to the exact base colour, with Compare open too', async () => {
+    const seen = await browser.run(
+      onStage(async ({ player, pixel, frames, wait }, red) => {
+        player.compare(red, 0.5, true)
+        await wait(1200)
+        player.setLayers(undefined, 'week', 1, false, 1, true)
+        player.seek(1_800_000)
+        await frames(4)
+        player.setSpeed(5_000_000)
+        player.setPlaying(true)
+        let peakGreen = 0
+        for (let i = 0; i < 45; i++) {
+          await frames(1)
+          peakGreen = Math.max(peakGreen, pixel(0.8, 0.3)[1])
+        }
+        // Let the 0.5 s flash finish completely while keeping the camera still.
+        await wait(800)
+        await frames(4)
+        return { peakGreen, pinned: pixel(0.2, 0.3), activeAfter: pixel(0.8, 0.3) }
+      }),
+    )
+    expect(seen.peakGreen).toBeGreaterThanOrEqual(100)
+    expect(seen.pinned).toEqual(RED)
+    expect(seen.activeAfter).toEqual(BLUE)
+  }, 40_000)
 })
