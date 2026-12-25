@@ -127,7 +127,7 @@ alliances:
 # and IDs. Needs leaderboards.enabled. See docs/rankings.md.
 rankings:
   enabled: false
-  # Its own image digest, to deploy or update it without restarting the recorder.
+  # Its own image digest, required: the recorder's image may be older than wpa-rankings.
   digest: ''
   # How often it publishes what is new.
   every: 5m

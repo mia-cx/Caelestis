@@ -5,6 +5,9 @@ stop recording. That volume mounts on one node, so it runs beside the recorder (
 {{- if not .Values.leaderboards.enabled }}
 {{- fail "rankings.enabled needs leaderboards.enabled: it publishes that recorder's records" }}
 {{- end }}
+{{- if not .Values.rankings.digest }}
+{{- fail "rankings.enabled needs rankings.digest, of an image with wpa-rankings: the recorder's may be too old to have it" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -27,7 +30,7 @@ spec:
       {{- end }}
       containers:
         - name: publisher
-          image: {{ include "wpa.rankingsImage" . | quote }}
+          image: {{ printf "%s@%s" .Values.image.repository .Values.rankings.digest | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command:
             - wpa-rankings
