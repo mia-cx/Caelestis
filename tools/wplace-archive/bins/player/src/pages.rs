@@ -34,7 +34,7 @@ use wpa_pyramid::{PAGE_SAMPLES, PageId, TOP, sample_bytes};
 use wpa_view::flash;
 
 use crate::flash::Slot;
-use crate::gpu::{Slots, entry, uploads};
+use crate::gpu::{Area, Slots, entry, uploads};
 use crate::loader::{Fetched, Job, Loader, RETRY, SNAPSHOT, due};
 use crate::playback::{Direction, Lead};
 use crate::view::{Frame, Grid};
@@ -112,8 +112,8 @@ pub struct Flashed {
     pub changed: Vec<(Slot, Vec<u32>)>,
 }
 
-/// Writes whole rows of a page into its GPU slot.
-pub type Write<'a> = dyn FnMut(PageId, u32, Range<u32>, &[u8]) + 'a;
+/// Writes an area of a page into its GPU slot, given its rows whole.
+pub type Write<'a> = dyn FnMut(PageId, u32, Area, &[u8]) + 'a;
 
 pub struct Pages {
     entries: HashMap<PageId, Entry>,
@@ -894,7 +894,8 @@ impl Pages {
                 } else {
                     (decoder.seek(t), Vec::new())
                 };
-                let bytes: usize = uploads(&changed, page.level, decoder.state()).map(|(_, bytes)| bytes.len()).sum();
+                let samples: usize = uploads(&changed, page.level, decoder.state()).map(|(area, _)| area.samples()).sum();
+                let bytes = samples * sample_bytes(page.level);
                 // The top page can be the last current image for the whole view. If the
                 // changed rows used their allowance, try the remaining fill budget.
                 let budget = if self.changed + bytes <= CHANGE_BUDGET {
@@ -906,8 +907,8 @@ impl Pages {
                 };
                 if let Some(spent) = budget {
                     *spent += bytes;
-                    for (rows, bytes) in uploads(&changed, page.level, decoder.state()) {
-                        write(page, slot, rows, bytes);
+                    for (area, bytes) in uploads(&changed, page.level, decoder.state()) {
+                        write(page, slot, area, bytes);
                     }
                     if let Some(out) = self.flashed.as_mut().filter(|_| !flashed.is_empty()) {
                         out.changed.push(((pool(page), slot), flashed));
@@ -946,8 +947,8 @@ impl Pages {
                 let Some(Segment::Ready(decoder)) = entry.segments.get_mut(&n) else { unreachable!() };
                 decoder.seek(t);
                 let whole = 0..decoder.state().len() as u32;
-                for (rows, bytes) in uploads(std::slice::from_ref(&whole), page.level, decoder.state()) {
-                    write(page, slot, rows, bytes);
+                for (area, bytes) in uploads(std::slice::from_ref(&whole), page.level, decoder.state()) {
+                    write(page, slot, area, bytes);
                 }
                 if let Some(left) = entry.leaving.take().filter(|_| kept)
                     && let Some(out) = &mut self.flashed

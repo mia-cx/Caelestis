@@ -80,6 +80,34 @@ const PIXEL_HEAT: u32 = 1 << 30;
 const UP_MASK: u32 = 0xff << 16;
 /// Changed rows this close together are uploaded as one write.
 pub const JOIN_ROWS: u32 = 4;
+/// Changes on such rows are too, when their columns are this close: painting gathers in a few
+/// places, and whole rows between two of them would be mostly unchanged.
+const JOIN_COLUMNS: u32 = 128;
+
+/// Part of a page, in samples: `columns` of each of `rows`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Area {
+    pub columns: Range<u32>,
+    pub rows: Range<u32>,
+}
+
+impl Area {
+    /// `rows` whole.
+    pub fn rows(rows: Range<u32>) -> Self {
+        Self { columns: 0..PAGE, rows }
+    }
+
+    pub fn samples(&self) -> usize {
+        self.columns.len() * self.rows.len()
+    }
+
+    /// The area's bytes from `whole`, its rows whole, of `sample` bytes a sample: from its first
+    /// sample to its last, each row [`PAGE`] samples after the one before.
+    pub fn of<'a>(&self, whole: &'a [u8], sample: usize) -> &'a [u8] {
+        let last = (self.rows.len() - 1) * PAGE as usize + self.columns.end as usize;
+        &whole[self.columns.start as usize * sample..last * sample]
+    }
+}
 
 /// A page table entry: `page`'s samples are in `slot`, `up` levels above it (0: itself).
 pub fn entry(slot: u32, up: u8) -> u32 {
@@ -169,8 +197,8 @@ pub trait Map {
     fn set_see_through(&mut self, see_through: bool);
     /// Set the palette: index → sRGB RGBA with straight alpha, as in the manifest.
     fn set_palette(&self, palette: &[[u8; 4]]);
-    /// Write `rows` of `page`'s samples (`bytes`, whole rows) into `slot`.
-    fn write(&self, page: PageId, slot: u32, rows: Range<u32>, bytes: &[u8]);
+    /// Write `area` of `page`'s samples (`bytes`, its rows whole) into `slot`.
+    fn write(&self, page: PageId, slot: u32, area: Area, bytes: &[u8]);
     /// Write `rows` of a level-0 slot's per-pixel heat ([`crate::pixels`]): a count per
     /// sample, whole rows.
     fn write_pixel_heat(&self, slot: u32, rows: Range<u32>, counts: &[u8]);
@@ -535,22 +563,22 @@ impl Map for MapGpu {
         self.queue.write_buffer(&self.palette, 0, bytemuck::cast_slice(&palette_colours(palette)));
     }
 
-    fn write(&self, page: PageId, slot: u32, rows: Range<u32>, bytes: &[u8]) {
+    fn write(&self, page: PageId, slot: u32, area: Area, bytes: &[u8]) {
         let texture = if page.level == 0 { &self.indexed } else { &self.color };
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture,
                 mip_level: 0,
-                origin: wgpu::Origin3d { x: 0, y: rows.start, z: slot },
+                origin: wgpu::Origin3d { x: area.columns.start, y: area.rows.start, z: slot },
                 aspect: wgpu::TextureAspect::All,
             },
-            bytes,
+            area.of(bytes, sample_bytes(page.level)),
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(PAGE * sample_bytes(page.level) as u32),
                 rows_per_image: None,
             },
-            wgpu::Extent3d { width: PAGE, height: rows.len() as u32, depth_or_array_layers: 1 },
+            wgpu::Extent3d { width: area.columns.len() as u32, height: area.rows.len() as u32, depth_or_array_layers: 1 },
         );
     }
 
@@ -662,25 +690,44 @@ fn bind_group(
     })
 }
 
-/// The writes that carry `ranges` (bytes) of `state` (a page at `level`) to its slot: the
-/// rows they touch, joined when close together, with those rows' bytes.
+/// The writes that carry `ranges` (bytes, in order) of `state` (a page at `level`) to its
+/// slot: the areas they touch, joined when close together, each with its rows' bytes.
 pub fn uploads<'a>(
     ranges: &[Range<u32>],
     level: u8,
     state: &'a [u8],
-) -> impl Iterator<Item = (Range<u32>, &'a [u8])> + 'a {
-    let row = PAGE * sample_bytes(level) as u32;
-    let mut joined: Vec<Range<u32>> = Vec::new();
+) -> impl Iterator<Item = (Area, &'a [u8])> + 'a {
+    let sample = sample_bytes(level) as u32;
+    let row = PAGE * sample;
+    let mut areas: Vec<Area> = Vec::new();
+    // The first area a later range may still join: those before it end too far above.
+    let mut open = 0;
     for range in ranges {
         let rows = range.start / row..range.end.div_ceil(row);
-        match joined.last_mut() {
-            Some(last) if rows.start <= last.end + JOIN_ROWS => last.end = last.end.max(rows.end),
-            _ => joined.push(rows),
+        let columns = match rows.len() {
+            1 => range.start % row / sample..(range.end - rows.start * row).div_ceil(sample),
+            _ => 0..PAGE,
+        };
+        while areas.get(open).is_some_and(|area| area.rows.end + JOIN_ROWS < rows.start) {
+            open += 1;
+        }
+        let near = |area: &&mut Area| {
+            rows.start <= area.rows.end + JOIN_ROWS
+                && columns.start <= area.columns.end + JOIN_COLUMNS
+                && area.columns.start <= columns.end + JOIN_COLUMNS
+        };
+        match areas[open..].iter_mut().find(near) {
+            Some(area) => {
+                area.rows.end = area.rows.end.max(rows.end);
+                area.columns = area.columns.start.min(columns.start)..area.columns.end.max(columns.end);
+            }
+            None => areas.push(Area { columns, rows }),
         }
     }
-    joined
-        .into_iter()
-        .map(move |rows| (rows.clone(), &state[(rows.start * row) as usize..(rows.end * row) as usize]))
+    areas.into_iter().map(move |area| {
+        let bytes = &state[(area.rows.start * row) as usize..(area.rows.end * row) as usize];
+        (area, bytes)
+    })
 }
 
 #[cfg(test)]

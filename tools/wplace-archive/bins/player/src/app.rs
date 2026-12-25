@@ -122,7 +122,7 @@ impl PinnedMap {
         }
         let beyond = Beyond { stand_in: frame.stand_in(), finer: Vec::new() };
         let gpu = &*self.gpu;
-        let mut write = |page, slot, rows, bytes: &[u8]| gpu.write(page, slot, rows, bytes);
+        let mut write = |page, slot, area, bytes: &[u8]| gpu.write(page, slot, area, bytes);
         let table = self.pages.table(frame, None, &beyond, tiles, at, playback::Lead::Still, &mut self.loader, &mut write);
         gpu.set_frame(frame, &table, crate::gpu::Overlay { art: layers.art, grid: layers.grid, ..Default::default() });
         paint_map(ui, gpu, clip);
@@ -676,7 +676,7 @@ impl PlayerApp {
         let credit = manifest.source.as_ref().map(|source| source.at(draw_t).clone()).or(pin_credit);
         let tiles = manifest.tiles;
         let gpu = &*self.gpu;
-        let mut write = |page, slot, rows, bytes: &[u8]| gpu.write(page, slot, rows, bytes);
+        let mut write = |page, slot, area, bytes: &[u8]| gpu.write(page, slot, area, bytes);
         pages.flash(self.layers.flash, jumped);
         let table = pages.table(&frame, landing.as_ref(), &beyond, tiles, draw_t, lead, loader, &mut write);
         self.drawn_at = table.iter().any(|&entry| entry != 0).then_some(draw_t);

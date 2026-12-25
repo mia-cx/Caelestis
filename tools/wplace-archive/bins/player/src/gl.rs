@@ -10,10 +10,10 @@ use std::sync::Arc;
 use eframe::egui;
 use eframe::egui_glow;
 use eframe::glow::{self, HasContext as _};
-use wpa_pyramid::{PAGE, PageId};
+use wpa_pyramid::{PAGE, PageId, sample_bytes};
 
 use crate::flash::Slot;
-use crate::gpu::{MAX_ENTRIES, Map, Overlay, Slots, Uniforms, View, palette_colours};
+use crate::gpu::{Area, MAX_ENTRIES, Map, Overlay, Slots, Uniforms, View, palette_colours};
 use crate::heat::HEAT_SIDE;
 use crate::theme::Palette;
 use crate::view::Frame;
@@ -242,14 +242,14 @@ impl MapGl {
         self.bindings.set(bindings);
     }
 
-    /// Writes `rows` of layer `layer` of [`Bindings::textures`]`[texture]`, `width` texels wide.
-    fn upload(&self, texture: usize, layer: u32, rows: Range<u32>, width: u32, [format, ty]: [u32; 2], bytes: &[u8]) {
+    /// Writes `area` of layer `layer` of [`Bindings::textures`]`[texture]`.
+    fn upload(&self, texture: usize, layer: u32, area: Area, [format, ty]: [u32; 2], bytes: &[u8]) {
         let gl = &self.gl;
-        // SAFETY: as in `new`; `bytes` holds the rows whole.
+        // SAFETY: as in `new`; `bytes` holds the area.
         unsafe {
             gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(self.bindings.get().textures[texture]));
-            let [y, width, height] = [rows.start, width, rows.len() as u32].map(|v| v as i32);
-            gl.tex_sub_image_3d(glow::TEXTURE_2D_ARRAY, 0, 0, y, layer as i32, width, height, 1, format, ty, glow::PixelUnpackData::Slice(Some(bytes)));
+            let [x, y, width, height] = [area.columns.start, area.rows.start, area.columns.len() as u32, area.rows.len() as u32].map(|v| v as i32);
+            gl.tex_sub_image_3d(glow::TEXTURE_2D_ARRAY, 0, x, y, layer as i32, width, height, 1, format, ty, glow::PixelUnpackData::Slice(Some(bytes)));
         }
     }
 
@@ -283,19 +283,23 @@ impl Map for MapGl {
         self.write_buffer(PALETTE, bytemuck::cast_slice(&palette_colours(palette)));
     }
 
-    fn write(&self, page: PageId, slot: u32, rows: Range<u32>, bytes: &[u8]) {
+    fn write(&self, page: PageId, slot: u32, area: Area, bytes: &[u8]) {
         let (texture, format) = if page.level == 0 { (LEVEL_0, INDICES) } else { (COLOUR, COLOURS) };
-        self.upload(texture, slot, rows, PAGE, format, bytes);
+        let bytes = area.of(bytes, sample_bytes(page.level));
+        // SAFETY: as in `new`. Everything else uploads its rows whole, as by default.
+        unsafe { self.gl.pixel_store_i32(glow::UNPACK_ROW_LENGTH, PAGE as i32) };
+        self.upload(texture, slot, area, format, bytes);
+        unsafe { self.gl.pixel_store_i32(glow::UNPACK_ROW_LENGTH, 0) };
     }
 
     fn write_pixel_heat(&self, slot: u32, rows: Range<u32>, counts: &[u8]) {
         self.heat();
-        self.upload(PIXEL_HEAT, slot, rows, PAGE, INDICES, counts);
+        self.upload(PIXEL_HEAT, slot, Area::rows(rows), INDICES, counts);
     }
 
     fn write_flash(&self, (pool, slot): Slot, rows: Range<u32>, stamps: &[u8]) {
         self.flash();
-        self.upload(FLASH + pool, slot, rows, PAGE, INDICES, stamps);
+        self.upload(FLASH + pool, slot, Area::rows(rows), INDICES, stamps);
     }
 
     fn set_frame(&self, frame: &Frame, table: &[u32], overlay: Overlay<'_>) {
@@ -306,7 +310,7 @@ impl Map for MapGl {
         if let Some(grid) = uniforms.upload {
             let [width, height] = grid.size();
             for (layer, texels) in (0..).zip(&grid.texels) {
-                self.upload(HEAT, layer, 0..height, width, COUNTS, bytemuck::cast_slice(texels));
+                self.upload(HEAT, layer, Area { columns: 0..width, rows: 0..height }, COUNTS, bytemuck::cast_slice(texels));
             }
         }
         self.write_buffer(VIEW, bytemuck::bytes_of(&uniforms.view));
