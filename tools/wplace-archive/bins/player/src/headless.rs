@@ -680,4 +680,60 @@ mod tests {
         assert!(near(at(&pixels, (1001, 700)), expected(&NIGHT, 0.25 / 0.5)));
         assert_eq!(at(&pixels, (1003, 700)), BACKGROUND, "too few pixel changes for a share");
     }
+
+    /// Resident branchless shader variants (`IndexedResident` and `MipsResident`) render
+    /// bit-for-bit identical pixels to `Full` across page seams, opacity, and street-map alpha.
+    #[test]
+    fn resident_variants_match_full_shader() {
+        use crate::gpu::Variant;
+
+        let Some((_turn, headless, mut gpu)) = gpu() else { return };
+        let size = [256u32, 256];
+        for (i, (dx, dy)) in [(0, 0), (1, 0), (0, 1), (1, 1)].into_iter().enumerate() {
+            let page = PageId::new(0, 1036 + dx, 703 + dy);
+            let samples: Vec<u8> = (0..PAGE_SAMPLES).map(|p| ((p / 5 + p / 1000 + i) % PALETTE.len()) as u8).collect();
+            gpu.write(page, SLOT + i as u32, Area::rows(0..PAGE), &samples);
+        }
+        let view_l0 = Frame::new(&Camera { center: [1_037_000.25, 704_000.75], zoom: 1.75 }, size.map(f64::from));
+        let table_l0: Vec<u32> = view_l0.grids[0]
+            .pages()
+            .map(|p| entry(SLOT + u32::from((p.y - 703) * 2 + (p.x - 1036)), 0))
+            .collect();
+        for (see_through, art) in [(false, 1.0), (true, 1.0), (false, 0.5)] {
+            gpu.set_see_through(see_through);
+            gpu.set_frame(&view_l0, &table_l0, Overlay { art, ..Overlay::default() });
+            assert_eq!(gpu.variant(), Variant::IndexedResident);
+            let fast = headless.render(&gpu, size);
+            gpu.set_variant(Variant::Full);
+            let full = headless.render(&gpu, size);
+            assert_eq!(fast, full, "IndexedResident mismatch (see_through={see_through}, art={art})");
+        }
+
+        let view_c = Frame::new(&Camera { center: [1_038_000.5, 704_000.5], zoom: 0.35 }, size.map(f64::from));
+        let mut table_c = Vec::new();
+        let mut next_slot = SLOT;
+        for grid in &view_c.grids {
+            for page in grid.pages() {
+                let mut samples = colour_page();
+                let bump = (next_slot * 37) as u8;
+                for px in samples.chunks_exact_mut(4) {
+                    if px[3] != 0 {
+                        px[0] = px[0].wrapping_add(bump);
+                    }
+                }
+                gpu.write(page, next_slot, Area::rows(0..PAGE), &samples);
+                table_c.push(entry(next_slot, 0));
+                next_slot += 1;
+            }
+        }
+        for (see_through, art) in [(false, 1.0), (true, 1.0), (false, 0.5)] {
+            gpu.set_see_through(see_through);
+            gpu.set_frame(&view_c, &table_c, Overlay { art, ..Overlay::default() });
+            assert_eq!(gpu.variant(), Variant::MipsResident);
+            let fast = headless.render(&gpu, size);
+            gpu.set_variant(Variant::Full);
+            let full = headless.render(&gpu, size);
+            assert_eq!(fast, full, "MipsResident mismatch (see_through={see_through}, art={art})");
+        }
+    }
 }

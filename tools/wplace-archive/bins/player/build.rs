@@ -26,8 +26,15 @@ fn main() {
     let mut textures = Vec::new();
     let mut fragments = Vec::new();
     // As `Variant::overrides` in src/gpu.rs, in the same order.
-    for (decorated, level_0) in [(false, false), (false, true), (true, true)] {
-        let overrides = [("decorated", decorated), ("level_0", level_0)].map(|(name, on)| (name.to_owned(), f64::from(u8::from(on))));
+    for (decorated, level_0, resident) in [
+        (false, false, true),
+        (false, true, true),
+        (false, false, false),
+        (false, true, false),
+        (true, true, false),
+    ] {
+        let overrides = [("decorated", decorated), ("level_0", level_0), ("resident", resident)]
+            .map(|(name, on)| (name.to_owned(), f64::from(u8::from(on))));
         let (module, info) = process_overrides(&module, &info, None, &overrides.into_iter().collect()).expect("map.wgsl's overrides");
         let binding = |handle: naga::Handle<naga::GlobalVariable>| module.global_variables[handle].binding.as_ref().expect("a bound global").binding;
         let mut translate = |stage, entry_point: &str| {

@@ -63,12 +63,13 @@ impl Bindings {
             gl.bind_vertex_array(Some(self.vertex_array));
             gl.disable(glow::BLEND);
             gl.bind_buffer_base(glow::UNIFORM_BUFFER, VIEW as u32, Some(self.buffers[VIEW]));
-            if variant != Variant::Mips {
+            if !matches!(variant, Variant::Mips | Variant::MipsResident) {
                 gl.bind_buffer_base(glow::UNIFORM_BUFFER, PALETTE as u32, Some(self.buffers[PALETTE]));
             }
             gl.bind_buffer_base(glow::UNIFORM_BUFFER, TABLE as u32, Some(self.buffers[TABLE]));
             let textures: Range<usize> = match variant {
-                Variant::Mips => COLOUR..COLOUR + 1,
+                Variant::Mips | Variant::MipsResident => COLOUR..COLOUR + 1,
+                Variant::IndexedResident => LEVEL_0..LEVEL_0 + 1,
                 Variant::Plain => LEVEL_0..COLOUR + 1,
                 Variant::Full => LEVEL_0..self.textures.len(),
             };
@@ -315,8 +316,16 @@ impl MapGl {
         if wanted.state != State::Linking {
             return (wanted, variant);
         }
-        [Variant::Full, Variant::Plain]
-            .into_iter()
+        let fallbacks: &[Variant] = match variant {
+            Variant::MipsResident => &[Variant::Mips, Variant::Plain, Variant::Full],
+            Variant::IndexedResident => &[Variant::Plain, Variant::Full],
+            Variant::Mips => &[Variant::Plain, Variant::Full],
+            Variant::Plain => &[Variant::Full],
+            Variant::Full => &[Variant::Plain],
+        };
+        fallbacks
+            .iter()
+            .copied()
             .filter(|&v| self.programs.get()[v as usize].is_some())
             .map(|v| (self.program(v), v))
             .find(|(program, _)| program.state == State::Linked)
@@ -431,7 +440,7 @@ impl Map for MapGl {
             }
         }
         let (view_changed, table_changed) = self.picture().kept.set(frame, &uniforms.view, &uniforms.table);
-        self.variant.set(uniforms.view.variant());
+        self.variant.set(uniforms.variant);
         if view_changed {
             self.write_buffer(VIEW, bytemuck::bytes_of(&uniforms.view));
         }
