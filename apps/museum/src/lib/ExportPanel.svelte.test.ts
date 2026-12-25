@@ -221,12 +221,15 @@ describe('the panel a link fills in', () => {
 })
 
 describe('the size of the file', () => {
-  const size = () => document.querySelector('footer p.label')?.innerHTML.split('<br>').pop()
-  const said = () =>
-    size()
-      ?.replace(/<!--.*?-->|&nbsp;/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim()
+  const said = () => {
+    const nodes = [...(document.querySelector('footer p.label')?.childNodes ?? [])]
+    const lastLine = nodes.slice(nodes.findLastIndex((node) => node.nodeName === 'BR') + 1)
+    // Comments are Svelte's own marks.
+    const text = lastLine
+      .filter((node) => node.nodeType !== Node.COMMENT_NODE)
+      .map((node) => node.textContent)
+    return text.join('').replace(/\s+/g, ' ').trim()
+  }
   const link = `${ANIMATED}&format=apng&seconds=10&loops=true`
   const asked = (count: number) => vi.waitFor(() => expect(measurements).toHaveLength(count))
   const answer = async (n: number, bytes: number) => {
