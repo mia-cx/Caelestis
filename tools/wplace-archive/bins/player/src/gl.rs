@@ -233,7 +233,7 @@ impl MapGl {
             vertex,
             picture: Arc::default(),
         };
-        // What the first views draw with; most visits never need the third.
+        // What the first views draw with; the rest once they are in ([`Map::warm`]).
         map.link(Variant::Mips);
         map.link(Variant::Plain);
         map
@@ -401,15 +401,9 @@ impl Map for MapGl {
     fn write(&self, page: PageId, slot: u32, area: Area, bytes: &[u8]) {
         self.picture().kept.wrote((usize::from(page.level > 0), slot), area.clone());
         let (texture, format) = if page.level == 0 { (LEVEL_0, INDICES) } else { (COLOUR, COLOURS) };
-        let row_bytes = area.columns.len() * sample_bytes(page.level);
-        if row_bytes.is_multiple_of(4) {
-            self.upload(texture, slot, area, format, bytes);
-        } else {
-            // SAFETY: as in `new`; restore default 4-byte alignment after an unaligned caller.
-            unsafe { self.gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1) };
-            self.upload(texture, slot, area, format, bytes);
-            unsafe { self.gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4) };
-        }
+        // GL reads rows from every fourth byte; `upload_areas` keeps to that.
+        debug_assert!((area.columns.len() * sample_bytes(page.level)).is_multiple_of(4));
+        self.upload(texture, slot, area, format, bytes);
     }
 
     fn write_pixel_heat(&self, slot: u32, rows: Range<u32>, counts: &[u8]) {
@@ -466,6 +460,16 @@ impl Map for MapGl {
             }
         };
         Some(egui::PaintCallback { rect, callback: Arc::new(egui_glow::CallbackFn::new(draw)) })
+    }
+
+    fn warm(&self) {
+        if self.programs.get()[Variant::Full as usize].is_none() {
+            self.link(Variant::Full);
+        }
+    }
+
+    fn hidden(&self) {
+        self.picture().kept.spoil();
     }
 
     fn unready(&self) -> bool {

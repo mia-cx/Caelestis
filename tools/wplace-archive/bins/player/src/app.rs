@@ -115,9 +115,9 @@ impl PinnedMap {
         Self { source: part.source.clone(), loader: part.loader.for_comparison(), pages: Pages::new(slots), gpu }
     }
 
-    /// Draws the map at `at` into `clip`. Whether pages are still loading, and whether it draws.
+    /// Draws the map at `at` into `clip`. Whether pages are still loading.
     #[allow(clippy::too_many_arguments)]
-    fn draw(&mut self, ui: &egui::Ui, frame: &Frame, clip: Rect, tiles: TileBounds, at: u64, layers: Layers, background: Color32) -> (bool, bool) {
+    fn draw(&mut self, ui: &egui::Ui, frame: &Frame, clip: Rect, tiles: TileBounds, at: u64, layers: Layers, background: Color32) -> bool {
         for fetched in self.loader.drain() {
             if let Some(error) = self.pages.receive(fetched) {
                 eprintln!("wpa-player: {error}");
@@ -128,32 +128,36 @@ impl PinnedMap {
         let mut write = |page, slot, area, bytes: &[u8]| gpu.write(page, slot, area, bytes);
         let table = self.pages.table(frame, None, &beyond, tiles, at, playback::Lead::Still, &mut self.loader, &mut write);
         gpu.set_frame(frame, &table, crate::gpu::Overlay { art: layers.art, grid: layers.grid, ..Default::default() });
-        let drawn = paint_map(ui, gpu, clip, background);
+        paint_map(ui, gpu, clip, background);
         if self.loader.busy() {
             ui.ctx().request_repaint();
         }
         if let Some(after) = self.pages.next_frame() {
             ui.ctx().request_repaint_after(after);
         }
-        (self.pages.waiting() > 0 || self.pages.stalled() > 0, drawn)
+        self.pages.waiting() > 0 || self.pages.stalled() > 0
     }
 }
 
 /// Keep one viewport for both sides. Only the scissor changes as the divider moves.
-/// Whether the map is drawn: it writes every pixel of `clip`. Until its shaders are ready,
-/// `background` is.
-fn paint_map(ui: &egui::Ui, gpu: &dyn Map, clip: Rect, background: Color32) -> bool {
+/// Every pixel of `clip` is written: by the map, or with `background` until its shaders are
+/// ready.
+fn paint_map(ui: &egui::Ui, gpu: &dyn Map, clip: Rect, background: Color32) {
     let painter = ui.painter().with_clip_rect(clip);
+    if !clip.is_positive() {
+        // egui leaves the paint out, and Compare's other side may draw over where this was.
+        gpu.hidden();
+        return;
+    }
     let Some(paint) = gpu.paint(ui.max_rect()) else {
         painter.rect_filled(clip, CornerRadius::ZERO, background);
         ui.ctx().request_repaint();
-        return false;
+        return;
     };
     painter.add(paint);
     if gpu.unready() {
         ui.ctx().request_repaint();
     }
-    true
 }
 
 /// The pixels of `map` that `shapes` draw over, but for the maps themselves.
@@ -218,7 +222,7 @@ pub struct PlayerApp {
     opened_at: Opened,
     /// Whether a pointer or finger has been over the map.
     reached: bool,
-    /// Where this frame draws the map, over every pixel there; `None` when it can't yet.
+    /// Where this frame paints the map, over every pixel there; `None` before there is one.
     map_drawn: Option<Rect>,
     /// What is drawn over the timelapse: the page sets it, keys change it.
     layers: Layers,
@@ -657,7 +661,6 @@ impl PlayerApp {
         let frame = Frame::new(camera, size);
         let mut active = rect;
         let mut pin_loading = false;
-        let mut drawn = true;
         let mut pin_credit = None;
         if self.layers.heat.is_some() {
             self.comparison = None;
@@ -686,7 +689,7 @@ impl PlayerApp {
                 clip.min.x = divider;
                 active.max.x = divider;
             }
-            (pin_loading, drawn) = pinned.draw(ui, &frame, clip, manifest.tiles, at, self.layers, palette.background);
+            pin_loading = pinned.draw(ui, &frame, clip, manifest.tiles, at, self.layers, palette.background);
         } else {
             self.pinned = None;
         }
@@ -755,8 +758,13 @@ impl PlayerApp {
         }
         self.legend = legend;
         gpu.set_frame(&frame, &table, overlay);
-        drawn &= paint_map(ui, gpu, active, palette.background);
-        self.map_drawn = drawn.then_some(rect);
+        paint_map(ui, gpu, active, palette.background);
+        self.map_drawn = Some(rect);
+
+        // Once the view is in, or as soon as flashes are on: the first one fades in half a second.
+        if self.layers.flash || pages.waiting() == 0 && self.drawn_at.is_some() {
+            gpu.warm();
+        }
 
         self.export = self.export.take().and_then(|job| job.work(EXPORT_BUDGET));
 

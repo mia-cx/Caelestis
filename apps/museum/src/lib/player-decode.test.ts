@@ -1,18 +1,12 @@
 /**
  * The player's decode workers read lossy mip keyframes with the browser's ImageDecoder where it
  * has one (tools/wplace-archive/bins/player/src/webp.js), and with image-webp elsewhere. The
- * Chromium case runs the built player (`pnpm player`) in headless Chromium (`CHROMIUM_PATH`, or
- * `chromium` on the PATH), and is skipped without both.
+ * Chromium case runs the built player (player-browser.ts).
  */
-import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
-import { once } from 'node:events'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
-import { createServer, type Server } from 'node:http'
-import type { AddressInfo } from 'node:net'
-import { tmpdir } from 'node:os'
-import { extname, join, resolve, sep } from 'node:path'
+import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { decodeWebp } from '../../../../tools/wplace-archive/bins/player/src/webp.js'
+import { canRun, openPlayerBrowser, type PlayerBrowser } from './player-browser.ts'
 
 /** A segment of a level-4 Tokyo page's 200×200 corner on transparent canvas, its keyframe
  * lossy: 9,223 translucent pixels. */
@@ -22,18 +16,6 @@ const KEYFRAME = SEGMENT.subarray(10, 10 + SEGMENT.readUInt32LE(6))
 /** How far the browser may move a translucent pixel's colour: it premultiplies alpha and
  * divides it back out. */
 const TOLERANCE = 31
-
-const PLAYER = new URL('../../static/player/', import.meta.url).pathname
-const build = existsSync(PLAYER) ? readdirSync(PLAYER)[0] : undefined
-const chromium = process.env.CHROMIUM_PATH ?? which('chromium')
-
-function which(command: string) {
-  try {
-    return execFileSync('which', [command], { encoding: 'utf8' }).trim()
-  } catch {
-    return undefined
-  }
-}
 
 it('leaves keyframes to image-webp where the browser has no ImageDecoder', async () => {
   expect('ImageDecoder' in globalThis).toBe(false)
@@ -70,97 +52,15 @@ postMessage((await open_segment(segment, new Uint8Array(0))).arrays[0])`
   return found
 }
 
-describe.runIf(build && chromium)('in Chromium', () => {
-  let server: Server
-  let browser: ChildProcess
-  let socket: WebSocket
-  let profile: string
-  let id = 0
-  const replies = new Map<number, (message: { result?: Record<string, unknown> }) => void>()
-  const loaded: (() => void)[] = []
-  const send = (method: string, params: object = {}, sessionId?: string) =>
-    new Promise<Record<string, unknown>>((resolve) => {
-      replies.set(++id, ({ result }) => resolve(result ?? {}))
-      socket.send(JSON.stringify({ id, method, params, sessionId }))
-    })
-
+describe.runIf(canRun)('in Chromium', () => {
+  let browser: PlayerBrowser
   beforeAll(async () => {
-    const types = new Map([
-      ['.js', 'text/javascript'],
-      ['.wasm', 'application/wasm'],
-    ])
-    const root = resolve(PLAYER, String(build))
-    server = createServer(({ url = '/' }, response) => {
-      if (url === '/') return response.writeHead(200, { 'Content-Type': 'text/html' }).end()
-      if (url === '/segment') return response.end(SEGMENT)
-      // Only files inside the build: a `..` in the path stays out.
-      const file = resolve(root, `.${url.replace(/^\/player/, '')}`)
-      if (!url.startsWith('/player/') || !file.startsWith(root + sep) || !existsSync(file)) {
-        return response.writeHead(404).end()
-      }
-      response.writeHead(200, {
-        'Content-Type': types.get(extname(file)) ?? 'application/octet-stream',
-      })
-      response.end(readFileSync(file))
-    }).listen(0, '127.0.0.1')
-    profile = mkdtempSync(join(tmpdir(), 'timelapse-decode-'))
-    browser = spawn(String(chromium), [
-      '--headless=new',
-      '--remote-debugging-port=0',
-      `--user-data-dir=${profile}`,
-      '--no-first-run',
-      'about:blank',
-    ])
-    // Chromium that can't start fails the suite with its own words, not a timeout.
-    const endpoint = await new Promise<string>((resolve, reject) => {
-      let output = ''
-      browser.stderr?.on('data', (chunk) => {
-        output += chunk
-        const match = /DevTools listening on (ws:\S+)/.exec(output)
-        if (match) resolve(match[1])
-      })
-      browser.on('error', reject)
-      browser.on('exit', (code) =>
-        reject(new Error(`Chromium exited (${code}) before listening:\n${output}`)),
-      )
-    })
-    socket = new WebSocket(endpoint)
-    socket.onmessage = ({ data }) => {
-      const message = JSON.parse(String(data))
-      if (message.method === 'Page.loadEventFired') loaded.shift()?.()
-      const reply = typeof message.id === 'number' ? replies.get(message.id) : undefined
-      if (typeof reply === 'function') reply(message)
-    }
-    await new Promise((resolve) => socket.addEventListener('open', resolve, { once: true }))
+    browser = await openPlayerBrowser((url) => (url === '/segment' ? SEGMENT : undefined))
   }, 30_000)
-
-  afterAll(async () => {
-    socket?.close()
-    server?.close()
-    // Chromium can still write to its profile while shutting down.
-    if (browser?.kill()) await once(browser, 'close')
-    if (profile) rmSync(profile, { recursive: true, force: true })
-  })
+  afterAll(() => browser?.close())
 
   it('decodes lossy keyframes within tolerance of image-webp', async () => {
-    const { targetId } = await send('Target.createTarget', { url: 'about:blank' })
-    const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true })
-    const session = String(sessionId)
-    await send('Page.enable', {}, session)
-    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-    const load = new Promise<void>((resolve) => loaded.push(resolve))
-    await send('Page.navigate', { url: `${origin}/` }, session)
-    await load
-    const { result } = await send(
-      'Runtime.evaluate',
-      {
-        expression: `(${compareInPage})(${JSON.stringify(origin)})`,
-        awaitPromise: true,
-        returnByValue: true,
-      },
-      session,
-    )
-    const found = (result as { value: Awaited<ReturnType<typeof compareInPage>> }).value
+    const found = await browser.run(compareInPage)
     expect(found).toMatchObject({ alpha: 0, solid: 0 })
     // The browser's decoder ran: only it moves translucent colour.
     expect(found.translucent).toBeGreaterThan(0)

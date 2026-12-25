@@ -274,6 +274,10 @@ pub trait Map {
     fn unready(&self) -> bool {
         false
     }
+    /// Make ready what flashes, the grid and heat draw with, so the first of them isn't missed.
+    fn warm(&self);
+    /// This frame leaves the map out, as Compare's divider at an edge does.
+    fn hidden(&self) {}
     /// The frame about to be painted draws the map, with something of egui's over `parts` of it:
     /// a canvas that keeps its pixels then stays as it is but for what is drawn.
     fn covered(&self, _parts: Vec<Patch>) {}
@@ -690,7 +694,10 @@ impl MapGpu {
 
     /// The pipeline of the last frame set.
     fn pipeline(&self) -> &wgpu::RenderPipeline {
-        let variant = *self.variant.lock().unwrap_or_else(PoisonError::into_inner);
+        self.pipeline_of(*self.variant.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    fn pipeline_of(&self, variant: Variant) -> &wgpu::RenderPipeline {
         self.pipelines[variant as usize].get_or_init(|| {
             let compilation_options = wgpu::PipelineCompilationOptions { constants: &variant.overrides(), ..Default::default() };
             self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -820,6 +827,10 @@ impl MapGpu {
 }
 
 impl Map for MapGpu {
+    fn warm(&self) {
+        self.pipeline_of(Variant::Full);
+    }
+
     fn set_theme(&mut self, palette: &Palette) {
         self.uniforms.set_theme(palette);
     }
