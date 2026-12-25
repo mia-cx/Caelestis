@@ -78,10 +78,6 @@ mod web {
 
     use super::*;
 
-    /// Bytes of opened segments a frame copies in on the page's thread: about two
-    /// colour pages, a few milliseconds.
-    const SETTLE_BUDGET: usize = 8 << 20;
-
     #[wasm_bindgen(inline_js = r#"
 export function cores() {
   return navigator.hardwareConcurrency || 2
@@ -267,17 +263,16 @@ export function post(worker, id, bytes, palette) {
         });
     }
 
-    /// Take in the decoders of the segments the workers sent back, oldest first, and hand each
-    /// to whoever waits on it: at least one, and then as many as fit in [`SETTLE_BUDGET`]
-    /// bytes, so many landing together spread over frames. The loader calls it each frame.
+    /// Take in finished decoders oldest first, sharing this frame's time with
+    /// whole-page uploads. A loader stays busy until its callback runs.
     pub fn settle() {
-        let mut copied = 0;
-        while copied == 0 || copied < SETTLE_BUDGET {
-            let Some((done, message)) =
-                POOL.with_borrow_mut(|pool| pool.as_mut()?.landed.pop_front())
-            else {
-                return;
-            };
+        while let Some((done, message)) = POOL.with_borrow_mut(|pool| {
+            let landed = &mut pool.as_mut()?.landed;
+            if landed.is_empty() || !crate::turn::may_start() {
+                return None;
+            }
+            landed.pop_front()
+        }) {
             let decoder = match field(&message, "error").as_string() {
                 Some(error) => Err(anyhow::anyhow!(error)),
                 None => {
@@ -291,11 +286,9 @@ export function post(worker, id, bytes, palette) {
                         events: arrays.get(2).unchecked_into::<Float64Array>().to_vec(),
                         runs: arrays.get(3).unchecked_into::<Uint32Array>().to_vec(),
                     };
-                    copied += flat.state.len() + flat.delta.len() + 4 * flat.runs.len();
                     Ok(Decoder::from_flat(flat))
                 }
             };
-            copied = copied.max(1);
             done(decoder);
         }
     }

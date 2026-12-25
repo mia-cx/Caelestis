@@ -1032,11 +1032,11 @@ impl Pages {
 }
 
 /// Whether an upload of `bytes` at urgency `grid` (or standing in, `None`) can use the fill
-/// budget. The first upload always fits. Other levels wait if the drawn level had to
-/// defer a fill last frame (`drawn_held`).
+/// budget. Other levels wait if the drawn level had to defer a fill last frame
+/// (`drawn_held`). Even a first upload can wait if taking in a decoder took this turn.
 fn may_fill(filled: usize, drawn_held: bool, grid: Option<u8>, bytes: usize) -> bool {
     let fits = filled == 0 || filled + bytes <= FILL_BUDGET;
-    fits && (grid == Some(0) || !drawn_held)
+    fits && (grid == Some(0) || !drawn_held) && crate::turn::may_start()
 }
 
 /// The segments of a page (`segments`, each `[start, end]`) to have loaded beside `n`, the
