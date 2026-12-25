@@ -114,7 +114,8 @@ impl PinnedMap {
         Self { source: part.source.clone(), loader: part.loader.for_comparison(), pages: Pages::new(slots), gpu }
     }
 
-    fn draw(&mut self, ui: &egui::Ui, frame: &Frame, clip: Rect, tiles: TileBounds, at: u64, layers: Layers) -> bool {
+    #[allow(clippy::too_many_arguments)]
+    fn draw(&mut self, ui: &egui::Ui, frame: &Frame, clip: Rect, tiles: TileBounds, at: u64, layers: Layers, background: egui::Color32) -> bool {
         for fetched in self.loader.drain() {
             if let Some(error) = self.pages.receive(fetched) {
                 eprintln!("wpa-player: {error}");
@@ -125,7 +126,7 @@ impl PinnedMap {
         let mut write = |page, slot, rows, bytes: &[u8]| gpu.write(page, slot, rows, bytes);
         let table = self.pages.table(frame, None, &beyond, tiles, at, playback::Lead::Still, &mut self.loader, &mut write);
         gpu.set_frame(frame, &table, crate::gpu::Overlay { art: layers.art, grid: layers.grid, ..Default::default() });
-        paint_map(ui, gpu, clip);
+        paint_map(ui, gpu, clip, background);
         if self.loader.busy() {
             ui.ctx().request_repaint();
         }
@@ -137,10 +138,11 @@ impl PinnedMap {
 }
 
 /// Keep one viewport for both sides. Only the scissor changes as the divider moves.
-fn paint_map(ui: &egui::Ui, gpu: &dyn Map, clip: Rect) {
+fn paint_map(ui: &egui::Ui, gpu: &dyn Map, clip: Rect, background: egui::Color32) {
     if let Some(paint) = gpu.paint(ui.max_rect()) {
         ui.painter().with_clip_rect(clip).add(paint);
     } else {
+        ui.painter().rect_filled(clip, CornerRadius::ZERO, background);
         ui.ctx().request_repaint();
     }
 }
@@ -467,6 +469,7 @@ impl PlayerApp {
         let input = UiBuilder::new().layer_id(LayerId::new(Order::Middle, Id::unique("map input"))).max_rect(rect);
         let response = ui.scope_builder(input, |ui| ui.allocate_rect(rect, Sense::click_and_drag())).inner;
         let Some(playback) = &mut self.playback else {
+            ui.painter().rect_filled(rect, CornerRadius::ZERO, palette.background);
             // While it loads the page shows its throbber here.
             if let Some(text) = &self.error {
                 ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, theme::font(14.0), palette.muted);
@@ -635,7 +638,7 @@ impl PlayerApp {
                 clip.min.x = divider;
                 active.max.x = divider;
             }
-            pin_loading = pinned.draw(ui, &frame, clip, manifest.tiles, at, self.layers);
+            pin_loading = pinned.draw(ui, &frame, clip, manifest.tiles, at, self.layers, palette.background);
         } else {
             self.pinned = None;
         }
@@ -693,7 +696,7 @@ impl PlayerApp {
         }
         self.legend = legend;
         gpu.set_frame(&frame, &table, overlay);
-        paint_map(ui, gpu, active);
+        paint_map(ui, gpu, active, palette.background);
 
         self.export = self.export.take().and_then(|job| job.work(EXPORT_BUDGET));
 
@@ -774,8 +777,10 @@ impl eframe::App for PlayerApp {
                 ui.painter().rect_filled(edge, CornerRadius::ZERO, palette.ink);
             }
         }
+        // The map callback overwrites the central panel with blending disabled; skip egui's
+        // full-screen background quad so we don't shade 1M+ hidden pixels every frame.
         egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(palette.background))
+            .frame(egui::Frame::NONE)
             .show(ui, |ui| self.map(ui, &palette, backend));
 
         let busy = self.parts.iter().any(|part| part.loader.busy()) || self.export.is_some();
