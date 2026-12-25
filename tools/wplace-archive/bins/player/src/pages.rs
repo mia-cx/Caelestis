@@ -7,7 +7,7 @@
 //! is ready does it keep the old image. A page stays transparent until its first capture.
 //!
 //! The pages fetched are the levels in view, the pyramid's top page, a stand-in level three
-//! above the finest in view ([`Frame::stand_in`]), and the three levels below it around
+//! above the finest in view ([`Frame::stand_in`]), and up to three levels below it around
 //! where a zoom in would land ([`Frame::finer`]). The top page is always loaded, so any page
 //! draws from it until a nearer level arrives; the stand-in's page or two covering the view
 //! arrive before the finer pages, so the view shows blurred art meanwhile rather than the top
@@ -454,7 +454,10 @@ impl Pages {
             self.resolve_grids(destination, landing, None, t, loader, write);
         }
         let tables = self.resolve_grids(frame, &shown, destination.map(|_| PASSING), t, loader, write);
-        let finer = beyond.finer.iter().filter(|_| !beyond.untouched);
+        // Moving the pointer over the newly opened map can otherwise start
+        // twelve recordings. Prepare one zoom until the playhead moves.
+        let levels = if beyond.untouched { 0 } else if lead == Lead::Opened { 1 } else { beyond.finer.len() };
+        let finer = beyond.finer.iter().take(levels);
         for grid in beyond.stand_in.iter().chain(finer) {
             for page in in_grid(grid, tiles).into_iter().flatten() {
                 if !self.resolved.contains_key(&page) && !self.mirrors(page, t) {
