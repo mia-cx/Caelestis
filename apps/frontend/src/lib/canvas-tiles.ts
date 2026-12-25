@@ -8,7 +8,7 @@ import { loadImage } from '#lib/image.js'
 
 /** Loads at once, however many cards ask. */
 const MAX_LOADS = 6
-/** Tiles kept for the next card that shows them. A card keeps its own, so this only costs a load. */
+/** Tiles kept in all, for the next card that shows them. Those on screen or loading stay beyond that. */
 const MAX_TILES = 32
 /** The first picture may be a little older than the hash heard; the server settles by the next. */
 const MAX_ASKS = 2
@@ -102,9 +102,9 @@ const find = (season: number, key: TileKey, hash: string): CanvasTile => {
   }
   tiles.delete(id)
   tiles.set(id, tile)
-  for (const oldest of tiles.keys()) {
+  for (const [oldest, kept] of tiles) {
     if (tiles.size <= MAX_TILES) break
-    tiles.delete(oldest)
+    if (kept !== tile && !kept.loading && kept.watchers.size === 0) tiles.delete(oldest)
   }
   return tile
 }

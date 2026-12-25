@@ -2,4 +2,4 @@
 "@caelestis/frontend": patch
 ---
 
-Template cards show the canvas as Wplace has it when you look, not as your server last stored it.
+Template cards load the canvas from Wplace through your server, so they no longer need tile images stored there.

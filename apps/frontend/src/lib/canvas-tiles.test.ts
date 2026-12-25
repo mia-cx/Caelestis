@@ -74,6 +74,26 @@ it('loads a tile once for every card that shows it', async () => {
   expect(getCanvasTile).toHaveBeenCalledTimes(1)
 })
 
+it('shares every tile on screen, however many, and lets go of those that left', async () => {
+  getCanvasTile.mockImplementation(async (_season, { x }) => ({ url: `tile ${x}`, final: true }))
+  const keys = Array.from({ length: 50 }, (_, x) => `${x}/5` as const)
+  const show = (card: ReturnType<typeof drawing>) => keys.map((key) => card.show(key, 'a'))
+  const [one, two] = [drawing(), drawing()]
+  show(one)
+  await settle()
+  expect(show(two)).toEqual(keys.map((_, x) => `tile ${x}`))
+  expect(getCanvasTile).toHaveBeenCalledTimes(50)
+
+  one.leave()
+  two.leave()
+  const later = drawing()
+  later.show('50/5', 'a')
+  later.show('0/5', 'a')
+  await settle()
+  // The oldest was let go, so it loads again.
+  expect(getCanvasTile.mock.calls.slice(50).map(([, { x }]) => x)).toEqual([50, 0])
+})
+
 it('loads six at a time, and skips cards that scrolled away while they waited', async () => {
   const answers: (() => void)[] = []
   getCanvasTile.mockImplementation(
