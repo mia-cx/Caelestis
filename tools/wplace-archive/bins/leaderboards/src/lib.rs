@@ -26,6 +26,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context;
 use futures::{StreamExt, TryStreamExt, stream};
+use tokio::sync::RwLock;
 use wpa_contracts::LanePool;
 use wpa_fetch::{ApiFetcher, Reply};
 use wpa_metrics::Metrics;
@@ -58,6 +59,11 @@ const BEFORE_RESET: u64 = 2 * SECOND;
 /// Nor this soon after it, so none can be from the old one: on 2026-12-25 the daily boards still
 /// showed the day before 0.3 s after midnight, and the new day by 0.6 s.
 const AFTER_RESET: u64 = 5 * SECOND;
+
+/// Why a board is a gap when its round or closing sweep ended without an answer from it.
+const NO_ANSWER: &str = "no answer in time";
+/// Why a region with a closing answer is a gap too: that answer misses its latest paint.
+const PAINTED_SINCE: &str = "painted since its last answer";
 
 /// Requests answered with a leaderboard, answered 429, and failed any other way.
 pub const ANSWERED: &str = "answered";
@@ -93,6 +99,9 @@ pub struct Recorder<L> {
     pub clock: Clock,
     pub metrics: Metrics,
     log: Arc<Mutex<Log>>,
+    /// Held shared by each write to the log until it is done, so [`stop`](Recorder::stop) can
+    /// wait for them all.
+    writing: Arc<RwLock<()>>,
     progress: Mutex<Progress>,
 }
 
@@ -118,20 +127,23 @@ impl<L: LanePool> Recorder<L> {
             clock,
             metrics: Metrics::new(),
             log: Arc::new(Mutex::new(log)),
+            writing: Arc::default(),
             progress: Mutex::default(),
         }
     }
 
-    /// Record until the records can't be written. Drop the future to stop, then
-    /// [`flush`](Self::flush).
+    /// Record until the records can't be written. To end it, drop the future, then
+    /// [`stop`](Self::stop).
     pub async fn run(&self) -> anyhow::Result<()> {
         tokio::try_join!(self.record_worldwide(), self.record_regions())?;
         Ok(())
     }
 
-    /// Make everything recorded so far durable.
-    pub fn flush(&self) -> anyhow::Result<()> {
-        self.log.lock().expect("log poisoned").flush()
+    /// Finish the writes a dropped [`run`](Self::run) left under way, and make everything
+    /// recorded durable.
+    pub async fn stop(&self) -> anyhow::Result<()> {
+        drop(self.writing.write().await);
+        self.write(Log::flush).await
     }
 
     async fn record_worldwide(&self) -> anyhow::Result<()> {
@@ -144,6 +156,10 @@ impl<L: LanePool> Recorder<L> {
                 self.progress.lock().expect("progress poisoned").worldwide = Some(round);
                 self.clock.sleep_until(next).await;
             } else {
+                if self.clock.now() >= deadline {
+                    let missed = self.not_answered_since(Board::worldwide().map(|board| (board, round)));
+                    self.gaps(missed, deadline, NO_ANSWER).await?;
+                }
                 self.clock.sleep_until(next.min(self.clock.now() + WORLDWIDE_RETRY)).await;
             }
         }
@@ -210,12 +226,13 @@ impl<L: LanePool> Recorder<L> {
                 break;
             }
         }
-        let regions = painted.today().keys().chain(&self.watched).map(|&region| (region, opened));
-        let missed = self.not_answered_since(boards(regions));
-        for board in missed {
-            self.gap(board, "no answer before the reset".to_owned()).await?;
-        }
-        self.flush()?;
+        let regions = || painted.today().keys().chain(&self.watched);
+        let missed = self.not_answered_since(boards(regions().map(|&region| (region, opened))));
+        self.gaps(missed.clone(), deadline, NO_ANSWER).await?;
+        let mut outdated = self.not_answered_since(boards(painted.today().iter().map(|(&region, &learned)| (region, learned))));
+        let missed: HashSet<_> = missed.into_iter().collect();
+        outdated.retain(|board| !missed.contains(board));
+        self.gaps(outdated, deadline, PAINTED_SINCE).await?;
         Ok(painted)
     }
 
@@ -279,7 +296,9 @@ impl<L: LanePool> Recorder<L> {
     }
 
     /// Ask for `board` until it answers, [`ATTEMPTS`] requests fail or `deadline` passes, and
-    /// record the answer or why there is none. Returns whether it answered.
+    /// record the answer or why the requests failed. Returns whether it answered. An answer
+    /// that isn't here by the reset may show the new day, so it counts as none; what is still
+    /// unanswered at `deadline` is for the caller to record.
     async fn record(&self, lanes: &L, board: Board, deadline: u64) -> anyhow::Result<bool> {
         let path = format!("/leaderboard/{board}");
         let mut failure = None;
@@ -293,7 +312,15 @@ impl<L: LanePool> Recorder<L> {
             if at >= deadline {
                 break;
             }
-            let reply = self.fetcher.get(&path, &lane).await;
+            let reset = day_start(at) + DAY;
+            let reply = tokio::select! {
+                reply = self.fetcher.get(&path, &lane) => reply,
+                () = self.clock.sleep_until(reset) => break,
+            };
+            // A reply can come through together with the reset.
+            if self.clock.now() >= reset {
+                break;
+            }
             self.metrics.observe_latency(sent.elapsed());
             match reply {
                 Reply::Answered(body) => {
@@ -304,30 +331,34 @@ impl<L: LanePool> Recorder<L> {
                         return Ok(true);
                     }
                     self.metrics.incr(FAILED);
-                    failure = Some("not a leaderboard".to_owned());
+                    failure = Some((at, "not a leaderboard".to_owned()));
                 }
                 Reply::Throttled { retry_after } => {
                     self.metrics.incr(THROTTLED);
                     lanes.penalize(&lane, retry_after.max(MIN_HOLD));
-                    failure = Some("HTTP 429".to_owned());
+                    failure = Some((at, "HTTP 429".to_owned()));
                 }
                 Reply::Failed(error) => {
                     self.metrics.incr(FAILED);
-                    failure = Some(error);
+                    failure = Some((at, error));
                     tokio::time::sleep(RETRY_AFTER_FAILURE).await;
                 }
             }
         }
-        if let Some(failure) = failure {
-            self.gap(board, failure).await?;
+        if let Some((at, error)) = failure {
+            self.metrics.incr(GAPS);
+            self.write(move |log| log.gap(board, at, &error)).await?;
         }
         Ok(false)
     }
 
-    async fn gap(&self, board: Board, error: String) -> anyhow::Result<()> {
-        self.metrics.incr(GAPS);
-        let at = self.clock.now();
-        self.write(move |log| log.gap(board, at, &error)).await
+    /// Record each of `boards` as a gap as of `at`, durably.
+    async fn gaps(&self, boards: Vec<Board>, at: u64, why: &'static str) -> anyhow::Result<()> {
+        boards.iter().for_each(|_| self.metrics.incr(GAPS));
+        self.write(move |log| {
+            boards.into_iter().try_for_each(|board| log.gap(board, at, why))?;
+            log.flush()
+        }).await
     }
 
     /// Run `write` on the log, off the async threads: it compresses and syncs.
@@ -336,7 +367,11 @@ impl<L: LanePool> Recorder<L> {
         write: impl FnOnce(&mut Log) -> anyhow::Result<T> + Send + 'static,
     ) -> anyhow::Result<T> {
         let log = self.log.clone();
-        let write = tokio::task::spawn_blocking(move || write(&mut log.lock().expect("log poisoned")));
+        let writing = self.writing.clone().read_owned().await;
+        let write = tokio::task::spawn_blocking(move || {
+            let _writing = writing;
+            write(&mut log.lock().expect("log poisoned"))
+        });
         write.await.expect("writing the log panicked").context("recording")
     }
 

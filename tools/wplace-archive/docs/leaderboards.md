@@ -52,17 +52,30 @@ A line of a day's file is one of three things. Times are Unix milliseconds.
 // was answered in full `ms` later. `rows` are Wplace's own, in rank order, with every field it
 // sent, except that `picture` holds the picture's hash.
 {"board":"player/today","at":1798243200012,"ms":47,"rows":[{"id":269586,"name":"…","pixelsPainted":13759,"picture":"0f3c…"}]}
-// A gap: the board was due and has no answer, and why.
+// A gap: the board was due and has no answer, and why. See below.
 {"board":"region/players/4212/today","at":1798243200012,"error":"HTTP 503"}
 // A finished sweep: `worldwide`, `hourly` or `closing`, with the boards due and answered.
 // `unread_stores` is there when a shard's store couldn't be read, so painted regions may be missing.
 {"sweep":"closing","at":1798242300000,"ms":593000,"boards":34852,"answered":34852}
 ```
 
-A line sits in the file of the day its `at` falls in. An answer with `at + ms` past the reset may
-show either day. Lines come in the order they were answered,
-not strictly by `at`. A pictures line is `{"hash":"0f3c…","picture":"data:image/png;base64,…"}`,
-the hash being the first 32 hex digits of the data URL's blake3.
+A line sits in the file of the day its `at` falls in. Every answer arrived before that day's reset,
+so its rows are that day's: one that comes later could show the new day, so it is dropped and
+recorded as a gap instead. Lines come in the order they were answered, not strictly by `at`. A
+pictures line is `{"hash":"0f3c…","picture":"data:image/png;base64,…"}`, the hash being the first
+32 hex digits of the data URL's blake3.
+
+A gap's `at` is when the failed request left, or when the recorder stopped asking. Its `error` is
+one of:
+
+- `HTTP 503` and the like: the requests failed. The board stays due, so an answer may follow.
+- `no answer in time`: its round, or the day, ended without an answer. The board was never asked, or
+  its answer didn't arrive before the reset.
+- `painted since its last answer`: the region was painted again after its last closing answer, too
+  late to ask again. That answer still stands as of its own `at`, but isn't the day's final board.
+
+So a region's last answer of a day is its final board, as far as the archiver knew, when no gap
+follows it and the recorder ran until the reset: the day then has a `worldwide` sweep from 23:59:50.
 
 Region `r` covers the 4×4 tiles from `x = r % 512 * 4`, `y = floor(r / 512) * 4`. An empty `rows`
 is an answer: nobody, or no alliance, painted there. Missing sweeps mean the recorder wasn't
@@ -85,4 +98,5 @@ A status line prints every 10 seconds:
 ```
 
 `worldwide` should never be more than 15 minutes old, and `throttled`, `gaps` and `unread stores`
-should stay at 0. A restart needs no care: what is due follows from the records themselves.
+should stay at 0. The exception is `gaps` at a reset, which counts the regions painted in the day's
+last half minute or so. A restart needs no care: what is due follows from the records themselves.

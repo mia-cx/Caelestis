@@ -91,6 +91,6 @@ async fn main() -> anyhow::Result<()> {
         result = tokio::signal::ctrl_c() => Ok(result?),
     };
     // What a stop cuts off is still due at the next start.
-    recorder.flush()?;
+    recorder.stop().await?;
     result
 }

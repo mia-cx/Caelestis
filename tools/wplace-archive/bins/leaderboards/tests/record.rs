@@ -5,6 +5,8 @@ use std::fs;
 use std::io::Write;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -31,12 +33,19 @@ const SATURDAY: &str = "2026-12-26";
 /// Loopback addresses taken in turn, without pacing. A held one is out for good.
 #[derive(Clone, Default)]
 struct Loopback {
+    /// Lanes left to hand out before every later request waits forever; `None` for no end.
+    left: Option<Arc<AtomicUsize>>,
     turn: Arc<Mutex<u8>>,
     held: Arc<Mutex<HashMap<IpAddr, Duration>>>,
 }
 
 impl LanePool for Loopback {
     async fn acquire(&self) -> Lane {
+        if let Some(left) = &self.left
+            && left.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |left| left.checked_sub(1)).is_err()
+        {
+            std::future::pending::<()>().await;
+        }
         loop {
             let source = {
                 let mut turn = self.turn.lock().unwrap();
@@ -88,7 +97,7 @@ async fn run_until(recorder: &Recorder<Loopback>, dir: &Path, day: &str, done: i
         () = watch => {}
         () = tokio::time::sleep(Duration::from_secs(30)) => panic!("{:#?}", lines(dir, day)),
     }
-    recorder.flush().unwrap();
+    recorder.stop().await.unwrap();
 }
 
 /// The day's records as any zstd reader sees them.
@@ -101,6 +110,16 @@ fn lines(dir: &Path, day: &str) -> Vec<Value> {
 /// How many sweeps of `name` the records hold.
 fn sweeps(lines: &[Value], name: &str) -> usize {
     lines.iter().filter(|line| line["sweep"] == name).count()
+}
+
+/// Each gap's board, time and reason, sorted.
+fn gaps(lines: &[Value]) -> Vec<(&str, u64, &str)> {
+    let gap = |line: &'_ Value| line.get("error").is_some();
+    let mut gaps: Vec<_> = lines.iter().filter(|line| gap(line)).map(|line| {
+        (line["board"].as_str().unwrap(), line["at"].as_u64().unwrap(), line["error"].as_str().unwrap())
+    }).collect();
+    gaps.sort();
+    gaps
 }
 
 /// The answered boards whose name starts with `prefix`, with how often each was recorded.
@@ -159,6 +178,146 @@ async fn a_day_closes_before_the_reset_and_the_next_opens_right_after() {
     for at in saturday.iter().map(|line| line["at"].as_u64().unwrap()) {
         assert!((DAY + 5 * SECOND..DAY + 7 * SECOND).contains(&at), "{}", at - DAY);
     }
+}
+
+/// Proves an answer that comes after the reset, which may show the new day, is a gap in the day
+/// it was asked for, and holds up neither that day's end nor the next one's start.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_after_the_reset_is_a_gap_in_the_day_before() {
+    let dir = TempDir::new().unwrap();
+    // The first request to each of these boards answers 20 seconds late.
+    let late = |path: &str| {
+        let asked = Arc::new(AtomicBool::new(false));
+        let answer = move || {
+            let first = !asked.swap(true, Ordering::Relaxed);
+            async move {
+                if first {
+                    tokio::time::sleep(Duration::from_secs(20)).await;
+                }
+                "[]"
+            }
+        };
+        Router::new().route(path, get(answer))
+    };
+    let app = late("/leaderboard/player/today").merge(late("/leaderboard/region/players/900/today"));
+    let url = serve(app.fallback_service(mock(None))).await;
+    let recorder = recorder(&url, dir.path(), &[], &[900], DAY - 4 * SECOND);
+    run_until(&recorder, dir.path(), SATURDAY, |lines| sweeps(lines, "worldwide") + sweeps(lines, "hourly") == 2).await;
+
+    let friday = lines(dir.path(), FRIDAY);
+    let cutoff = DAY - 2 * SECOND;
+    assert_eq!(gaps(&friday), [
+        ("player/today", cutoff, "no answer in time"),
+        ("region/players/900/today", cutoff, "no answer in time"),
+    ]);
+    assert_eq!(answered(&friday, "").len(), 15 + 1);
+    let saturday = lines(dir.path(), SATURDAY);
+    assert_eq!((answered(&saturday, "").len(), gaps(&saturday)), (16 + 2, vec![]));
+    assert!(saturday.iter().all(|line| line["at"].as_u64().unwrap() < DAY + 7 * SECOND));
+}
+
+/// Proves each worldwide board a round had no time to ask for is a gap of its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn worldwide_boards_never_asked_before_the_reset_are_gaps() {
+    let dir = TempDir::new().unwrap();
+    let url = serve(mock(None)).await;
+    let mut recorder = recorder(&url, dir.path(), &[], &[], DAY - 4 * SECOND);
+    recorder.worldwide.left = Some(Arc::new(AtomicUsize::new(3)));
+    run_until(&recorder, dir.path(), FRIDAY, |lines| !gaps(lines).is_empty()).await;
+
+    let friday = lines(dir.path(), FRIDAY);
+    let answered: BTreeSet<_> = answered(&friday, "").into_keys().collect();
+    let missed: BTreeSet<_> = gaps(&friday).iter().map(|(board, ..)| (*board).to_owned()).collect();
+    assert_eq!((answered.len(), missed.len(), gaps(&friday).len()), (3, 13, 13));
+    assert!(answered.is_disjoint(&missed));
+}
+
+/// Proves a region painted again after its closing answer, too late to ask again, keeps that
+/// answer and gets a gap that says so.
+#[tokio::test(flavor = "multi_thread")]
+async fn paint_after_the_closing_answer_is_a_gap() {
+    let dir = TempDir::new().unwrap();
+    let store = dir.path().join("store");
+    write_journal(&store, &[(466, 34, DAY - HOUR, DAY - HOUR), (0, 0, DAY - HOUR, DAY - HOUR)]);
+    let url = serve(mock(None)).await;
+    let recorder = recorder(&url, dir.path(), std::slice::from_ref(&store), &[], DAY - 5 * SECOND);
+    let painted = AtomicBool::new(false);
+    run_until(&recorder, dir.path(), FRIDAY, |lines| {
+        if sweeps(lines, "closing") == 1 && !painted.swap(true, Ordering::Relaxed) {
+            write_journal(&store, &[(466, 34, DAY - 3 * SECOND, DAY - 3 * SECOND)]);
+        }
+        !gaps(lines).is_empty()
+    }).await;
+
+    let friday = lines(dir.path(), FRIDAY);
+    let (cutoff, why) = (DAY - 2 * SECOND, "painted since its last answer");
+    assert_eq!(gaps(&friday), [
+        ("region/alliances/4212/today", cutoff, why),
+        ("region/players/4212/today", cutoff, why),
+    ]);
+    assert_eq!(regions(&friday), BTreeSet::from([0, 4212]));
+}
+
+/// Proves answers received but not yet written when the recorder is stopped are written before
+/// it ends. The one thread for blocking work is held until after the stop, so every write is
+/// still waiting then.
+#[test]
+fn a_stop_waits_for_the_writes_under_way() {
+    let runtime = tokio::runtime::Builder::new_multi_thread().max_blocking_threads(1).enable_all().build().unwrap();
+    runtime.block_on(async {
+        let dir = TempDir::new().unwrap();
+        let url = serve(mock(None)).await;
+        let recorder = recorder(&url, dir.path(), &[], &[], DAY + HOUR + MINUTE);
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let holder = tokio::task::spawn_blocking(move || held.recv());
+        // The latency window is 10 seconds, so 16 answers are 1.6 a second.
+        let received = async {
+            while recorder.metrics.snapshot().rps < 1.6 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        tokio::select! {
+            result = recorder.run() => result.unwrap(),
+            () = received => {}
+        }
+        let release = async { release.send(()).unwrap() };
+        let (stopped, ()) = tokio::join!(recorder.stop(), release);
+        stopped.unwrap();
+        holder.await.unwrap().unwrap();
+        assert_eq!(answered(&lines(dir.path(), SATURDAY), "").len(), 16);
+    });
+}
+
+/// Proves the program, told to stop while answers wait to be written, writes them all first.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_signal_loses_no_answer_already_received() {
+    let dir = TempDir::new().unwrap();
+    // Boards so large that recording them takes far longer than receiving them.
+    let board = format!("[{}]", vec![r#"{"id":1,"name":"a name of some length","pixelsPainted":7}"#; 20_000].join(","));
+    let app = Router::new().route("/leaderboard/{*board}", get(move || async move { board }));
+    let listener = tokio::net::TcpListener::bind("[::1]:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let config = dir.path().join("leaderboards.toml");
+    let path = dir.path().display();
+    fs::write(&config, format!("base_url = '{url}'\nuser_agent = 'test'\npath = '{path}'\nper_address_rate = 1000.0\n")).unwrap();
+    let mut program =
+        Command::new(env!("CARGO_BIN_EXE_wpa-leaderboards")).arg(&config).stdout(Stdio::null()).spawn().unwrap();
+
+    // The first frame goes out after a few of the 16 answers, when the rest wait their turn.
+    let days = dir.path().join("days");
+    let files = || fs::read_dir(&days).map_or(Vec::new(), |days| days.map(|day| day.unwrap().path()).collect());
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while files().is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }).await.unwrap();
+    assert!(Command::new("kill").arg(program.id().to_string()).status().unwrap().success());
+    let status = tokio::task::spawn_blocking(move || program.wait().unwrap()).await.unwrap();
+
+    assert!(status.success(), "{status}");
+    let name = files()[0].file_name().unwrap().to_str().unwrap().replace(".jsonl.zst", "");
+    assert_eq!(answered(&lines(dir.path(), &name), "").len(), 16);
 }
 
 /// Proves that after a crash mid-write a restart keeps every whole record, asks again only for
