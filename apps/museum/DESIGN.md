@@ -128,7 +128,7 @@ from the edges.
   Coordinates or a pasted map link (Wplace, OpenStreetMap, Google Maps, this app) offer
   "Go to …" as the first result.
 - **Top right: Layers.** A 40 px icon button; its menu opens beneath it, right-aligned, and
-  holds switches for Street map (B), Tile grid (G), Regions, Event areas and Alliance HQs. The
+  holds switches for Street map (B), Tile grid (G), Regions and Event areas. The
   overlays sit apart from the map modes because they apply in every mode: putting them in
   the mode switcher would make them read as part of one mode. "Street map" is the
   OpenStreetMap basemap, named for what people see rather than "basemap".
@@ -145,8 +145,6 @@ from the edges.
   Under 64 px wide, the area is its icon alone. In a comparison each side shows its own
   moment's events. The clean view, selecting an area, shared previews, embeds and downloads
   omit them. `src/lib/events.ts` lists the events, with areas and times from Wplace's client.
-  Alliance HQs, on by default and remembered in this browser, marks each alliance's headquarters
-  ([Leaderboards and alliances](#leaderboards-and-alliances)).
   Flash changes turns pixels white as playback changes them, fading to their new colour over
   half a second, as a download does. Only playing flashes: not scrubbing, a jump, a span
   starting over or a page that comes into view. It is off unless a link turns it on, and the
@@ -201,7 +199,12 @@ from the edges.
   three modes as preview tiles in a radio group (arrow keys move the choice; the picked one
   has a `text` ring), and while a heatmap shows, a divider and its settings: Window as a
   segmented control (24 h · 7 d · 30 d · All) and Opacity as a slider with its percentage.
-  On a phone the settings sit under the tiles. If the panel would run off the right edge,
+  Between the tiles and those settings is a switch for Alliance HQs
+  ([Leaderboards and alliances](#leaderboards-and-alliances)), on by default and remembered in this
+  browser. It works in every mode, stays in place as a heatmap's settings come and go, and is there
+  once rankings are published; it lives here rather than under Layers because the pins are
+  part of what the map shows. Below 800 px wide, or 640 px without that switch, the parts stack under
+  the tiles. If the panel would run off the right edge,
   it opens above the row. The previews are static crops of each mode
   (`static/modes/`), rendered from the app. H cycles the mode.
 - **Bottom right: reading the map.** A heatmap's legend (what it counts, the heat ramp, its
@@ -294,6 +297,7 @@ drops it at once. Badges say since when each stands, so going back takes away on
 - **Gestures stay the map's**: a drag, pinch, wheel or long press that starts on a badge works as
   on the map around it, and only a press that doesn't move opens the card. The badges are one Tab
   stop; the arrow keys go to the next badge that way.
+- **Turned off** with the switch beside the map modes.
 - **Left out** of the clean view, selecting an area, shared previews, embeds and downloads. In a
   comparison each side shows its own moment's, and a badge opens the card as of its side.
 - **The panel** is 320 px wide beside the tools, clear of the credits. On a phone it is a sheet
@@ -314,7 +318,7 @@ drops it at once. Badges say since when each stands, so going back takes away on
   theme, and enlarges it only by whole steps, up to 8×, so its pixels stay square and sharp.
   Pressing it shows it as large as the window (up to 24×); pressing one larger than the window
   shows it pixel for pixel, to scroll around in. Escape, the close button or a press beside it
-  goes back. Without anything painted there is no picture.
+  goes back; moving through time changes the picture and leaves it open where it was. Without anything painted there is no picture.
 - **Flags** come from one sheet in Wplace's country order (`scripts/build-flags.ts`), since
   Windows has no flag emoji.
 

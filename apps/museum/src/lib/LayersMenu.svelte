@@ -28,10 +28,6 @@
     /** Whether the areas of Wplace events are marked while they ran, and where a change goes. */
     events: boolean
     onEvents: (shown: boolean) => void
-    /** Whether alliance headquarters are marked, and where a change goes; undefined while none
-     * are published. */
-    headquarters: boolean | undefined
-    onHeadquarters: (shown: boolean) => void
     /** Whether pixels flash as playback changes them, and where a change goes. */
     flash: boolean
     onFlash: (flash: boolean) => void
@@ -62,8 +58,6 @@
     onRegionOpacity,
     events,
     onEvents,
-    headquarters,
-    onHeadquarters,
     flash,
     onFlash,
     greyscale,
@@ -161,12 +155,6 @@
         <span class="name">{m.layers_events()}</span>
         <Switch checked={events} onchange={(event) => onEvents(event.currentTarget.checked)} />
       </label>
-      {#if headquarters !== undefined}
-        <label class="row" title={m.layers_headquarters_title()}>
-          <span class="name">{m.layers_headquarters()}</span>
-          <Switch checked={headquarters} onchange={(event) => onHeadquarters(event.currentTarget.checked)} />
-        </label>
-      {/if}
       <label class="row" title={m.layers_flash_title()}>
         <span class="name">{m.export_flash()}</span>
         <Switch checked={flash} onchange={(event) => onFlash(event.currentTarget.checked)} />

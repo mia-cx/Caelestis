@@ -73,6 +73,18 @@ describe('headquarters badges', () => {
     }
   })
 
+  it('make room even where only the closest zoom tells them apart', () => {
+    const badges = arrange([hq(1, X, Y), hq(2, X + 2, Y), hq(3, X + 3, Y)])
+    const shown = (zoom: number) =>
+      placeBadges(badges, over(X, Y, zoom), SIZE)
+        .filter(({ dot }) => !dot)
+        .map((badge) => badge.hq.alliance)
+    // The second clears the first at zoom 16.5; the third, a pixel on, clears it only at 17.5.
+    expect(shown(16)).toEqual([1])
+    expect(shown(17)).toEqual([1, 2])
+    expect(shown(18)).toEqual([1, 2, 3])
+  })
+
   it('cross the date line with the map, and make room for each other over it', () => {
     const badges = arrange([hq(1, 2_047_900, Y), hq(2, 100, Y)])
     const far = placeBadges(badges, over(100, Y, 11), SIZE)

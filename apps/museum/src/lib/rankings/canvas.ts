@@ -1,5 +1,9 @@
 /** Finding what was painted on a headquarters' own canvas. */
 
+/** The painted part of a headquarters' canvas; without `bitmap`, the room it took while the next
+ * one loads. */
+export type Painted = { width: number; height: number; bitmap?: ImageBitmap }
+
 /** The smallest box around every painted pixel, or undefined when nothing was painted. `pixels`
  * are RGBA, row by row, a pixel a number. */
 export function paintedArea(pixels: Uint32Array, width: number) {

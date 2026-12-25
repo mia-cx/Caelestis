@@ -2,11 +2,13 @@
   /** An alliance as it was at the moment on screen, or as last recorded before it. */
   import * as m from '@caelestis/i18n/messages'
   import { getLocale } from '@caelestis/i18n/runtime'
-  import { onMount, type Snippet } from 'svelte'
+  import { onMount, type Snippet, untrack } from 'svelte'
   import PanelButton from '../PanelButton.svelte'
   import { createFollower, type Shown } from './follow.ts'
-  import HeadquartersPicture from './HeadquartersPicture.svelte'
+  import { fitted, loadPainted, type Painted } from './canvas.ts'
+  import EnlargedPicture from './EnlargedPicture.svelte'
   import { formatDay, toFirstRecording } from './moment.ts'
+  import PaintedCanvas from './PaintedCanvas.svelte'
   import Picture from './Picture.svelte'
   import Status from './Status.svelte'
   import type { Alliance, Rankings } from './types.ts'
@@ -41,6 +43,32 @@
   const locale = $derived(getLocale())
   const number = $derived(new Intl.NumberFormat(locale))
 
+  /** The most the headquarters takes in the card, in CSS pixels, and is enlarged. */
+  const PICTURE = { width: 296, height: 200 }
+  const MOST = 8
+  const image = $derived(alliance?.headquarters?.image)
+  /** What was painted there; null when that is nothing. */
+  let picture = $state.raw<Painted | null>()
+  const blank = (last = picture) => last && { width: last.width, height: last.height }
+  const pictures = createFollower<ImageBitmap>((next) => {
+    if (next.state === 'loading') picture = blank() ?? undefined
+    else if (next.state === 'failed' || !next.answer) picture = null
+    else picture = { width: next.answer.width, height: next.answer.height, bitmap: next.answer }
+  })
+  $effect(() => () => pictures.stop())
+  // Most records keep the picture of the one before, which then stays rather than loading again.
+  let asked: string | undefined | null = null
+  $effect(() => {
+    if (!alliance || image === asked) return
+    const src = image
+    asked = src
+    const ask = async (_: number, signal: AbortSignal) => (src ? loadPainted(src, signal) : undefined)
+    pictures.want({ subject: 'headquarters', t: untrack(() => alliance.recorded), ask })
+  })
+  let enlarged = $state(false)
+  /** Kept while the card itself loads, so moving through time doesn't close the large one. */
+  const large = $derived(alliance ? picture : blank())
+
   let heading: HTMLElement
   onMount(() => {
     if (focus) heading.focus()
@@ -68,10 +96,20 @@
       <div><dt>{m.alliance_members()}</dt><dd>{number.format(alliance.members)}</dd></div>
       <div><dt>{m.alliance_founded()}</dt><dd>{formatDay(alliance.created, locale)}</dd></div>
     </dl>
-    {#if headquarters?.image}
-      {#key headquarters.image}
-        <HeadquartersPicture src={headquarters.image} name={alliance.name} />
-      {/key}
+    {#if image && picture !== null}
+      <figure>
+        <figcaption>{m.alliance_headquarters()}</figcaption>
+        <button
+          class="picture"
+          style:height={`${PICTURE.height}px`}
+          disabled={!picture}
+          title={m.alliance_enlarge()}
+          aria-label={m.alliance_enlarge()}
+          onclick={() => (enlarged = true)}
+        >
+          {#if picture}<PaintedCanvas {picture} scale={fitted(picture, PICTURE, MOST)} />{/if}
+        </button>
+      </figure>
     {/if}
     {#if headquarters}
       <button class="visit caelestis-bevel" onclick={() => onVisit(headquarters.at)}>
@@ -94,6 +132,10 @@
     />
   {/if}
 </div>
+
+{#if enlarged && large}
+  <EnlargedPicture picture={large} name={alliance?.name ?? name} onClose={() => (enlarged = false)} />
+{/if}
 
 <style>
   header {
@@ -157,6 +199,28 @@
   dd {
     margin: 0;
     font-variant-numeric: tabular-nums;
+  }
+  figure {
+    flex: none;
+    margin: 0;
+    padding: 0 12px 12px;
+  }
+  figcaption {
+    margin-bottom: 4px;
+    color: var(--muted);
+    font-size: var(--size-small);
+  }
+  .picture {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: #c9ccd3;
+    cursor: zoom-in;
+  }
+  .picture:disabled {
+    cursor: default;
   }
   .visit {
     display: flex;

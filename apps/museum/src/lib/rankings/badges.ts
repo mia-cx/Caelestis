@@ -80,7 +80,8 @@ export function arrange(all: readonly Headquarters[]): Badge[] {
       }
     }
     for (const [i, { cell, cells }] of levels.entries()) {
-      if (depth >= SHALLOWEST + i + 1) continue
+      // The deepest holds everyone, as some fit only further in than it.
+      if (depth >= SHALLOWEST + i + 1 && i < levels.length - 1) continue
       // Once more across the date line, for neighbours there.
       const sides = [
         x,

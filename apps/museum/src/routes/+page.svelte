@@ -525,10 +525,17 @@
 
   function onKeydown(event: KeyboardEvent) {
     // Escape closes an open tooltip before what's around it.
-    if (event.key === 'Escape' && document.querySelector('[role="tooltip"]:popover-open, dialog:open')) return
+    if (event.key === 'Escape' && document.querySelector('[role="tooltip"]:popover-open, dialog[open]')) return
     if (selection && !menu && event.key === 'Escape') {
       event.preventDefault()
       return stopSelecting()
+    }
+    const focused = document.activeElement
+    // The panel before the comparison under it, whose moments its card may be showing.
+    if (ranked && !view?.popup && !menu && event.key === 'Escape' && focused &&
+      (focused === canvas || focused === document.body || focused.closest('.rankings, .rankings-toggle, .headquarters'))) {
+      event.preventDefault()
+      return closeRankings()
     }
     if (comparison && !view?.popup && !menu && event.key === 'Escape' && event.target instanceof Element &&
       (event.target === canvas || event.target.closest('.comparison, .compare-toggle'))) {
@@ -536,12 +543,6 @@
       toggleCompare()
       canvas.focus()
       return
-    }
-    const focused = document.activeElement
-    if (ranked && !menu && event.key === 'Escape' && focused &&
-      (focused === canvas || focused === document.body || focused.closest('.rankings, .rankings-toggle, .headquarters'))) {
-      event.preventDefault()
-      return closeRankings()
     }
     const key = !event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase()
     // On the map, or on the toggle, the one control the clean view leaves.
@@ -748,8 +749,6 @@
         onRegionOpacity={(opacity) => (regionOpacity = opacity)}
         {events}
         onEvents={pickEvents}
-        headquarters={rankings && headquarters}
-        onHeadquarters={pickHeadquarters}
         flash={layers.flash}
         onFlash={(flash) => {
           flashesHeld = false
@@ -863,7 +862,14 @@
       </svg>
     </a>
     <div hidden={view.popup}>
-      <ModeSwitcher {layers} {theme} pixel={uiStyle === 'pixel'} onChange={setLayers} />
+      <ModeSwitcher
+        {layers}
+        {theme}
+        pixel={uiStyle === 'pixel'}
+        onChange={setLayers}
+        headquarters={rankings && headquarters}
+        onHeadquarters={pickHeadquarters}
+      />
     </div>
   </div>
   <button

@@ -58,6 +58,7 @@
 
 <script lang="ts">
   import Segments, { arrows } from './Segments.svelte'
+  import Switch from './Switch.svelte'
 
   type Props = {
     layers: Layers
@@ -66,9 +67,13 @@
     /** Whether the controls are in Wplace's pixel style, which draws the slider as Wplace's. */
     pixel: boolean
     onChange: (layers: Layers) => void
+    /** Whether alliance headquarters are marked, in every mode, and where a change goes; undefined
+     * while none are published. */
+    headquarters: boolean | undefined
+    onHeadquarters: (shown: boolean) => void
   }
 
-  let { layers, theme, pixel, onChange }: Props = $props()
+  let { layers, theme, pixel, onChange, headquarters, onHeadquarters }: Props = $props()
 
   /** How long the pointer may leave before the tiles fold away. */
   const LEAVE_MS = 300
@@ -139,6 +144,7 @@
   {#if open}
     <div
       class="panel caelestis-surface"
+      class:pins={headquarters !== undefined}
       id="map-modes"
       onfocusin={() => (focused = true)}
       onfocusout={(event) => (focused = root.contains(event.relatedTarget as Node | null) && event.relatedTarget !== trigger)}
@@ -160,6 +166,14 @@
           </button>
         {/each}
       </div>
+
+      <!-- Before a heatmap's settings, so it stays where it is as they come and go. -->
+      {#if headquarters !== undefined}
+        <label class="headquarters" title={m.layers_headquarters_title()}>
+          <span>{m.layers_headquarters()}</span>
+          <Switch checked={headquarters} onchange={(event) => onHeadquarters(event.currentTarget.checked)} />
+        </label>
+      {/if}
 
       {#if layers.heat}
         <div class="settings">
@@ -283,6 +297,17 @@
     padding-left: 12px;
     border-left: 1px solid var(--border);
   }
+  .headquarters {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-left: 12px;
+    padding-left: 12px;
+    border-left: 1px solid var(--border);
+    white-space: nowrap;
+    cursor: pointer;
+  }
   .label {
     color: var(--muted);
   }
@@ -311,6 +336,23 @@
       padding: 8px 0 0;
       border-left: 0;
       border-top: 1px solid var(--border);
+    }
+  }
+  /* With the headquarters switch the row is wider, so it stacks sooner. */
+  @media (max-width: 800px) {
+    .pins {
+      flex-direction: column;
+    }
+    .pins :is(.headquarters, .settings) {
+      margin: 8px 0 0;
+      padding: 8px 0 0;
+      border-left: 0;
+      border-top: 1px solid var(--border);
+    }
+  }
+  @media (max-width: 800px) and (pointer: coarse) {
+    .headquarters {
+      min-height: 36px;
     }
   }
   /* When the panel can't fit beside the tile, open above the row. */
