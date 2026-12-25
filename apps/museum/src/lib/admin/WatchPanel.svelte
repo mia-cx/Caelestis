@@ -23,13 +23,15 @@
     watchStatus,
   } from './watches.ts'
 
-  let { view, size, selection, onSelect, flyTo }: MapTool = $props()
+  let { view, size, beside, open, onOpen, selection, onSelect, flyTo }: MapTool = $props()
 
   const REFRESH_MS = 5000
   /** As the export panel: narrower than this it is a sheet along the bottom. */
   const NARROW = 640
-  /** The room the panel takes at the map's right, with the tools beside it. */
+  /** The room the panel takes at the map's right, with the tools beside it, and a column of
+   * those tools. */
   const PANEL_ROOM = 368
+  const COLUMN = 48
   /** The sheet's height at most, as a share of the window (the style below), and the search
    * field above the map. */
   const SHEET = 0.5
@@ -44,7 +46,6 @@
   let board = $state.raw<Board>()
   let error = $state<string>()
   let busy = $state(false)
-  let shown = $state(true)
   /** The watch whose area is selected, when it isn't a new one. */
   let edited = $state.raw<Watch>()
   let sections = $state({ running: true, planned: true, checks: true, finished: false })
@@ -65,11 +66,11 @@
   const free = $derived(
     sheet
       ? { top: SEARCH, width: size.width, height: Math.max(120, size.height - GAP - innerHeight * SHEET - SEARCH) }
-      : { top: 0, width: Math.max(200, size.width - PANEL_ROOM), height: size.height },
+      : { top: 0, width: Math.max(200, size.width - PANEL_ROOM - (beside ? COLUMN : 0)), height: size.height },
   )
 
   $effect(() => {
-    if (!selection) edited = undefined
+    if (!open || !selection) edited = undefined
   })
 
   async function refresh() {
@@ -134,7 +135,8 @@
   }
 
   async function finish(done: Promise<boolean>) {
-    if (!(await done)) return
+    // Closed meanwhile, or given way to Share or download: a selection now isn't this one's.
+    if (!(await done) || !open) return
     onSelect(undefined)
     await tick()
     panel?.focus()
@@ -150,12 +152,6 @@
     const right = (size.width - free.width) / 2 / scale
     const down = (size.height / 2 - free.top - free.height / 2) / scale
     flyTo({ ...fromCanvas((x[0] + x[1]) / 2 + right, (y[0] + y[1]) / 2 + down), zoom })
-  }
-
-  /** Opens or closes the panel, and with it a form that is open. */
-  function toggle() {
-    shown = !(shown || selection)
-    if (selection) onSelect(undefined)
   }
 
   function edit(watch: Watch) {
@@ -178,27 +174,29 @@
 {/snippet}
 
 <!-- The running watches, the planned ones dashed, and the whole tiles a selection takes in. -->
-<div class="areas" style:width={`${size.width}px`} style:height={`${size.height}px`} aria-hidden="true">
-  {#each [...running, ...planned] as watch (watch.id)}
-    {#if watch.id !== edited?.id}{@render outline(watch, watch.from > now)}{/if}
-  {/each}
-  {#if selection}{@render outline(tilesUnder(selection), true)}{/if}
-</div>
+{#if open}
+  <div class="areas" style:width={`${size.width}px`} style:height={`${size.height}px`} aria-hidden="true">
+    {#each [...running, ...planned] as watch (watch.id)}
+      {#if watch.id !== edited?.id}{@render outline(watch, watch.from > now)}{/if}
+    {/each}
+    {#if selection}{@render outline(tilesUnder(selection), true)}{/if}
+  </div>
+{/if}
 
-<!-- Third in the tools' column, where the map itself has Share or download. -->
-<button class="toggle caelestis-bevel" aria-label="Watches" title="Watches" aria-pressed={shown || !!selection} onclick={toggle}>
+<!-- Last in the tools' column, beneath Compare, or beside Share or download on a short map. -->
+<button class={['toggle', 'caelestis-bevel', { beside }]} aria-label="Watches" title="Watches" aria-pressed={open} onclick={() => onOpen(!open)}>
   <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
     <path d="M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
     <circle cx="10" cy="10" r="2.5" fill="none" stroke="currentColor" stroke-width="1.5" />
   </svg>
 </button>
 
-{#snippet item(watch: Watch, open: boolean)}
+{#snippet item(watch: Watch, current: boolean)}
   <li>
     <button class="name" title="Show on the map" onclick={() => show(watch)}>{watch.name || sizeName(watch)}</button>
     <p class="label">{watchStatus(watch, now, shards)}</p>
     <p class="label">{momentName(watch.from)} – {momentName(watch.until)} UTC</p>
-    {#if open}
+    {#if current}
       <div class="changes">
         <button class="secondary now caelestis-bevel" disabled={busy} onclick={() => edit(watch)}>Edit</button>
         <button class="secondary now caelestis-bevel" disabled={busy} onclick={() => send('DELETE', `watches?id=${watch.id}`)}>
@@ -209,10 +207,10 @@
   </li>
 {/snippet}
 
-{#if shown || selection}
+{#if open}
   <section
     bind:this={panel}
-    class={['panel', 'caelestis-panel-surface', 'watches', { sheet }]}
+    class={['panel', 'caelestis-panel-surface', 'watches', { sheet, beside }]}
     aria-label="Watches"
     tabindex="-1"
     style:max-height={sheet ? undefined : `${size.height - 2 * GAP}px`}
@@ -223,7 +221,7 @@
         class="close caelestis-bevel"
         aria-label={selection ? 'Cancel' : 'Close'}
         title={selection ? 'Cancel (Esc)' : 'Close'}
-        onclick={() => (selection ? onSelect(undefined) : (shown = false))}
+        onclick={() => (selection ? onSelect(undefined) : onOpen(false))}
       >
         <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
           <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
@@ -308,6 +306,9 @@
     right: 60px;
     outline: none;
   }
+  .watches.beside {
+    right: calc(60px + 48px);
+  }
   .watches.sheet {
     top: auto;
     right: 12px;
@@ -315,7 +316,7 @@
   }
   .toggle {
     position: fixed;
-    top: calc(12px + 2 * (40px + 8px));
+    top: calc(12px + 4 * (40px + 8px));
     right: 12px;
     box-sizing: border-box;
     display: grid;
@@ -326,6 +327,10 @@
     color: var(--text);
     cursor: pointer;
     --caelestis-bevel-size: 40px;
+  }
+  .toggle.beside {
+    top: calc(12px + 2 * (40px + 8px));
+    right: calc(12px + 48px);
   }
   :global([data-caelestis-style='classic']) .toggle {
     border: 1px solid var(--border);

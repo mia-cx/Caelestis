@@ -358,14 +358,17 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
 the recorder watches. Visitors get a 404 and none of its code. Its words stay in English in
 `src/lib/admin`, outside the message catalog, which every visitor downloads and translators work through.
 
-- **The Watches button**, an eye, takes Share or download's place in the tools' column and opens
-  or closes the panel, and an open form with it. The panel uses the export panel's surface and controls (`src/lib/panel.css`). It
+- **The Watches button**, an eye, is last in the tools' column, beneath Compare, so every other
+  button keeps its place and the page is the whole museum with one more tool. On a map under 330 px
+  tall, as on a phone held sideways, it sits beside Share or download. It opens or closes the panel,
+  and an open form with it. Watches and Share or download take turns: opening one closes the
+  other and drops its selection, cancelling an export under way. The panel uses the export panel's surface and controls (`src/lib/panel.css`). It
   stays beside the tools' column rather than following a selection, as it lists watches when nothing is selected.
   On a phone it is a sheet of at most half the window.
 - **The list** groups Running, Planned, Checks and Finished in collapsible sections. Each watch has its
   name or its size, what the recorder does with it in a sentence, its times in UTC, Edit, and End now
   (Remove, before it begins). A name flies the map to the area.
-- **On the map**, running watches have an `accent` frame and planned ones a dashed one.
+- **On the map**, while the panel is open, running watches have an `accent` frame and planned ones a dashed one.
 - **Select an area** selects the middle of what the panel leaves free. A dashed frame shows the whole tiles
   the selection takes in. The form asks for a name, a pace, a start and an end, and shows the requests a second it adds at most.
   Watch area saves it. Check now looks at the area at once instead.

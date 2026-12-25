@@ -51,8 +51,11 @@
   } from '../lib/theme.ts'
   import Throbber from '../lib/Throbber.svelte'
 
-  /** A tool of a page of its own that shows this map, in place of Share or download. */
+  /** One more tool, last in the tools' column, for a page of its own that shows this map. */
   let { tool }: { tool?: Snippet<[MapTool]> } = $props()
+  /** Whether that tool is open. It and Share or download take turns, so a selection belongs to
+   * whichever is. */
+  let toolOpen = $state(untrack(() => !!tool))
 
   /** Where the viewer's choice to show the older snapshots is remembered in this browser. */
   const ARCHIVES_STORE = 'timelapse-archives'
@@ -66,6 +69,9 @@
   const BAR = 76
   const STACKED_BELOW = 600
   const STACKED_BAR = 140
+  /** The map height the tools' column needs with a page's own tool in it, clear of the credits
+   * below; on a shorter map, as on a phone held sideways, the tool sits beside the column. */
+  const TOOL_COLUMN = 330
 
   /** The web-map zoom a search result opens at, by what kind of place it is. */
   const ZOOM: Record<PlaceKind, number> = {
@@ -118,6 +124,7 @@
   let clean = $state(false)
   /** The area selected for export, in canvas pixels, while selecting. */
   let selection = $state<Rect>()
+  const sharing = $derived(!!selection && !toolOpen)
   let split = $state(50)
   const comparison = $derived(view?.comparison)
   const left = $derived(comparison?.pinnedLeft ? comparison.at : view?.t)
@@ -126,6 +133,7 @@
   const bar = $derived(clean ? 0 : innerWidth < STACKED_BELOW ? STACKED_BAR : BAR)
   let innerHeight = $state(0)
   const mapSize = $derived({ width: innerWidth, height: innerHeight - bar })
+  const toolBeside = $derived(mapSize.height < TOOL_COLUMN)
   /** The art's opacity remembered from an earlier visit, until the player takes it. */
   let storedArt: number | undefined
   /** Where the viewer searched for while the player was still loading. */
@@ -483,9 +491,15 @@
       { label: m.museum_open_in_wplace(), href: wplaceLink({ ...spot, zoom: Math.max(shown.zoom, WPLACE_MIN_ZOOM) }) },
       { label: m.museum_copy_place_link(), run: () => navigator.clipboard.writeText(link), done: m.export_link_copied() },
       { label: m.museum_copy_coordinates(), run: () => navigator.clipboard.writeText(coordinates), done: m.museum_coordinates_copied() },
-      ...(tool ? [] : [{ label: m.museum_share_area(), run: () => selectTile(spot) }]),
+      { label: m.museum_share_area(), run: () => selectTile(spot) },
       { label: m.archive_about_museum(), href: '/about' },
     ]
+  }
+
+  /** Opens or closes the page's own tool, closing Share or download. */
+  function openTool(open: boolean) {
+    selection = undefined
+    toolOpen = open
   }
 
   function select(area: Rect | undefined) {
@@ -494,18 +508,24 @@
     selection = area
   }
 
+  /** Selects `area` to share or download. */
+  function share(area: Rect) {
+    toolOpen = false
+    select(area)
+  }
+
   /** Selects the Wplace tile under `spot` for export. */
   function selectTile(spot: Spot) {
     const { x, y } = tileAt(spot.lat, spot.lng)
-    select({ x: [x * TILE_PIXELS, (x + 1) * TILE_PIXELS], y: [y * TILE_PIXELS, (y + 1) * TILE_PIXELS] })
+    share({ x: [x * TILE_PIXELS, (x + 1) * TILE_PIXELS], y: [y * TILE_PIXELS, (y + 1) * TILE_PIXELS] })
   }
 
   /** Starts selecting with the middle of the view selected, or stops. */
   function toggleSelecting() {
-    if (selection) return stopSelecting()
+    if (sharing) return stopSelecting()
     if (!view) return
     const { width, height } = mapSize
-    select(spanning(canvasAt(view, width / 4, height / 4, mapSize), canvasAt(view, (3 * width) / 4, (3 * height) / 4, mapSize)))
+    share(spanning(canvasAt(view, width / 4, height / 4, mapSize), canvasAt(view, (3 * width) / 4, (3 * height) / 4, mapSize)))
   }
 
   function stopSelecting() {
@@ -621,7 +641,7 @@
   {/if}
   {#if selection && player}
     <Selection place={view} size={mapSize} rect={selection} onChange={(rect) => (selection = rect)} onwheel={zoomThrough} isMap={onMap} />
-    {#if !tool}
+    {#if sharing}
       <ExportPanel
         {player}
         {view}
@@ -686,23 +706,19 @@
         onStyle={pickStyle}
       />
     </div>
-    {#if tool}
-      {@render tool({ view, size: mapSize, selection, onSelect: select, flyTo })}
-    {:else}
-      <!-- Third in the tools' column, beneath the clean view's toggle. -->
-      <button
-        class="export caelestis-bevel"
-        aria-label={m.archive_share_or_download()}
-        title={m.museum_share_title()}
-        aria-pressed={!!selection}
-        onclick={toggleSelecting}
-      >
-        <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
-          <path d="M10 3v9m-3.5-3.5L10 12l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-          <path d="M3.5 12.5v3a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-        </svg>
-      </button>
-    {/if}
+    <!-- Third in the tools' column, beneath the clean view's toggle. -->
+    <button
+      class="export caelestis-bevel"
+      aria-label={m.archive_share_or_download()}
+      title={m.museum_share_title()}
+      aria-pressed={sharing}
+      onclick={toggleSelecting}
+    >
+      <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+        <path d="M10 3v9m-3.5-3.5L10 12l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="M3.5 12.5v3a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+    </button>
     <button
       class="compare-toggle caelestis-bevel"
       aria-label={m.museum_compare_two()}
@@ -715,8 +731,9 @@
         <path fill="currentColor" d="M2 4h5v12H2z" />
       </svg>
     </button>
+    {@render tool?.({ view, size: mapSize, beside: toolBeside, open: toolOpen, onOpen: openTool, selection, onSelect: select, flyTo })}
     <!-- Last in the tools' column, where it never meets the search field. -->
-    <div class="loading"><Throbber active={view.loading} label={m.museum_loading_map()} chip /></div>
+    <div class="loading" class:lower={!!tool && !toolBeside}><Throbber active={view.loading} label={m.museum_loading_map()} chip /></div>
     <a
       class="switch-map caelestis-bevel"
       href={`https://wplace.live/?${query}`}
@@ -943,6 +960,9 @@
     display: grid;
     place-items: center;
     width: 40px;
+  }
+  .loading.lower {
+    top: calc(12px + 5 * (40px + 8px));
   }
   .starting {
     position: fixed;

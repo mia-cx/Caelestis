@@ -1,4 +1,4 @@
-<!-- The museum's map, with the watches in place of Share or download. -->
+<!-- The museum's map, with the watches as one more tool. -->
 <script lang="ts">
   import WatchPanel from '../../lib/admin/WatchPanel.svelte'
   import MapPage from '../+page.svelte'

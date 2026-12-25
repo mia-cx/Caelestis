@@ -1,7 +1,8 @@
 # The admin page
 
-`/admin` shows the map with the areas the recorder (`tools/wplace-archive`) watches: how often to
-check which tiles, between two times. **Check now** has it look at an area at once.
+`/admin` is the whole museum with one more tool, Watches: how often the recorder
+(`tools/wplace-archive`) checks which tiles, between two times. **Check now** has it look at an
+area at once.
 
 ## How it works
 
