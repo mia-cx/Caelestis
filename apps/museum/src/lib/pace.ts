@@ -5,15 +5,16 @@
  *
  * It stands in for the page's `requestAnimationFrame`, which the player, the street map and the
  * interface all draw from. Once frames take longer than a 60 Hz screen shows them, none starts
- * before the graphics chip has finished the last one, and each is followed by a rest, as long as
- * the frame itself once they take twice that. A machine that keeps up draws as it would without.
+ * before the graphics chip has finished the last one, and each is followed by a rest: as long as
+ * the frame itself once they take twice that, up to a quarter of a second. A machine that keeps up draws as it would without.
  * Playback runs by the clock, so it then shows fewer frames at the same speed.
  */
 
 /** The longest a frame may take without a rest after it, in milliseconds. */
 const SMOOTH_MS = 1000 / 60
-/** The longest rest, in milliseconds, so the page still answers on the slowest machine. */
-const MOST_REST_MS = 1000
+/** The longest rest, in milliseconds. A frame longer than this is mostly waiting for other
+ * programs on a busy machine, which have had their turn already. */
+const MOST_REST_MS = 250
 /** How long to wait to hear that a frame is finished, in milliseconds: a graphics device that
  * was lost may never say. */
 const MOST_WAIT_MS = 2000
@@ -108,7 +109,15 @@ export function pacedFrames(native: Frames, drawings: Iterable<Drawing>): Frames
         reportError(error)
       }
     }
-    const marks = [...drawings].filter((drawing) => drawing.drew()).map((drawing) => drawing.mark())
+    const marks: Frame['marks'] = []
+    for (const drawing of drawings) {
+      try {
+        if (drawing.drew()) marks.push(drawing.mark())
+      } catch (error) {
+        // Whatever broke in one drawing, the rest of the page draws on.
+        reportError(error)
+      }
+    }
     if (marks.length) {
       unfinished.push({ marks, began, script: performance.now() - began })
     }
@@ -127,7 +136,15 @@ export function pacedFrames(native: Frames, drawings: Iterable<Drawing>): Frames
   }
 }
 
-const isFinished = (frame: Frame) => frame.marks.every((mark) => mark())
+/** Whether all of `frame` is finished. What can't tell, as after a crash, isn't waited for. */
+function isFinished(frame: Frame): boolean {
+  try {
+    return frame.marks.every((mark) => mark())
+  } catch (error) {
+    reportError(error)
+    return true
+  }
+}
 
 /** Notes when `frame` finishes, between the page's other work. Its time starts once `before`,
  * the frame it may have queued behind, was finished. */

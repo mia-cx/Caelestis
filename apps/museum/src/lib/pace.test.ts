@@ -64,6 +64,49 @@ it('starts no frame before the last has finished once they are slow, and rests h
   expect(paced.length * 100).toBeGreaterThan(span / 3)
 })
 
+it('waits no longer than a frame takes and a quarter of a second, and recovers at once', async () => {
+  // Seconds of a machine busy with other programs: frames of 20 to 1,500 ms, in no order.
+  const spell = Array.from({ length: 30 }, (_, i) => 20 + ((i * 7919) % 1480))
+  const frames = await drawFor(60_000, (frame) => spell[frame] ?? 5)
+  const REST_MS = 250
+  for (const [i, { start, end }] of frames.entries()) {
+    const next = frames[i + 1]
+    // The refresh it lands on, and the timers' own steps.
+    if (next) expect(next.start - Math.max(start, end)).toBeLessThanOrEqual(REST_MS + 3 * REFRESH)
+  }
+  // The first quick frame is already known to be quick at the next refresh.
+  const after = frames.slice(spell.length + 1, spell.length + 60)
+  const gaps = after.slice(1).map(({ start }, i) => start - (after[i]?.start ?? 0))
+  expect(Math.max(...gaps)).toBeLessThanOrEqual(REFRESH + 1)
+})
+
+it('draws on when a frame is never told finished, or a drawing breaks', async () => {
+  const native = {
+    requestAnimationFrame: (callback: FrameRequestCallback) =>
+      Number(setTimeout(() => callback(performance.now()), REFRESH)),
+    cancelAnimationFrame: () => {},
+  }
+  vi.stubGlobal('reportError', vi.fn())
+  const broken = () => {
+    throw new Error('crashed')
+  }
+  const drawn = async (mark: () => () => boolean) => {
+    const { requestAnimationFrame } = pacedFrames(native, [{ drew: () => true, mark }])
+    let frames = 0
+    requestAnimationFrame(function draw() {
+      frames++
+      requestAnimationFrame(draw)
+    })
+    await vi.advanceTimersByTimeAsync(30_000)
+    return frames
+  }
+  // It gives up on each after two seconds, and rests a quarter.
+  expect(await drawn(() => () => false)).toBeGreaterThanOrEqual(12)
+  expect(await drawn(broken)).toBeGreaterThan(1000)
+  expect(await drawn(() => broken)).toBeGreaterThan(1000)
+  vi.unstubAllGlobals()
+})
+
 it('drops a callback cancelled before its frame', async () => {
   const drawn = vi.fn()
   const native = {

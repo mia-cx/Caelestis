@@ -141,8 +141,8 @@ impl Kept {
         }
     }
 
-    /// While pages come in on a slow machine, give a large redraw one strip
-    /// per turn. New writes add to the rest. A change of view invalidates the
+    /// While pages come in on a slow machine, give a large redraw a strip
+    /// or a few a frame ([`crate::turn::strips`]). New writes add to the rest. A change of view invalidates the
     /// picture, so a moving camera never shows strips from different views.
     fn take_parts(&mut self) -> Vec<Patch> {
         let parts = std::mem::take(&mut self.parts);
@@ -160,7 +160,8 @@ impl Kept {
         }
         self.parts = coalesce(parts);
         let mut draw = Vec::new();
-        if crate::turn::may_start() && let Some([x, y, w, h]) = self.parts.pop() {
+        for _ in 0..crate::turn::strips() {
+            let Some([x, y, w, h]) = self.parts.pop() else { break };
             // Keep the remaining rows together. On a large screen splitting them
             // all at once could trip MAX_PARTS and restart the redraw every frame.
             let rows = strip_height(w).min(h);

@@ -9,12 +9,18 @@ use web_time::Instant;
 /// How long into a frame another job may still start, a little over half of a 144 Hz refresh:
 /// the rest is for drawing.
 const START_WITHIN: Duration = Duration::from_millis(4);
+/// On a slow machine a frame has room for one job, and one more for each this long since the
+/// frame before it, up to [`MOST_JOBS`]. Counted by frames alone, the slower they came the
+/// longer loading would take: a view of some forty jobs over a minute at a frame a second.
+const JOB_EVERY: Duration = Duration::from_millis(100);
+const MOST_JOBS: u32 = 4;
 
 thread_local! {
     /// When this frame began; none outside the player's own frames, where nothing waits.
     static BEGAN: Cell<Option<Instant>> = const { Cell::new(None) };
-    /// Whether a job has started in this frame.
-    static TAKEN: Cell<bool> = const { Cell::new(false) };
+    /// The jobs started in this frame, and how many it has room for on a slow machine.
+    static TAKEN: Cell<u32> = const { Cell::new(0) };
+    static ROOM: Cell<u32> = const { Cell::new(1) };
     static SLOW: Cell<bool> = const { Cell::new(false) };
     /// Loaders run before the map. A queue of worker replies must not
     /// take every turn before the first page reaches the screen.
@@ -24,8 +30,10 @@ thread_local! {
 
 /// A frame begins.
 pub(crate) fn begin_frame() {
-    BEGAN.set(Some(Instant::now()));
-    TAKEN.set(false);
+    let now = Instant::now();
+    let since = BEGAN.replace(Some(now)).map_or(Duration::ZERO, |last| now - last);
+    ROOM.set(room_after(since));
+    TAKEN.set(0);
     UPLOAD_FIRST.set(UPLOAD_WAITING.take() && slow());
 }
 
@@ -46,7 +54,7 @@ pub fn may_upload(first: bool) -> bool {
 }
 
 /// Whether frames take the machine longer than a screen shows them, as the page's pacing finds
-/// (`apps/museum/src/lib/pace.ts`): each then has room for one job.
+/// (`apps/museum/src/lib/pace.ts`): each then has room for few jobs ([`JOB_EVERY`]).
 pub fn set_slow(slow: bool) {
     SLOW.set(slow);
 }
@@ -60,30 +68,50 @@ pub fn slow() -> bool {
 /// work never stands still; when it may not, ask again next frame.
 pub fn may_start() -> bool {
     let Some(began) = BEGAN.get() else { return true };
-    let may = fits(TAKEN.get(), SLOW.get(), began.elapsed());
+    let may = fits(TAKEN.get(), ROOM.get(), SLOW.get(), began.elapsed());
     if may {
-        TAKEN.set(true);
+        TAKEN.set(TAKEN.get() + 1);
     }
     may
 }
 
-/// Whether a frame `into` its time has room for a job, others `taken` in it before.
-fn fits(taken: bool, slow: bool, into: Duration) -> bool {
-    !taken || !slow && into < START_WITHIN
+/// How many strips of a redraw spread over frames this one draws. They don't count as jobs:
+/// what has loaded must reach the screen however much more is still coming in.
+pub fn strips() -> u32 {
+    ROOM.get()
+}
+
+/// The room for jobs in a slow machine's frame `since` the one before it.
+fn room_after(since: Duration) -> u32 {
+    (1 + (since.as_millis() / JOB_EVERY.as_millis()) as u32).min(MOST_JOBS)
+}
+
+/// Whether a frame `into` its time may start a job, others `taken` in it before.
+fn fits(taken: u32, room: u32, slow: bool, into: Duration) -> bool {
+    taken == 0 || if slow { taken < room } else { into < START_WITHIN }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    const EARLY: Duration = Duration::from_millis(1);
+    const LATE: Duration = Duration::from_millis(50);
+
     /// Each frame starts one job however slow the machine, and more only while it is young and
     /// the machine keeps up.
     #[test]
     fn a_frame_always_starts_one_job_and_more_only_with_time_to_spare() {
-        let [early, late] = [Duration::from_millis(1), Duration::from_millis(50)];
-        assert!(fits(false, true, late), "the first, however late on a slow machine");
-        assert!(fits(true, false, early));
-        assert!(!fits(true, false, late));
-        assert!(!fits(true, true, early), "one a frame on a slow machine");
+        assert!(fits(0, 1, true, LATE), "the first, however late on a slow machine");
+        assert!(fits(1, 1, false, EARLY));
+        assert!(!fits(1, 1, false, LATE));
+        assert!(!fits(1, 1, true, EARLY), "one a frame on a slow machine");
+    }
+
+    /// Loading goes on at a pace in seconds, not in frames, yet never bunches into one frame.
+    #[test]
+    fn slower_frames_have_room_for_more_jobs_each() {
+        let jobs = |gap_ms: u64| (0..100).take_while(|&taken| fits(taken, room_after(Duration::from_millis(gap_ms)), true, EARLY)).count();
+        assert_eq!([50, 250, 1_000, 60_000].map(jobs), [1, 3, 4, 4]);
     }
 }
