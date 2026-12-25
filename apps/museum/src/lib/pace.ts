@@ -22,9 +22,13 @@ const MOST_WAIT_MS = 2000
 /** How late a chip that keeps up may say that a frame is finished, in milliseconds: WebGPU
  * takes up to three refreshes of a 120 or 144 Hz screen, for a millisecond or two of work. */
 const LATE_MS = 28
-/** While frames take little longer than a 60 Hz screen shows them, one in this many may start
+/** While frames take little longer than a 60 Hz screen shows them, a few in this many may start
  * before the last is finished. */
 const TRY_EVERY = 8
+/** How far a time taken here can overshoot, in milliseconds: browsers hold timers back that much. */
+const TIMER_MS = 4
+/** How many of the last frames say how long a frame takes. */
+const RECENT = 4
 /** Handles start past any the browser itself gives out. */
 const FIRST_HANDLE = 2 ** 30
 
@@ -66,9 +70,10 @@ export function pacedFrames(native: Frames, drawings: Iterable<Drawing>): Frames
   let ended = 0
   /** How many were drawn. */
   let drawn = 0
-  /** How long the last finished frame took, and the quicker of the last two, in milliseconds:
-   * one slow frame among quick ones, as when a page of the map comes in, changes nothing. */
-  let last = 0
+  /** How long the last finished frames took, in milliseconds, newest first, and what they come to
+   * without the slowest: one slow frame among quick ones, as when a page of the map comes in,
+   * changes nothing, nor does one quick frame among slow ones. */
+  let recent = Array<number>(RECENT).fill(0)
   let usual = 0
 
   const next = () => {
@@ -76,9 +81,9 @@ export function pacedFrames(native: Frames, drawings: Iterable<Drawing>): Frames
     if (held) native.requestAnimationFrame(run)
   }
 
-  /** Takes in the frames that have finished. Whether any has. */
+  /** Takes in the frames that have finished. How long the slowest of them took, or 0. */
   const settle = () => {
-    const before = unfinished.length
+    let slowest = 0
     for (let frame = unfinished[0]; frame; frame = unfinished[0]) {
       ask(frame)
       if (frame.end === undefined) break
@@ -88,12 +93,20 @@ export function pacedFrames(native: Frames, drawings: Iterable<Drawing>): Frames
       const took = Math.max(frame.script, frame.end - Math.max(frame.began, ended))
       ended = frame.end
       const wasSlow = usual > SMOOTH_MS
-      usual = Math.min(took, last)
+      slowest = Math.max(slowest, took)
+      recent = [took, ...recent.slice(0, -1)]
+      usual = (recent.reduce((sum, ms) => sum + ms) - Math.max(...recent)) / (RECENT - 1)
       const slow = usual > SMOOTH_MS
       if (slow !== wasSlow) for (const drawing of drawings) drawing.slow?.(slow)
-      last = took
     }
-    return unfinished.length < before
+    return slowest
+  }
+
+  /** Whether the next frame may start before the last is finished though frames are slow. One at
+   * a time, late reports look like slow frames: a few that queue tell them apart. */
+  const tries = () => {
+    const [last = 0] = recent
+    return last <= SMOOTH_MS || (last <= LATE_MS + 2 * TIMER_MS && drawn % TRY_EVERY < RECENT - 1)
   }
 
   /** Whether another frame may start, by those still unfinished. */
@@ -103,18 +116,20 @@ export function pacedFrames(native: Frames, drawings: Iterable<Drawing>): Frames
     if (usual <= SMOOTH_MS) {
       return unfinished.length === 1 || performance.now() - oldest.began < LATE_MS
     }
-    // One frame at a time, late reports look like slow frames: now and then one queued behind
-    // another tells them apart.
-    return unfinished.length === 1 && last <= LATE_MS && drawn % TRY_EVERY === 0
+    return unfinished.length === 1 && tries()
   }
 
   const run = async (now: number) => {
-    const settled = settle()
+    const slowest = settle()
     // The chip has rested since it finished.
     const rested = performance.now() - ended
-    const rest = settled ? Math.min(usual, 2 * (usual - SMOOTH_MS), MOST_REST_MS) - rested : 0
-    if (rest > 0 || !mayStart()) {
-      if (rest > 0) await after(rest)
+    const earned = Math.min(slowest, 2 * (slowest - SMOOTH_MS), MOST_REST_MS)
+    const queues = unfinished.length > 0 && tries()
+    const rest = usual > SMOOTH_MS && !queues ? earned - rested : 0
+    // A rest that short isn't worth a refresh.
+    const rests = rest > TIMER_MS
+    if (rests || !mayStart()) {
+      if (rests) await after(rest)
       while (!mayStart() && unfinished[0]?.end === undefined) await after(0)
       // Drawn outside a refresh, a frame could be drawn over before it was ever shown.
       return next()

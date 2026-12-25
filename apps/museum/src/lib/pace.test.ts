@@ -187,21 +187,33 @@ it('rests on a screen too slow to tell by its refreshes', async () => {
   expect(busy).toBeLessThanOrEqual(4000 * 0.55)
 })
 
-it.each([0, 1, 2, 3, 4])(
-  'shows more frames than drawing the whole view each time, while pages keep landing (from %i)',
-  async (phase) => {
-    // Every tenth frame a page lands, redrawn over the eight after it (`kept.rs`).
-    const [quick, piece] = [20, 60]
-    const paced = await drawFor(20_000, (frame) => quick + ((frame + phase) % 10 < 8 ? piece : 0))
-    const whole = 20_000 / (quick + 8 * piece)
-    expect(paced.length).toBeGreaterThan(3 * whole)
-    // The first few tell it that frames are slow.
-    const known = paced.slice(3)
-    const gaps = known.slice(1).map(({ start }, i) => start - (known[i]?.start ?? 0))
-    // Its own time, at most one queued before it, and a rest.
-    expect(Math.max(...gaps)).toBeLessThanOrEqual(3 * (quick + piece))
+it.each([FAST, REFRESH, 34])(
+  'rests though frames look quick now and then, every %d ms',
+  async (refresh) => {
+    // As much of the last five of ten seconds as the chip worked.
+    const busy = async (...load: [(frame: number) => number, ((frame: number) => number)?]) => {
+      const from = performance.now() + 5000
+      const frames = (await drawFor(10_000, load[0], refresh, load[1])).filter(
+        ({ end }) => end > from,
+      )
+      const work = frames.map(
+        ({ start, end }, i) => end - Math.max(start, frames[i - 1]?.end ?? from),
+      )
+      return work.reduce((sum, ms) => sum + ms) / 5000
+    }
+    const longEveryOther = (frame: number) => (frame % 2 ? 10 : 60)
+    expect(await busy(longEveryOther)).toBeLessThanOrEqual(0.7)
+    const lateEveryOther = (frame: number) => (frame % 2 ? 0 : 17)
+    expect(await busy(() => 32, lateEveryOther)).toBeLessThanOrEqual(0.7)
   },
 )
+
+it('draws at every refresh again after a slow spell, though told late at 60 Hz', async () => {
+  const takes = (frame: number) => (frame < 12 ? 50 : 2)
+  const frames = await drawFor(5000, takes, REFRESH, () => 29)
+  const recovered = (frames[12]?.start ?? 0) + 1000
+  expect(longestGap(frames.filter(({ start }) => start > recovered))).toBeLessThan(1.5 * REFRESH)
+})
 
 it('skips a callback that another in the same refresh cancels', async () => {
   const native = {
