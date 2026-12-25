@@ -56,7 +56,6 @@ struct Heat {
 
 struct View {
     background: vec4<f32>,
-    bg_srgb: vec4<f32>,     // srgb(background.rgb), 1.0 / scale
     inv_strides: vec4<f32>, // 1/(1<<grids[0].level), 1/(1<<grids[1].level), fract(lod), 0
     origin: vec2<f32>, // the canvas point at the area's top left, relative to the reference point
     size: vec2<f32>,   // the drawing area, in physical pixels
@@ -96,6 +95,9 @@ struct View {
 struct Varyings {
     @builtin(position) position: vec4<f32>,
     @location(0) pixel: vec2<f32>, // physical pixels from the area's top left
+    // The same for every pixel, worked out once here rather than on the CPU, which rounds
+    // otherwise than the graphics chip: the background sRGB-encoded, and 1 / scale.
+    @location(1) @interpolate(flat, either) under: vec4<f32>,
 };
 
 @vertex
@@ -104,6 +106,7 @@ fn vs(@builtin(vertex_index) vertex: u32) -> Varyings {
     var out: Varyings;
     out.position = vec4<f32>(ndc, 0.0, 1.0);
     out.pixel = vec2<f32>(ndc.x + 1.0, 1.0 - ndc.y) * 0.5 * view.size;
+    out.under = vec4<f32>(srgb(view.background.rgb), 1.0 / view.scale);
     return out;
 }
 
@@ -219,9 +222,8 @@ fn srgb(c: vec3<f32>) -> vec3<f32> {
 // over the map's background `bg` (linear) gives exactly what blending over `bg` in linear
 // light gives without the map: faint coverage grows a little more opaque instead, and over the
 // map's roads and labels the result stays close.
-fn see_through(rgb: vec3<f32>, a: f32, bg: vec3<f32>) -> vec4<f32> {
+fn see_through(rgb: vec3<f32>, a: f32, bg: vec3<f32>, under: vec3<f32>) -> vec4<f32> {
     let want = srgb(rgb + bg * (1.0 - a));
-    let under = view.bg_srgb.xyz;
     // p = want - under * (1 - alpha) must lie in [0, alpha]: brighter than the background needs
     // alpha >= (want - under) / (1 - under), darker needs alpha >= 1 - want / under.
     let brighter = (want - under) / max(1.0 - under, vec3<f32>(1e-6));
@@ -306,7 +308,7 @@ fn fs(in: Varyings) -> @location(0) vec4<f32> {
     let fine = view.grids[0];
     var c: vec4<f32>;
     if resident && level_0 {
-        c = filtered(fine, canvas + fine.offset, view.bg_srgb.w);
+        c = filtered(fine, canvas + fine.offset, in.under.w);
     } else if resident {
         let coarse = view.grids[1];
         c = mix(
@@ -315,7 +317,7 @@ fn fs(in: Varyings) -> @location(0) vec4<f32> {
             view.inv_strides.z,
         );
     } else if view.lod <= 0.0 {
-        c = filtered(fine, at_level(fine, canvas, view.inv_strides.x), view.bg_srgb.w);
+        c = filtered(fine, at_level(fine, canvas, view.inv_strides.x), in.under.w);
     } else {
         c = filtered(fine, at_level(fine, canvas, view.inv_strides.x), 1.0);
         let coarse = view.grids[1];
@@ -354,7 +356,7 @@ fn fs(in: Varyings) -> @location(0) vec4<f32> {
     }
 
     if view.background.a == 0.0 {
-        return see_through(rgb, a, view.background.rgb);
+        return see_through(rgb, a, view.background.rgb, in.under.xyz);
     }
     if view.srgb_target == 1u {
         return vec4<f32>(rgb, a);

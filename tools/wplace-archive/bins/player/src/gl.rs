@@ -55,32 +55,23 @@ struct Bindings {
 }
 
 impl Bindings {
-    /// Binds only the buffers and texture units that `variant` actually reads. egui restores its
-    /// own state after the callback.
-    unsafe fn bind(&self, gl: &glow::Context, program: glow::Program, variant: Variant) {
+    /// Binds what the map draws with. Every variant declares every block, and WebGL draws
+    /// nothing while one has no buffer. egui restores its own state after the callback.
+    unsafe fn bind(&self, gl: &glow::Context, program: glow::Program) {
         unsafe {
             gl.use_program(Some(program));
             gl.bind_vertex_array(Some(self.vertex_array));
             gl.disable(glow::BLEND);
-            gl.bind_buffer_base(glow::UNIFORM_BUFFER, VIEW as u32, Some(self.buffers[VIEW]));
-            if !matches!(variant, Variant::Mips | Variant::MipsResident) {
-                gl.bind_buffer_base(glow::UNIFORM_BUFFER, PALETTE as u32, Some(self.buffers[PALETTE]));
+            for (binding, buffer) in (0..).zip(self.buffers) {
+                gl.bind_buffer_base(glow::UNIFORM_BUFFER, binding, Some(buffer));
             }
-            gl.bind_buffer_base(glow::UNIFORM_BUFFER, TABLE as u32, Some(self.buffers[TABLE]));
-            let textures: Range<usize> = match variant {
-                Variant::Mips | Variant::MipsResident => COLOUR..COLOUR + 1,
-                Variant::IndexedResident => LEVEL_0..LEVEL_0 + 1,
-                Variant::Plain => LEVEL_0..COLOUR + 1,
-                Variant::Full => LEVEL_0..self.textures.len(),
-            };
-            for slot in textures {
-                gl.active_texture(glow::TEXTURE0 + FIRST_UNIT + slot as u32);
-                gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(self.textures[slot]));
+            for (unit, texture) in (FIRST_UNIT..).zip(self.textures) {
+                gl.active_texture(glow::TEXTURE0 + unit);
+                gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(texture));
             }
         }
     }
 }
-
 
 /// The map's picture on the canvas, which keeps its pixels between frames (see `kept.rs`).
 #[derive(Default)]
@@ -89,7 +80,8 @@ struct Picture {
     /// The canvas's size and the part of it the map last drew in: another size empties the
     /// canvas, and Compare's divider uncovers more of the map.
     drawn_in: ([u32; 2], [i32; 4]),
-    drawn_with: Option<glow::Program>,
+    /// The last frame was drawn without what lies over the map, whose variant was still linking.
+    short: bool,
 }
 
 impl Picture {
@@ -100,14 +92,13 @@ impl Picture {
         gl: &glow::Context,
         bindings: &Bindings,
         program: glow::Program,
-        variant: Variant,
+        short: bool,
         info: &egui::PaintCallbackInfo,
     ) {
         let (at, clip) = (info.viewport_in_pixels(), info.clip_rect_in_pixels());
         let drawn_in = (info.screen_size_px, [clip.left_px, clip.from_bottom_px, clip.width_px, clip.height_px]);
-        // Another variant may draw what the last one left out.
-        let other = self.drawn_with.replace(program) != Some(program);
-        if std::mem::replace(&mut self.drawn_in, drawn_in) != drawn_in || other {
+        let was_short = std::mem::replace(&mut self.short, short);
+        if std::mem::replace(&mut self.drawn_in, drawn_in) != drawn_in || was_short {
             self.kept.spoil();
         }
         let parts = self.kept.take_canvas().unwrap_or_else(|| vec![[0, 0, at.width_px as u32, at.height_px as u32]]);
@@ -120,7 +111,7 @@ impl Picture {
             if left < right && bottom < top {
                 unsafe {
                     if !bound {
-                        bindings.bind(gl, program, variant);
+                        bindings.bind(gl, program);
                         bound = true;
                     }
                     gl.scissor(left, bottom, right - left, top - bottom);
@@ -406,7 +397,7 @@ impl Map for MapGl {
         self.picture().kept.wrote((usize::from(page.level > 0), slot), area.clone());
         let (texture, format) = if page.level == 0 { (LEVEL_0, INDICES) } else { (COLOUR, COLOURS) };
         let row_bytes = area.columns.len() * sample_bytes(page.level);
-        if row_bytes % 4 == 0 {
+        if row_bytes.is_multiple_of(4) {
             self.upload(texture, slot, area, format, bytes);
         } else {
             // SAFETY: as in `new`; restore default 4-byte alignment after an unaligned caller.
@@ -451,6 +442,7 @@ impl Map for MapGl {
 
     fn paint(&self, rect: egui::Rect) -> Option<egui::PaintCallback> {
         let (program, variant) = self.drawable();
+        let short = self.variant.get() == Variant::Full && variant != Variant::Full;
         if program.state == State::Linking {
             return None;
         }
@@ -464,7 +456,7 @@ impl Map for MapGl {
                     picture
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)
-                        .paint(painter.gl(), &bindings, program.handle, variant, &info);
+                        .paint(painter.gl(), &bindings, program.handle, short, &info);
                 }
             }
         };

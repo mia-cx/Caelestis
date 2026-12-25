@@ -21,7 +21,7 @@ use wpa_pyramid::{PAGE, PageId, TILE, sample_bytes};
 
 use crate::flash::Slot;
 use crate::kept::{Kept, Patch, Redraw, picture_size, strips};
-use crate::heat::{HEAT_SIDE, Heat, linear_to_srgb, ramp_stops, srgb_to_linear};
+use crate::heat::{HEAT_SIDE, Heat, ramp_stops, srgb_to_linear};
 use crate::theme::Palette;
 use crate::trends::{CONTESTED_SUPPORT, HeatGrid};
 use crate::view::{Frame, MARGIN};
@@ -147,7 +147,6 @@ struct HeatView {
 #[derive(Clone, Copy, Default, Pod, Zeroable)]
 pub struct View {
     background: [f32; 4],
-    bg_srgb: [f32; 4],
     inv_strides: [f32; 4],
     origin: [f32; 2],
     size: [f32; 2],
@@ -273,8 +272,6 @@ pub struct Uniforms {
     srgb_target: bool,
     /// The theme's background and heat ramp, in linear light.
     background: [f32; 4],
-    /// `srgb(background.rgb)`, precomputed for `map.wgsl`.
-    bg_srgb: [f32; 3],
     ramp: [[f32; 4]; 5],
     /// Unpainted canvas is transparent rather than `background`, for a map under it to show.
     see_through: bool,
@@ -301,7 +298,6 @@ impl Uniforms {
         let mut uniforms = Self {
             srgb_target,
             background: [0.0; 4],
-            bg_srgb: [0.0; 3],
             ramp: [[0.0; 4]; 5],
             see_through: false,
             heat_version: Arc::new(AtomicU64::new(NO_HEAT)),
@@ -314,7 +310,6 @@ impl Uniforms {
     pub fn set_theme(&mut self, palette: &Palette) {
         let [r, g, b, _] = palette.background.to_array().map(|c| srgb_to_linear(f32::from(c) / 255.0));
         self.background = [r, g, b, 1.0];
-        self.bg_srgb = [r, g, b].map(linear_to_srgb);
         self.ramp = ramp_stops(&palette.ramp);
     }
 
@@ -337,7 +332,6 @@ impl Uniforms {
             // Seen through, the background's colour stays but its alpha is 0: the shader then
             // leaves unpainted canvas transparent and matches its look over that colour.
             background: if self.see_through { [self.background[0], self.background[1], self.background[2], 0.0] } else { self.background },
-            bg_srgb: [self.bg_srgb[0], self.bg_srgb[1], self.bg_srgb[2], 1.0 / scale],
             inv_strides: [inv_stride(0), inv_stride(1), lod - lod.floor(), 0.0],
             origin: frame.origin.map(|v| v as f32),
             size: frame.size.map(|v| v as f32),
