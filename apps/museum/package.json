@@ -22,7 +22,7 @@
     "@caelestis/social": "workspace:*",
     "@caelestis/ui": "workspace:*",
     "@cloudflare/workers-types": "^5.20261210.1",
-    "@sveltejs/adapter-cloudflare": "^8.0.2",
+    "@sveltejs/adapter-cloudflare": "^10.0.1",
     "@sveltejs/kit": "^3.5.2",
     "@sveltejs/vite-plugin-svelte": "^7.3.2",
     "@types/node": "^26.6.12",
