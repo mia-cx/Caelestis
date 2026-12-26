@@ -58,7 +58,7 @@ const SAYS: Readonly<Record<string, string>> = {
 
 /** The step showing, or waiting to; null while there is no guide. */
 let step: GuideStep | null = null
-/** Opened from Settings, so it shows signed in or not, and nothing about it is remembered. */
+/** Opened from Settings, so it shows at once, signed in or not, and is no longer a first run. */
 let asked = false
 /** This page load is the first run's second, which is its last: a guide left open twice is a no. */
 let last = false

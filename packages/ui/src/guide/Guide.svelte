@@ -136,7 +136,7 @@
 
   ul { margin: 0; padding: 0; list-style: none; }
   /* Beside each button, inside its half of a phone's screen. */
-  li { max-inline-size: min(12rem, calc(50vw - 4.25rem)); inline-size: max-content; padding: 0.25rem 0.5rem; border-radius: var(--caelestis-radius); background: var(--caelestis-surface); color: var(--caelestis-text); font: 500 0.75rem/1.25 var(--caelestis-font); box-shadow: var(--caelestis-popover-shadow); }
+  li { max-inline-size: min(14rem, calc(50vw - 4.25rem)); inline-size: max-content; padding: 0.25rem 0.5rem; border-radius: var(--caelestis-radius); background: var(--caelestis-surface); color: var(--caelestis-text); font: 500 0.75rem/1.25 var(--caelestis-font); box-shadow: var(--caelestis-popover-shadow); }
 
   @media (prefers-reduced-motion: no-preference) {
     .ring, .card, li { animation: appear var(--caelestis-duration-fast) var(--caelestis-ease-smooth-out); }
