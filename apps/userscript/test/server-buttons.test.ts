@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import { startCaptureMode, stopClaimMode } from '../src/claim-editor.js'
 import { installClaims } from '../src/claims.js'
+import { setFeatureOn } from '../src/feature-switches.js'
 import { installKeyboardShortcuts } from '../src/keyboard-shortcuts.js'
 import { forgetServer, getState, type ServerConnection, setState } from '../src/settings.js'
 import { installLayout, openEditLayout } from '../src/ui/layout.js'
@@ -79,6 +80,17 @@ it('keeps the way out of a capture on screen without a server', async () => {
   await vi.waitFor(() => expect(shown(panelToggleId('claims'))).toBe(true))
   stopClaimMode()
   await vi.waitFor(() => expect(shown(panelToggleId('claims'))).toBe(false))
+})
+
+it('shows the way out of a capture after a feature was switched off', async () => {
+  installLayout()
+  await vi.waitFor(() => expect(shown(panelToggleId('measure'))).toBe(true))
+  setFeatureOn('measure', false)
+  await vi.waitFor(() => expect(shown(panelToggleId('measure'))).toBe(false))
+  startCaptureMode({ purpose: 'capture', capture: async () => null })
+  await vi.waitFor(() => expect(shown(panelToggleId('claims'))).toBe(true))
+  stopClaimMode()
+  setFeatureOn('measure', true)
 })
 
 it('leaves the other painters switch alone when its key is pressed with no server', () => {

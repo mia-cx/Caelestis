@@ -1756,10 +1756,15 @@ export const installLayout = (): void => {
   onFeatureChange(schedule)
   // So does saving the first server or removing the last, and the claim editor opening without one.
   // Both report far more than that, so only a change in what's there redraws.
-  let shownItems = liveItems().length
+  const liveIds = () =>
+    liveItems()
+      .map(({ id }) => id)
+      .join()
+  let known = liveIds()
   const followServers = (): void => {
-    if (liveItems().length === shownItems) return
-    shownItems = liveItems().length
+    const now = liveIds()
+    if (now === known) return
+    known = now
     schedule()
   }
   onStateChange(followServers)
