@@ -52,6 +52,8 @@ import { PANEL_ID } from '../chrome-ids.js'
 import { log } from '../debug.js'
 import { errorText } from '../error-text.js'
 import { featureOn, onFeatureChange } from '../feature-switches.js'
+import { hasServer } from '../server-connections.js'
+import { onStateChange } from '../settings.js'
 import {
   deleteStoredValue,
   onStoredValueChange,
@@ -278,10 +280,13 @@ const inMenu = (layout: StagedLayout, id: string): boolean =>
 // ---- Reading the page -------------------------------------------------------------------------
 
 /**
- * Whether an item takes part in the layout: its feature, if it has one, is switched on. An item
- * switched off keeps its place in every layout, but isn't on screen or in the hidden tray.
+ * Whether an item takes part in the layout: its feature, if it has one, is switched on, and the
+ * server it needs, if it needs one, is saved. Any other item keeps its place in every layout, but
+ * isn't on screen or in the hidden tray.
  */
-const live = (item: LayoutItem): boolean => item.feature === undefined || featureOn(item.feature)
+const live = (item: LayoutItem): boolean =>
+  (item.feature === undefined || featureOn(item.feature)) &&
+  (item.needsServer === undefined || hasServer())
 
 /** The item `id` names, while it takes part in the layout. */
 const liveItem = (id: string): LayoutItem | undefined => {
@@ -693,7 +698,7 @@ const arrangeItems = (layout: StagedLayout): void => {
   for (const item of LAYOUT_ITEMS) {
     const own = item.element?.()
     if (own === undefined) continue
-    // Switched off: off the page wherever the layout keeps it.
+    // Not taking part: off the page wherever the layout keeps it.
     if (!live(item)) {
       own.remove()
       continue
@@ -1739,6 +1744,13 @@ export const installLayout = (): void => {
     window.addEventListener(type, swipeRailUnder, { capture: true, passive: false })
   // A feature switched on or off brings its items back, or takes them away.
   onFeatureChange(schedule)
+  // So does saving the first server, or removing the last.
+  let served = hasServer()
+  onStateChange(() => {
+    if (hasServer() === served) return
+    served = !served
+    schedule()
+  })
   document.addEventListener('focusin', onFocusChange)
   document.addEventListener('focusout', onFocusChange)
   // Layouts saved, or another one made active, in another tab on this device.

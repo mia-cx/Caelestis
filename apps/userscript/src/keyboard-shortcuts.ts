@@ -16,6 +16,7 @@ import type { FeatureId } from './features.js'
 import { requestMapFrame } from './map-view.js'
 import { setOverlayPeekActive } from './overlay-peek.js'
 import { cycleFocusedColour, navigateFocusedSelectedColour } from './palette-navigation.js'
+import { hasServer } from './server-connections.js'
 import { getState, onlySelectedColourFor, setOnlySelectedColourFor, setState } from './settings.js'
 import { activeShortcutBindings, shortcutFor } from './shortcuts.js'
 import { isForwardedEvent, simulatedInputAllowed } from './simulated-input.js'
@@ -190,6 +191,8 @@ export const installKeyboardShortcuts = (
     },
     'toggle-presence': {
       run: () => {
+        // Nothing to show or hide yet, and the switch would surprise on the first server.
+        if (!hasServer()) return false
         setState({ showPresence: !getState().showPresence })
         return true
       },
