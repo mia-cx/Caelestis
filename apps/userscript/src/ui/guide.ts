@@ -5,6 +5,7 @@ import { PANEL_ID } from '../chrome-ids.js'
 import { isClaimModeActive } from '../claim-editor.js'
 import { log } from '../debug.js'
 import { errorText } from '../error-text.js'
+import { type Stop, stopAll } from '../listeners.js'
 import { onStoredValueChange, storedKeys, storedValue, storeValue } from '../stored-values.js'
 import { OPEN_DIALOG } from '../wplace-dom.js'
 import { isPaintOpen } from '../wplace-paint.js'
@@ -232,17 +233,27 @@ export const showGuide = (): void => {
 /**
  * Show the guide on a first run, once Wplace is ready for it. Left open through a reload, it comes
  * back once at the step it was on, and not again. `button` is how Edit layout's own button looks.
+ * Returns how to stop.
  */
-export const installGuide = (button: GuideModel['editLayout']): void => {
+export const installGuide = (button: GuideModel['editLayout']): Stop => {
   editLayout = button
   window.addEventListener('resize', look)
-  // Finished or skipped in another tab.
-  onStoredValueChange((key) => {
-    if (key === PROGRESS_KEY && !asked && storedValue(key) === 'done') stop()
-  })
+  const uninstall = stopAll(
+    () => window.removeEventListener('resize', look),
+    // Finished or skipped in another tab.
+    onStoredValueChange((key) => {
+      if (key === PROGRESS_KEY && !asked && storedValue(key) === 'done') stop()
+    }),
+    () => {
+      stop()
+      asked = false
+    },
+  )
   const progress = storedValue(PROGRESS_KEY)
   const left = STEPS.find((each) => each === progress)
-  if (left === undefined && progress !== 'new') return
-  last = left !== undefined
-  start(left ?? 'moon')
+  if (left !== undefined || progress === 'new') {
+    last = left !== undefined
+    start(left ?? 'moon')
+  }
+  return uninstall
 }

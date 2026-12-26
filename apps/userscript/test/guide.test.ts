@@ -1,9 +1,15 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { Stop } from '../src/listeners.js'
+import { installGuide, rememberFirstRun, showGuide } from '../src/ui/guide.js'
+import { installLayout, isEditingLayout } from '../src/ui/layout.js'
+import { railContainer, worldPanelButton } from '../src/ui/rail.js'
 
 /*
  * The first-run guide shows once, to a painter who has never run Caelestis, and stays out of
- * everyone else's way. Each `load` is a page load: fresh modules over what's stored.
+ * everyone else's way. Each `load` is a page load over what's stored.
  */
+
+let leave: Stop | undefined
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -13,6 +19,8 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  leave?.()
+  leave = undefined
   vi.clearAllTimers()
   vi.useRealTimers()
   document.body.replaceChildren()
@@ -20,22 +28,16 @@ afterEach(() => {
 
 /** Wplace with Paint on screen, or signed out without it, and Caelestis started over it. */
 const load = async ({ signedIn = true } = {}) => {
-  vi.clearAllTimers()
-  vi.resetModules()
+  leave?.()
   document.body.innerHTML = `<div class="disable-pinch-zoom"><div>
     ${signedIn ? '<button><span class="paint-button-content">Paint</span></button>' : ''}
   </div></div>`
-  const guide = await import('../src/ui/guide.js')
-  const { worldPanelButton, railContainer } = await import('../src/ui/rail.js')
-  const { installLayout, isEditingLayout } = await import('../src/ui/layout.js')
-  guide.rememberFirstRun()
+  rememberFirstRun()
   railContainer().append(worldPanelButton())
-  installLayout()
-  guide.installGuide({ icon: 'layout', label: 'Edit layout' })
+  leave = installGuide({ icon: 'layout', label: 'Edit layout' })
   // Any run of Caelestis stores something, such as the list of friends.
   localStorage.setItem('caelestis.friends', '[]')
-  await vi.advanceTimersByTimeAsync(10_000)
-  return { ...guide, isEditingLayout }
+  await vi.advanceTimersByTimeAsync(5_000)
 }
 
 const shown = () => document.querySelector('caelestis-guide')
@@ -44,13 +46,17 @@ const act = (type: 'next' | 'skip' | 'edit-layout') =>
   shown()?.dispatchEvent(new CustomEvent('caelestis-guide-intent', { detail: { type } }))
 
 it('takes a new painter from the moon into edit layout, once', async () => {
-  const { isEditingLayout } = await load()
+  await load()
+  installLayout()
   expect(step()).toBe('moon')
   act('next')
   expect(step()).toBe('layout')
   act('edit-layout')
   expect(isEditingLayout()).toBe(true)
   expect(step()).toBeNull()
+  document
+    .querySelector('caelestis-edit-layout')
+    ?.dispatchEvent(new CustomEvent('caelestis-edit-layout-intent', { detail: { type: 'done' } }))
 
   await load()
   expect(step()).toBeNull()
@@ -96,7 +102,7 @@ it('waits for the painter to sign in and for Wplace’s dialogs to close', async
 
 it('opens again from Settings for a painter who finished it long ago', async () => {
   localStorage.setItem('caelestis.guide', 'done')
-  const { showGuide } = await load()
+  await load()
   expect(step()).toBeNull()
   showGuide()
   await vi.advanceTimersByTimeAsync(1_000)

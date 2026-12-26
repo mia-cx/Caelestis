@@ -1,6 +1,7 @@
 <script lang="ts">
   import * as m from '@caelestis/i18n/messages'
   import type { LayoutRect } from '@caelestis/shared'
+  import { tick } from 'svelte'
   import Button from '../foundations/Button.svelte'
   import Icon from '../foundations/Icon.svelte'
   import MenuStyles from '../foundations/MenuStyles.svelte'
@@ -53,9 +54,15 @@
   })
 
   // Focus goes to the card as it opens, unless the painter is using something else on the page. It
-  // goes to the card itself, so a key pressed for the map doesn't press one of its buttons.
+  // goes to the card itself, so a key pressed for the map doesn't press one of its buttons. The card
+  // can't take it before it has a spot, as it's hidden until then.
+  let opened = false
   $effect(() => {
-    if (document.activeElement === document.body) card?.focus({ preventScroll: true })
+    if (opened || cardAt === null) return
+    opened = true
+    void tick().then(() => {
+      if (document.activeElement === document.body) card?.focus({ preventScroll: true })
+    })
   })
 
   const at = ({ x, y }: Spot): string => `left: ${x}px; top: ${y}px;`
@@ -121,7 +128,7 @@
   /* Around every button at once, a hairline is enough, and stays clear of the next button's. */
   .ring.many { outline-width: 2px; outline-offset: 0; box-shadow: 0 0 0 3px var(--caelestis-surface); }
 
-  .card { z-index: 1; display: flex; flex-direction: column; gap: 0.75rem; inline-size: min(20rem, calc(100% - 1rem)); padding: 0.75rem; pointer-events: auto; box-shadow: var(--caelestis-popover-shadow); }
+  .card { z-index: 1; display: flex; flex-direction: column; gap: 0.75rem; inline-size: min(18rem, calc(100% - 1rem)); padding: 0.75rem; pointer-events: auto; box-shadow: var(--caelestis-popover-shadow); }
   .card:focus { outline: none; }
   h2 { margin: 0; font: 600 0.9375rem/1.3 var(--caelestis-font); text-wrap: balance; }
   p { margin: 0.25rem 0 0; font: 400 0.875rem/1.4 var(--caelestis-font); text-wrap: pretty; }

@@ -597,7 +597,7 @@
   "guide_next": "Next",
   "guide_says_archive": "See the map in the past",
   "guide_says_mismatch": "Mark wrong pixels",
-  "guide_says_target": "Mark pixels that need the selected colour",
+  "guide_says_target": "Mark the selected colour's pixels",
   "guide_says_overflow": "Mark drafts outside templates",
   "guide_says_friends": "Keep track of friends",
   "guide_says_finish_calendar": "See when templates finish",
