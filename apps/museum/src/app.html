@@ -9,6 +9,8 @@
     %museum-head%
     <link rel="icon" type="image/png" href="/favicon.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- iOS takes web push only from a Home Screen app, which the manifest makes standalone. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
     <!-- The viewer's theme and style before the first paint, as src/lib/theme.ts stores them.
          Pixel, set on <html> above, stays when storage is unavailable. -->
     <script>

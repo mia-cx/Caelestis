@@ -164,7 +164,11 @@ from the edges.
   is a setting of how the map looks in every mode, like the overlays, and it changes the
   street map's style with everything else; it gets no button of its own, since it is set
   rarely. Under it, Style picks Pixel or Classic ([Style](#style)), for the same reasons.
-  About, GitHub and Sponsor sit together below Style so visitors can reach the project
+  Beneath another divider, Event notifications sends a browser notification when a Wplace
+  build looks like it prepares an event; it asks for permission when switched on, and a
+  click on the notification opens Wplace. Browsers that can't take push notifications,
+  such as iOS Safari outside a Home Screen app, don't show it.
+  About, GitHub and Sponsor sit together below it so visitors can reach the project
   without adding controls over the artwork. Each opens a new tab to preserve the view.
 - **Top right, beneath Layers: the clean view.** A 40 px button (a viewfinder's corners)
   hides every control for an unobstructed view: search, Layers, the map mode, the legend

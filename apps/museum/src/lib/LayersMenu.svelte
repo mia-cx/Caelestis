@@ -13,7 +13,9 @@
 
 <script lang="ts">
   import * as m from '@caelestis/i18n/messages'
+  import { onMount } from 'svelte'
   import MuseumLinks from './MuseumLinks.svelte'
+  import { canNotify, currentSubscription, store, subscribe, unsubscribe } from './notifications.ts'
   import type { Credit } from './player.ts'
   import Segments from './Segments.svelte'
   import Switch from './Switch.svelte'
@@ -91,6 +93,36 @@
   function close() {
     open = false
     button.focus()
+  }
+
+  // Wplace event notifications, offered where this browser can take them.
+  const notifiable = canNotify()
+  let notifying = $state(false)
+  let notifyBusy = $state(false)
+  let notifyBlocked = $state(notifiable && Notification.permission === 'denied')
+
+  // Each visit stores this browser's subscription again, so one the Worker missed or that the
+  // browser renewed unseen still gets notified.
+  onMount(async () => {
+    if (!notifiable) return
+    const subscription = await currentSubscription()
+    notifying = subscription !== null
+    if (subscription) await store(subscription).catch((error) => console.error('Event notifications:', error))
+  })
+
+  /** Follows the switch, which has already flipped `notifying`, and settles on what worked. */
+  async function toggleNotifications() {
+    notifyBusy = true
+    try {
+      if (notifying) notifying = await subscribe()
+      else await unsubscribe()
+    } catch (error) {
+      console.error('Event notifications:', error)
+      notifying = (await currentSubscription()) !== null
+    } finally {
+      notifyBlocked = Notification.permission === 'denied'
+      notifyBusy = false
+    }
   }
 </script>
 
@@ -185,6 +217,19 @@
         <span class="name" id="layers-style">{m.layers_style()}</span>
         <Segments options={STYLES} value={uiStyle} labelledby="layers-style" onChange={onStyle} />
       </div>
+      {#if notifiable}
+        <label
+          class="row notify"
+          title={notifyBlocked ? m.layers_notifications_blocked() : m.layers_notifications_title()}
+        >
+          <span class="name">{m.layers_notifications()}</span>
+          <Switch
+            bind:checked={notifying}
+            disabled={notifyBusy || notifyBlocked}
+            onchange={toggleNotifications}
+          />
+        </label>
+      {/if}
       <MuseumLinks inPlayer />
     </div>
   {/if}
@@ -254,6 +299,11 @@
   }
   .row:hover {
     background: var(--hover);
+  }
+  /* Apart from how the map looks, beneath a divider: it reaches beyond the page. */
+  .notify {
+    margin-top: 4px;
+    border-top: 1px solid var(--border);
   }
   .name {
     flex: 1;

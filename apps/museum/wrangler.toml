@@ -15,6 +15,12 @@ binding = "ASSETS"
 # The www redirect must also run for static files and prerendered pages.
 run_worker_first = true
 
+# Browsers subscribed to Wplace event notifications (src/lib/server/push.ts). The secrets
+# VAPID_PRIVATE_KEY and NOTIFY_TOKEN complete them, per environment.
+[[kv_namespaces]]
+binding = "PUSH"
+id = "3be1cf8fae434585b4d961826cfdd3f8"
+
 # Main's latest commit, deployed on each push by .github/workflows/staging.yml.
 [env.staging]
 name = "wplace-timelapse-staging"
@@ -23,6 +29,10 @@ routes = [
   { pattern = "staging.archive.caelest.is", custom_domain = true },
   { pattern = "staging.wplace.caelest.is", custom_domain = true },
 ]
+
+[[env.staging.kv_namespaces]]
+binding = "PUSH"
+id = "4a03fd79d29d4abca1d242ad02e0b8e9"
 
 # Keeps staging out of search (src/hooks.server.ts).
 [env.staging.vars]
