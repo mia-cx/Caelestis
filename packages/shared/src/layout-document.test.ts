@@ -6,6 +6,7 @@ import {
   type Stage,
   type StageDockId,
   type StageLayout,
+  ungroup,
 } from './layout.js'
 import {
   applyLayoutDocument,
@@ -20,6 +21,7 @@ const map: StageLayout = {
   floating: {},
   hidden: [],
   sizes: { profile: 'l', store: 'm', search: 'm', paint: 'l', countdown: 'm' },
+  groups: {},
 }
 
 const panel: StageLayout = {
@@ -27,6 +29,7 @@ const panel: StageLayout = {
   floating: {},
   hidden: [],
   sizes: { colour: 'm', markers: 'm', painters: 'm' },
+  groups: {},
 }
 
 const defaults: Layout<'map' | 'panel'> = { map, panel }
@@ -69,6 +72,7 @@ describe('saved layouts', () => {
         floating: { store: { corner: 'bl', dx: 16, dy: 24 } },
         hidden: [],
         sizes: { ...map.sizes, paint: 'm' },
+        groups: {},
       },
       panel,
     }
@@ -123,7 +127,13 @@ describe('saved layouts', () => {
   })
 
   describe('with a menu stage, whose docks start empty', () => {
-    const profile: StageLayout = { docks: emptyDocks(), floating: {}, hidden: [], sizes: {} }
+    const profile: StageLayout = {
+      docks: emptyDocks(),
+      floating: {},
+      hidden: [],
+      sizes: {},
+      groups: {},
+    }
     const menuDefaults: Layout<'map' | 'panel' | 'profile'> = {
       map: { ...map, hidden: ['level'], sizes: { ...map.sizes, level: 'm' } },
       panel,
@@ -237,5 +247,104 @@ describe('saved layouts', () => {
     expect(
       parseLayoutDocument({ version: 1, name: 'Bad', stages: { map: { sizes: { paint: 'xl' } } } }),
     ).toBeNull()
+  })
+
+  describe('with groups', () => {
+    const spot = { corner: 'tl', dx: 100, dy: 80 } as const
+    const grouped: Layout<'map' | 'panel'> = {
+      map: {
+        docks: { ...emptyDocks(), tr: [['g-1', 'search']], b: [['paint']] },
+        floating: { 'g-2': spot },
+        hidden: ['g-3'],
+        sizes: { search: 'm', paint: 'l', 'g-1': 'l' },
+        groups: { 'g-1': ['store', 'profile'], 'g-2': ['countdown', 'colour'], 'g-3': ['a', 'b'] },
+      },
+      panel: {
+        ...panel,
+        docks: { ...emptyDocks(), rail: [['markers', 'painters']] },
+        sizes: { markers: 'm', painters: 'm' },
+      },
+    }
+
+    it('store each group’s controls where the group is, so a version without groups shows them', () => {
+      // That version keeps ids it knows and skips the rest, so each grouped control needs its own
+      // place in the fields it reads: beside each other in a row or the hidden items, and one below
+      // the other from a floating group's spot.
+      expect(layoutChanges(grouped.map, map)).toEqual({
+        docks: { tr: [['g-1:store,profile', 'store', 'profile', 'search']], b: [['paint']] },
+        floating: {
+          'g-2:countdown,colour': spot,
+          countdown: { ...spot, dy: 128 },
+          colour: { ...spot, dy: 176 },
+        },
+        hidden: ['g-3:a,b', 'a', 'b'],
+        sizes: { 'g-1': 'l' },
+      })
+    })
+
+    it('read back to the same groups', () => {
+      expect(saveAndLoad(grouped)).toEqual(grouped)
+    })
+
+    it('leave the control that’s left where its group was when the others no longer exist', () => {
+      const loaded = saveAndLoad(grouped, (id) => id !== 'store' && id !== 'a' && id !== 'b')
+      expect(loaded.map.docks.tr).toEqual([['profile', 'search']])
+      expect(loaded.map.sizes.profile).toBe('l')
+      expect(loaded.map.hidden).toEqual([])
+      expect(Object.keys(loaded.map.groups)).toEqual(['g-2'])
+    })
+  })
+
+  describe('with a group in the default layout', () => {
+    const standard: Layout<'map' | 'panel'> = {
+      map: {
+        ...map,
+        docks: { ...map.docks, l: [['g-tools']] },
+        sizes: { ...map.sizes, 'g-tools': 'm' },
+        groups: { 'g-tools': ['pen', 'ruler', 'eraser'] },
+      },
+      panel,
+    }
+    const load = (stages: LayoutDocument['stages']) =>
+      applyLayoutDocument(standard, stages, () => true)
+    const held = { groups: { 'g-tools': ['pen', 'ruler', 'eraser'] }, l: [['g-tools']] }
+
+    it.each([
+      ['nothing on that dock changed', { map: { docks: { tr: [['search']] } } }, held],
+      [
+        'its controls reordered',
+        { map: { docks: { l: [['ruler', 'pen', 'eraser']] } } },
+        { groups: {}, l: [['ruler', 'pen', 'eraser']] },
+      ],
+      [
+        'one of them moved elsewhere',
+        { map: {}, panel: { docks: { rail: [['pen']] } } },
+        { groups: {}, l: [['ruler', 'eraser']] },
+      ],
+      [
+        'one of them resized',
+        { map: { sizes: { pen: 'l' } } },
+        { groups: {}, l: [['pen', 'ruler', 'eraser']] },
+      ],
+      ['the group resized', { map: { sizes: { 'g-tools': 'l' } } }, held],
+      [
+        'the group moved before a release added a control to it',
+        { map: { docks: { l: [], bl: [['g-tools:ruler,pen', 'ruler', 'pen']] } } },
+        { groups: { 'g-tools': ['ruler', 'pen', 'eraser'] }, l: [] },
+      ],
+    ] satisfies [string, LayoutDocument['stages'], unknown][])(
+      'loads with %s',
+      (_, stages, expected) => {
+        const { groups, docks } = load(stages).map
+        expect({ groups, l: docks.l }).toEqual(expected)
+      },
+    )
+
+    it('stores undoing it, so it stays undone', () => {
+      const undone = { ...standard, map: ungroup(standard.map, 'g-tools') }
+      const saved = layoutChanges(undone.map, standard.map)
+      expect(saved.docks).toEqual({ l: [['pen', 'ruler', 'eraser']] })
+      expect(load({ map: saved }).map.groups).toEqual({})
+    })
   })
 })
