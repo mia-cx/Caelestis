@@ -116,11 +116,19 @@ describe('painting at once', () => {
 
   it('buys a share of the charges and waits for the rest', () => {
     // Half of 2,940 is 49 packs of 30; the other 1,470 charges are waited for.
-    expect(paintAtOnce(3_000, { maxCharges: 60, droplets: 0 }, 0.5)).toMatchObject({
+    expect(paintAtOnce(3_000, { maxCharges: 60, droplets: 0 }, 50)).toMatchObject({
       chargePacks: 49,
       droplets: 24_500,
       cents: 500,
       waitMs: 1_470 * 30_000,
+    })
+  })
+
+  it('buys exactly the packs a share holds, with no extra from rounding', () => {
+    // 55% of 1,800 is exactly 990 charges, 33 packs; 16,500 held droplets pay for all of them.
+    expect(paintAtOnce(1_860, { maxCharges: 60, droplets: 16_500 }, 55)).toMatchObject({
+      chargePacks: 33,
+      cents: 0,
     })
   })
 

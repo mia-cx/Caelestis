@@ -47,6 +47,7 @@ export const DROPLET_PACKS = [
  * every other country pays the dollar price.
  */
 export const BRAZIL_PRICE_MULTIPLIER = 4
+const ALL_PERCENT = 100
 /** A day of charges, 2,880: the max charges that hold a whole day away from Wplace. */
 export const DAY_OF_CHARGES = (24 * 60 * 60 * 1000) / CHARGE_COOLDOWN_MS
 /**
@@ -171,19 +172,20 @@ const cheapestDropletPacks = (droplets: number): { packs: number[]; cents: numbe
 }
 
 /**
- * The least money that paints `pixels`, buying the `bought` share (0 to 1) of the charges past the
- * painter's `maxCharges` and waiting for the rest. Waiting fills `maxCharges` for free, so all
- * bought (`bought` 1) paints everything at once. Bought charges come in paint charge packs, with
+ * The least money that paints `pixels`, buying `boughtPercent` (a whole 0 to 100) of the charges
+ * past the painter's `maxCharges` and waiting for the rest. Waiting fills `maxCharges` for free, so
+ * buying 100 paints everything at once. Bought charges come in paint charge packs, with
  * the `droplets` the painter holds spent first. `packs` counts each of `DROPLET_PACKS` to buy,
  * `cents` is their dollar price, and `waitMs` is the time the charges not bought take to refill.
  */
 export const paintAtOnce = (
   pixels: number,
   held: { readonly maxCharges: number; readonly droplets: number },
-  bought = 1,
+  boughtPercent = ALL_PERCENT,
 ) => {
   const past = Math.max(0, pixels - held.maxCharges)
-  const chargePacks = Math.ceil((past * bought) / PAINT_CHARGES_PACK.charges)
+  // Whole numbers throughout, so an exact share never rounds up to an extra pack.
+  const chargePacks = Math.ceil((past * boughtPercent) / (ALL_PERCENT * PAINT_CHARGES_PACK.charges))
   const droplets = Math.max(0, chargePacks * PAINT_CHARGES_PACK.droplets - held.droplets)
   const waitMs = Math.max(0, past - chargePacks * PAINT_CHARGES_PACK.charges) * CHARGE_COOLDOWN_MS
   return { chargePacks, droplets, waitMs, ...cheapestDropletPacks(droplets) }

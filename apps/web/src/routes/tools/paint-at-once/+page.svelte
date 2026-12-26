@@ -27,7 +27,7 @@
     maxCharges: count(maxCharges ?? STARTING_MAX_CHARGES),
     droplets: count(droplets),
   })
-  const buy = $derived(paintAtOnce(count(pixels), held, boughtPercent / ALL_BOUGHT))
+  const buy = $derived(paintAtOnce(count(pixels), held, boughtPercent))
   const pastMax = $derived(count(pixels) > held.maxCharges)
   /** The wait when nothing is bought. */
   const waitOnly = $derived(paintAtOnce(count(pixels), held, 0).waitMs)
