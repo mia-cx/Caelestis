@@ -89,8 +89,14 @@ const FRESH = 60_000
 /** Chunks kept, the last used. */
 const KEPT = 64
 
+/** Where a local server answers with sample rankings; only `vite dev` reads it. */
+const SAMPLE: string | undefined = import.meta.env.DEV
+  ? import.meta.env.VITE_RANKINGS_SAMPLE
+  : undefined
+
 /** The published rankings, or undefined while there are none. */
 export async function openRankings(): Promise<Rankings | undefined> {
+  if (SAMPLE) return (await import('./sample.ts')).openSample(SAMPLE)
   const manifest = await fetchManifest()
   return manifest && read(manifest)
 }

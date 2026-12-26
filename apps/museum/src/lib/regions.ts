@@ -6,12 +6,48 @@ const SIDE = CANVAS_PIXELS / REGION
 const NUMBERED_AT = 128
 type Group = [name: string, colour: string, offsets: (number | null)[]]
 
+/** A city's region numbers, counting from 1, each with the region's id. */
+function* regionsOf([, , offsets]: Group): Generator<[number: number, id: number]> {
+  let id = 0
+  for (const [i, offset] of offsets.entries()) {
+    if (offset === null) continue
+    id += offset
+    yield [i + 1, id]
+  }
+}
+
+let directory: Promise<Group[]> | undefined
+/** The directory of cities, fetched on first use, and again after a failure. */
+function loadDirectory(): Promise<Group[]> {
+  directory ??= fetch('/regions.json')
+    .then((response) => {
+      if (!response.ok) throw new Error(`Region directory returned HTTP ${response.status}`)
+      return response.json()
+    })
+    .catch((error) => {
+      directory = undefined
+      throw error
+    })
+  return directory
+}
+
+let names: Map<number, string> | undefined
+/** What Wplace calls each region: its city and number, like "Kyoto #3". */
+export async function regionNames(): Promise<(region: number) => string> {
+  const groups = await loadDirectory()
+  names ??= new Map(
+    groups.flatMap((group) =>
+      [...regionsOf(group)].map(([number, id]): [number, string] => [id, `${group[0]} #${number}`]),
+    ),
+  )
+  const found = names
+  return (region) => found.get(region) ?? ''
+}
+
 /** Decode the directory once, on first use. Each city has one colour across all its
  * numbered regions. Only edges between different cities get a border. */
 export async function loadRegions() {
-  const response = await fetch('/regions.json')
-  if (!response.ok) throw new Error(`Region directory returned HTTP ${response.status}`)
-  const groups: Group[] = await response.json()
+  const groups = await loadDirectory()
   const image = document.createElement('canvas')
   image.width = image.height = SIDE
   const paint = image.getContext('2d')
@@ -19,18 +55,16 @@ export async function loadRegions() {
   const owner = new Uint16Array(SIDE * SIDE)
   const numbers = new Uint16Array(SIDE * SIDE)
   const labels = groups
-    .map(([name, colour, offsets], city) => {
+    .map((group, city) => {
+      const [name, colour] = group
       paint.fillStyle = colour
-      let id = 0
       const cells: number[] = []
       let x = 0
       let y = 0
-      for (const [i, offset] of offsets.entries()) {
-        if (offset === null) continue
-        id += offset
+      for (const [number, id] of regionsOf(group)) {
         cells.push(id)
         owner[id] = city
-        numbers[id] = i + 1
+        numbers[id] = number
         paint.fillRect(id % SIDE, Math.floor(id / SIDE), 1, 1)
         x += id % SIDE
         y += Math.floor(id / SIDE)

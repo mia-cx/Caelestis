@@ -69,6 +69,7 @@
   import { CARD_SIZE, warmPreview } from './preview.ts'
   import type { Player, View } from './player.ts'
   import HintedLabel from './HintedLabel.svelte'
+  import PanelButton from './PanelButton.svelte'
   import Section from './Section.svelte'
   import Segments from './Segments.svelte'
   import Switch from './Switch.svelte'
@@ -602,11 +603,7 @@
         }}
       />
     </div>
-    <button class="close caelestis-bevel" aria-label={m.common_close()} title={m.export_close_title()} onclick={onClose}>
-      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-        <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-      </svg>
-    </button>
+    <PanelButton icon="close" aria-label={m.common_close()} title={m.export_close_title()} onclick={onClose} />
   </header>
 
   <fieldset class="group" disabled={!!progress}>
@@ -816,26 +813,6 @@
   .mode :global(button) {
     font-size: var(--size);
     font-weight: 500;
-  }
-  .close {
-    display: grid;
-    place-items: center;
-    width: 28px;
-    height: 28px;
-    padding: 0;
-    color: var(--text);
-    cursor: pointer;
-    --caelestis-bevel-size: 28px;
-  }
-  :global([data-caelestis-style='classic']) .close {
-    border: 0;
-    border-radius: 6px;
-    background: none;
-    color: var(--muted);
-  }
-  :global([data-caelestis-style='classic']) .close:hover {
-    background: var(--hover);
-    color: var(--text);
   }
   /* Groups divide with a rule, not boxes: the panel is the one surface. */
   .group {
