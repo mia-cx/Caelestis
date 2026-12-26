@@ -277,7 +277,7 @@ describe('server archives', { timeout: 60_000 }, () => {
     await seedServer(source.fetch, source.api)
     // More records than one export page or one restore request holds.
     for (let index = 0; index < 620; index += 1)
-      await source.runtime.objects.put(
+      await source.objects.put(
         `derived/${String(index).padStart(4, '0')}`,
         new Uint8Array([index % 256]),
       )

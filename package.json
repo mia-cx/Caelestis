@@ -12,7 +12,6 @@
     "check": "turbo check",
     "test": "pnpm test:tooling && turbo test --concurrency=50%",
     "test:tooling": "turbo build --filter=@caelestis/shared && node --test .github/scripts/*.test.mjs scripts/*.test.mjs scripts/stack-tests/*.test.mjs scripts/runtime-benchmark/*.test.mjs scripts/context/*.test.mjs",
-    "test:social": "turbo build --filter=@caelestis/social && pnpm --filter @caelestis/social test",
     "test:shuffle": "pnpm test:tooling && turbo test --concurrency=50% --force -- --sequence.shuffle --sequence.seed=76",
     "test:coverage": "node scripts/test-coverage.mjs",
     "test:worker": "pnpm --filter @caelestis/backend test:worker && pnpm --filter @caelestis/backend test:d1",

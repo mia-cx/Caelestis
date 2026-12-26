@@ -19,8 +19,12 @@ export default defineConfig({
             new URL('./src/cloudflare-workers.stub.ts', import.meta.url),
           ),
         },
+        // Component tests need Svelte's client entry point rather than its SSR default.
+        conditions: ['browser'],
       }
     : undefined,
+  // The measuring worker loads the player and the MP4 encoder as it needs them.
+  worker: { format: 'es' },
   // Dev reads the CDN through this proxy, so any host the dev server is opened on works
   // without a CORS rule for it.
   server: {

@@ -177,9 +177,9 @@ export const UNARCHIVED_TABLES: readonly string[] = [
 export const TEMPLATES_TABLE = getTableName(schema.templates)
 
 /**
- * Object-store prefixes the server owns: every blob namespace, in its declared order, then the
- * social previews `@caelestis/social` writes. Bytes and metadata travel; provider etags and upload
- * times do not. Archives record this list, so a new namespace is appended, never inserted.
+ * Object-store prefixes the server owns: every blob namespace, in its declared order, then
+ * `social`, the share GIFs backend 2.3 and older drew. Bytes and metadata travel; provider etags and
+ * upload times do not. Archives record this list, so a new namespace is appended, never inserted.
  */
 export const ARCHIVE_OBJECT_PREFIXES: readonly string[] = [...BLOB_NAMESPACES, 'social'].map(
   (namespace) => `${namespace}/`,

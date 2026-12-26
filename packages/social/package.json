@@ -5,29 +5,12 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
-    },
     "./discord": "./src/discord-embed.ts"
   },
-  "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "check": "tsc -p tsconfig.check.json",
-    "clean": "rm -rf dist .turbo",
-    "test": "vitest run"
-  },
-  "dependencies": {
-    "@caelestis/shared": "workspace:*",
-    "@caelestis/storage": "workspace:*",
-    "fast-png": "^8.0.0",
-    "gifenc": "^1.0.3"
+    "check": "tsc -p tsconfig.json"
   },
   "devDependencies": {
-    "@types/node": "^26.6.12",
-    "typescript": "^7.0.2",
-    "vitest": "^5.1.2"
+    "typescript": "^7.0.2"
   }
 }

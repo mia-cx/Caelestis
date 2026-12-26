@@ -7,7 +7,7 @@ Run a Caelestis server on Cloudflare, with no machine of your own to keep runnin
 
 ## Requirements
 
-- A Cloudflare account on the **Workers Paid** plan. Share images take up to five minutes of processing time to render, longer than the free plan allows. The backend also uses D1, R2, Durable Objects, Queues and Analytics Engine.
+- A Cloudflare account on the **Workers Paid** plan. Reading the canvas takes more processing time than the free plan allows. The backend also uses D1, R2, Durable Objects and Analytics Engine.
 - Git.
 - [Node.js 24](https://nodejs.org/). It includes Corepack, which installs the pnpm version the repository asks for, so you don't install pnpm yourself. It also includes `npx`.
 - `openssl` to generate tokens. macOS and Linux include it. On Windows, run the commands in Git Bash, which comes with Git.
@@ -34,15 +34,14 @@ pnpm --dir apps/backend exec wrangler login
 
 Approve the sign-in in your browser, with the account that will own the server.
 
-Create the database, the bucket and the queue. These commands use `my-caelestis` as a name prefix. Any prefix works, as long as you use the same names in step 3.
+Create the database and the bucket. These commands use `my-caelestis` as a name prefix. Any prefix works, as long as you use the same names in step 3.
 
 ~~~sh
 pnpm --dir apps/backend exec wrangler d1 create my-caelestis
 pnpm --dir apps/backend exec wrangler r2 bucket create my-caelestis-blobs
-pnpm --dir apps/backend exec wrangler queues create my-caelestis-social-refresh
 ~~~
 
-Copy the `database_id` the first command prints. The queue lets the backend refresh the share images of published templates once a day.
+Copy the `database_id` the first command prints.
 
 ## 3. Configure both Workers
 
@@ -63,20 +62,18 @@ The last command prints a new ID for your server. Open `apps/backend/wrangler.se
 | D1 `database_name` | `my-caelestis` |
 | D1 `database_id` | The ID from step 2. |
 | Analytics Engine `dataset` | A name for this server, such as `my_caelestis_metrics`. |
-| `queue` under both `queues.producers` and `queues.consumers` | `my-caelestis-social-refresh` |
 | `vars.SERVER_ID` | The ID you just generated. |
 | `vars.SERVER_NAME` | The name painters see, such as your group's name. |
 | `vars.SEASON` | Leave it at `"0"`, the canvas [season](Glossary#season) Wplace runs today. |
 
 Leave everything else as it is, including the Durable Object bindings, the `migrations` entries and the cron triggers.
 
-Then open `apps/frontend/wrangler.self-hosted.toml` and point it at the same backend and bucket:
+Then open `apps/frontend/wrangler.self-hosted.toml` and point it at the backend:
 
 | Field | Value |
 | --- | --- |
 | `name` | `my-caelestis-frontend` |
 | Service binding `service` | The backend Worker's name, `my-caelestis-backend`. |
-| R2 `bucket_name` | `my-caelestis-blobs` |
 
 `workers_dev = true` in both files gives each Worker a `workers.dev` address, so you don't need a custom domain.
 

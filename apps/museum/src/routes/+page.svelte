@@ -13,7 +13,8 @@
   import Divider from '../lib/Divider.svelte'
   import EventLayer from '../lib/EventLayer.svelte'
   import { canvasAt, framingRect, type Rect, screenRect, spanning } from '../lib/export.ts'
-  import ExportPanel from '../lib/ExportPanel.svelte'
+  import { type ExportPreset, parseExportLink } from '../lib/export-link.ts'
+  import ExportPanel, { framingBeside } from '../lib/ExportPanel.svelte'
   import MapCredits from '../lib/MapCredits.svelte'
   import {
     type Bounds,
@@ -124,6 +125,8 @@
   const mapSize = $derived({ width: innerWidth, height: innerHeight - bar })
   /** The art's opacity remembered from an earlier visit, until the player takes it. */
   let storedArt: number | undefined
+  /** What the link fills Download in with, until its selection ends. */
+  let preset = $state.raw<ExportPreset>()
   /** Where the viewer searched for while the player was still loading. */
   let destination: Place | undefined
 
@@ -144,7 +147,16 @@
   })
 
   async function play() {
-    const link = parsePermalink(new URLSearchParams(location.search))
+    const asked = new URLSearchParams(location.search)
+    const link = parsePermalink(asked)
+    preset = parseExportLink(asked)
+    if (preset) {
+      selection = preset.rect
+      // The map shows what the file will, without changing what this browser remembers.
+      themeChoice = preset.theme
+      greyscale = preset.greyscale
+      clean = false
+    }
     const [loaded, home, warm] = await Promise.all([loadPlayer(), link.place ? null : homeArea(), warmUp()])
     warm.prime(loaded)
     // A link opens at `t`, which starts its span if it has one, at the span's speed.
@@ -165,10 +177,12 @@
     // A link opens on its view and moment, paused, without a flight; otherwise the visitor's
     // country, or the whole map.
     opened = link.span && { span: link.span }
-    const place = destination ?? link.place ?? (home && framing(home, mapSize.width, mapSize.height))
+    const framed = preset && framingBeside(preset.rect, mapSize)
+    const place = destination ?? framed ?? link.place ?? (home && framing(home, mapSize.width, mapSize.height))
     if (place) loaded.flyTo(place.lat, place.lng, place.zoom, false)
-    if (t !== undefined) loaded.seek(t)
-    if (link.compare !== undefined) loaded.compare(link.compare, split / 100, true)
+    const opening = preset?.at ?? preset?.from ?? t
+    if (opening !== undefined) loaded.seek(opening)
+    if (link.compare !== undefined && !preset) loaded.compare(link.compare, split / 100, true)
     if (speed !== undefined) loaded.setSpeed(speed)
     // The other layers start as the player's own do.
     if (link.flash && still()) flashesHeld = true
@@ -300,6 +314,16 @@
     } catch {}
   }
 
+  // However its selection ends, a link that filled in Download is done: the look returns to the
+  // viewer's own and the address follows the view again.
+  $effect(() => {
+    if (!preset || selection) return
+    preset = undefined
+    themeChoice = storedTheme()
+    greyscale = storedGreyscale()
+    followAddress()
+  })
+
   let urlTimer: ReturnType<typeof setTimeout> | undefined
   /** The span the link opened with, and the view it opened on: the address keeps the span
    * until the viewer plays, seeks, changes the speed or moves the view. */
@@ -310,11 +334,15 @@
   const flashing = $derived(!!view?.layers.flash || flashesHeld)
   /** Links carry the street map choice, the theme shown, for their previews, and the flashes. */
   const linkLook = $derived({ street: basemapOn, theme, flash: flashing })
-  // The Wplace link follows every frame. Only writes to browser history are throttled.
-  const query = $derived.by(() => {
+  /** The link to what shows now, and to the same place on Wplace. */
+  function currentQuery(): string {
     if (!view) return ''
     return opened ? formatSpan(view, opened.span, linkLook) : placeQuery(view)
-  })
+  }
+  /** The query as the address last took it. The Wplace link takes it afresh when reached for:
+   * writing either every frame would restyle the page as often as playback draws. */
+  let query = $state('')
+  const refreshQuery = () => (query = currentQuery())
 
   /** The address and the context menu share the same dates, even at a different spot. */
   function placeQuery(shown: View) {
@@ -344,11 +372,13 @@
   }
 
   /** The address bar follows the view, the street map choice and the theme without adding history;
-   * copying it shares them. */
+   * copying it shares them. A link that filled in Download stays while its selection does, so
+   * reloading opens it again. */
   function followAddress() {
     urlTimer ??= setTimeout(() => {
       urlTimer = undefined
-      if (query) goto(`?${query}`, { shallow: true, replace: true })
+      refreshQuery()
+      if (query && !preset) goto(`?${query}`, { shallow: true, replace: true })
     }, URL_MS)
   }
 
@@ -623,6 +653,7 @@
       rect={selection}
       anchor={screenRect(view, selection, mapSize)}
       size={mapSize}
+      {preset}
       onClose={stopSelecting}
     />
   {/if}
@@ -706,6 +737,9 @@
     <a
       class="switch-map caelestis-bevel"
       href={`https://wplace.live/?${query}`}
+      onpointerenter={refreshQuery}
+      onpointerdown={refreshQuery}
+      onfocus={refreshQuery}
       aria-label={m.museum_open_in_wplace()}
       title={m.museum_open_in_wplace()}
     >

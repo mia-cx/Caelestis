@@ -2,7 +2,7 @@
 title: S3 object storage
 ---
 
-Store your Docker server's artwork, mismatch markers and share images in an S3-compatible bucket: a local RustFS service on the same host, or a bucket at a provider. S3 works with SQLite, PostgreSQL and CNPG.
+Store your Docker server's artwork and mismatch markers in an S3-compatible bucket: a local RustFS service on the same host, or a bucket at a provider. S3 works with SQLite, PostgreSQL and CNPG.
 
 Choose before you import any artwork. Switching storage later starts an empty store and doesn't copy your objects.
 
@@ -30,7 +30,7 @@ Choose before you import any artwork. Switching storage later starts an empty st
 | Setting | Default or purpose |
 | --- | --- |
 | `MINIO_ROOT_USER` | `caelestis` |
-| `MINIO_ROOT_PASSWORD` | Required. RustFS and both application containers use it. |
+| `MINIO_ROOT_PASSWORD` | Required. RustFS and the backend use it. |
 | `rustfs` volume | RustFS's data. |
 | Address inside Docker | `http://s3:9000`. RustFS isn't published on the host. |
 
@@ -53,7 +53,7 @@ The settings keep their `MINIO_` names because this file ran MinIO before RustFS
 
    Set `S3_FORCE_PATH_STYLE=true` if your provider needs path-style addresses. For temporary credentials, also set `AWS_SESSION_TOKEN`.
 
-3. Start the server with your database's usual files, without `s3.yaml`. `compose.yaml` passes these settings to both application containers.
+3. Start the server with your database's usual files, without `s3.yaml`. `compose.yaml` passes these settings to the backend.
 
 ## Backups
 

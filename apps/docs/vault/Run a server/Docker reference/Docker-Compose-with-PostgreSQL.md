@@ -49,7 +49,7 @@ PostgreSQL listens on port 5432 inside the Docker network only. The file doesn't
 | Volume | Holds |
 | --- | --- |
 | `postgres` | The database: templates, progress, tokens and scheduled work. |
-| `objects` | Artwork, mismatch markers and share images. |
+| `objects` | Artwork and mismatch markers. |
 | `data` | The backend's local cache and state. |
 
 Back up `postgres` and `objects` together, as in [Back up Docker with PostgreSQL](Back-up-restore-and-move#back-up-docker-with-postgresql).

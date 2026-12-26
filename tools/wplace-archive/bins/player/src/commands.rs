@@ -78,6 +78,8 @@ pub const CANCELLED: &str = "The export was cancelled.";
 /// What the player shows, as the page reads it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct View {
+    /// Where the timelapses on the timeline are, oldest first: what an export reads.
+    pub sources: Vec<String>,
     pub place: Place,
     /// The playback time and the newest moment published, in Unix milliseconds.
     pub t: f64,
@@ -127,12 +129,24 @@ thread_local! {
     static FADE: Cell<f64> = const { Cell::new(0.0) };
     static BAR: Cell<bool> = const { Cell::new(true) };
     static PIXEL: Cell<bool> = const { Cell::new(false) };
+    static FRAMES: Cell<u32> = const { Cell::new(0) };
 }
 
 /// Ask the player for `command`; commands run in the order sent.
 pub fn send(command: Command) {
     QUEUE.with_borrow_mut(|queue| queue.push(command));
     wake();
+}
+
+/// A frame is about to be painted.
+pub(crate) fn count_frame() {
+    FRAMES.set(FRAMES.get().wrapping_add(1));
+}
+
+/// How many frames have been painted.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn frames() -> u32 {
+    FRAMES.get()
 }
 
 /// The commands waiting, oldest first; the app takes them once playback has started.

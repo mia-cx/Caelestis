@@ -486,7 +486,9 @@ try {
     'console.log(JSON.stringify(Object.keys(process.env)))',
   )
   assert.ok(
-    !JSON.parse(frontendEnv).some((name) => /^(ADMIN_TOKEN|PGPASSWORD|DATABASE_URL)$/.test(name)),
+    !JSON.parse(frontendEnv).some((name) =>
+      /^(ADMIN_TOKEN|PGPASSWORD|DATABASE_URL|AWS_SECRET_ACCESS_KEY)$/.test(name),
+    ),
   )
   kubectl('delete', 'pod', '-l', 'app.kubernetes.io/instance=test', '--wait=true')
   kubectl('rollout', 'status', 'deployment/test-caelestis', '--timeout=180s')

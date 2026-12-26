@@ -1,6 +1,6 @@
 {
   "name": "@caelestis/frontend",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -17,7 +17,6 @@
     "@caelestis/i18n": "workspace:*",
     "@caelestis/shared": "workspace:*",
     "@caelestis/social": "workspace:*",
-    "@caelestis/storage": "workspace:*",
     "@caelestis/ui": "workspace:*",
     "@caelestis/wire-schema": "workspace:*",
     "bits-ui": "^2.24.1",

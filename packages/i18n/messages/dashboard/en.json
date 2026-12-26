@@ -259,6 +259,7 @@
     }
   ],
   "social_timelapse_alt": "Painting timelapse of {name} on Wplace",
+  "social_still_alt": "{name} on Wplace",
   "pace_picker_none": "None",
   "pace_picker_lines": "{count} lines",
   "pace_picker_label": "Pace lines: {summary}",

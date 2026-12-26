@@ -1,5 +1,12 @@
 # @caelestis/wplace-museum
 
+## 0.7.0
+
+### Minor Changes
+
+- 5654211: A link can open Download with its area, format, times and settings filled in.
+- 1fa6fff: The archiver can record Wplace's leaderboards: the worldwide top 50s every 15 minutes, and each painted region's boards every hour and just before the daily reset.
+
 ## 0.6.0
 
 ### Minor Changes

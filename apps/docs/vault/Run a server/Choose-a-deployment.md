@@ -12,7 +12,7 @@ Each deployment runs two parts. The backend stores templates, progress and acces
 | Where it runs | What you maintain | Records and artwork | Guide |
 | --- | --- | --- | --- |
 | One machine with Docker | A computer or VPS that stays on | SQLite and files in Docker volumes | [Run with Docker](Run-with-Docker) |
-| Cloudflare | No machine. You need a Workers Paid plan. | Cloudflare's own storage: D1, R2, Durable Objects and a Queue | [Deploy on Cloudflare](Deploy-on-Cloudflare) |
+| Cloudflare | No machine. You need a Workers Paid plan. | Cloudflare's own storage: D1, R2 and Durable Objects | [Deploy on Cloudflare](Deploy-on-Cloudflare) |
 | A Kubernetes cluster you already run | The cluster | SQLite and files on a persistent volume, or PostgreSQL and an S3 bucket | [Kubernetes with Helm](Kubernetes-with-Helm) |
 
 If you have never run a server before, start with Docker and its default storage. It needs one machine and no database to manage.
