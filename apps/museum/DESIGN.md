@@ -136,15 +136,17 @@ from the edges.
   changes. Each numbered region covers 4 × 4 tiles. Zoom in to see the numbers. The
   directory loads on first use. Region opacity starts at 55% and affects only this
   overlay. Shared previews, embeds and downloaded files omit the region layer.
-  Event areas, on by default and remembered in this browser, marks where a Wplace event took
+  Event areas, on by default and remembered in this browser, marks where an event took
   place while the time on screen falls within it. A 4 px frame runs around the area, outside
   its edge so it covers no art: candy-cane stripes for Christmas, each team's colour at its own
-  corner for Territory Weekend. These are the only controls with colours of their own, since
+  corner for Territory Weekend, gold stripes and a trophy for the community's record attempt,
+  which has 22 areas. These are the only controls with colours of their own, since
   they belong to the event. A badge with the event's icon and name sits above the frame's top
   left corner, or in its visible part when that corner is out of view, and flies to the area.
   Under 64 px wide, the area is its icon alone. In a comparison each side shows its own
   moment's events. The clean view, selecting an area, shared previews, embeds and downloads
-  omit them. `src/lib/events.ts` lists the events, with areas and times from Wplace's client.
+  omit them. `src/lib/events.ts` lists the events; Wplace's own have
+  their areas and times from its client.
   Flash changes turns pixels white as playback changes them, fading to their new colour over
   half a second, as a download does. Only playing flashes: not scrubbing, a jump, a span
   starting over or a page that comes into view. It is off unless a link turns it on, and the
