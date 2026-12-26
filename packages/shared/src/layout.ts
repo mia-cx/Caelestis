@@ -113,6 +113,16 @@ export interface Stage {
    * unless that would push one off the top of the stage.
    */
   readonly taken?: { readonly near: number; readonly far: number } | null
+  /**
+   * Whether an item must stay on screen. It never goes to an overflow menu: its neighbours do, and
+   * then it's drawn at the largest smaller size that fits its dock. Without this, none must.
+   */
+  readonly stays?: (id: string) => boolean
+  /**
+   * The items drawn smaller than their chosen size now, as the last geometry gave them. One grows
+   * back only with a gap to spare, so a width that changes every second doesn't flip its size.
+   */
+  readonly shrunk?: StageGeometry['shrunk']
 }
 
 export type DropTarget =
@@ -322,6 +332,8 @@ export interface StageGeometry {
   /** The items whose owner's placement stands; they need no rule. */
   readonly untouched: ReadonlySet<string>
   readonly docks: Readonly<Record<DockId, DockGeometry>>
+  /** The size of each item drawn smaller than `layout` has it, because it must stay on screen. */
+  readonly shrunk: Readonly<Record<string, ItemSize>>
   /** Whether the bottom dock's rows keep clear of the stage's taken strip, if there is one. */
   readonly clear: boolean
 }
@@ -413,6 +425,16 @@ export const layoutGeometry = (layout: StageLayout, stage: Stage): StageGeometry
     return used
   }
 
+  const stays = (id: string) => stage.stays?.(id) === true
+  /** Whether an item is being tried at a larger size than it was shrunk to. */
+  const growing = (id: string) => {
+    const now = stage.shrunk?.[id]
+    const size = layout.sizes[id]
+    return now !== undefined && size !== undefined && ITEM_SIZE_PX[size] > ITEM_SIZE_PX[now]
+  }
+  /** Each dock's items that must stay in a row too long for it, which only a smaller size can fit. */
+  const tight = new Map<DockId, readonly string[]>()
+
   /** How far each corner reaches along its edge, and how far in its rows reach. */
   const reach: Partial<Record<DockId, { main: number; cross: number }>> = {}
 
@@ -427,6 +449,7 @@ export const layoutGeometry = (layout: StageLayout, stage: Stage): StageGeometry
     const bands: DockBand[] = []
     let crossOffset = 0
     let longest = 0
+    tight.delete(dock)
     /** A cross-axis distance in from the dock's edge, as a coordinate for something `cross` thick. */
     const crossAt = (distance: number, cross: number) =>
       inward === 1 ? edge + distance : crossSpan - edge - distance - cross
@@ -440,18 +463,24 @@ export const layoutGeometry = (layout: StageLayout, stage: Stage): StageGeometry
     for (const all of layout.docks[dock]) {
       const row = all.filter(present)
       if (row.length === 0) continue
-      const pins = pinsOf(dock, row, lo, hi)
-      // Fit what the edge allows; once one item misses, the rest of the row overflows with it.
-      let count = 0
-      while (count < row.length && lengthOf(dock, row, pins, count + 1) <= available) count++
-      const needsButton = count < row.length && overflowAt === null
-      if (needsButton)
-        while (count > 0 && lengthOf(dock, row, pins, count) + gap + OVERFLOW_BUTTON > available)
-          count--
-      overflow.push(...row.slice(count))
-      const fitted = row.slice(0, count)
-      const used = lengthOf(dock, row, pins, count)
-      const length = used + (needsButton ? (count > 0 ? gap : 0) + OVERFLOW_BUTTON : 0)
+      const owned = pinsOf(dock, row, lo, hi)
+      // Fit what the edge allows; once one item misses, the rest of the row overflows with it,
+      // except the items that must stay.
+      const fitting = (count: number) => {
+        const fitted = row.filter((id, i) => i < count || stays(id))
+        const pins = owned.slice(0, count)
+        const used = lengthOf(dock, fitted, pins, fitted.length)
+        const needsButton = fitted.length < row.length && overflowAt === null
+        const length = used + (needsButton ? (fitted.length > 0 ? gap : 0) + OVERFLOW_BUTTON : 0)
+        return { fitted, pins, used, needsButton, length }
+      }
+      let count = row.length
+      while (count > 0 && fitting(count).length > available) count--
+      const { fitted, pins, used, needsButton, length } = fitting(count)
+      overflow.push(...row.filter((id) => !fitted.includes(id)))
+      const staying = fitted.filter(stays)
+      if (staying.length > 0 && length + (staying.some(growing) ? gap : 0) > available)
+        tight.set(dock, [...(tight.get(dock) ?? []), ...staying])
       if (length === 0) continue
       longest = Math.max(longest, length)
       const start = Math.min(Math.max(span / 2 - length / 2, lo), hi - length)
@@ -461,7 +490,7 @@ export const layoutGeometry = (layout: StageLayout, stage: Stage): StageGeometry
 
       // Rows hold their items against the dock's screen edge. A row that keeps its owner's
       // placement centres the rest on the line its owner drew it along, as Wplace centres its own.
-      const pinCross = pins.map((rect) => {
+      const pinCross = owned.map((rect) => {
         const [a, b] = axis === 'y' ? [rect.x, rect.x + rect.w] : [rect.y, rect.y + rect.h]
         return inward === 1
           ? { near: a - edge, far: b - edge }
@@ -490,7 +519,7 @@ export const layoutGeometry = (layout: StageLayout, stage: Stage): StageGeometry
         if (pin === undefined) {
           const len = mainLen(id, axis)
           const cross = crossLen(id, axis)
-          const main = mainAt(i === 0 ? 0 : lengthOf(dock, row, pins, i) + gap, len)
+          const main = mainAt(i === 0 ? 0 : lengthOf(dock, fitted, pins, i) + gap, len)
           const inset = insetOf(cross)
           const across = crossAt(inset, cross)
           rect =
@@ -507,7 +536,7 @@ export const layoutGeometry = (layout: StageLayout, stage: Stage): StageGeometry
         items.push({ id, main: axis === 'y' ? rect.y + rect.h / 2 : rect.x + rect.w / 2 })
       }
       if (needsButton) {
-        const main = mainAt(count === 0 ? 0 : used + gap, OVERFLOW_BUTTON)
+        const main = mainAt(fitted.length === 0 ? 0 : used + gap, OVERFLOW_BUTTON)
         const across = crossAt(insetOf(OVERFLOW_BUTTON), OVERFLOW_BUTTON)
         overflowAt =
           axis === 'y'
@@ -560,8 +589,8 @@ export const layoutGeometry = (layout: StageLayout, stage: Stage): StageGeometry
   layoutDock('tr', edge, edge + limit('br', 'r'))
   layoutDock('bl', H - edge - limit('tl', 'l'), H - edge)
   layoutDock('br', H - edge - limit('tr', 'r'), H - edge)
-  // A corner rarely fills its limit exactly. If a corner overflowed, it takes back what the other
-  // corner and the centre's one reserved button leave unused, the top corner first.
+  // A corner rarely fills its limit exactly. If a corner ran out of room, it takes back what the
+  // other corner and the centre's one reserved button leave unused, the top corner first.
   const regrow = (dock: DockId, lo: number, hi: number) => {
     for (const id of layout.docks[dock].flat()) {
       rects.delete(id)
@@ -573,13 +602,14 @@ export const layoutGeometry = (layout: StageLayout, stage: Stage): StageGeometry
     const main = reach[dock]?.main ?? 0
     return main > 0 ? main + gap : 0
   }
+  const crammed = (dock: DockId) => docks[dock].overflow.length > 0 || tight.has(dock)
   for (const [top, bottom, centre] of [
     ['tl', 'bl', 'l'],
     ['tr', 'br', 'r'],
   ] as const) {
     const room = side - reserve(centre)
-    if (docks[top].overflow.length > 0) regrow(top, edge, edge + room - taken(bottom))
-    if (docks[bottom].overflow.length > 0) regrow(bottom, H - edge - (room - taken(top)), H - edge)
+    if (crammed(top)) regrow(top, edge, edge + room - taken(bottom))
+    if (crammed(bottom)) regrow(bottom, H - edge - (room - taken(top)), H - edge)
   }
   const below = (dock: DockId) => edge + taken(dock)
   const above = (dock: DockId) => H - edge - taken(dock)
@@ -597,6 +627,20 @@ export const layoutGeometry = (layout: StageLayout, stage: Stage): StageGeometry
   layoutDock('l', below('tl'), above('bl'), crowded('tl', 'bl'))
   layoutDock('t', beside('tl'), W - beside('tr'))
   layoutDock('b', beside('bl'), W - beside('br'))
+  // Draw the longest item that must stay one size smaller, and again until they fit or can't shrink.
+  for (const [dock, ids] of tight) {
+    const { axis } = FLOW[dock]
+    const [next] = ids
+      .flatMap((id) => {
+        const size = layout.sizes[id]
+        const smaller = size && ITEM_SIZES[ITEM_SIZES.indexOf(size) - 1]
+        return smaller ? [{ id, smaller }] : []
+      })
+      .sort((a, b) => mainLen(b.id, axis) - mainLen(a.id, axis))
+    if (next === undefined) continue
+    const smaller = layoutGeometry(resizeItem(layout, next.id, next.smaller), stage)
+    return { ...smaller, shrunk: { [next.id]: next.smaller, ...smaller.shrunk } }
+  }
   // On a short stage, reaching every row matters more than uncovering the strip.
   if (stage.taken != null && docks.b.bands.some((band) => edge + band.cross1 > H))
     return { ...layoutGeometry(layout, { ...stage, taken: null }), clear: false }
@@ -614,7 +658,7 @@ export const layoutGeometry = (layout: StageLayout, stage: Stage): StageGeometry
       h,
     })
   }
-  return { rects, untouched: kept, docks, clear: true }
+  return { rects, untouched: kept, docks, shrunk: {}, clear: true }
 }
 
 // ---- Drop targeting -------------------------------------------------------------------------

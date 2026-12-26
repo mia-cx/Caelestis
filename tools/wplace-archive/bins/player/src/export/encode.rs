@@ -75,7 +75,7 @@ impl Pixels {
     }
 
     /// `frame` as straight RGBA.
-    fn rgba(&self, frame: &[u8]) -> Vec<u8> {
+    pub fn rgba(&self, frame: &[u8]) -> Vec<u8> {
         match self {
             Self::Indexed(palette) => frame
                 .iter()
@@ -227,6 +227,22 @@ impl Encoder {
         self.pending.copy_from_slice(frame);
         self.lasts = 1;
         Ok(())
+    }
+
+    /// Take `frame` as what a viewer is shown, or nothing for `None`, as if it were written.
+    pub fn show(&mut self, frame: Option<&[u8]>) {
+        match frame {
+            Some(frame) => self.shown.copy_from_slice(frame),
+            None => self.shown.fill(0),
+        }
+    }
+
+    /// Write `frame` next and drop it: the bytes it takes, with the file's start for the first.
+    pub fn cost(&mut self, frame: &[u8]) -> anyhow::Result<usize> {
+        self.pending.copy_from_slice(frame);
+        self.lasts = 1;
+        self.write_pending(None)?;
+        Ok(self.sink.0.take().len())
     }
 
     /// Write what is left and return the file.
@@ -382,6 +398,16 @@ impl Encoder {
         self.elapsed = to;
         self.written += 1;
         Ok(())
+    }
+}
+
+/// Whether a pixel changing from one alpha to another has `format` draw pixels that didn't
+/// change again: an APNG or WebP the rectangle around the changes, a GIF the whole frame.
+pub fn redraws(format: Format, from: u8, to: u8) -> bool {
+    match format {
+        Format::Apng | Format::Awebp => to < u8::MAX,
+        Format::Gif => from >= HALF && to < HALF,
+        Format::Png | Format::Webp | Format::Mp4 => false,
     }
 }
 

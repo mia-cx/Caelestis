@@ -447,6 +447,8 @@ const stage = (): Stage => ({
           near: document.documentElement.clientHeight - eventStrip.bottom,
           far: document.documentElement.clientHeight - eventStrip.top,
         },
+  stays: (id) => layoutItem.get(id)?.hideable === false,
+  shrunk: geometry?.shrunk ?? {},
 })
 
 /** The element around `node`, out through the shadow root it's in. */
@@ -955,10 +957,9 @@ const MOVE = 'var(--caelestis-duration-fast, 250ms) cubic-bezier(0.22, 1, 0.36, 
 
 /** What was last written, so items can drop their rule before the next geometry reads them. */
 let written: {
-  readonly layout: StagedLayout
   readonly rects: ReadonlyMap<string, LayoutRect>
   readonly untouched: ReadonlySet<string>
-} = { layout: DEFAULT_LAYOUT, rects: new Map(), untouched: new Set() }
+} = { rects: new Map(), untouched: new Set() }
 
 /**
  * Rules for every item on the page that isn't `untouched`: placed at its rect, or hidden. An
@@ -969,7 +970,7 @@ const writeRules = (
   rects: ReadonlyMap<string, LayoutRect>,
   untouched: ReadonlySet<string>,
 ): void => {
-  written = { layout, rects, untouched }
+  written = { rects, untouched }
   const animate = draft !== null && !matchMedia('(prefers-reduced-motion: reduce)').matches
   const out = ['@layer caelestis-layout {', BASE_RULES]
   // While editing, the open profile menu ends at the screen's edge and scrolls, so every one of
@@ -1142,7 +1143,7 @@ const toolbarFor = (
     label: item.label,
     anchor,
     side,
-    size: sizeOf(layout, item),
+    size: sizeOf(current(), item),
     sizes: item.sizes,
     hideable: item.hideable,
   }
@@ -1240,6 +1241,12 @@ const modelFor = (
   }
 }
 
+/** `layout` with the size each item is drawn at, where that's smaller than the painter's choice. */
+const asDrawn = (layout: StagedLayout, { shrunk }: StageGeometry): StagedLayout => ({
+  ...layout,
+  map: { ...layout.map, sizes: { ...layout.map.sizes, ...shrunk } },
+})
+
 /** Until when renders follow the panel frame by frame, while it slides or docks. */
 let followUntil = 0
 
@@ -1264,6 +1271,11 @@ const render = (): void => {
   readEvent(shown)
   keepChargeForecastAbove(eventStrip?.top ?? null)
   const unplaced = unplacedItems(shown).map(({ id }) => id)
+  const chosen = shown
+  let placed = layoutGeometry(chosen.map, stage())
+  geometry = placed
+  // From here on, an item shrunk to stay on screen has the size it's drawn at.
+  shown = asDrawn(chosen, placed)
   // Items back at their owner's spot drop their rule first, so their owner's placement can be
   // read. Not mid-drag: the dragged item leaving its row moves the owner's placement under it.
   if (drag === null) {
@@ -1271,11 +1283,13 @@ const render = (): void => {
       ...untouchedItems(shown.map, OWNER_PLACEMENT, (id) => onPage.has(id)),
       ...unplaced,
     ]
-    if (back.some((id) => ruled.has(id)))
-      writeRules(written.layout, written.rects, new Set([...written.untouched, ...back]))
+    if (back.some((id) => ruled.has(id))) {
+      writeRules(shown, written.rects, new Set([...written.untouched, ...back]))
+      placed = layoutGeometry(chosen.map, stage())
+      geometry = placed
+      shown = asDrawn(chosen, placed)
+    }
   }
-  const placed = layoutGeometry(shown.map, stage())
-  geometry = placed
   const rects = new Map(placed.rects)
   if (draft === null && openDock !== null)
     lineUpOverflow(openDock, shown.map, placed, rects, stage())
