@@ -6,6 +6,7 @@ import {
   type Layout,
   type StageLayout,
 } from '@caelestis/shared'
+import { isClaimModeActive } from '../claim-editor.js'
 import type { FeatureId } from '../features.js'
 import { EVENT_CONTROLS, eventRoot } from '../wplace-event.js'
 import { LEVEL_CALCULATOR_ID } from './level-calculator.js'
@@ -70,6 +71,11 @@ export interface LayoutItem {
    * tray, and comes back where the layout keeps it when switched on again.
    */
   readonly feature?: FeatureId
+  /**
+   * Whether it does nothing without a server right now. Until the painter saves one, the item is
+   * off the screen and out of the hidden tray, as with a feature switched off.
+   */
+  readonly needsServer?: () => boolean
 }
 
 /** Wplace's map stage. Its docks are this element's children; the paint drawer is one too. */
@@ -145,6 +151,7 @@ const toggle = (
   label: string,
   name: Parameters<typeof panelToggle>[0],
   feature?: FeatureId,
+  more: Partial<LayoutItem> = {},
 ): LayoutItem => ({
   id,
   label,
@@ -156,6 +163,7 @@ const toggle = (
   hideable: true,
   element: () => panelToggle(name),
   ...(feature && { feature }),
+  ...more,
 })
 
 export const LAYOUT_ITEMS: readonly LayoutItem[] = [
@@ -244,13 +252,21 @@ export const LAYOUT_ITEMS: readonly LayoutItem[] = [
   toggle('c-markers', m.appearance_mismatch_markers(), 'markers', 'mismatch-markers'),
   toggle('c-target', m.appearance_target_markers(), 'target', 'target-markers'),
   toggle('c-overflow', m.appearance_overflow_markers(), 'overflow', 'overflow-markers'),
-  toggle('c-painters', m.settings_page_painters(), 'painters', 'other-painters'),
-  toggle('c-claims', m.claim_bar_claims(), 'claims', 'claims'),
+  toggle('c-painters', m.settings_page_painters(), 'painters', 'other-painters', {
+    needsServer: () => true,
+  }),
+  // While the claim editor is open it's the way out, and capturing map art opens that without a server.
+  toggle('c-claims', m.claim_bar_claims(), 'claims', 'claims', {
+    needsServer: () => !isClaimModeActive(),
+  }),
   toggle('c-tile-borders', m.settings_tile_borders(), 'tileBorders', 'tile-borders'),
   toggle('c-painted-art', m.layout_art_outside(), 'paintedArt', 'hide-painted-art'),
   toggle('c-measure', m.feature_measure(), 'measure', 'measure'),
   toggle('c-friends', m.friends_title(), 'friends', 'friends'),
-  toggle('c-finish-calendar', m.finish_calendar_label(), 'finishCalendar', 'finish-calendar'),
+  // It lists server templates only: servers alone keep the history an estimate comes from.
+  toggle('c-finish-calendar', m.finish_calendar_label(), 'finishCalendar', 'finish-calendar', {
+    needsServer: () => true,
+  }),
   // Leaves the screen with its feature on 1 January 2027; saved layouts may keep it.
   toggle('c-challenges', m.event_challenges_title(), 'challenges', 'event-challenges'),
 ]

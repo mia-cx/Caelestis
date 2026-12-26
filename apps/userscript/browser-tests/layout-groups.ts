@@ -69,7 +69,7 @@ const MARKERS = [
 ]
 const MARKER_GROUP = 'caelestis-group-g-markers'
 const MEASURE = 'caelestis-measure-mode'
-const CLAIMS = 'caelestis-claim-tool-mode'
+const FRIENDS = 'caelestis-friends-mode'
 /** The first group a painter makes. */
 const NEW_GROUP = 'caelestis-group-g-1'
 
@@ -183,9 +183,9 @@ export const runEditGroupContract = async () => {
     await settle()
   }
 
-  await dragMouse(center(byId(MEASURE)), () => center(byId(CLAIMS)))
-  check('dropping Measure on Claims made no group', onScreen(NEW_GROUP))
-  check('the grouped controls still show', !onScreen(MEASURE) && !onScreen(CLAIMS))
+  await dragMouse(center(byId(MEASURE)), () => center(byId(FRIENDS)))
+  check('dropping Measure on Friends made no group', onScreen(NEW_GROUP))
+  check('the grouped controls still show', !onScreen(MEASURE) && !onScreen(FRIENDS))
 
   // In from the map, level with the group.
   await dragMouse(
@@ -198,7 +198,7 @@ export const runEditGroupContract = async () => {
 
   await browserInput(center(byId(NEW_GROUP)))
   await settle()
-  check('the group did not open in edit layout', [MEASURE, CLAIMS].every(onScreen))
+  check('the group did not open in edit layout', [MEASURE, FRIENDS].every(onScreen))
   check('Search did not open with its group', search.checkVisibility())
 
   // Out of the group, onto an empty spot of the map, with a finger.
@@ -207,7 +207,7 @@ export const runEditGroupContract = async () => {
   await browserInput({ screen: {} })
   const { x, y } = center(byId(MEASURE))
   check(`Measure landed at ${x},${y}`, Math.hypot(x - 300, y - 250) < 16)
-  check('the group did not keep its other two', onScreen(NEW_GROUP) && onScreen(CLAIMS))
+  check('the group did not keep its other two', onScreen(NEW_GROUP) && onScreen(FRIENDS))
 
   await send({ type: 'done' })
   await browserInput(center(byId(NEW_GROUP)))
@@ -215,13 +215,13 @@ export const runEditGroupContract = async () => {
   await browserInput(center(search))
   check('a press on Search in the group did not reach it', searches() === 1)
   const saved = [...stored].find(([key]) => key.startsWith('caelestis.layout.'))?.[1] ?? ''
-  check('the group was not saved', saved.includes('"g-1:c-claims,w-search"'))
+  check('the group was not saved', saved.includes('"g-1:c-friends,w-search"'))
 
   openEditLayout()
   await settle()
   await send({ type: 'ungroup', id: 'g-1' })
   check('Ungroup left the group', !onScreen(NEW_GROUP))
-  check('Ungroup did not bring its controls back', onScreen(CLAIMS) && search.checkVisibility())
+  check('Ungroup did not bring its controls back', onScreen(FRIENDS) && search.checkVisibility())
   return { searches: searches() }
 }
 

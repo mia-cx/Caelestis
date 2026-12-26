@@ -34,7 +34,7 @@ import { presenceView } from './presence-client.js'
 import { onQuickClaimPreviewChange, startQuickClaims } from './quick-claims.js'
 import { activeServerToken } from './server-connections.js'
 import { localTemplates, type PlacedTemplate } from './templates/catalog.js'
-import { showToast } from './ui/notification-host.js'
+import { showAmbientToast, showToast } from './ui/notification-host.js'
 
 /**
  * Region claims as one feature: whether claiming is possible right now, the claim editor's host,
@@ -143,7 +143,8 @@ export const openClaimTool = (tool?: ClaimTool): boolean => {
   if (!featureOn('claims')) return false
   const availability = claimAvailability()
   if (!availability.ready) {
-    showToast(availability.reason, 'error')
+    // Shown with the panel closed too: M opens the tool even while its button isn't on screen.
+    showAmbientToast(availability.reason, 'warning')
     return false
   }
   startClaimMode(tool)

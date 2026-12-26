@@ -8,7 +8,7 @@ import { mountRailButton, type RailControl, setRailModel } from './rail-button.j
 /**
  * The buttons of the layout's groups. A group's name and icon come from the controls it shows, so a
  * painter never has to think of either: marker toggles alone are Markers, any other group is the
- * list of its controls, with the icon of the first one of ours.
+ * list of its controls, with the icon of the first one of ours, or three dots when none is.
  */
 
 const buttons = new Map<string, RailControl>()
@@ -28,8 +28,7 @@ const nameOf = (members: readonly LayoutItem[]): string =>
 const modelOf = (members: readonly LayoutItem[], open: boolean): RailControlModel => {
   const ours = members.flatMap(({ element }) => (element === undefined ? [] : [element().model]))
   return {
-    // `gridView` stands in for the marker group's own icon.
-    icon: onlyMarkers(members) ? 'gridView' : (ours[0]?.icon ?? 'gridView'),
+    icon: onlyMarkers(members) ? 'markerGroup' : (ours[0]?.icon ?? 'kebab'),
     label: nameOf(members),
     pressed: ours.some(({ pressed }) => pressed === true),
     expanded: open,

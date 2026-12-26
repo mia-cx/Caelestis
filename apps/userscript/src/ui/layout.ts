@@ -54,9 +54,12 @@ import {
 } from '@caelestis/shared'
 import type { CaelestisElement, EditLayoutIntent, EditLayoutModel } from '@caelestis/ui/elements'
 import { PANEL_ID } from '../chrome-ids.js'
+import { onClaimEditorChange } from '../claim-editor.js'
 import { log } from '../debug.js'
 import { errorText } from '../error-text.js'
 import { featureOn, onFeatureChange } from '../feature-switches.js'
+import { hasServer } from '../server-connections.js'
+import { onStateChange } from '../settings.js'
 import {
   deleteStoredValue,
   onStoredValueChange,
@@ -306,10 +309,13 @@ const inMenu = (layout: StagedLayout, id: string): boolean =>
 // ---- Reading the page -------------------------------------------------------------------------
 
 /**
- * Whether an item takes part in the layout: its feature, if it has one, is switched on. An item
- * switched off keeps its place in every layout, but isn't on screen or in the hidden tray.
+ * Whether an item takes part in the layout: its feature, if it has one, is switched on, and the
+ * server it needs, if it needs one, is saved. Any other item keeps its place in every layout, but
+ * isn't on screen or in the hidden tray.
  */
-const live = (item: LayoutItem): boolean => item.feature === undefined || featureOn(item.feature)
+const live = (item: LayoutItem): boolean =>
+  (item.feature === undefined || featureOn(item.feature)) &&
+  (item.needsServer?.() !== true || hasServer())
 
 /** The groups with something to show, as items, and the controls each shows. */
 let groups = new Map<string, { readonly item: LayoutItem; readonly members: LayoutItem[] }>()
@@ -787,7 +793,7 @@ const arrangeItems = (layout: StagedLayout): void => {
   for (const item of allItems()) {
     const own = item.element?.()
     if (own === undefined) continue
-    // Switched off: off the page wherever the layout keeps it.
+    // Not taking part: off the page wherever the layout keeps it.
     if (!live(item)) {
       own.remove()
       continue
@@ -1031,6 +1037,10 @@ const openGroupTarget = (id: string, pointer: Point): DropTarget | null => {
     pointer,
   )
   const members = current()[homeOf(current(), openGroup)].groups[openGroup] ?? []
+  // Back in its own place, it stays where it is among those too.
+  const shown = members.filter((each) => each === id || lastGroup?.rects.has(each))
+  if (shown.indexOf(id) === index)
+    return { kind: 'group', with: openGroup, index: members.indexOf(id) }
   const before = members.filter((each) => each !== id)
   const next = others[index]
   return {
@@ -1038,6 +1048,24 @@ const openGroupTarget = (id: string, pointer: Point): DropTarget | null => {
     with: openGroup,
     index: next === undefined ? before.length : before.indexOf(next[0]),
   }
+}
+
+/**
+ * Where in a column's `row` a drop of `id` at `pointer` goes: after the last item drawn above it.
+ * An item that isn't on screen keeps its place among the rest.
+ */
+const indexInColumn = (
+  row: readonly string[] | undefined,
+  id: string,
+  rects: ReadonlyMap<string, LayoutRect>,
+  pointer: Point,
+): number => {
+  let index = 0
+  for (const [i, each] of (row ?? []).filter((other) => other !== id).entries()) {
+    const rect = rects.get(each)
+    if (rect !== undefined && rect.y + rect.h / 2 < pointer.y) index = i + 1
+  }
+  return index
 }
 
 /**
@@ -1056,11 +1084,7 @@ const menuTarget = (layout: StagedLayout, id: string, pointer: Point): DropTarge
       best = { dock, distance: away }
   }
   if (best === null) return null
-  // Each dock is a column: the items before the pointer are above it.
-  const index = (layout.profile.docks[best.dock][0] ?? []).filter((each) => {
-    const rect = each === id ? undefined : lastMenuRects.get(each)
-    return rect !== undefined && rect.y + rect.h / 2 < pointer.y
-  }).length
+  const index = indexInColumn(layout.profile.docks[best.dock][0], id, lastMenuRects, pointer)
   return { kind: 'dock', dock: best.dock, row: 0, index }
 }
 
@@ -1073,12 +1097,7 @@ const railTarget = (layout: StagedLayout, id: string, pointer: Point): DropTarge
   if (!near(zone, pointer)) return null
   const group = groupTarget(lastRailRects, id, pointer, canGroup)
   if (group !== null) return group
-  const others = (layout.panel.docks.rail[0] ?? []).filter((each) => each !== id)
-  let index = 0
-  for (const [i, each] of others.entries()) {
-    const rect = lastRailRects.get(each)
-    if (rect !== undefined && rect.y + rect.h / 2 < pointer.y) index = i + 1
-  }
+  const index = indexInColumn(layout.panel.docks.rail[0], id, lastRailRects, pointer)
   return { kind: 'dock', dock: 'rail', row: 0, index }
 }
 
@@ -2060,6 +2079,21 @@ export const installLayout = (): void => {
     window.addEventListener(type, swipeRailUnder, { capture: true, passive: false })
   // A feature switched on or off brings its items back, or takes them away.
   onFeatureChange(schedule)
+  // So does saving the first server or removing the last, and the claim editor opening without one.
+  // Both report far more than that, so only a change in what's there redraws.
+  const liveIds = () =>
+    liveItems()
+      .map(({ id }) => id)
+      .join()
+  let known = liveIds()
+  const followServers = (): void => {
+    const now = liveIds()
+    if (now === known) return
+    known = now
+    schedule()
+  }
+  onStateChange(followServers)
+  onClaimEditorChange(followServers)
   document.addEventListener('focusin', onFocusChange)
   document.addEventListener('focusout', onFocusChange)
   // Layouts saved, or another one made active, in another tab on this device.
