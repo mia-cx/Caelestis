@@ -108,6 +108,33 @@ leaderboards:
     storageClass: ''
     size: 20Gi
 
+# The leaderboard recorder also records alliances: where every headquarters is, each hour, and
+# profiles and pictures, each day. Needs leaderboards.enabled; about 50 MB a day more on its
+# volume. The recorder's image must know alliances: an older one refuses this config and stops.
+# See docs/leaderboards.md.
+alliances:
+  enabled: false
+  # Source addresses beside the leaderboards' own, and requests per second from each: about
+  # 15,000 requests a day, so an hour's work.
+  addresses: 2
+  perAddressRate: 2
+  # A one-off Job recording alliances since 2026-08-30 from Hugi-R's daily databases. Run it
+  # again (delete the finished Job, upgrade) to resume after the last day it finished.
+  backfill: false
+
+# One pod publishing the recorded leaderboards and alliances under rankings/ in the publish
+# bucket, for Wplace Museum to show. **Turning it on makes them public**, without Discord names
+# and IDs. Needs leaderboards.enabled. See docs/rankings.md.
+rankings:
+  enabled: false
+  # Its own image digest, required: the recorder's image may be older than wpa-rankings.
+  digest: ''
+  # How often it publishes what is new.
+  every: 5m
+  resources:
+    requests: { cpu: 50m, memory: 256Mi }
+    limits: { memory: 1Gi }
+
 # A one-off Job building the older timelapse from Wplace Daily Archives (Eralyon) and
 # uploading it under `prefix` in the publish bucket; see docs/backfill-eralyon.md. Run it
 # again (delete the finished Job, upgrade) to resume after the last region it finished.

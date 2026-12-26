@@ -4,7 +4,7 @@
 //! can outrun the client it benchmarks. The tile tree is treated as fixed while the server runs.
 //! A HEAD gets the GET's status and headers without the body, as on Wplace: a painted tile's
 //! validators, or 404. Every path under `/leaderboard/` answers a one-row board named after
-//! it, for the leaderboard recorder. An optional [`Limit`] rate limits each client like a real edge would.
+//! it, for the leaderboard recorder, and a [`World`] answers for alliances. An optional [`Limit`] rate limits each client like a real edge would.
 
 use std::{
     collections::HashMap,
@@ -25,7 +25,9 @@ use axum::{
 use rand::seq::IndexedRandom;
 use tokio::sync::OnceCell;
 
+mod alliances;
 mod limit;
+pub use alliances::{Alliance, World};
 pub use limit::Limit;
 
 /// One tile's bytes and validators, ready to serve.
@@ -77,7 +79,7 @@ pub fn router(
 }
 
 async fn get_leaderboard(Path(board): Path<String>) -> Response {
-    let row = format!(r#"[{{"id":1,"name":"{board}","pixelsPainted":7,"picture":"data:image/png;base64,AAAA"}}]"#);
+    let row = format!(r#"[{{"id":1,"name":"{board}","pixelsPainted":7,"picture":"data:image/png;base64,iVBORw0KGgo=","discord":"private","discordId":"private","allianceId":1,"allianceName":"Alliance 1"}}]"#);
     ([(header::CONTENT_TYPE, "application/json")], row).into_response()
 }
 

@@ -27,10 +27,11 @@ prototypes against a local mock so no test traffic reaches production.
 | `crates/publish` | encode the timelapse, roll up the trends, upload what changed to R2 | opus-5.5 |
 | `bins/archived` | orchestrator (`wplace-archive`): captures, and frees captures once encoded | opus-5.5 |
 | `bins/encoder` | encodes and uploads every store's timelapse (`wpa-encoder`) | opus-5.5 |
-| `bins/leaderboards` | records Wplace's leaderboards over time (`wpa-leaderboards`) | opus-5.6 |
+| `bins/leaderboards` | records Wplace's leaderboards and alliances over time (`wpa-leaderboards`) | opus-5.6 |
+| `bins/rankings` | publishes the recorded leaderboards and alliances (`wpa-rankings`) | opus-5.6 |
 | `bins/mock-server` | local tile server (`wpa-mock`), serves from memory | gpt-6.2-sol |
 | `bins/bench` | load-ramp driver (`wpa-bench`) | gpt-6.2-sol |
-| `bins/backfill` | timelapse from Wplace Daily Archives' weekly snapshots (`wpa-backfill`) | opus-5.5 |
+| `bins/backfill` | timelapse from Wplace Daily Archives' weekly snapshots (`wpa-backfill`), alliance records from its daily databases (`wpa-backfill-alliances`) | opus-5.5 |
 
 ## Run against the mock
 
@@ -201,7 +202,19 @@ path             = "leaderboards"
 per_address_rate = 4.5
 stores           = ["shard-0/store"]                    # which regions were painted
 watch            = [{ x = [464, 471], y = [32, 35] }]   # always recorded
+
+[alliances]                                             # records alliances too
+addresses        = 2                                    # with [egress], beside its own
+per_address_rate = 2.0
 ```
+
+## Publish the rankings
+
+`wpa-rankings <records> --bucket <name> --endpoint <url>` uploads what the recorder has recorded
+under `rankings/` in the bucket, every 5 minutes, for Wplace Museum. It is a pod of its own in the
+chart, off by default (`rankings.enabled`), and only reads the records.
+[docs/rankings.md](docs/rankings.md) has what is published and how a page reads it. With `--once`
+and a `file://` endpoint it publishes to a directory and ends.
 
 ## Museum CDN
 

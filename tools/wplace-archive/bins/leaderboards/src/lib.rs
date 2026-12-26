@@ -11,11 +11,17 @@
 //!   hour. Then, in time to finish before the reset, the boards of every region painted that
 //!   day, and until the reset those painted again.
 //!
+//! With [`alliances`], a third runs beside them for alliances and their headquarters, and waits
+//! whenever the region boards close a day.
+//!
 //! What is due follows from the records themselves (when each board was last answered), so a
 //! restart carries on where the last run stopped, and a board that failed stays due.
 
+pub mod alliance_log;
+pub mod alliances;
 pub mod board;
 pub mod clock;
+pub mod frames;
 pub mod log;
 pub mod painted;
 
@@ -26,11 +32,13 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context;
 use futures::{StreamExt, TryStreamExt, stream};
-use tokio::sync::RwLock;
+use tokio::sync::{RwLock, watch};
 use wpa_contracts::LanePool;
 use wpa_fetch::{ApiFetcher, Reply};
 use wpa_metrics::Metrics;
 
+use alliance_log::AllianceLog;
+use alliances::Alliances;
 use board::{Board, RegionId};
 use clock::{Clock, DAY, HOUR, MINUTE, SECOND, day_start, rfc3339, worldwide_rounds};
 use log::{Log, Sweep};
@@ -98,6 +106,11 @@ pub struct Recorder<L> {
     pub stores: Vec<PathBuf>,
     pub clock: Clock,
     pub metrics: Metrics,
+    /// Set to record alliances too.
+    pub alliances: Option<Alliances<L>>,
+    /// Whether the closing sweep has all of Wplace to itself: from its start until the next
+    /// day's boards are up, and until this run knows when the sweep starts.
+    closing: watch::Sender<bool>,
     log: Arc<Mutex<Log>>,
     /// Held shared by each write to the log until it is done, so [`stop`](Recorder::stop) can
     /// wait for them all.
@@ -126,6 +139,8 @@ impl<L: LanePool> Recorder<L> {
             stores,
             clock,
             metrics: Metrics::new(),
+            alliances: None,
+            closing: watch::Sender::new(true),
             log: Arc::new(Mutex::new(log)),
             writing: Arc::default(),
             progress: Mutex::default(),
@@ -135,7 +150,13 @@ impl<L: LanePool> Recorder<L> {
     /// Record until the records can't be written. To end it, drop the future, then
     /// [`stop`](Self::stop).
     pub async fn run(&self) -> anyhow::Result<()> {
-        tokio::try_join!(self.record_worldwide(), self.record_regions())?;
+        let alliances = async {
+            if let Some(alliances) = &self.alliances {
+                self.record_alliances(alliances).await;
+            }
+            Ok(())
+        };
+        tokio::try_join!(self.record_worldwide(), self.record_regions(), alliances)?;
         Ok(())
     }
 
@@ -143,7 +164,11 @@ impl<L: LanePool> Recorder<L> {
     /// recorded durable.
     pub async fn stop(&self) -> anyhow::Result<()> {
         drop(self.writing.write().await);
-        self.write(Log::flush).await
+        self.write(Log::flush).await?;
+        if let Some(alliances) = &self.alliances {
+            self.write_to(&alliances.log, AllianceLog::flush).await?;
+        }
+        Ok(())
     }
 
     async fn record_worldwide(&self) -> anyhow::Result<()> {
@@ -174,6 +199,7 @@ impl<L: LanePool> Recorder<L> {
             let now = self.clock.now();
             let reset = day_start(now) + DAY;
             let closing = reset - self.closing_lead(painted.today().len());
+            self.closing.send_replace(now >= closing);
             if now >= closing {
                 painted = self.close_day(painted, unread, closing, reset).await?;
                 self.clock.sleep_until(reset).await;
@@ -342,8 +368,9 @@ impl<L: LanePool> Recorder<L> {
                     lanes.penalize(&lane, retry_after.max(MIN_HOLD));
                     failure = Some((at, "HTTP 429".to_owned()));
                 }
-                Reply::Failed(error) => {
+                reply @ (Reply::Missing | Reply::Failed(_)) => {
                     self.metrics.incr(FAILED);
+                    let error = if let Reply::Failed(error) = reply { error } else { "HTTP 404".to_owned() };
                     failure = Some((at, error));
                     tokio::time::sleep(RETRY_AFTER_FAILURE).await;
                 }
@@ -370,7 +397,16 @@ impl<L: LanePool> Recorder<L> {
         &self,
         write: impl FnOnce(&mut Log) -> anyhow::Result<T> + Send + 'static,
     ) -> anyhow::Result<T> {
-        let log = self.log.clone();
+        self.write_to(&self.log, write).await
+    }
+
+    /// [`write`](Self::write), on any log.
+    async fn write_to<W: Send + 'static, T: Send + 'static>(
+        &self,
+        log: &Arc<Mutex<W>>,
+        write: impl FnOnce(&mut W) -> anyhow::Result<T> + Send + 'static,
+    ) -> anyhow::Result<T> {
+        let log = log.clone();
         let writing = self.writing.clone().read_owned().await;
         let write = tokio::task::spawn_blocking(move || {
             let _writing = writing;
@@ -387,8 +423,13 @@ impl<L: LanePool> Recorder<L> {
         let progress = self.progress.lock().expect("progress poisoned");
         let last = |at: Option<u64>| at.map_or("none yet".to_owned(), rfc3339);
         let sweep = progress.sweep.map_or(String::new(), |(name, done, due)| format!(", {name} {done}/{due} boards"));
+        let alliances = self.alliances.as_ref().map_or(String::new(), |alliances| {
+            let (done, due) = *alliances.progress.lock().expect("progress poisoned");
+            let swept = Some(alliances.log.lock().expect("log poisoned").swept()).filter(|at| *at > 0);
+            format!(", headquarters {}, profiles {done}/{due}", last(swept))
+        });
         format!(
-            "{:.1} req/s, p50 {:.0} ms, p99 {:.0} ms | last complete: worldwide {}, regions {}{sweep} | \
+            "{:.1} req/s, p50 {:.0} ms, p99 {:.0} ms | last complete: worldwide {}, regions {}{sweep}{alliances} | \
              answered {}, throttled {}, failed {}, gaps {}, unread stores {}",
             snapshot.rps,
             snapshot.p50_ms,
