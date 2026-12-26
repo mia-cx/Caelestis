@@ -19,7 +19,7 @@ Paint a template on Wplace and tune the map around how you work.
 Wplace's Christmas event runs until 31 December 2026 at 15:00 UTC.
 
 1. Join the event and move the map over some villages.
-2. Click the **Christmas challenges** flag on the right edge of the map. It lists challenges from other painters' villages you've seen in this tab. Stickers **Missing from your album** come first.
+2. Click the **Christmas challenges** gift on the right edge of the map. It lists challenges from other painters' villages you've seen in this tab. Stickers **Missing from your album** come first.
 3. Pick a challenge to fly to its village. Open the challenge there. If someone beats you to it while you choose stickers, the race dialog tells you.
 4. Click **Refresh challenges** to check those villages again. New challenges appear and taken ones disappear.
 

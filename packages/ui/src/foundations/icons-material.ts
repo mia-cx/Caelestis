@@ -27,21 +27,22 @@ import contentCopy from '@iconify-icons/material-symbols/content-copy'
 import createNewFolder from '@iconify-icons/material-symbols/create-new-folder'
 import darkMode from '@iconify-icons/material-symbols/dark-mode'
 import deleteOutline from '@iconify-icons/material-symbols/delete-outline'
-import disabledByDefault from '@iconify-icons/material-symbols/disabled-by-default'
 import dns from '@iconify-icons/material-symbols/dns'
 import download from '@iconify-icons/material-symbols/download'
 import editGlyph from '@iconify-icons/material-symbols/edit'
 import editOutline from '@iconify-icons/material-symbols/edit-outline'
 import error from '@iconify-icons/material-symbols/error'
 import extension from '@iconify-icons/material-symbols/extension'
+import featuredSeasonalAndGifts from '@iconify-icons/material-symbols/featured-seasonal-and-gifts'
 import filterAltOutline from '@iconify-icons/material-symbols/filter-alt-outline'
 import fitScreen from '@iconify-icons/material-symbols/fit-screen'
 import flag from '@iconify-icons/material-symbols/flag'
 import folder from '@iconify-icons/material-symbols/folder'
-import formatColorFill from '@iconify-icons/material-symbols/format-color-fill'
+import frameExclamation from '@iconify-icons/material-symbols/frame-exclamation'
 import grid3x3 from '@iconify-icons/material-symbols/grid-3x3'
 import gridView from '@iconify-icons/material-symbols/grid-view'
 import groups from '@iconify-icons/material-symbols/groups'
+import history from '@iconify-icons/material-symbols/history'
 import image from '@iconify-icons/material-symbols/image'
 import info from '@iconify-icons/material-symbols/info'
 import inkEraser from '@iconify-icons/material-symbols/ink-eraser'
@@ -63,6 +64,7 @@ import panTool from '@iconify-icons/material-symbols/pan-tool'
 import pause from '@iconify-icons/material-symbols/pause'
 import pentagonGlyph from '@iconify-icons/material-symbols/pentagon'
 import personAdd from '@iconify-icons/material-symbols/person-add'
+import personHeart from '@iconify-icons/material-symbols/person-heart'
 import personPinCircle from '@iconify-icons/material-symbols/person-pin-circle'
 import photoCamera from '@iconify-icons/material-symbols/photo-camera'
 import playArrow from '@iconify-icons/material-symbols/play-arrow'
@@ -73,7 +75,6 @@ import remove from '@iconify-icons/material-symbols/remove'
 import search from '@iconify-icons/material-symbols/search'
 import select from '@iconify-icons/material-symbols/select'
 import settings from '@iconify-icons/material-symbols/settings'
-import shapesGlyph from '@iconify-icons/material-symbols/shapes'
 import share from '@iconify-icons/material-symbols/share'
 import shield from '@iconify-icons/material-symbols/shield'
 import sortByAlphaRounded from '@iconify-icons/material-symbols/sort-by-alpha-rounded'
@@ -81,7 +82,6 @@ import spaceDashboardOutline from '@iconify-icons/material-symbols/space-dashboa
 import speed from '@iconify-icons/material-symbols/speed'
 import starGlyph from '@iconify-icons/material-symbols/star'
 import straighten from '@iconify-icons/material-symbols/straighten'
-import target from '@iconify-icons/material-symbols/target'
 import taskAlt from '@iconify-icons/material-symbols/task-alt'
 import tune from '@iconify-icons/material-symbols/tune'
 import undo from '@iconify-icons/material-symbols/undo'
@@ -90,11 +90,12 @@ import uploadFileOutline from '@iconify-icons/material-symbols/upload-file-outli
 import viewSidebarOutline from '@iconify-icons/material-symbols/view-sidebar-outline'
 import visibility from '@iconify-icons/material-symbols/visibility'
 import visibilityOff from '@iconify-icons/material-symbols/visibility-off'
+import wallArt from '@iconify-icons/material-symbols/wall-art'
 import warning from '@iconify-icons/material-symbols/warning'
 // Brand marks are not Material Symbols; Simple Icons is the Iconify set for those.
 import discord from '@iconify-icons/simple-icons/discord'
 import github from '@iconify-icons/simple-icons/github'
-import { swap } from './map-switch.js'
+import { markerGroup, overflowMarkers, selectedColour, targetMarkers } from './icons-drawn.js'
 
 /** The subset of Iconify's icon record the renderer reads. */
 export interface IconData {
@@ -110,6 +111,7 @@ const define = <const Icons extends Record<string, IconData>>(
 
 export const ICONS = define({
   add,
+  archive: history,
   arrowBack,
   ban: block,
   bug: bugReport,
@@ -118,9 +120,11 @@ export const ICONS = define({
   bell: notifications,
   capture: select,
   caret: arrowRight,
+  challenges: featuredSeasonalAndGifts,
   check,
   chevronLeft,
   chevronRight,
+  claims: flag,
   close,
   createFolder: createNewFolder,
   darkMode,
@@ -135,10 +139,10 @@ export const ICONS = define({
   eye: visibility,
   painters: groups,
   presence: personPinCircle,
-  paintedArt: formatColorFill,
+  paintedArt: wallArt,
   eyeOff: visibilityOff,
   filter: filterAltOutline,
-  friends: groups,
+  friends: personHeart,
   addFriend: personAdd,
   flyTo: nearMe,
   fitScreen,
@@ -152,11 +156,12 @@ export const ICONS = define({
   keyboard,
   layout: spaceDashboardOutline,
   lightMode,
+  markerGroup,
   measure: straighten,
+  mismatchMarkers: frameExclamation,
   move: openWith,
   newTemplate: addPhotoAlternate,
-  overflowMarkers: disabledByDefault,
-  shapes: shapesGlyph,
+  overflowMarkers,
   toolSelect: arrowSelectorTool,
   toolDirect: nearMe,
   toolLasso: lassoSelect,
@@ -181,6 +186,7 @@ export const ICONS = define({
   rename: editOutline,
   reset: refresh,
   search,
+  selectedColour,
   server: dns,
   settings,
   share,
@@ -189,9 +195,8 @@ export const ICONS = define({
   snowflake: acUnit,
   sort: sortByAlphaRounded,
   speed,
-  swap,
   tag: labelOutline,
-  targetMarkers: target,
+  targetMarkers,
   taskAlt,
   tileBorders: grid3x3,
   trash: deleteOutline,

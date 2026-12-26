@@ -139,7 +139,7 @@ const colourModel = (surface: TemplateSurface = WORLD_TEMPLATE_SURFACE): RailCon
   const on = onlySelectedColourFor(surface)
   const label = on ? m.rail_colour_on() : m.rail_colour_off()
   return {
-    icon: 'palette',
+    icon: 'selectedColour',
     label: `${isPaintOpen() ? label : m.rail_colour_drawer_closed({ label })}${shortcutHint('toggle-colour')}`,
     pressed: on,
   }
@@ -148,13 +148,17 @@ const colourModel = (surface: TemplateSurface = WORLD_TEMPLATE_SURFACE): RailCon
 const mismatchModel = (): RailControlModel => {
   const on = getState().appearance.markMismatch
   const label = on ? m.rail_hide_global_mismatch() : m.rail_show_global_mismatch()
-  return { icon: 'bug', label: `${label}${shortcutHint('toggle-markers')}`, pressed: on }
+  return {
+    icon: 'mismatchMarkers',
+    label: `${label}${shortcutHint('toggle-markers')}`,
+    pressed: on,
+  }
 }
 
 const allianceMismatchModel = (surface: TemplateSurface): RailControlModel => {
   const on = getSurfaceAppearance(surface).markMismatch
   return {
-    icon: 'bug',
+    icon: 'mismatchMarkers',
     label: `${on ? m.rail_hide_canvas_mismatch() : m.rail_show_canvas_mismatch()}${shortcutHint('toggle-markers')}`,
     pressed: on,
   }
@@ -242,7 +246,7 @@ const claimModel = (): RailControlModel => {
   const capturing = isCaptureModeActive()
   const ready = claimAvailability().ready
   return {
-    icon: 'shapes',
+    icon: 'claims',
     label: capturing
       ? m.rail_capture_leave()
       : active
@@ -301,7 +305,7 @@ const syncChallenges = (): void => syncModel(CHALLENGES_ID, challengesModel())
 const challengesModel = (): RailControlModel => {
   const open = challengesOpen()
   return {
-    icon: 'flag',
+    icon: 'challenges',
     label: m.event_challenges_title(),
     pressed: open,
     expanded: open,
@@ -364,7 +368,7 @@ const openArchive = (): void => {
 const TOGGLES = {
   archive: {
     id: 'caelestis-archive',
-    model: (): RailControlModel => ({ icon: 'swap', label: m.layout_open_archive() }),
+    model: (): RailControlModel => ({ icon: 'archive', label: m.layout_open_archive() }),
     activate: openArchive,
   },
   colour: {

@@ -10,7 +10,7 @@ Watch any part of the Wplace map change over time, and save a picture or a timel
 1. Type a city or landmark in **Search places** and pick a result. The map flies there.
 2. Drag to move and scroll to zoom, as on Wplace.
 
-On Wplace with Caelestis installed, click the arrows above **Settings** to open the archive at the same spot. In the archive, click the arrows above the timeline to return to Wplace.
+On Wplace with Caelestis installed, click the clock above **Settings** to open the archive at the same spot. In the archive, click the arrows above the timeline to return to Wplace.
 
 You can also switch by editing a link. Replace `wplace.live` with `wplace.caelest.is` or vice versa, keeping everything after the domain.
 
