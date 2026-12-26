@@ -49,6 +49,7 @@ import type {
   EditLayoutSide,
 } from '@caelestis/ui/elements'
 import { PANEL_ID } from '../chrome-ids.js'
+import { onClaimEditorChange } from '../claim-editor.js'
 import { log } from '../debug.js'
 import { errorText } from '../error-text.js'
 import { featureOn, onFeatureChange } from '../feature-switches.js'
@@ -286,7 +287,7 @@ const inMenu = (layout: StagedLayout, id: string): boolean =>
  */
 const live = (item: LayoutItem): boolean =>
   (item.feature === undefined || featureOn(item.feature)) &&
-  (item.needsServer === undefined || hasServer())
+  (item.needsServer?.() !== true || hasServer())
 
 /** The item `id` names, while it takes part in the layout. */
 const liveItem = (id: string): LayoutItem | undefined => {
@@ -892,6 +893,24 @@ const distance = (zone: LayoutRect, pointer: Point): number =>
 const near = (zone: LayoutRect, pointer: Point): boolean => distance(zone, pointer) <= DOCK_REACH
 
 /**
+ * Where in a column's `row` a drop of `id` at `pointer` goes: after the last item drawn above it.
+ * An item that isn't on screen keeps its place among the rest.
+ */
+const indexInColumn = (
+  row: readonly string[] | undefined,
+  id: string,
+  rects: ReadonlyMap<string, LayoutRect>,
+  pointer: Point,
+): number => {
+  let index = 0
+  for (const [i, each] of (row ?? []).filter((other) => other !== id).entries()) {
+    const rect = rects.get(each)
+    if (rect !== undefined && rect.y + rect.h / 2 < pointer.y) index = i + 1
+  }
+  return index
+}
+
+/**
  * A spot in a profile menu dock for a drop with the pointer at (x, y): the nearest dock, anywhere
  * over the open menu, or near one of its docks. Null when it's neither.
  */
@@ -907,11 +926,7 @@ const menuTarget = (layout: StagedLayout, id: string, pointer: Point): DropTarge
       best = { dock, distance: away }
   }
   if (best === null) return null
-  // Each dock is a column: the items before the pointer are above it.
-  const index = (layout.profile.docks[best.dock][0] ?? []).filter((each) => {
-    const rect = each === id ? undefined : lastMenuRects.get(each)
-    return rect !== undefined && rect.y + rect.h / 2 < pointer.y
-  }).length
+  const index = indexInColumn(layout.profile.docks[best.dock][0], id, lastMenuRects, pointer)
   return { kind: 'dock', dock: best.dock, row: 0, index }
 }
 
@@ -922,12 +937,7 @@ const railTarget = (layout: StagedLayout, id: string, pointer: Point): DropTarge
   // Only items that can hide can sit on the rail: it leaves the screen with the panel.
   if (zone === null || item?.hideable !== true || item.fitsRail === false) return null
   if (!near(zone, pointer)) return null
-  const others = (layout.panel.docks.rail[0] ?? []).filter((each) => each !== id)
-  let index = 0
-  for (const [i, each] of others.entries()) {
-    const rect = lastRailRects.get(each)
-    if (rect !== undefined && rect.y + rect.h / 2 < pointer.y) index = i + 1
-  }
+  const index = indexInColumn(layout.panel.docks.rail[0], id, lastRailRects, pointer)
   return { kind: 'dock', dock: 'rail', row: 0, index }
 }
 
@@ -1744,13 +1754,16 @@ export const installLayout = (): void => {
     window.addEventListener(type, swipeRailUnder, { capture: true, passive: false })
   // A feature switched on or off brings its items back, or takes them away.
   onFeatureChange(schedule)
-  // So does saving the first server, or removing the last.
-  let served = hasServer()
-  onStateChange(() => {
-    if (hasServer() === served) return
-    served = !served
+  // So does saving the first server or removing the last, and the claim editor opening without one.
+  // Both report far more than that, so only a change in what's there redraws.
+  let shownItems = liveItems().length
+  const followServers = (): void => {
+    if (liveItems().length === shownItems) return
+    shownItems = liveItems().length
     schedule()
-  })
+  }
+  onStateChange(followServers)
+  onClaimEditorChange(followServers)
   document.addEventListener('focusin', onFocusChange)
   document.addEventListener('focusout', onFocusChange)
   // Layouts saved, or another one made active, in another tab on this device.
