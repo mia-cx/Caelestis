@@ -14,21 +14,21 @@ const WORLDWIDE_EVERY: u64 = 15 * MINUTE;
 /// And again this long before each reset: once with time to retry, once as late as is safe.
 const WORLDWIDE_BEFORE_RESET: [u64; 2] = [MINUTE, 10 * SECOND];
 
-/// Reads the time, optionally shifted, so a test can run across a reset.
+/// Reads the time, optionally shifted either way, so a test can run across a reset.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Clock {
-    ahead_ms: u64,
+    ahead_ms: i64,
 }
 
 impl Clock {
     /// A clock that reads `at` now.
     pub fn starting_at(at: u64) -> Self {
-        Self { ahead_ms: at - Self::default().now() }
+        Self { ahead_ms: at.cast_signed() - Self::default().now().cast_signed() }
     }
 
     pub fn now(self) -> u64 {
         let since_epoch = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock before 1970");
-        u64::try_from(since_epoch.as_millis()).expect("Unix milliseconds fit in u64") + self.ahead_ms
+        u64::try_from(since_epoch.as_millis()).expect("Unix milliseconds fit in u64").strict_add_signed(self.ahead_ms)
     }
 
     /// Sleep until this clock reads `at`; not at all when that is past.

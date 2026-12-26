@@ -17,6 +17,8 @@ const MAX_API_BYTES: usize = 4 * 1024 * 1024;
 pub enum Reply {
     /// 200, with its body.
     Answered(Vec<u8>),
+    /// 404: there is no such thing.
+    Missing,
     /// 429: the server asked this lane to wait.
     Throttled { retry_after: Duration },
     /// Any other status, or no answer. The string says which.
@@ -57,6 +59,10 @@ impl ApiFetcher {
                 let retry_after = classify::throttle(header, sent);
                 tokio::spawn(drain(response));
                 Reply::Throttled { retry_after }
+            }
+            404 => {
+                drain(response).await;
+                Reply::Missing
             }
             status => {
                 drain(response).await;

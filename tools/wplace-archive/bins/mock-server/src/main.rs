@@ -2,7 +2,7 @@ use std::{io, net::SocketAddr, path::PathBuf, time::Duration};
 
 use clap::Parser;
 use tokio::net::TcpListener;
-use wpa_mock::Limit;
+use wpa_mock::{Limit, World};
 
 /// Serve local tile files for archive tests.
 #[derive(Parser)]
@@ -19,6 +19,9 @@ struct Args {
     /// Serve a random sample when a tile is missing and --sample-dir is set.
     #[arg(long)]
     sample_fallback: bool,
+    /// How many alliances to make up, each with a headquarters.
+    #[arg(long, default_value_t = 0)]
+    alliances: u32,
     /// Delay tile responses by this duration (e.g. 15ms).
     #[arg(long, value_parser = humantime::parse_duration)]
     inject_latency: Option<Duration>,
@@ -50,6 +53,7 @@ async fn main() -> io::Result<()> {
         ipv6_prefix: args.limit_prefix,
     });
     let listener = TcpListener::bind(args.listen).await?;
-    let router = wpa_mock::router(args.root, sample_dir, args.inject_latency, limit);
+    let router = wpa_mock::router(args.root, sample_dir, args.inject_latency, limit)
+        .merge(World::of(args.alliances).router());
     axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()).await
 }

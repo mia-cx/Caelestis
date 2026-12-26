@@ -13,6 +13,8 @@ use wpa_contracts::{Lane, LanePool};
 use wpa_fetch::ApiFetcher;
 use wpa_lanes::{AddressPool, RoundRobinLanePool, Spread};
 use wpa_leaderboards::Recorder;
+use wpa_leaderboards::alliance_log::AllianceLog;
+use wpa_leaderboards::alliances::Alliances;
 use wpa_leaderboards::board::RegionId;
 use wpa_leaderboards::clock::Clock;
 use wpa_leaderboards::log::Log;
@@ -42,17 +44,30 @@ fn paced(pool: AddressPool, rate: f64) -> Arc<RoundRobinLanePool> {
     Arc::new(RoundRobinLanePool::new(pool, rate, together, 1))
 }
 
-/// The worldwide lanes, the region lanes, and the region lanes' requests per second.
-fn lanes(config: &Leaderboards) -> anyhow::Result<(Lanes, Lanes, f64)> {
+struct AllLanes {
+    worldwide: Lanes,
+    regions: Lanes,
+    /// The region lanes' requests per second.
+    regions_rate: f64,
+    alliances: Option<Lanes>,
+}
+
+fn lanes(config: &Leaderboards) -> anyhow::Result<AllLanes> {
     let rate = config.per_address_rate;
     let Some(egress) = &config.egress else {
         let shared = paced(AddressPool::single(Ipv6Addr::UNSPECIFIED), rate);
-        return Ok((Lanes(shared.clone()), Lanes(shared), rate));
+        let alliances = config.alliances.as_ref().map(|_| Lanes(shared.clone()));
+        return Ok(AllLanes { worldwide: Lanes(shared.clone()), regions: Lanes(shared), regions_rate: rate, alliances });
     };
-    let mut worldwide = AddressPool::derive(egress.prefix, egress.addresses, Spread::Flat)?;
+    let extra = config.alliances.as_ref().map_or(0, |alliances| alliances.addresses);
+    let mut worldwide = AddressPool::derive(egress.prefix, egress.addresses + extra, Spread::Flat)?;
+    let alliances = match &config.alliances {
+        Some(alliances) => Some(Lanes(paced(worldwide.split_off(egress.addresses)?, alliances.per_address_rate))),
+        None => None,
+    };
     let regions = worldwide.split_off(WORLDWIDE_ADDRESSES)?;
     let regions_rate = rate * regions.addresses().len() as f64;
-    Ok((Lanes(paced(worldwide, rate)), Lanes(paced(regions, rate)), regions_rate))
+    Ok(AllLanes { worldwide: Lanes(paced(worldwide, rate)), regions: Lanes(paced(regions, rate)), regions_rate, alliances })
 }
 
 #[tokio::main]
@@ -63,9 +78,9 @@ async fn main() -> anyhow::Result<()> {
     };
     let path = Path::new(path);
     let config = wpa_config::load_leaderboards(path).with_context(|| format!("loading {}", path.display()))?;
-    let (worldwide, regions, regions_rate) = lanes(&config)?;
+    let AllLanes { worldwide, regions, regions_rate, alliances } = lanes(&config)?;
     let clock = Clock::default();
-    let recorder = Recorder::new(
+    let mut recorder = Recorder::new(
         ApiFetcher::new(&config.base_url, config.user_agent)?,
         worldwide,
         regions,
@@ -75,6 +90,10 @@ async fn main() -> anyhow::Result<()> {
         clock,
         Log::open(&config.path, clock.now())?,
     );
+    if let Some(lanes) = alliances {
+        let log = AllianceLog::open(&config.path, clock.now())?;
+        recorder.alliances = Some(Alliances::new(lanes, config.path, log));
+    }
     println!("wpa-leaderboards: {regions_rate} region requests/s, {} watched regions", recorder.watched.len());
 
     let report = async {

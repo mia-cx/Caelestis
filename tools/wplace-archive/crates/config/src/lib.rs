@@ -242,6 +242,18 @@ pub struct Leaderboards {
     /// Areas, in tiles, whose regions are always recorded, painted or not.
     #[serde(default)]
     pub watch: Vec<Region>,
+    /// Record alliances and their headquarters too. Without it, only leaderboards.
+    pub alliances: Option<Alliances>,
+}
+
+/// How `wpa-leaderboards` asks for alliances.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Alliances {
+    /// Addresses of `egress.prefix` for this alone, after the leaderboards' own, so they
+    /// never spend the leaderboards' budget. Unused without `egress`.
+    pub addresses: usize,
+    pub per_address_rate: f64,
 }
 
 /// `wpa-leaderboards`' source addresses: the first `addresses` of `prefix`, which
@@ -401,6 +413,11 @@ pub fn load_leaderboards(path: &Path) -> Result<Leaderboards> {
     );
     for region in &config.watch {
         check_region("watch", region)?;
+    }
+    if let Some(alliances) = &config.alliances {
+        let rate = alliances.per_address_rate;
+        ensure!(rate.is_finite() && rate > 0.0, "alliances.per_address_rate must be > 0");
+        ensure!(alliances.addresses > 0, "alliances.addresses must be > 0");
     }
     Ok(config)
 }
