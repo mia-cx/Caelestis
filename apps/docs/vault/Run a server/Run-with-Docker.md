@@ -78,7 +78,7 @@ Next, [set up your server for a group](Set-up-your-server-for-a-group): connect 
 | Host address | `127.0.0.1`, reachable only from this machine. Set by `CAELESTIS_BIND_ADDRESS` in `.env`. |
 | Host port | `3000`. Set by `CAELESTIS_HTTP_PORT` in `.env`. |
 | `data` volume | The SQLite database and other backend state, mounted at `/data`. |
-| `objects` volume | Artwork, mismatch markers and share images, mounted at `/objects` in both containers. |
+| `objects` volume | Artwork and mismatch markers, mounted at `/objects` in the backend. |
 
 The containers run as user and group ID `1000`. If you replace a named volume with a folder on the host, make that folder writable by ID `1000`.
 

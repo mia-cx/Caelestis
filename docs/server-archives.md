@@ -62,10 +62,10 @@ provider identifiers, so any exporter pairs with any importer.
   idempotency keys, and its statistics.
 - Every in-progress backfill import with its progress. A running import wakes up on the
   destination after activation.
-- Every object under the server's prefixes, social previews included, with content type and
-  custom metadata. Each object carries its SHA-256. That includes the canvas images a server stored
-  before it stopped storing them, so an archive of such a server stays large. They restore and serve
-  as before; a server that never stored any has none to carry.
+- Every object under the server's prefixes, with content type and custom metadata. Each object
+  carries its SHA-256. That includes the canvas images and share GIFs that older versions
+  stored, so an archive of such a server stays large. The canvas images restore and serve as before;
+  a server that never stored any has none to carry.
 
 An archive leaves out:
 
@@ -91,7 +91,7 @@ An archive leaves out:
   only re-arm their wakeup.
 
 A portable server also waits for every write its process already admitted. Then the export reads
-a dataset that no longer changes. Objects that nothing references, such as social previews and the
+a dataset that no longer changes. Objects that nothing references, such as the
 mismatch masks of a report that was then refused, can still appear; an archive with or without them
 restores the same server. The masks of recorded reports are data, and every archive carries them.
 

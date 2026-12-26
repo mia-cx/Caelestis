@@ -3,9 +3,11 @@ import {
   type DockId,
   dropTarget,
   emptyDocks,
+  ITEM_SIZE_PX,
   type LayoutRect,
   layoutGeometry,
   placeItem,
+  resizeItem,
   type Stage,
   type StageLayout,
 } from './layout.js'
@@ -114,6 +116,54 @@ describe('dock geometry', () => {
     const geometry = layoutGeometry(layout({ b: rows }), short)
     expect(['a1', 'b1', 'c1'].map((id) => geometry.rects.get(id)?.y)).toEqual([152, 104, 56])
     expect(geometry.clear).toBe(false)
+  })
+})
+
+describe('an item that must stay on screen', () => {
+  // A phone's bottom edge, with a 56px button in each corner: the bottom dock gets what's between
+  // them less the edges and gaps, 144px less than the screen. Paint is 5 times as wide as it's tall.
+  const phone = (width: number, change: Partial<Stage> = {}): Stage => ({
+    width,
+    height: 844,
+    edge: 8,
+    gap: 8,
+    stays: (id) => id === 'paint',
+    measure: (id, { sizes }) => {
+      const h = ITEM_SIZE_PX[sizes[id] ?? 'l']
+      return { w: id === 'paint' ? 5 * h : h, h }
+    },
+    ...change,
+  })
+  const chosen = (row: string[]): StageLayout =>
+    resizeItem(layout({ bl: [['settings']], br: [['menu']], b: [row] }), 'paint', 'l')
+
+  it.each([
+    { room: 'its chosen size', width: 424, w: 280 },
+    { room: 'only medium', width: 423, w: 200 },
+    { room: 'only small', width: 343, w: 160 },
+    { room: 'no size', width: 300, w: 160 },
+  ])('is drawn at the largest size that fits, with room for $room', ({ width, w }) => {
+    const geometry = layoutGeometry(chosen(['paint']), phone(width))
+    expect(geometry.rects.get('paint')).toMatchObject({ w })
+    expect(geometry.docks.b.overflow).toEqual([])
+  })
+
+  it('sends its neighbours to the overflow menu, wherever it sits in the row', () => {
+    // 256px: medium Paint, a gap and the overflow button need 248.
+    const geometry = layoutGeometry(chosen(['a', 'paint', 'b']), phone(400))
+    expect(geometry.rects.get('paint')).toMatchObject({ x: 76, w: 200 })
+    expect(geometry.docks.b.overflow).toEqual(['a', 'b'])
+    expect(geometry.docks.b.overflowAt).toMatchObject({ x: 284, w: 40 })
+  })
+
+  it('grows back only with a gap to spare, so a changing width never flips its size', () => {
+    const at = (width: number, shrunk = {}) =>
+      layoutGeometry(chosen(['paint']), phone(width, { shrunk })).shrunk
+    expect(at(424)).toEqual({})
+    expect(at(424, { paint: 'm' })).toEqual({ paint: 'm' })
+    expect(at(432, { paint: 'm' })).toEqual({})
+    // The size it's drawn at now needs no spare room.
+    expect(at(344, { paint: 'm' })).toEqual({ paint: 'm' })
   })
 })
 

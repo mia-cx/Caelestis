@@ -23,6 +23,7 @@ use crate::commands::{self, Command, Place, View};
 use crate::export::{Job, Source};
 use crate::fly::Flight;
 use crate::inertia::Inertia;
+use crate::kept::Patch;
 use crate::gpu::{Map, MapGpu, Slots};
 use crate::flash::Flashes;
 use crate::heat::{DAY_MS, Heat, Layers, Legend};
@@ -56,7 +57,7 @@ const EXPORT_BUDGET: std::time::Duration = std::time::Duration::from_millis(25);
 
 /// Seconds of viewing one frame moves playback on at most: the first frame after the browser
 /// stopped drawing (a hidden tab, an embed scrolled away) carries on where playback was.
-const MAX_STEP: f64 = 0.25;
+const MAX_STEP: f64 = 1.0;
 
 /// The embedded view the page's basemap shows in.
 fn basemap_id() -> Id {
@@ -114,35 +115,75 @@ impl PinnedMap {
         Self { source: part.source.clone(), loader: part.loader.for_comparison(), pages: Pages::new(slots), gpu }
     }
 
-    fn draw(&mut self, ui: &egui::Ui, frame: &Frame, clip: Rect, tiles: TileBounds, at: u64, layers: Layers) -> bool {
+    /// Draws the map at `at` into `clip`. Whether it is still loading.
+    #[allow(clippy::too_many_arguments)]
+    fn draw(&mut self, ui: &egui::Ui, frame: &Frame, clip: Rect, tiles: TileBounds, at: u64, layers: Layers, background: Color32) -> bool {
         for fetched in self.loader.drain() {
             if let Some(error) = self.pages.receive(fetched) {
                 eprintln!("wpa-player: {error}");
             }
         }
-        let beyond = Beyond { stand_in: frame.stand_in(), finer: Vec::new() };
+        let beyond = Beyond { stand_in: frame.stand_in(), ..Beyond::default() };
         let gpu = &*self.gpu;
-        let mut write = |page, slot, rows, bytes: &[u8]| gpu.write(page, slot, rows, bytes);
+        let mut write = |page, slot, area, bytes: &[u8]| gpu.write(page, slot, area, bytes);
         let table = self.pages.table(frame, None, &beyond, tiles, at, playback::Lead::Still, &mut self.loader, &mut write);
         gpu.set_frame(frame, &table, crate::gpu::Overlay { art: layers.art, grid: layers.grid, ..Default::default() });
-        paint_map(ui, gpu, clip);
+        let ready = paint_map(ui, gpu, clip, background);
         if self.loader.busy() {
             ui.ctx().request_repaint();
         }
         if let Some(after) = self.pages.next_frame() {
             ui.ctx().request_repaint_after(after);
         }
-        self.pages.waiting() > 0 || self.pages.stalled() > 0
+        !ready || self.pages.waiting() > 0 || self.pages.stalled() > 0
     }
 }
 
 /// Keep one viewport for both sides. Only the scissor changes as the divider moves.
-fn paint_map(ui: &egui::Ui, gpu: &dyn Map, clip: Rect) {
-    if let Some(paint) = gpu.paint(ui.max_rect()) {
-        ui.painter().with_clip_rect(clip).add(paint);
+/// Every pixel of `clip` is written: by the map, or with `background` until it is ready.
+/// Whether it is.
+fn paint_map(ui: &egui::Ui, gpu: &dyn Map, clip: Rect, background: Color32) -> bool {
+    let painter = ui.painter().with_clip_rect(clip);
+    if !clip.is_positive() {
+        // egui leaves the paint out, and Compare's other side may draw over where this was.
+        gpu.hidden();
+    } else if let Some(paint) = gpu.paint(ui.max_rect()) {
+        painter.add(paint);
     } else {
+        painter.rect_filled(clip, CornerRadius::ZERO, background);
+    }
+    let ready = gpu.ready();
+    if !ready {
         ui.ctx().request_repaint();
     }
+    ready
+}
+
+/// The pixels of `map` that `shapes` draw over, but for the maps themselves.
+fn drawn_over(map: Rect, shapes: &[egui::epaint::ClippedShape], pixels_per_point: f32) -> Vec<Patch> {
+    let over = shapes.iter().filter(|shape| !matches!(shape.shape, egui::Shape::Callback(_)));
+    over.filter_map(|shape| {
+        let clip = shape.clip_rect.intersect(map);
+        if !clip.is_positive() {
+            return None;
+        }
+        // A pixel more all round, for the feathered edges.
+        let rect = shape.shape.visual_bounding_rect().expand(1.0 / pixels_per_point).intersect(clip);
+        let [left, top] = [rect.left() - map.left(), rect.top() - map.top()].map(|v| (v * pixels_per_point).floor() as u32);
+        let [right, bottom] = [rect.right() - map.left(), rect.bottom() - map.top()].map(|v| (v * pixels_per_point).ceil() as u32);
+        rect.is_positive().then(|| [left, top, right - left, bottom - top])
+    })
+    .collect()
+}
+
+/// Where the playhead stands to the moment the player opened on.
+#[derive(Clone, Copy, PartialEq)]
+enum Opened {
+    /// Nothing has drawn yet.
+    Loading,
+    /// On it still.
+    At(f64),
+    Left,
 }
 
 pub struct PlayerApp {
@@ -176,6 +217,12 @@ pub struct PlayerApp {
     inertia: Inertia,
     /// The clock, once the manifests say how long the timeline is.
     playback: Option<Playback>,
+    /// The moment the map first drew, until the playhead leaves it ([`playback::Lead::Opened`]).
+    opened_at: Opened,
+    /// Whether a pointer or finger has been over the map.
+    reached: bool,
+    /// Where this frame paints the map, over every pixel there; `None` before there is one.
+    map_drawn: Option<Rect>,
     /// What is drawn over the timelapse: the page sets it, keys change it.
     layers: Layers,
     flashes: Flashes,
@@ -235,6 +282,9 @@ impl PlayerApp {
             flight: None,
             inertia: Inertia::default(),
             playback: None,
+            opened_at: Opened::Loading,
+            reached: false,
+            map_drawn: None,
             layers: Layers::default(),
             flashes: Flashes::default(),
             legend: None,
@@ -466,7 +516,9 @@ impl PlayerApp {
         // keeps the input where the basemap shows through.
         let input = UiBuilder::new().layer_id(LayerId::new(Order::Middle, Id::unique("map input"))).max_rect(rect);
         let response = ui.scope_builder(input, |ui| ui.allocate_rect(rect, Sense::click_and_drag())).inner;
+        self.map_drawn = None;
         let Some(playback) = &mut self.playback else {
+            ui.painter().rect_filled(rect, CornerRadius::ZERO, palette.background);
             // While it loads the page shows its throbber here.
             if let Some(text) = &self.error {
                 ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, theme::font(14.0), palette.muted);
@@ -585,6 +637,7 @@ impl PlayerApp {
             let p = pinch.map_or(pointer, |touch| touch.center_pos);
             [p.x - rect.left(), p.y - rect.top()].map(|v| f64::from(v) * ppp)
         });
+        self.reached |= anchor.is_some();
         if let Some(at) = anchor {
             let (scroll, spread) = ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta()));
             let factor = f64::from(spread * (scroll * SCROLL_ZOOM).exp());
@@ -635,14 +688,20 @@ impl PlayerApp {
                 clip.min.x = divider;
                 active.max.x = divider;
             }
-            pin_loading = pinned.draw(ui, &frame, clip, manifest.tiles, at, self.layers);
+            pin_loading = pinned.draw(ui, &frame, clip, manifest.tiles, at, self.layers, palette.background);
         } else {
             self.pinned = None;
         }
         // Keep the old image aligned with the camera until the incoming recording
         // can draw. A seek back to the current recording cancels the switch.
         let mut held = None;
+        if matches!(self.opened_at, Opened::At(at) if at != playback.t) {
+            self.opened_at = Opened::Left;
+        }
         let mut lead = playback.lead(self.parts[now].loader.latency());
+        if lead == playback::Lead::Still && self.opened_at != Opened::Left {
+            lead = playback::Lead::Opened;
+        }
         if now != self.drawing {
             let incoming = &mut self.parts[now];
             let manifest = incoming.manifest.as_ref().expect("a chained part has a manifest");
@@ -669,16 +728,22 @@ impl PlayerApp {
         let beyond = Beyond {
             stand_in: landing.as_ref().unwrap_or(&frame).stand_in(),
             finer: if landing.is_some() { Vec::new() } else { frame.finer(anchor) },
+            untouched: !self.reached,
         };
+        let sources = self.parts.iter().filter(|part| part.manifest.is_some()).map(|part| part.source.clone()).collect();
         let Part { loader, pages, heatmap, manifest, .. } = &mut self.parts[self.drawing];
         let manifest = manifest.as_ref().expect("a chained part has a manifest");
         let credit = manifest.source.as_ref().map(|source| source.at(draw_t).clone()).or(pin_credit);
         let tiles = manifest.tiles;
         let gpu = &*self.gpu;
-        let mut write = |page, slot, rows, bytes: &[u8]| gpu.write(page, slot, rows, bytes);
+        let mut write = |page, slot, area, bytes: &[u8]| gpu.write(page, slot, area, bytes);
         pages.flash(self.layers.flash, jumped);
         let table = pages.table(&frame, landing.as_ref(), &beyond, tiles, draw_t, lead, loader, &mut write);
         self.drawn_at = table.iter().any(|&entry| entry != 0).then_some(draw_t);
+        // A link's own seek and speed come before the first picture.
+        if self.opened_at == Opened::Loading && self.drawn_at.is_some() {
+            self.opened_at = Opened::At(playback.t);
+        }
         let flashed = pages.take_flashed();
         let (mut overlay, legend) = heatmap.update(&self.layers, &frame, draw_t, pages, loader, gpu);
         if self.layers.flash {
@@ -692,12 +757,14 @@ impl PlayerApp {
         }
         self.legend = legend;
         gpu.set_frame(&frame, &table, overlay);
-        paint_map(ui, gpu, active);
+        let ready = paint_map(ui, gpu, active, palette.background);
+        self.map_drawn = Some(rect);
 
         self.export = self.export.take().and_then(|job| job.work(EXPORT_BUDGET));
 
         let window = self.timeline.window([playback.start, playback.end]);
         commands::report(View {
+            sources,
             place: Place::of(camera, ppp),
             t: shown,
             comparison: self.comparison,
@@ -709,7 +776,7 @@ impl PlayerApp {
             popup: egui::Popup::is_any_open(ui.ctx()),
             speed: playback.speed,
             // Not the loader's own busyness: while playing it is always fetching ahead.
-            loading: held.is_some() || pin_loading || pages.waiting() > 0 || pages.stalled() > 0,
+            loading: !ready || held.is_some() || pin_loading || pages.waiting() > 0 || pages.stalled() > 0,
             layers: self.layers,
             legend: self.legend,
             credit,
@@ -726,6 +793,7 @@ impl PlayerApp {
 
 impl eframe::App for PlayerApp {
     fn ui(&mut self, ui: &mut egui::Ui, backend: &mut eframe::Frame) {
+        crate::turn::begin_frame();
         let look = commands::theme();
         let now = ui.input(|i| i.time);
         if ui.ctx().theme() != look {
@@ -755,7 +823,8 @@ impl eframe::App for PlayerApp {
         }
         self.keys(ui);
         let dt = f64::from(ui.input(|i| i.stable_dt));
-        if let Some(playback) = &mut self.playback {
+        // Playing on before the map can draw would show none of it.
+        if let Some(playback) = self.playback.as_mut().filter(|_| self.gpu.ready()) {
             playback.advance(dt.min(MAX_STEP));
         }
         if commands::bar() {
@@ -773,7 +842,7 @@ impl eframe::App for PlayerApp {
             }
         }
         egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(palette.background))
+            .frame(egui::Frame::NONE)
             .show(ui, |ui| self.map(ui, &palette, backend));
 
         let busy = self.parts.iter().any(|part| part.loader.busy()) || self.export.is_some();
@@ -787,8 +856,17 @@ impl eframe::App for PlayerApp {
         }
     }
 
-    /// Shows the page's basemap where egui put its embedded view, or hides it.
+    /// Tells the maps what egui draws over them, and shows the page's basemap where egui put
+    /// its embedded view, or hides it.
     fn output_hook(&mut self, ctx: &egui::Context, output: &mut egui::FullOutput) {
+        commands::count_frame();
+        if let Some(map) = self.map_drawn {
+            let over = drawn_over(map, &output.shapes, output.pixels_per_point);
+            if let Some(pinned) = &self.pinned {
+                pinned.gpu.covered(over.clone());
+            }
+            self.gpu.covered(over);
+        }
         let Some(basemap) = commands::basemap() else { return };
         let css = ctx.zoom_factor();
         let view = output.platform_output.embedded_views.iter().find(|view| view.id == basemap_id());

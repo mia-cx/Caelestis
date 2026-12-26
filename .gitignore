@@ -34,8 +34,5 @@ apps/*/wrangler.self-hosted.toml
 # Translation context screenshots (`pnpm context:capture`)
 /.scratch/context/
 
-# Locally rendered share previews
-/.scratch/social-images/
-
 # Written into the extension source archive by the release; never committed.
 apps/userscript/build-revision.json

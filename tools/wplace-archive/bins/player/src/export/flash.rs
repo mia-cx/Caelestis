@@ -10,6 +10,9 @@ const COARSE_NOISE: u8 = 32;
 /// The most a coarse sample's coverage may move without flashing: a sixteenth of the sample.
 const COARSE_COVER: u8 = 16;
 
+/// How strongly white covers a sample that isn't opaque for a hard flash to show there.
+const HARD: u8 = 128;
+
 /// How many frames a flash takes at `fps`: half a second.
 pub fn frames(fps: u32) -> u32 {
     fps.div_ceil(2)
@@ -50,10 +53,34 @@ impl Flash {
     pub fn next(&mut self, art: &[u8], begins: bool) {
         let samples = art.chunks_exact(4).zip(self.before.chunks_exact(4));
         for ((now, before), left) in samples.zip(&mut self.left) {
-            let changed = if self.coarse { shows(now, before) } else { now != before };
-            *left = if changed && !begins { self.lasts } else { left.saturating_sub(1) };
+            *left = if starts(self.coarse, before, now) && !begins { self.lasts } else { left.saturating_sub(1) };
         }
         self.before.copy_from_slice(art);
+    }
+
+    /// Whether a sample going from `before` to `now` flashes.
+    pub fn starts(&self, before: &[u8], now: &[u8]) -> bool {
+        starts(self.coarse, before, now)
+    }
+
+    /// How many frames a flash takes, from the one its sample changes on.
+    pub fn lasts(&self) -> u8 {
+        self.lasts
+    }
+
+    /// How many frames after it changes a sample that isn't opaque stays white, where fades take
+    /// `shades` steps; none when it fades instead.
+    pub fn hides(&self, shades: usize) -> u8 {
+        let white = self.white(shades);
+        let hidden = |&after: &u8| self.hard && white[usize::from(self.lasts - after)] >= HARD;
+        (0..self.lasts).take_while(hidden).count() as u8
+    }
+
+    /// Carry on from a frame of `art` whose flashes each have `left` frames to go.
+    pub fn resume(&mut self, art: &[u8], left: &[u8]) {
+        self.before.copy_from_slice(art);
+        self.left.copy_from_slice(left);
+        self.cover.fill(u8::MAX);
     }
 
     /// The shades between white and its colour each fading sample may take for a frame to hold
@@ -80,7 +107,7 @@ impl Flash {
             if left > 0 {
                 let under = [pixel[0], pixel[1], pixel[2], pixel[3]];
                 let cover = match self.cover[usize::from(left)] {
-                    white if self.hard && under[3] < 255 => if white < 128 { 0 } else { 255 },
+                    white if self.hard && under[3] < 255 => if white < HARD { 0 } else { 255 },
                     white => white,
                 };
                 pixel.copy_from_slice(&stamp::blend(under, [255, 255, 255, cover]));
@@ -102,6 +129,11 @@ impl Flash {
             })
             .collect()
     }
+}
+
+/// Whether a sample (straight RGBA) going from `before` to `now` flashes.
+fn starts(coarse: bool, before: &[u8], now: &[u8]) -> bool {
+    if coarse { shows(now, before) } else { now != before }
 }
 
 /// Whether coarse samples `a` and `b` (straight RGBA) differ enough to see.
