@@ -14,7 +14,7 @@ use tempfile::TempDir;
 use wpa_contracts::{Lane, LanePool};
 use wpa_fetch::ApiFetcher;
 use wpa_leaderboards::Recorder;
-use wpa_leaderboards::alliance_log::{AllianceLog, Images, day_path, image_path};
+use wpa_leaderboards::alliance_log::{AllianceLog, Images, day_path, image_path, store_image};
 use wpa_leaderboards::alliances::Alliances;
 use wpa_leaderboards::board::{Board, RegionId};
 use wpa_leaderboards::clock::{Clock, HOUR, MINUTE, SECOND};
@@ -253,4 +253,24 @@ fn a_failed_write_costs_no_later_record() {
     log.flush().unwrap();
     let ended: Vec<_> = lines(dir.path(), SATURDAY).iter().map(|line| line["alliance"].as_u64().unwrap()).collect();
     assert_eq!(ended, [1, 2, 3]);
+}
+
+/// Proves alliances sharing a new picture all keep it when their saves run at once.
+#[test]
+fn saves_of_one_picture_at_once_all_succeed() {
+    let dir = tempfile::tempdir().unwrap();
+    AllianceLog::open(dir.path(), DAY).unwrap();
+    for round in 0..50 {
+        let png = [b"\x89PNG\r\n\x1a\n".as_slice(), &[round; 100_000]].concat();
+        let start = std::sync::Barrier::new(4);
+        let hashes: Vec<_> = std::thread::scope(|scope| {
+            let save = || {
+                start.wait();
+                store_image(dir.path(), &png)
+            };
+            let saves: Vec<_> = (0..4).map(|_| scope.spawn(save)).collect();
+            saves.into_iter().map(|save| save.join().unwrap().unwrap().unwrap()).collect()
+        });
+        assert!(hashes.iter().all(|hash| fs::read(image_path(dir.path(), hash)).unwrap() == png));
+    }
 }

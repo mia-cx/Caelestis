@@ -54,7 +54,7 @@ fn a_database_becomes_a_day_of_records() {
     database.execute_batch(TABLE).unwrap();
     for (id, at, picture) in [(7, "2026-08-30 23:59:59", Some(b"\x89PNG\r\n\x1a\npicture".as_slice())), (8, "2026-08-31 00:00:19", None)] {
         let anchor = json!({"latitude": 48.5, "longitude": 8.25});
-        let profile = json!({"id": id, "name": format!("Alliance {id}"), "avatarSeed": "seed", "pictureVersionId": picture.map(|_| 3), "headquarters": anchor});
+        let profile = json!({"id": id, "name": format!("Alliance {id}"), "avatarSeed": picture.map(|_| "seed"), "pictureVersionId": picture.map(|_| 3), "headquarters": anchor});
         let headquarters = json!({"allianceId": id, "anchor": anchor, "eventHwm": 22});
         database.execute("INSERT INTO alliances VALUES (?, ?, ?, ?, ?, NULL, ?)",
             params![at, id, profile.to_string(), headquarters.to_string(), picture, b"\x89PNG\r\n\x1a\ncanvas"]).unwrap();
@@ -69,6 +69,7 @@ fn a_database_becomes_a_day_of_records() {
     let times: Vec<_> = lines.iter().map(|line| line["at"].as_u64().unwrap()).collect();
     assert_eq!(times, [MIDNIGHT - 1_000, MIDNIGHT + 19_000, MIDNIGHT + 19_000]);
     assert_eq!(lines[2]["headquarters"][0], json!({"allianceId": 7, "allianceName": "Alliance 7", "avatarSeed": "seed", "pictureVersionId": 3, "latitude": 48.5, "longitude": 8.25}));
+    assert_eq!(lines[2]["headquarters"][1]["avatarSeed"], "");
 
     let log = AllianceLog::open(dir.path(), MIDNIGHT + DAY).unwrap();
     let images = &log.known()[&7].images;

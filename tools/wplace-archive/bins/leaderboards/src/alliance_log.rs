@@ -3,8 +3,9 @@
 //! `docs/leaderboards.md` describes both for readers.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::fs::{self, File};
+use std::fs::{self, File, Permissions};
 use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use anyhow::Context;
@@ -243,12 +244,16 @@ pub fn store_image(dir: &Path, png: &[u8]) -> anyhow::Result<Option<String>> {
     let hash = blake3::hash(png).to_hex()[..32].to_owned();
     let path = image_path(dir, &hash);
     if !path.exists() {
-        // The backfill may be storing the same picture, so each process has its own name for it.
-        let unfinished = path.with_extension(format!("{}.new", std::process::id()));
+        // Another profile, or the backfill, may be storing the same picture, so each save has a file
+        // of its own. The publisher only needs to read it.
         let context = || format!("storing {}", path.display());
-        let mut file = File::create(&unfinished).with_context(context)?;
-        file.write_all(png).and_then(|()| file.sync_all()).with_context(context)?;
-        fs::rename(&unfinished, &path).with_context(context)?;
+        let mut file = tempfile::Builder::new()
+            .suffix(".new")
+            .permissions(Permissions::from_mode(0o644))
+            .tempfile_in(dir.join(IMAGES_DIR))
+            .with_context(context)?;
+        file.write_all(png).and_then(|()| file.as_file().sync_all()).with_context(context)?;
+        file.persist(&path).with_context(context)?;
         File::open(dir.join(IMAGES_DIR))?.sync_all()?;
     }
     Ok(Some(hash))
