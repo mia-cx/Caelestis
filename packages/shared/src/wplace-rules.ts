@@ -171,17 +171,22 @@ const cheapestDropletPacks = (droplets: number): { packs: number[]; cents: numbe
 }
 
 /**
- * The least money that paints `pixels` at once. Waiting fills the painter's `maxCharges` for free,
- * so only the charges past them are bought, in paint charge packs, with the `droplets` they hold
- * spent first. `packs` counts each of `DROPLET_PACKS` to buy, and `cents` is their dollar price.
+ * The least money that paints `pixels`, buying the `bought` share (0 to 1) of the charges past the
+ * painter's `maxCharges` and waiting for the rest. Waiting fills `maxCharges` for free, so all
+ * bought (`bought` 1) paints everything at once. Bought charges come in paint charge packs, with
+ * the `droplets` the painter holds spent first. `packs` counts each of `DROPLET_PACKS` to buy,
+ * `cents` is their dollar price, and `waitMs` is the time the charges not bought take to refill.
  */
 export const paintAtOnce = (
   pixels: number,
   held: { readonly maxCharges: number; readonly droplets: number },
+  bought = 1,
 ) => {
-  const chargePacks = Math.ceil(Math.max(0, pixels - held.maxCharges) / PAINT_CHARGES_PACK.charges)
+  const past = Math.max(0, pixels - held.maxCharges)
+  const chargePacks = Math.ceil((past * bought) / PAINT_CHARGES_PACK.charges)
   const droplets = Math.max(0, chargePacks * PAINT_CHARGES_PACK.droplets - held.droplets)
-  return { chargePacks, droplets, ...cheapestDropletPacks(droplets) }
+  const waitMs = Math.max(0, past - chargePacks * PAINT_CHARGES_PACK.charges) * CHARGE_COOLDOWN_MS
+  return { chargePacks, droplets, waitMs, ...cheapestDropletPacks(droplets) }
 }
 
 /** The max charges a level gives an account that has bought none. */
