@@ -91,6 +91,15 @@ export const TOOL_GROUPS: readonly ToolGroup[] = [
         },
         href: '/tools/level/',
       },
+      {
+        get name() {
+          return m.paint_at_once_title()
+        },
+        get blurb() {
+          return m.tools_paint_at_once_blurb()
+        },
+        href: '/tools/paint-at-once/',
+      },
     ],
   },
 ]

@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { chargesToWait, levelAt, pixelsForLevel, pixelsPerCharge } from './wplace-rules.js'
+import {
+  chargesToWait,
+  DROPLET_PACKS,
+  levelAt,
+  PAINT_CHARGES_PACK,
+  paintAtOnce,
+  pixelsForLevel,
+  pixelsPerCharge,
+} from './wplace-rules.js'
 
 describe('Wplace levels', () => {
   it.each([
@@ -76,5 +84,62 @@ describe('spending droplets', () => {
     expect(chargesToWait(2_000_000, { ...job, spend: 'optimal' })).toBeLessThan(
       chargesToWait(2_000_000, { ...job, spend: 'charges' }),
     )
+  })
+})
+
+describe('painting at once', () => {
+  const held = { maxCharges: 0, droplets: 0 }
+
+  it('buys nothing when waiting fills enough charges', () => {
+    expect(paintAtOnce(2_880, { ...held, maxCharges: 3_000 })).toMatchObject({
+      chargePacks: 0,
+      droplets: 0,
+      cents: 0,
+    })
+  })
+
+  it('buys only the charges past max charges, spending held droplets first', () => {
+    // 1,000 past 2,000 max charges is 34 packs of 30, 17,000 droplets; 5,000 held leaves 12,000.
+    const buy = paintAtOnce(3_000, { maxCharges: 2_000, droplets: 5_000 })
+    expect(buy).toMatchObject({ chargePacks: 34, droplets: 12_000, cents: 500 })
+    expect(buy.packs).toEqual([1, 0, 0, 0, 0, 0])
+  })
+
+  it('takes one bigger pack over several smaller ones that cost more', () => {
+    // 165,000 droplets: the $30 pack, not 2 × 78,750 + 25,000 for $35.
+    const buy = paintAtOnce(9_900, held)
+    expect(buy).toMatchObject({ droplets: 165_000, cents: 3_000 })
+    expect(buy.packs).toEqual([0, 0, 1, 0, 0, 0])
+  })
+
+  it('takes the fewest packs of equally cheap ones', () => {
+    // 167,000 droplets for $35: 165,000 + 25,000, not 7 × 25,000.
+    const buy = paintAtOnce(10_000, held)
+    expect(buy).toMatchObject({ droplets: 167_000, cents: 3_500 })
+    expect(buy.packs).toEqual([1, 0, 1, 0, 0, 0])
+  })
+
+  it('finds the cheapest packs for every amount, as a search over every combination does', () => {
+    const step = 1_250
+    const most = 8_000_000 / step
+    const cheapest = [0]
+    for (let s = 1; s <= most; s++) {
+      cheapest[s] = Math.min(
+        ...DROPLET_PACKS.map(
+          (pack) => cheapest[Math.max(0, s - pack.droplets / step)]! + pack.cents,
+        ),
+      )
+    }
+    for (let s = 0; s <= most; s += 7) {
+      const charges =
+        Math.ceil((s * step) / PAINT_CHARGES_PACK.droplets) * PAINT_CHARGES_PACK.charges
+      const buy = paintAtOnce(charges, held)
+      const bought = buy.packs.reduce(
+        (sum, count, i) => sum + count * DROPLET_PACKS[i]!.droplets,
+        0,
+      )
+      expect(buy.cents).toBe(cheapest[Math.ceil(buy.droplets / step)])
+      expect(bought).toBeGreaterThanOrEqual(buy.droplets)
+    }
   })
 })
