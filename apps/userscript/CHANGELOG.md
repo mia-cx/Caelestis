@@ -1,5 +1,11 @@
 # @caelestis/userscript
 
+## 1.20.2
+
+### Patch Changes
+
+- 0bd8e00: The Paint button stays on screen on phones, a little smaller when it doesn't fit, instead of hiding behind the More button.
+
 ## 1.20.1
 
 ### Patch Changes
