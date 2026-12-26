@@ -69,6 +69,7 @@ import {
 } from './appearance.js'
 import { positionChargeForecast } from './charge-forecast.js'
 import { closeChallenges } from './event-challenges.js'
+import { showGuide } from './guide.js'
 import { followPanel, isEditingLayout, onEditLayoutChange, openEditLayout } from './layout.js'
 import { CLEAR_OF_RAIL, EDGE, GAP, PANEL_LAYER } from './metrics.js'
 import { mountNotificationsIn, showToast, syncToastPlacement } from './notification-host.js'
@@ -237,6 +238,8 @@ const syncRailViews = (): void => {
 }
 
 const EDIT_LAYOUT_ID = 'caelestis-panel-edit-layout'
+/** How Edit layout's button looks, for the guide to show the same one. */
+export const EDIT_LAYOUT = { icon: 'layout', label: m.layout_edit() } as const
 
 /**
  * Edit layout keeps the panel open, docked, with its rail as one more dock. It sits at the rail's
@@ -246,7 +249,7 @@ const editLayoutButton = (): RailControl =>
   (document.getElementById(EDIT_LAYOUT_ID) as RailControl | null) ??
   mountRailButton({
     id: EDIT_LAYOUT_ID,
-    model: { icon: 'layout', label: m.layout_edit() },
+    model: EDIT_LAYOUT,
     activate: () => {
       if (isPaintOpen()) {
         showToast(m.panel_close_paint_drawer(), 'warning')
@@ -468,7 +471,12 @@ const showView = (view: PanelView): void => {
 }
 
 const handleSettings = (intent: SettingsIntent): void => {
-  if (showsSettings()) handleSettingsIntent(intent)
+  if (!showsSettings()) return
+  // The guide points at the map, which the panel covers on a phone.
+  if (intent.type === 'show-guide') {
+    setOpen(false)
+    showGuide()
+  } else handleSettingsIntent(intent)
 }
 
 /** Make room beside the alliance drawer at `width`, and line its rail up again. */
