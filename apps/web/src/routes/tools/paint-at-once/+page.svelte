@@ -29,6 +29,8 @@
   })
   const buy = $derived(paintAtOnce(count(pixels), held, boughtPercent / ALL_BOUGHT))
   const pastMax = $derived(count(pixels) > held.maxCharges)
+  /** The wait when nothing is bought. */
+  const waitOnly = $derived(paintAtOnce(count(pixels), held, 0).waitMs)
   const bought = $derived(
     buy.packs.flatMap((packs, index) => (packs > 0 ? [{ packs, ...DROPLET_PACKS[index]! }] : [])),
   )
@@ -39,7 +41,6 @@
 
 <ToolPage
   title={m.paint_at_once_title()}
-  lede={m.paint_at_once_lede()}
   description={m.paint_at_once_description()}
   path="/tools/paint-at-once/"
 >
@@ -52,7 +53,6 @@
       <label class="flex flex-col gap-2">
         {m.paint_at_once_max_charges()}
         <input class="caelestis-field min-h-11 px-3 text-text tabular-nums" type="number" inputmode="numeric" min="0" step="1" placeholder={String(STARTING_MAX_CHARGES)} bind:value={maxCharges} />
-        <span class="text-muted">{m.paint_at_once_max_charges_hint()}</span>
       </label>
       <label class="flex flex-col gap-2">
         {m.paint_at_once_droplets()}
@@ -63,7 +63,13 @@
       <label class="flex flex-col gap-2">
         <span class="flex flex-wrap justify-between gap-x-4">
           {m.paint_at_once_split()}
-          <span class="text-muted">{m.paint_at_once_split_value({ percent: boughtPercent })}</span>
+          <span class="text-muted">
+            {boughtPercent === ALL_BOUGHT
+              ? m.paint_at_once_split_all()
+              : boughtPercent === 0
+                ? m.paint_at_once_split_none()
+                : m.paint_at_once_split_value({ percent: boughtPercent })}
+          </span>
         </span>
         <input
           class="caelestis-slider w-full"
@@ -94,26 +100,27 @@
           {m.paint_at_once_brazil({ price: reais.format((buy.cents * BRAZIL_PRICE_MULTIPLIER) / CENTS) })}
         </span>
       {/if}
-      <ul class="flex flex-col gap-1">
-        {#each bought as pack (pack.droplets)}
-          <li class="tabular-nums">
-            {m.paint_at_once_pack({
-              count: whole(pack.packs),
-              droplets: whole(pack.droplets),
-              price: dollars.format(pack.cents / CENTS),
-            })}
-          </li>
-        {/each}
-      </ul>
+      {#if bought.length > 0}
+        <ul class="flex flex-col gap-1">
+          {#each bought as pack (pack.droplets)}
+            <li class="tabular-nums">
+              {m.paint_at_once_pack({
+                count: whole(pack.packs),
+                droplets: whole(pack.droplets),
+                price: dollars.format(pack.cents / CENTS),
+              })}
+            </li>
+          {/each}
+        </ul>
+      {/if}
       {#if buy.chargePacks > 0}
+        {@const charges = { packs: whole(buy.chargePacks), charges: PAINT_CHARGES_PACK.charges }}
         <span class="text-muted">
-          {m.paint_at_once_buys({
-            packs: whole(buy.chargePacks),
-            charges: PAINT_CHARGES_PACK.charges,
-            droplets: whole(buy.chargePacks * PAINT_CHARGES_PACK.droplets),
-            left: whole(leftOver),
-          })}
+          {leftOver > 0
+            ? m.paint_at_once_buys({ ...charges, left: whole(leftOver) })
+            : m.paint_at_once_buys_exact(charges)}
         </span>
+        <span>{m.paint_at_once_without_droplets({ time: duration(waitOnly) })}</span>
       {/if}
     {/if}
   </output>
