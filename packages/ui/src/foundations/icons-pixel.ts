@@ -6,7 +6,6 @@ import arrowRight from '@iconify-icons/pixelarticons/arrow-right'
 import blocks from '@iconify-icons/pixelarticons/blocks'
 import brush from '@iconify-icons/pixelarticons/brush'
 import bug from '@iconify-icons/pixelarticons/bug'
-import bullseye from '@iconify-icons/pixelarticons/bullseye'
 import calendarMonth from '@iconify-icons/pixelarticons/calendar-month'
 import calendarPlus from '@iconify-icons/pixelarticons/calendar-plus'
 import camera from '@iconify-icons/pixelarticons/camera'
@@ -36,8 +35,8 @@ import filter from '@iconify-icons/pixelarticons/filter'
 import flag from '@iconify-icons/pixelarticons/flag'
 import folder from '@iconify-icons/pixelarticons/folder'
 import folderPlus from '@iconify-icons/pixelarticons/folder-plus'
-import frameDelete from '@iconify-icons/pixelarticons/frame-delete'
 import gear from '@iconify-icons/pixelarticons/gear'
+import gift from '@iconify-icons/pixelarticons/gift'
 import gitBranch from '@iconify-icons/pixelarticons/git-branch'
 import github from '@iconify-icons/pixelarticons/github'
 import gps from '@iconify-icons/pixelarticons/gps'
@@ -45,6 +44,7 @@ import grid from '@iconify-icons/pixelarticons/grid'
 import grid3x3 from '@iconify-icons/pixelarticons/grid-3x3'
 import hand from '@iconify-icons/pixelarticons/hand'
 import image from '@iconify-icons/pixelarticons/image'
+import imageFrame from '@iconify-icons/pixelarticons/image-frame'
 import imagePlus from '@iconify-icons/pixelarticons/image-plus'
 import infoBox from '@iconify-icons/pixelarticons/info-box'
 import keyboard from '@iconify-icons/pixelarticons/keyboard'
@@ -52,13 +52,11 @@ import label from '@iconify-icons/pixelarticons/label'
 import lasso from '@iconify-icons/pixelarticons/lasso'
 import layout from '@iconify-icons/pixelarticons/layout'
 import layoutSidebarRight from '@iconify-icons/pixelarticons/layout-sidebar-right'
-import mapPin from '@iconify-icons/pixelarticons/map-pin'
 import minus from '@iconify-icons/pixelarticons/minus'
 import moon from '@iconify-icons/pixelarticons/moon'
 import moreVertical from '@iconify-icons/pixelarticons/more-vertical'
 import move from '@iconify-icons/pixelarticons/move'
 import notification from '@iconify-icons/pixelarticons/notification'
-import paintBucket from '@iconify-icons/pixelarticons/paint-bucket'
 import pause from '@iconify-icons/pixelarticons/pause'
 import pencil from '@iconify-icons/pixelarticons/pencil'
 import play from '@iconify-icons/pixelarticons/play'
@@ -66,10 +64,8 @@ import plus from '@iconify-icons/pixelarticons/plus'
 import pointer from '@iconify-icons/pixelarticons/pointer'
 import redo from '@iconify-icons/pixelarticons/redo'
 import reload from '@iconify-icons/pixelarticons/reload'
-import scale from '@iconify-icons/pixelarticons/scale'
 import search from '@iconify-icons/pixelarticons/search'
 import server from '@iconify-icons/pixelarticons/server'
-import shapes from '@iconify-icons/pixelarticons/shapes'
 import share from '@iconify-icons/pixelarticons/share'
 import sharpCorner from '@iconify-icons/pixelarticons/sharp-corner'
 import shield from '@iconify-icons/pixelarticons/shield'
@@ -88,8 +84,18 @@ import undo from '@iconify-icons/pixelarticons/undo'
 import upload from '@iconify-icons/pixelarticons/upload'
 import userPlus from '@iconify-icons/pixelarticons/user-plus'
 import users from '@iconify-icons/pixelarticons/users'
+import {
+  pixelArchive,
+  pixelFriends,
+  pixelMarkerGroup,
+  pixelMeasure,
+  pixelMismatchMarkers,
+  pixelOverflowMarkers,
+  pixelPresence,
+  pixelSelectedColour,
+  pixelTargetMarkers,
+} from './icons-drawn.js'
 import type { IconData, IconName } from './icons-material.js'
-import { pixelSwap } from './map-switch.js'
 
 /** Pin the exported type to the local `IconData` so the declaration stays portable across packages. */
 const define = <const Icons extends Record<string, IconData>>(
@@ -98,6 +104,7 @@ const define = <const Icons extends Record<string, IconData>>(
 
 export const PIXEL_ICONS: Readonly<Record<IconName, IconData>> = define({
   add: plus,
+  archive: pixelArchive,
   arrowBack: arrowLeft,
   ban: cancel,
   bug,
@@ -106,9 +113,11 @@ export const PIXEL_ICONS: Readonly<Record<IconName, IconData>> = define({
   bell: notification,
   capture: squareDashedCursor,
   caret: arrowRight,
+  challenges: gift,
   check,
   chevronLeft,
   chevronRight,
+  claims: flag,
   close,
   createFolder: folderPlus,
   darkMode: moon,
@@ -122,11 +131,11 @@ export const PIXEL_ICONS: Readonly<Record<IconName, IconData>> = define({
   extension: blocks,
   eye,
   painters: users,
-  presence: mapPin,
-  paintedArt: paintBucket,
+  presence: pixelPresence,
+  paintedArt: imageFrame,
   eyeOff: eyeClosed,
   filter,
-  friends: users,
+  friends: pixelFriends,
   addFriend: userPlus,
   flyTo: gps,
   fitScreen: expand,
@@ -140,11 +149,12 @@ export const PIXEL_ICONS: Readonly<Record<IconName, IconData>> = define({
   keyboard,
   layout,
   lightMode: sun,
-  measure: scale,
+  markerGroup: pixelMarkerGroup,
+  measure: pixelMeasure,
+  mismatchMarkers: pixelMismatchMarkers,
   move,
   newTemplate: imagePlus,
-  overflowMarkers: frameDelete,
-  shapes,
+  overflowMarkers: pixelOverflowMarkers,
   toolSelect: pointer,
   toolDirect: squareCursor,
   toolLasso: lasso,
@@ -169,6 +179,7 @@ export const PIXEL_ICONS: Readonly<Record<IconName, IconData>> = define({
   rename: edit,
   reset: reload,
   search,
+  selectedColour: pixelSelectedColour,
   server,
   settings: gear,
   share,
@@ -177,9 +188,8 @@ export const PIXEL_ICONS: Readonly<Record<IconName, IconData>> = define({
   snowflake,
   sort: sortAlphabetic,
   speed: speedFast,
-  swap: pixelSwap,
   tag: label,
-  targetMarkers: bullseye,
+  targetMarkers: pixelTargetMarkers,
   taskAlt: checkboxOn,
   tileBorders: grid3x3,
   trash,
