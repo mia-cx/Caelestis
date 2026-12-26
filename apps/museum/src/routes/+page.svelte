@@ -282,16 +282,21 @@
     } catch {}
   }
 
-  // Asked for once the map is up, so nothing a visitor waits for waits for these.
+  // Asked for once the map is up, so nothing a visitor waits for waits for these, or when their
+  // panel is opened before that.
   const mapUp = $derived(!!view && !view.loading)
   let rankingsAsked = false
   $effect(() => {
-    if (!mapUp || rankingsAsked) return
+    if (!(mapUp || ranked) || rankingsAsked) return
     rankingsAsked = true
     import('../lib/rankings/source.ts')
       .then(({ openRankings }) => openRankings())
       .then((opened) => (rankings = opened))
-      .catch(console.error)
+      .catch((error) => {
+        // Opening the panel tries again.
+        rankingsAsked = false
+        console.error(error)
+      })
   })
 
   function pickHeadquarters(shown: boolean) {
@@ -846,42 +851,40 @@
         <path fill="currentColor" d="M2 4h5v12H2z" />
       </svg>
     </button>
-    {#if rankings}
-      <button
-        class="rankings-toggle caelestis-bevel"
-        aria-label={m.rankings_leaderboards()}
-        title={m.rankings_leaderboards()}
-        aria-pressed={!!ranked?.board}
-        onclick={toggleRankings}
-      >
-        <!-- A podium. -->
-        <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
-          <path d="M7.5 16.5v-13h5v13M7.5 9h-5v7.5h15V12h-5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-        </svg>
-      </button>
-      {#if ranked && player}
-        {@const opened = ranked}
-        <div class="rankings">
-          {#await import('../lib/rankings/RankingsPanel.svelte') then { default: RankingsPanel }}
-            <RankingsPanel
-              {rankings}
-              t={view.t}
-              allianceT={rankedT ?? view.t}
-              place={view}
-              size={mapSize}
-              {opened}
-              onChange={(next) => (ranked = next)}
-              onVisit={visitBeside}
-              onSeek={seekFirst}
-              onRegion={outlineRegion}
-              onClose={closeRankings}
-            />
-          {/await}
-        </div>
-      {/if}
+    <button
+      class="rankings-toggle caelestis-bevel"
+      aria-label={m.rankings_leaderboards()}
+      title={m.rankings_leaderboards()}
+      aria-pressed={!!ranked?.board}
+      onclick={toggleRankings}
+    >
+      <!-- A podium. -->
+      <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+        <path d="M7.5 16.5v-13h5v13M7.5 9h-5v7.5h15V12h-5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+    </button>
+    {#if ranked && rankings && player}
+      {@const opened = ranked}
+      <div class="rankings">
+        {#await import('../lib/rankings/RankingsPanel.svelte') then { default: RankingsPanel }}
+          <RankingsPanel
+            {rankings}
+            t={view.t}
+            allianceT={rankedT ?? view.t}
+            place={view}
+            size={mapSize}
+            {opened}
+            onChange={(next) => (ranked = next)}
+            onVisit={visitBeside}
+            onSeek={seekFirst}
+            onRegion={outlineRegion}
+            onClose={closeRankings}
+          />
+        {/await}
+      </div>
     {/if}
     <!-- Last in the tools' column, where it never meets the search field. -->
-    <div class="loading" class:lower={!!rankings}><Throbber active={view.loading} label={m.museum_loading_map()} chip /></div>
+    <div class="loading"><Throbber active={view.loading} label={m.museum_loading_map()} chip /></div>
     <a
       class="switch-map caelestis-bevel"
       href={`https://wplace.live/?${query}`}
@@ -901,7 +904,7 @@
         {theme}
         pixel={uiStyle === 'pixel'}
         onChange={setLayers}
-        headquarters={rankings && headquarters}
+        {headquarters}
         onHeadquarters={pickHeadquarters}
       />
     </div>
@@ -1138,14 +1141,11 @@
   /* Beneath the last tool, centred in the 40 px column. */
   .loading {
     position: fixed;
-    top: calc(12px + 4 * (40px + 8px));
+    top: calc(12px + 5 * (40px + 8px));
     right: 12px;
     display: grid;
     place-items: center;
     width: 40px;
-  }
-  .loading.lower {
-    top: calc(12px + 5 * (40px + 8px));
   }
   .starting {
     position: fixed;

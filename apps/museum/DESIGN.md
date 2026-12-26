@@ -187,7 +187,8 @@ from the edges.
   keeps both times in screen order (`compare` on the left and `t` on the right). Selecting
   a heatmap or starting an export returns to the moment at the playhead.
 - **Leaderboards**, beneath Compare, opens [their panel](#leaderboards-and-alliances) (a podium).
-  The button is there once rankings are published.
+  Like every control, it is there from the start, before what it opens has loaded: nothing
+  appears later or moves.
 - **Top right, last in the column: loading.** While pages load, the throbber
   ([Loading](#loading)) on a small `surface-glass` chip, centred under the last tool, where it never
   meets the search field or covers the map's centre.
@@ -203,10 +204,9 @@ from the edges.
   segmented control (24 h · 7 d · 30 d · All) and Opacity as a slider with its percentage.
   Between the tiles and those settings is a switch for Alliance HQs
   ([Leaderboards and alliances](#leaderboards-and-alliances)), on by default and remembered in this
-  browser. It works in every mode, stays in place as a heatmap's settings come and go, and is there
-  once rankings are published; it lives here rather than under Layers because the pins are
-  part of what the map shows. Below 800 px wide, or 640 px without that switch, the parts stack under
-  the tiles. If the panel would run off the right edge,
+  browser. It works in every mode and stays in place as a heatmap's settings come and go; it lives
+  here rather than under Layers because the pins are part of what the map shows. Below 800 px
+  wide the parts stack under the tiles. If the panel would run off the right edge,
   it opens above the row. The previews are static crops of each mode
   (`static/modes/`), rendered from the app. H cycles the mode.
 - **Bottom right: reading the map.** A heatmap's legend (what it counts, the heat ramp, its
