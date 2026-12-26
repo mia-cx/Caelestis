@@ -45,7 +45,7 @@ Each row has a reset button that restores its default. The reset in the group's 
 
 1. In **Appearance**, expand **Colours**.
 2. Click a swatch to hide or show that colour in the overlay. **All**, **Free**, **Premium** and **Owned** set every swatch at once. **Owned** keeps the colours your Wplace account has.
-3. To follow whatever colour you pick in Wplace's paint drawer, press the palette button beside the presets, the **Show only the selected colour** button on the map, or `S`. The overlay then shows only that colour.
+3. To follow whatever colour you pick in Wplace's paint drawer, press the paint drop button beside the presets, the **Show only the selected colour** button on the map, or `S`. The overlay then shows only that colour.
 
 While you follow the selected colour, mismatch markers for other colours turn yellow, so they read as "not this pass". Change that under **Mismatch markers → Marking**: **Dim other colours** turns it on or off, **Faded to** sets their strength, and **Marked in** sets their colour.
 
