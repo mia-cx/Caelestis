@@ -20,7 +20,7 @@ The home page lists your server's folders, each with its progress bar, and **Ung
 
 ![The Museum wall template at 75%, with View on wplace, the recorded map and the Template overlay slider.](images/dashboard/template.png)
 
-To share a template or folder, copy the page's address. For a main-map template, Wplace Museum draws the preview. An active template's replay runs up to midnight UTC. A new template can show a still until there's enough history to play. Folder links use the server's preview image. A server you connected to yourself is remembered only in your browser, so someone else opening a link to the official dashboard won't see your server. Share your group's own dashboard address instead.
+To share a template or folder, copy the page's address. For a main-map template, Wplace Museum draws the preview. An active template's preview runs up to the most recent midnight UTC. A new template can show a still until there's enough history to play. Folder links use the server's preview image. A server you connected to yourself is remembered only in your browser, so someone else opening a link to the official dashboard won't see your server. Share your group's own dashboard address instead.
 
 ## Watch a timelapse
 
@@ -29,7 +29,7 @@ The timelapse plays [Wplace Museum](World-timelapse)'s recording of the map arou
 1. Open a template or folder. Drag the map to move it, and zoom with the buttons, or with the wheel while holding Ctrl or ⌘. On a touch screen, use two fingers. A folder opens where most of its artwork is.
 2. Drag **Template overlay** to compare the target with what's on the map.
 3. Press play below the map, or click the map. Choose a speed, or under **Whole history in** choose **10 s**, **30 s** or **1 min** to play everything in that time.
-4. Drag the timeline to jump to a date. You can also click the **Progress & pace** graph, or drag the line on it, to move the map to that moment.
+4. Drag the timeline to jump to a date. You can also click the **Progress & pace** graph, or drag the blue line on it, to move the map to that moment.
 5. Drag the timeline to its end to see the newest recording. The museum runs up to an hour behind Wplace, so the time beside the timeline is when that picture was taken. A frozen template's timeline ends where it was frozen, while its graph carries on.
 
 ![The speed menu open above the timelapse controls, with speed presets and Whole history in 10 s, 30 s and 1 min.](images/dashboard/timelapse.png)
@@ -73,7 +73,7 @@ How to read the lines:
 
 ![The Leaderboard ranking five demonstration painters by pixels placed, with active days and last seen.](images/dashboard/leaderboard.png)
 
-**Contributions** shows a calendar of daily activity. Use **who** to see one painter, or **All users**. Point at a day for its numbers.
+**Contributions** shows a calendar of daily activity. Use **who** to see one painter or **all users**. Point at a day for its numbers.
 
 ![Contributions with who set to all users, above a calendar of daily activity.](images/dashboard/contributions.png)
 

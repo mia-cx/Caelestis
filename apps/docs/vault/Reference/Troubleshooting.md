@@ -87,7 +87,7 @@ When you open an old link, your browser carries over the server, token and view 
 
 1. Click **Reload tiles** in the panel header to load the map under your templates again.
 2. Check **Settings → Privacy and sharing**. **Share tiles** lets the server count what you see. The server also checks Wplace when artwork changes or goes public, then every six hours.
-3. For missing contributions, check **Report my activity** and make sure your token is **Report** or **Admin**. A tile shows which pixels changed. The paint report tells the server who painted them.
+3. For missing contributions, check **Report my activity** and make sure your token is **Report** or **Admin**. Check the clock on your device too. The server skips a paint if its time is more than 30 seconds ahead of the server's, or if Wplace accepted only part of it.
 
 If the graph is up to date but the [timelapse](Dashboard#watch-a-timelapse) looks old, check the time beside the player. Wplace Museum records the map separately.
 

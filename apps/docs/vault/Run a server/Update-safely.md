@@ -17,6 +17,8 @@ Read the release notes on [GitHub releases](https://github.com/mia-cx/Caelestis/
 
 If your server runs on MariaDB, don't update yet. Backend 2.0.0 removed MariaDB, and only the version you run now can export your data. On that version, [export a server archive](Back-up-restore-and-move#back-up-with-a-server-archive), [import it](Back-up-restore-and-move#restore-a-server-archive) into a new SQLite or PostgreSQL server, and update that one.
 
+Check the server's clock before you upgrade or restore an older archive. The server drops contribution counts dated more than 30 seconds in the future. It keeps the original reports for auditing.
+
 Don't change the database or storage settings during an update. That points the server at a new, empty store.
 
 ## Docker
