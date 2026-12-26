@@ -251,8 +251,10 @@ let drag: {
   readonly at: { readonly x: number; readonly y: number }
   readonly to: StageName
   readonly target: DropTarget | null
-  /** The arrangement on screen, where the other items make way for the item, or for its last spot
-   * while a drop would group it: they hold still, so the pointer stays on the one it groups with. */
+  /**
+   * The arrangement on screen, where the other items make way for the item. They hold still while a
+   * drop would group it, so the one it groups with stays under the pointer.
+   */
   readonly shown: StagedLayout
   /** The pointer's last report, carried again when a dock scrolls under it. */
   readonly intent: DragIntent
@@ -290,14 +292,13 @@ const homeOf = (layout: StagedLayout, id: string): StageName => stageOfItem(layo
 const onRail = (layout: StagedLayout, id: string): boolean =>
   layout.panel.docks.rail.some((row) => row.includes(id))
 
-/** The ids of the controls group `id` shows while it's open. */
-const openMembers = (id: string): string[] =>
-  id === openGroup ? (groups.get(id)?.members ?? []).map((item) => item.id) : []
+/** The ids of the controls the open group shows. */
+const openMembers = (): string[] =>
+  openGroup === null ? [] : (groups.get(openGroup)?.members ?? []).map(({ id }) => id)
 
-/** Whether an item shows above the panel: on its rail, or opened from a group there. */
+/** Whether an item shows above the panel: on its rail, or opened from a group, wherever that is. */
 const overPanel = (layout: StagedLayout, id: string): boolean =>
-  onRail(layout, id) ||
-  (openGroup !== null && onRail(layout, openGroup) && openMembers(openGroup).includes(id))
+  onRail(layout, id) || openMembers().includes(id)
 
 const inMenu = (layout: StagedLayout, id: string): boolean =>
   MENU_DOCKS.some((dock) => layout.profile.docks[dock].some((row) => row.includes(id)))
@@ -384,9 +385,7 @@ const pressGroup = (group: string, event: MouseEvent): void => {
   render()
   if (openGroup === null || event.detail !== 0) return
   // A control back on the page draws its button a moment later.
-  requestAnimationFrame(() =>
-    document.querySelector<HTMLElement>(`#${OPEN_GROUP_ID} > *`)?.focus(),
-  )
+  requestAnimationFrame(() => document.querySelector<HTMLElement>(`#${OPEN_GROUP_ID} > *`)?.focus())
 }
 
 let onPage = new Set<string>()
@@ -585,13 +584,13 @@ const railDock = (): HTMLElement | null => {
 }
 
 /**
- * The Wplace docks lifted above the panel for the rail items they hold, while the panel is popped
- * out: its other controls are then under the popout, where the lift would put them over it.
+ * The Wplace docks lifted above the panel for the rail items and the open group's controls they
+ * hold, while the panel is popped out: its other controls are then under the popout, where the lift
+ * would put them over it.
  */
 const liftedOverPopout = (layout: StagedLayout): HTMLElement[] => {
   if (railDock()?.closest('dialog') == null) return []
-  const raised = layout.panel.docks.rail.flat().flatMap((id) => [id, ...openMembers(id)])
-  return raised.flatMap((id) => {
+  return [...layout.panel.docks.rail.flat(), ...openMembers()].flatMap((id) => {
     const lift = liveItem(id)?.lift
     const dock = lift === undefined ? null : document.querySelector<HTMLElement>(lift)
     return dock === null ? [] : [dock]
@@ -1915,7 +1914,7 @@ const groupHasPopup = (): boolean =>
 const onOpenGroup = (event: Event): boolean => {
   if (openGroup === null) return false
   const path = event.composedPath()
-  return [openGroup, ...openMembers(openGroup)].some((id) => {
+  return [openGroup, ...openMembers()].some((id) => {
     const item = liveItem(id)
     const el = item === undefined ? null : element(item)
     return el !== null && path.includes(el)

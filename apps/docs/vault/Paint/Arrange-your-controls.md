@@ -27,9 +27,22 @@ During the Christmas event, move **Album**, **Packs**, **Challenges** and **Help
 
 A hidden control keeps working, and so does its keyboard shortcut. To switch a feature off completely, use [**Settings → Features**](Settings-and-shortcuts#features).
 
+### Group controls behind one button
+
+A group takes one spot on the map. Press its button to open its controls beside it. They stay open while you use them, until you press somewhere else, press the button again or press Escape. The button lights up while anything in the group is on.
+
+In edit layout:
+
+- **Make a group**: drag a control onto the middle of another one, and drop it when that one lights up. Or right-click the control, or press and hold it, and pick from **Group with**.
+- **Add a control**: drop it on the group's button, or open the group and drop it between its controls.
+- **Reorder a group, or take a control out**: open the group and drag. **Take out of group** in the control's menu does the same.
+- **Undo a group**: choose **Ungroup** in the group's menu. A group left with one control becomes that control.
+
+You move, resize and hide a group as you do a control. It's named after its controls, and takes the icon of the first Caelestis control in it. Wplace's controls can go in a group too, except **Paint**. The Caelestis moon, the charge countdown and the level calculator stay out.
+
 ### Put a control in your profile menu
 
-While in edit layout, open your Wplace profile, then drag a Caelestis control into a gap between the menu's rows. It stretches to the menu's width. The [level calculator](Charge-and-level-reminders#estimate-the-time-to-a-level) starts there. Drag a control back onto the map to take it out.
+While in edit layout, open your Wplace profile, then drag a Caelestis control into a gap between the menu's rows. It stretches to the menu's width. Groups don't go there. The [level calculator](Charge-and-level-reminders#estimate-the-time-to-a-level) starts there. Drag a control back onto the map to take it out.
 
 ### Save and switch layouts
 
@@ -45,7 +58,7 @@ In edit layout, the **Layout** menu switches between your layouts. The one you p
 In the default layout:
 
 - The Caelestis moon sits in the bottom-right corner, beside Wplace's **Favorite places**.
-- Down the left edge: **Show only the selected colour**, then the mismatch, target and overflow marker buttons. See [Make the overlay readable](Make-the-overlay-readable#set-up-markers).
+- On the left edge: the **Markers** group, with **Show only the selected colour** and the mismatch, target and overflow marker buttons. See [Make the overlay readable](Make-the-overlay-readable#set-up-markers).
 - Down the right edge: **Measure a distance**, **Claim a region**, **Show other painters and claims**, [**Friends**](Friends), [**Finish calendar**](Follow-progress#see-when-templates-finish) and **Christmas challenges** during the event.
 - On the panel's rail: tile borders and art outside templates.
 - Above Wplace's **Paint** button: the [charge countdown](Charge-and-level-reminders).

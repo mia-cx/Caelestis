@@ -20,7 +20,7 @@ Open **Appearance** at the foot of the Caelestis panel's [rail](Glossary#rail), 
 
 ![One patch of map at pixel zoom, labelled: a template marker on a pixel that still needs paint, a cyan target marker on a pixel that needs the selected Yellow, a magenta mismatch marker on a wrong pixel, and a red overflow × on a stray draft.](images/overlay/marker-kinds.png)
 
-In the default layout, the buttons down the left edge of the map toggle the same markers: **Show only the selected colour**, then mismatch, target and overflow markers. `W` toggles mismatch markers and `X` toggles target markers.
+In the default layout, the **Markers** button on the left edge of the map opens buttons for the same markers: **Show only the selected colour**, then mismatch, target and overflow markers. `W` toggles mismatch markers and `X` toggles target markers.
 
 Mismatch markers skip blank pixels unless you open **Marking** and turn on **Include unpainted pixels**. Blank pixels then get a marker once the template is nearly done: **Only under** sets how much of it may still be blank, 5% by default. That way they help you find the last few gaps instead of covering a new template.
 

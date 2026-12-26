@@ -19,6 +19,7 @@
   /** Space between a popover and what it opens from, and from the viewport's edge. */
   const POPOVER_GAP = 8
 
+  let bar = $state<HTMLElement>()
   let tray = $state<HTMLElement>()
   let toolbar = $state<HTMLElement>()
   let overflowMenu = $state<HTMLElement>()
@@ -198,6 +199,21 @@
     if (overflowMenu !== undefined && model.overflowMenu !== undefined)
       placeBeside(overflowMenu, model.overflowMenu.anchor, model.overflowMenu.side)
   })
+  // The bar sits in the middle, and steps past an open group it would cover, as one is on a phone.
+  $effect(() => {
+    if (bar === undefined) return
+    const { offsetWidth: width, offsetHeight: height } = bar
+    const x = (window.innerWidth - width) / 2
+    const y = (window.innerHeight - height) / 2
+    const group = model.zones.find((zone) => zone.dock === 'group')?.rect
+    const covers =
+      group !== undefined &&
+      group.x < x + width && group.x + group.w > x && group.y < y + height && group.y + group.h > y
+    const below = covers ? group.y + group.h + POPOVER_GAP : 0
+    const above = covers ? group.y - POPOVER_GAP - height : 0
+    bar.style.top = covers ? `${below + height <= window.innerHeight ? below : above}px` : ''
+    bar.style.translate = covers ? '-50% 0' : ''
+  })
 </script>
 
 <MenuStyles />
@@ -231,7 +247,7 @@
   {/each}
 
   {#if model.editing}
-    <section class="bar caelestis-menu" aria-label={m.layout_edit()}>
+    <section class="bar caelestis-menu" aria-label={m.layout_edit()} bind:this={bar}>
       {#if model.layouts !== undefined}
         {@const layouts = model.layouts}
         <h2>{m.layout_title()}</h2>
@@ -338,7 +354,7 @@
   .handle.grouping { outline: 3px solid var(--caelestis-primary); outline-offset: 3px; background: color-mix(in oklab, var(--caelestis-primary) 35%, transparent); }
   .handle.selected, .handle:focus-visible { outline: 3px solid var(--caelestis-primary); outline-offset: 3px; }
 
-  .bar { position: absolute; inset-block-start: 50%; inset-inline-start: 50%; translate: -50% -50%; display: flex; flex-direction: column; gap: 0.5rem; inline-size: min(22rem, calc(100% - 2rem)); padding: 0.75rem; box-shadow: var(--caelestis-popover-shadow); }
+  .bar { position: absolute; inset-block-start: 50%; inset-inline-start: 50%; translate: -50% -50%; display: flex; flex-direction: column; gap: 0.5rem; /* On a phone, clear of the docks on both sides. */ inline-size: min(22rem, max(100% - 7.5rem, 15rem)); padding: 0.75rem; box-shadow: var(--caelestis-popover-shadow); }
   h2 { margin: 0; font: 600 0.75rem/1 var(--caelestis-font); color: var(--caelestis-muted-text); }
   .layouts { display: flex; gap: 0.25rem; align-items: center; }
   .layouts select { flex: 1; min-inline-size: 0; }
