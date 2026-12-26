@@ -2,7 +2,8 @@
 
 `wpa-leaderboards <leaderboards.toml>` records Wplace's leaderboards over time. Wplace shows only
 the current ones, so a ranking nobody recorded is gone at the next reset. With `[alliances]` in
-its config it records alliances too. The records stay on the recorder's own volume.
+its config it records alliances too. The records stay on the recorder's own volume; `wpa-rankings`
+[publishes](rankings.md) part of them.
 
 ## What is recorded, and when
 
@@ -102,7 +103,7 @@ is an answer: nobody, or no alliance, painted there. Missing sweeps mean the rec
 running.
 
 Rows hold what Wplace shows publicly, which for some players includes a Discord name and ID, and
-some profiles have a Discord invite. Decide what to leave out before publishing any of it.
+some profiles have a Discord invite. `wpa-rankings` publishes a list of fields that has neither.
 
 A line of an alliances file is one of four things:
 

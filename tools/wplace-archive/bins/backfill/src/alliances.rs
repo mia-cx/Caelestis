@@ -54,7 +54,9 @@ pub fn convert(database: &Path, records: &Path, day: &str) -> anyhow::Result<Opt
         let place = canvas.as_ref().and_then(|canvas| canvas.get("anchor")).or_else(|| profile.get("headquarters"));
         if let Some(place) = place.filter(|place| place.is_object()) {
             let mut pin = json!({
-                "allianceId": alliance, "allianceName": profile["name"], "avatarSeed": profile["avatarSeed"],
+                "allianceId": alliance, "allianceName": profile["name"],
+                // Readers take a seed that is left out, but not null.
+                "avatarSeed": profile["avatarSeed"].as_str().unwrap_or_default(),
                 "latitude": place["latitude"], "longitude": place["longitude"],
             });
             if let Some(version) = profile.get("pictureVersionId") {
