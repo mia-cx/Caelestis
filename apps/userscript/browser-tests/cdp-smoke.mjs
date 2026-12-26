@@ -262,6 +262,12 @@ try {
   if (!(countdown?.cleared > 0) || placement?.clicks !== 1)
     throw new Error('event layout contracts returned an incomplete result')
 
+  const groups = 'data:text/html,<!doctype html><title>layout groups</title>'
+  const opened = await runContract('runOpenGroupContract()', groups)
+  const edited = await runContract('runEditGroupContract()', groups)
+  if (opened?.opened !== 4 || edited?.searches !== 1)
+    throw new Error('layout group contracts returned an incomplete result')
+
   const production = await runContract('runProductionBrowserBoundaries()')
   if (
     production?.canvasCaptured !== true ||

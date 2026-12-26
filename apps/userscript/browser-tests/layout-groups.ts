@@ -1,0 +1,228 @@
+import { type EditLayoutIntent, registerCaelestisUi } from '@caelestis/ui/elements'
+import { installLayout, openEditLayout } from '../src/ui/layout.js'
+
+type Point = { readonly x: number; readonly y: number }
+type BrowserInput =
+  | Point
+  | { readonly key: string }
+  | { readonly screen: { readonly touch?: boolean } }
+  | { readonly touch: readonly Point[] }
+  | {
+      readonly mouse: Point & { readonly type: 'mousePressed' | 'mouseMoved' | 'mouseReleased' }
+    }
+
+declare const browserInput: (input: BrowserInput) => Promise<void>
+
+const nextFrame = () =>
+  new Promise<void>((resolve) => {
+    requestAnimationFrame(() => resolve())
+  })
+const settle = async () => {
+  for (let frame = 0; frame < 25; frame++) await nextFrame()
+}
+const check = (what: string, passed: boolean) => {
+  if (!passed) throw new Error(`Layout groups: ${what}`)
+}
+const center = (el: Element): Point => {
+  const rect = el.getBoundingClientRect()
+  return { x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2) }
+}
+const byId = (id: string) => {
+  const el = document.getElementById(id)
+  if (el === null) throw new Error(`Layout groups: ${id} is missing`)
+  return el
+}
+const onScreen = (id: string) => document.getElementById(id)?.checkVisibility() === true
+const button = (host: Element) => {
+  const found = host.shadowRoot?.querySelector('button')
+  if (found == null) throw new Error(`Layout groups: ${host.id} drew no button`)
+  return found
+}
+/** The points of a straight move from one place to another. */
+const path = (from: Point, to: Point) =>
+  Array.from({ length: 9 }, (_, step) => ({
+    x: Math.round(from.x + ((to.x - from.x) * step) / 8),
+    y: Math.round(from.y + ((to.y - from.y) * step) / 8),
+  }))
+/** Drags through each of `stops` in turn, each read as the drag sets off for it. */
+const dragMouse = async (from: Point, ...stops: readonly (() => Point)[]) => {
+  await browserInput({ mouse: { type: 'mousePressed', ...from } })
+  let at = from
+  for (const stop of stops) {
+    const to = stop()
+    for (const step of path(at, to)) await browserInput({ mouse: { type: 'mouseMoved', ...step } })
+    at = to
+  }
+  await browserInput({ mouse: { type: 'mouseReleased', ...at } })
+  await settle()
+}
+const dragFinger = async (from: Point, to: Point) => {
+  await browserInput({ touch: path(from, to) })
+  await settle()
+}
+
+const MARKERS = [
+  'caelestis-colour-mode',
+  'caelestis-mismatch-mode',
+  'caelestis-target-mode',
+  'caelestis-overflow-mode',
+]
+const MARKER_GROUP = 'caelestis-group-g-markers'
+const MEASURE = 'caelestis-measure-mode'
+const CLAIMS = 'caelestis-claim-tool-mode'
+/** The first group a painter makes. */
+const NEW_GROUP = 'caelestis-group-g-1'
+
+/** Wplace's map, counting every press that reaches it, with Search in its dock. */
+const mountPage = () => {
+  const stored = new Map<string, string>()
+  Object.assign(globalThis, {
+    GM_getValue: (key: string) => stored.get(key) ?? null,
+    GM_setValue: (key: string, value: string) => stored.set(key, value),
+    GM_deleteValue: (key: string) => stored.delete(key),
+    GM_listValues: () => [...stored.keys()],
+  })
+  const style = document.createElement('style')
+  style.textContent = `html, body { margin: 0; height: 100%; overflow: hidden }
+#map, .disable-pinch-zoom { position: absolute; inset: 0 }
+.disable-pinch-zoom { pointer-events: none }
+.disable-pinch-zoom button { pointer-events: auto; inline-size: 40px; block-size: 40px; padding: 0 }
+.dock { position: absolute; right: 8px; top: 8px }`
+  document.head.append(style)
+  const map = document.createElement('div')
+  map.id = 'map'
+  const presses: string[] = []
+  for (const type of ['pointerdown', 'mousedown', 'touchstart', 'mouseup', 'click'])
+    map.addEventListener(type, () => presses.push(type))
+  const stage = document.createElement('div')
+  stage.className = 'disable-pinch-zoom'
+  stage.innerHTML = '<div class="dock"><button data-tooltip="Search">S</button></div>'
+  document.body.append(map, stage)
+  const search = stage.querySelector('button') as HTMLElement
+  let searches = 0
+  search.addEventListener('click', () => searches++)
+  registerCaelestisUi()
+  installLayout()
+  return { map, presses, search, searches: () => searches, stored }
+}
+
+/**
+ * Browser contract: the default Markers group opens its toggles beside it and stays open while
+ * they're pressed. A press on the map only closes it, and Escape closes nothing else with it.
+ */
+export const runOpenGroupContract = async () => {
+  const { presses } = mountPage()
+  await settle()
+  const group = byId(MARKER_GROUP)
+  check('the marker toggles show before their group opens', !MARKERS.some(onScreen))
+  check('the group has no name', button(group).getAttribute('aria-label') === 'Markers')
+
+  await browserInput(center(group))
+  await settle()
+  check('pressing the group did not open its controls', MARKERS.every(onScreen))
+  check('the group does not say it is open', button(group).ariaExpanded === 'true')
+  const box = group.getBoundingClientRect()
+  const boxes = MARKERS.map((id) => byId(id).getBoundingClientRect())
+  check(
+    'the controls are not beside the group, in order',
+    boxes.every((rect, i) => rect.left > (boxes[i - 1]?.right ?? box.right)),
+  )
+
+  const lit = () => button(group).ariaPressed === 'true'
+  const press = async (id: string) => {
+    await browserInput(center(byId(id)))
+    await settle()
+    check('pressing a control closed the group', MARKERS.every(onScreen))
+  }
+  // Turn off whatever starts on.
+  for (const id of MARKERS) if (button(byId(id)).ariaPressed === 'true') await press(id)
+  check('the group shows something on with nothing on', !lit())
+  await press('caelestis-target-mode')
+  check(
+    'Target markers did not turn on',
+    button(byId('caelestis-target-mode')).ariaPressed === 'true',
+  )
+  check('the group does not show that something in it is on', lit())
+
+  await browserInput({ x: 640, y: 700 })
+  await settle()
+  check('a press on the map left the group open', !MARKERS.some(onScreen))
+  check(`closing on the map also pressed it: ${presses}`, presses.length === 0)
+  await browserInput({ x: 640, y: 700 })
+  check('the map takes no press after that', presses.includes('click'))
+
+  let escapes = 0
+  window.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') escapes++
+  })
+  button(group).focus()
+  await browserInput({ key: 'Enter' })
+  await settle()
+  check('Enter did not move focus into the group', document.activeElement?.id === MARKERS[0])
+  await browserInput({ key: 'Escape' })
+  await settle()
+  check('Escape left the group open', !MARKERS.some(onScreen))
+  check('Escape did not give focus back to the group', document.activeElement === group)
+  check('closing the group let Escape through', escapes === 0)
+  return { opened: MARKERS.length }
+}
+
+/**
+ * Browser contract: in edit layout, dropping one control on another groups them, by mouse and by
+ * touch, and the open group takes and gives up controls. Wplace's go in where Wplace keeps them.
+ */
+export const runEditGroupContract = async () => {
+  const { search, searches, stored } = mountPage()
+  const dock = search.parentElement
+  await settle()
+  openEditLayout()
+  await settle()
+  const editor = byId('caelestis-edit-layout')
+  const send = async (detail: EditLayoutIntent) => {
+    editor.dispatchEvent(new CustomEvent('caelestis-edit-layout-intent', { detail }))
+    await settle()
+  }
+
+  await dragMouse(center(byId(MEASURE)), () => center(byId(CLAIMS)))
+  check('dropping Measure on Claims made no group', onScreen(NEW_GROUP))
+  check('the grouped controls still show', !onScreen(MEASURE) && !onScreen(CLAIMS))
+
+  // In from the map, level with the group.
+  await dragMouse(
+    center(search),
+    () => ({ ...center(byId(NEW_GROUP)), x: 900 }),
+    () => center(byId(NEW_GROUP)),
+  )
+  check('Search still shows after going in the group', !search.checkVisibility())
+  check('Search was moved in the page', search.parentElement === dock)
+
+  await browserInput(center(byId(NEW_GROUP)))
+  await settle()
+  check('the group did not open in edit layout', [MEASURE, CLAIMS].every(onScreen))
+  check('Search did not open with its group', search.checkVisibility())
+
+  // Out of the group, onto an empty spot of the map, with a finger.
+  await browserInput({ screen: { touch: true } })
+  await dragFinger(center(byId(MEASURE)), { x: 300, y: 250 })
+  await browserInput({ screen: {} })
+  const { x, y } = center(byId(MEASURE))
+  check(`Measure landed at ${x},${y}`, Math.hypot(x - 300, y - 250) < 16)
+  check('the group did not keep its other two', onScreen(NEW_GROUP) && onScreen(CLAIMS))
+
+  await send({ type: 'done' })
+  await browserInput(center(byId(NEW_GROUP)))
+  await settle()
+  await browserInput(center(search))
+  check('a press on Search in the group did not reach it', searches() === 1)
+  const saved = [...stored].find(([key]) => key.startsWith('caelestis.layout.'))?.[1] ?? ''
+  check('the group was not saved', saved.includes('"g-1:c-claims,w-search"'))
+
+  openEditLayout()
+  await settle()
+  await send({ type: 'ungroup', id: 'g-1' })
+  check('Ungroup left the group', !onScreen(NEW_GROUP))
+  check('Ungroup did not bring its controls back', onScreen(CLAIMS) && search.checkVisibility())
+  return { searches: searches() }
+}
+
+Object.assign(window, { runOpenGroupContract, runEditGroupContract })

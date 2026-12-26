@@ -255,6 +255,9 @@ export const LAYOUT_ITEMS: readonly LayoutItem[] = [
   toggle('c-challenges', m.event_challenges_title(), 'challenges', 'event-challenges'),
 ]
 
+/** Whether a control can go in a group. Those always on screen can't, and nor can widgets. */
+export const canBeGrouped = (item: LayoutItem): boolean => item.kind === 'control' && item.hideable
+
 export const layoutItem = new Map(LAYOUT_ITEMS.map((item) => [item.id, item]))
 
 /** Each item's own size, for the items a stage starts with. */
@@ -295,13 +298,18 @@ export const OWNER_PLACEMENT: StageLayout = {
   floating: {},
   hidden: [],
   sizes: sizesOf(Object.values(OWNER_DOCKS).flat(2)),
+  groups: {},
 }
+
+/** The marker toggles, which start as one group. */
+export const MARKER_TOGGLES = ['c-colour', 'c-markers', 'c-target', 'c-overflow']
+const MARKER_GROUP = 'g-markers'
 
 const MAP_DOCKS = {
   tl: [['w-info', 'w-zoom-in', 'w-zoom-out', 'w-event']],
   tr: [['w-profile', 'w-login', 'w-store', 'w-leaderboard', 'w-search', 'w-alliance']],
   r: [['c-measure', 'c-claims', 'c-painters', 'c-friends', 'c-finish-calendar', 'c-challenges']],
-  l: [['c-colour', 'c-markers', 'c-target', 'c-overflow']],
+  l: [[MARKER_GROUP]],
   bl: [['w-settings', 'c-archive']],
   br: [['c-menu', 'w-favourites']],
   b: [['w-paint', 'w-welcome'], ['c-countdown']],
@@ -314,7 +322,7 @@ const MENU = [['c-level']]
 
 /**
  * The layout every painter starts with: Wplace's controls along the right edge, the Caelestis
- * button by Favourites, the marker toggles down the left edge and Measure, Claims, Other painters,
+ * button by Favourites, the marker toggles in a group on the left edge and Measure, Claims, Other painters,
  * Friends, the finish calendar and the Christmas challenges down the right, Tile borders and Art
  * outside templates on the panel's rail, the level calculator at the end of the profile menu, and
  * Overlays hidden.
@@ -328,10 +336,7 @@ export const DEFAULT_LAYOUT: Layout<StageName> = {
       ...sizesOf(Object.values(MAP_DOCKS).flat(2)),
       'c-menu': 'l',
       'w-favourites': 'm',
-      'c-colour': 'm',
-      'c-markers': 'm',
-      'c-target': 'm',
-      'c-overflow': 'm',
+      [MARKER_GROUP]: 'm',
       'c-painters': 'm',
       'c-claims': 'm',
       'c-measure': 'm',
@@ -339,17 +344,20 @@ export const DEFAULT_LAYOUT: Layout<StageName> = {
       'c-finish-calendar': 'm',
       'c-challenges': 'm',
     },
+    groups: { [MARKER_GROUP]: MARKER_TOGGLES },
   },
   panel: {
     docks: { ...emptyDocks(), rail: RAIL },
     floating: {},
     hidden: [],
     sizes: sizesOf(RAIL.flat()),
+    groups: {},
   },
   profile: {
     docks: { ...emptyDocks(), menu: MENU },
     floating: {},
     hidden: [],
     sizes: sizesOf(MENU.flat()),
+    groups: {},
   },
 }

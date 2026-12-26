@@ -14,4 +14,6 @@ export interface RailControlModel {
   readonly badge?: number
   readonly disabled?: boolean
   readonly danger?: boolean
+  /** Opens a group of controls, which a mark in its corner tells from a control with its icon. */
+  readonly group?: boolean
 }

@@ -167,8 +167,11 @@ const FLOW: Readonly<
   l: { axis: 'y', from: 'centre', inward: 1 },
 }
 
+/** Which way something opens. */
+export type Side = 'down' | 'up' | 'left' | 'right'
+
 /** The way out of a dock, away from its edge: where its popovers open and its caret points. */
-export const awayFromDock = (dock: DockId): 'down' | 'up' | 'left' | 'right' =>
+export const awayFromDock = (dock: DockId): Side =>
   (
     ({
       tl: 'down',
@@ -181,6 +184,13 @@ export const awayFromDock = (dock: DockId): 'down' | 'up' | 'left' | 'right' =>
       r: 'left',
     }) as const
   )[dock]
+
+/** The way in from a dock's screen edge, across its rows: where a group in it opens, beside the row. */
+export const inwardFromDock = (dock: DockId): Side => {
+  const { axis, inward } = FLOW[dock]
+  if (axis === 'y') return inward === 1 ? 'right' : 'left'
+  return inward === 1 ? 'down' : 'up'
+}
 
 export const emptyDocks = (): Record<StageDockId, string[][]> => {
   const docks: Partial<Record<StageDockId, string[][]>> = {}
@@ -790,7 +800,70 @@ export const layoutGeometry = (layout: StageLayout, stage: Stage): StageGeometry
   return { rects, untouched: kept, docks, shrunk: {}, clear: true }
 }
 
+/**
+ * Lines `items` up from `at` on `side`, each centred on it, as an open overflow menu and an open
+ * group do. Those past the stage's edge go on in another line, nearer the stage's centre.
+ */
+export const lineUp = (
+  items: readonly { readonly id: string; readonly size: Extent }[],
+  at: LayoutRect,
+  side: Side,
+  { width, height, edge, gap }: Pick<Stage, 'width' | 'height' | 'edge' | 'gap'>,
+): Map<string, LayoutRect> => {
+  const across = side === 'left' || side === 'right'
+  const back = side === 'left' || side === 'up'
+  const [start, end] = across ? [at.x, at.x + at.w] : [at.y, at.y + at.h]
+  const room = back ? start - gap - edge : (across ? width : height) - edge - end - gap
+  const middle = across ? at.y + at.h / 2 : at.x + at.w / 2
+  const inward = middle < (across ? height : width) / 2 ? 1 : -1
+  const within = (value: number, length: number, span: number) =>
+    Math.min(Math.max(value, edge), span - edge - length)
+  const rects = new Map<string, LayoutRect>()
+  let cursor = 0
+  let line = 0
+  let thickness = 0
+  for (const { id, size } of items) {
+    const { w, h } = size
+    const [length, thick] = across ? [w, h] : [h, w]
+    if (cursor > 0 && cursor + length > room) {
+      line += inward * (thickness + gap)
+      cursor = 0
+      thickness = 0
+    }
+    const main = back ? start - gap - cursor - length : end + gap + cursor
+    const cross = middle + line - thick / 2
+    const [x, y] = across ? [main, cross] : [cross, main]
+    rects.set(id, { x: within(x, w, width), y: within(y, h, height), w, h })
+    cursor += length + gap
+    thickness = Math.max(thickness, thick)
+  }
+  return rects
+}
+
 // ---- Drop targeting -------------------------------------------------------------------------
+
+/** How far (x, y) is from `rect`; 0 inside it. */
+export const distanceTo = (rect: LayoutRect, { x, y }: Point): number =>
+  Math.hypot(
+    Math.max(rect.x - x, 0, x - (rect.x + rect.w)),
+    Math.max(rect.y - y, 0, y - (rect.y + rect.h)),
+  )
+
+/** Where a drop at `pointer` lands among items `lineUp` put on `side`: before the one at the index. */
+export const lineIndex = (rects: readonly LayoutRect[], side: Side, pointer: Point): number => {
+  const [nearest] = [...rects.entries()].sort(
+    ([, a], [, b]) => distanceTo(a, pointer) - distanceTo(b, pointer),
+  )
+  if (nearest === undefined) return 0
+  const [index, { x, y, w, h }] = nearest
+  const past = {
+    left: pointer.x < x + w / 2,
+    right: pointer.x > x + w / 2,
+    up: pointer.y < y + h / 2,
+    down: pointer.y > y + h / 2,
+  }
+  return past[side] ? index + 1 : index
+}
 
 /** How near a dock's zone the pointer has to be for a drop to join that dock. */
 const DOCK_REACH = 48
@@ -838,10 +911,7 @@ export const dropTarget = (
   if (group !== null) return group
   let best: { dock: DockId; distance: number } | null = null
   for (const dock of DOCKS) {
-    const zone = geometry.docks[dock].zone
-    const dx = Math.max(zone.x - pointer.x, 0, pointer.x - (zone.x + zone.w))
-    const dy = Math.max(zone.y - pointer.y, 0, pointer.y - (zone.y + zone.h))
-    const distance = Math.hypot(dx, dy)
+    const distance = distanceTo(geometry.docks[dock].zone, pointer)
     if (distance <= DOCK_REACH && (best === null || distance < best.distance))
       best = { dock, distance }
   }

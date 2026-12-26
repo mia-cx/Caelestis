@@ -7,12 +7,17 @@ import {
   DOCKS,
   type DockId,
   type DropTarget,
+  distanceTo,
   dockOfItem,
   dropTarget,
   duplicateLayout,
   type Extent,
+  groupOfItem,
+  groupTarget,
   ITEM_SIZE_PX,
   type ItemSize,
+  inwardFromDock,
+  isGroup,
   isMenuDock,
   type Layout,
   type LayoutDocument,
@@ -21,6 +26,8 @@ import {
   layoutChanges,
   layoutGeometry,
   layoutIndex,
+  lineIndex,
+  lineUp,
   MENU_DOCKS,
   type MenuDockId,
   moveItem,
@@ -32,6 +39,7 @@ import {
   removeLayout,
   renameLayout,
   resizeItem,
+  type Side,
   type Stage,
   type StageDockId,
   type StageGeometry,
@@ -39,15 +47,12 @@ import {
   setLayoutStages,
   stageOfItem,
   switchLayout,
+  takeFromGroup,
+  ungroup,
   untouchedItems,
   uuidV7,
 } from '@caelestis/shared'
-import type {
-  CaelestisElement,
-  EditLayoutIntent,
-  EditLayoutModel,
-  EditLayoutSide,
-} from '@caelestis/ui/elements'
+import type { CaelestisElement, EditLayoutIntent, EditLayoutModel } from '@caelestis/ui/elements'
 import { PANEL_ID } from '../chrome-ids.js'
 import { log } from '../debug.js'
 import { errorText } from '../error-text.js'
@@ -61,6 +66,7 @@ import {
 import { isWplaceMutation } from '../wplace-dom.js'
 import { isPaintOpen } from '../wplace-paint.js'
 import { keepChargeForecastAbove, positionChargeForecast } from './charge-forecast.js'
+import { dropGroupButtons, groupItem, syncGroupButton } from './control-groups.js'
 import {
   drawnEventControls,
   eventPlacePicker,
@@ -68,6 +74,7 @@ import {
   writeEventRules,
 } from './event-controls.js'
 import {
+  canBeGrouped,
   DEFAULT_LAYOUT,
   LAYOUT_ITEMS,
   type LayoutItem,
@@ -82,7 +89,7 @@ import { EDGE, EDITOR_LAYER, PANEL_CONTROL_LAYER } from './metrics.js'
 import { showAmbientToast } from './notification-host.js'
 import { MENU_SPOT, menuDockLists, menuSpots, shownWithin, uncovered } from './profile-menu.js'
 import { positionRail, railContainer } from './rail.js'
-import { wearWplaceButton } from './rail-button.js'
+import { onRailModelChange, wearWplaceButton } from './rail-button.js'
 import { applyWplaceTheme, wplaceUiGap } from './theme.js'
 
 /**
@@ -114,7 +121,11 @@ import { applyWplaceTheme, wplaceUiGap } from './theme.js'
  * Caelestis's items go there, moved into them as themselves, so they share the menu's focus and
  * typing in one keeps the menu open; each spans the menu's width, as Wplace's menu buttons do.
  * Wplace's own controls stay out: one placed over a slot there would take the focus the menu needs
- * to stay open.
+ * to stay open. Groups stay out too, as opening one would close the menu.
+ *
+ * A group is an item like any other, with a button of ours. Its controls are off screen until it
+ * opens, as a dock's overflowed items are, and then line up beside it by the same rules: Wplace's
+ * where Wplace keeps them, ours in a container above the panel.
  */
 
 type EditLayoutHost = CaelestisElement<'caelestis-edit-layout'>
@@ -147,6 +158,8 @@ const PROFILE_MENU = `${PROFILE_DROPDOWN} > .dropdown-content`
 const MENU_DOCK_ID = 'caelestis-profile-dock'
 /** On each of our items while it sits in a profile menu dock, spanning the menu's width. */
 const MENU_ITEM = 'data-caelestis-menu-item'
+/** Holds our controls of the open group, in its order. */
+const OPEN_GROUP_ID = 'caelestis-open-group'
 
 // ---- The saved layouts ------------------------------------------------------------------------
 
@@ -238,12 +251,17 @@ let drag: {
   readonly at: { readonly x: number; readonly y: number }
   readonly to: StageName
   readonly target: DropTarget | null
+  /** The arrangement on screen, where the other items make way for the item, or for its last spot
+   * while a drop would group it: they hold still, so the pointer stays on the one it groups with. */
+  readonly shown: StagedLayout
   /** The pointer's last report, carried again when a dock scrolls under it. */
   readonly intent: DragIntent
 } | null = null
 let selected: string | null = null
 /** The dock whose overflow menu is open. */
 let openDock: DockId | null = null
+/** The group whose controls show beside it, on the map or in edit layout. */
+let openGroup: string | null = null
 let geometry: StageGeometry | null = null
 let host: EditLayoutHost | null = null
 let rulesStyle: HTMLStyleElement | null = null
@@ -272,6 +290,15 @@ const homeOf = (layout: StagedLayout, id: string): StageName => stageOfItem(layo
 const onRail = (layout: StagedLayout, id: string): boolean =>
   layout.panel.docks.rail.some((row) => row.includes(id))
 
+/** The ids of the controls group `id` shows while it's open. */
+const openMembers = (id: string): string[] =>
+  id === openGroup ? (groups.get(id)?.members ?? []).map((item) => item.id) : []
+
+/** Whether an item shows above the panel: on its rail, or opened from a group there. */
+const overPanel = (layout: StagedLayout, id: string): boolean =>
+  onRail(layout, id) ||
+  (openGroup !== null && onRail(layout, openGroup) && openMembers(openGroup).includes(id))
+
 const inMenu = (layout: StagedLayout, id: string): boolean =>
   MENU_DOCKS.some((dock) => layout.profile.docks[dock].some((row) => row.includes(id)))
 
@@ -283,14 +310,23 @@ const inMenu = (layout: StagedLayout, id: string): boolean =>
  */
 const live = (item: LayoutItem): boolean => item.feature === undefined || featureOn(item.feature)
 
+/** The groups with something to show, as items, and the controls each shows. */
+let groups = new Map<string, { readonly item: LayoutItem; readonly members: LayoutItem[] }>()
+
 /** The item `id` names, while it takes part in the layout. */
 const liveItem = (id: string): LayoutItem | undefined => {
-  const item = layoutItem.get(id)
+  const item = groups.get(id)?.item ?? layoutItem.get(id)
   return item !== undefined && live(item) ? item : undefined
 }
 
+/** Every item, the groups included. */
+const allItems = (): LayoutItem[] => [
+  ...[...groups.values()].map(({ item }) => item),
+  ...LAYOUT_ITEMS,
+]
+
 /** Every item taking part in the layout now. */
-const liveItems = (): LayoutItem[] => LAYOUT_ITEMS.filter(live)
+const liveItems = (): LayoutItem[] => allItems().filter(live)
 
 const element = (item: LayoutItem): HTMLElement | null =>
   item.element?.() ??
@@ -308,6 +344,51 @@ const shownByOwner = (el: HTMLElement | null): boolean =>
   el.style.visibility !== 'hidden' &&
   el.parentElement?.checkVisibility() === true
 
+/** The controls a group would show: their feature is on, and Wplace shows its own. */
+const showable = (ids: readonly string[]): LayoutItem[] =>
+  ids.flatMap((id) => {
+    const item = layoutItem.get(id)
+    if (item === undefined || !live(item)) return []
+    return item.element !== undefined || shownByOwner(element(item)) ? [item] : []
+  })
+
+/**
+ * Reads the groups of `layout`. On the map, a group with one control to show is that control, as a
+ * button that only opens another would cost a press for nothing; edit layout keeps the group's
+ * button, so it can be changed. A group with none isn't drawn.
+ */
+const readGroups = (layout: StagedLayout): StagedLayout => {
+  const next: Record<StageName, StageLayout> = { ...layout }
+  const read: typeof groups = new Map()
+  for (const { groups: held } of Object.values(layout))
+    for (const [group, ids] of Object.entries(held)) {
+      const members = showable(ids)
+      const home = homeOf(layout, group)
+      if (members.length === 1 && draft === null) next[home] = ungroup(next[home], group)
+      else if (members.length > 0)
+        read.set(group, { item: groupItem(group, members, pressGroup), members })
+    }
+  groups = read
+  syncGroups()
+  dropGroupButtons(groups)
+  return next
+}
+
+const syncGroups = (): void => {
+  for (const [group, { members }] of groups) syncGroupButton(group, members, openGroup === group)
+}
+
+/** Opens a group, or closes it. From the keyboard, focus goes in with it, as Escape brings it back. */
+const pressGroup = (group: string, event: MouseEvent): void => {
+  openGroup = openGroup === group ? null : group
+  render()
+  if (openGroup === null || event.detail !== 0) return
+  // A control back on the page draws its button a moment later.
+  requestAnimationFrame(() =>
+    document.querySelector<HTMLElement>(`#${OPEN_GROUP_ID} > *`)?.focus(),
+  )
+}
+
 let onPage = new Set<string>()
 /** Each item's size before the layout scales it, read off the page. */
 const natural = new Map<string, Extent>()
@@ -323,7 +404,7 @@ let ruled = new Set<string>()
 /** Reads each item's natural size; true when one changed. */
 const measure = (): boolean => {
   let changed = false
-  for (const item of LAYOUT_ITEMS) {
+  for (const item of allItems()) {
     // Event items are measured as Wplace draws them, on screen or not; see `readEvent`.
     if (!onPage.has(item.id) || item.within !== undefined) continue
     const rect = element(item)?.getBoundingClientRect()
@@ -345,8 +426,12 @@ const zoomFor = (item: LayoutItem, size: ItemSize): number => {
   return ITEM_SIZE_PX[size] / (natural.get(item.id)?.h ?? ITEM_SIZE_PX[item.size])
 }
 
-const sizeIn = (layout: StageLayout, item: LayoutItem): ItemSize =>
-  layout.sizes[item.id] ?? item.size
+/** An item's size in `layout`: its group's when it's in one, or the nearest it can take. */
+const sizeIn = (layout: StageLayout, item: LayoutItem): ItemSize => {
+  const size = layout.sizes[groupOfItem(layout, item.id) ?? item.id] ?? item.size
+  if (item.sizes.includes(size)) return size
+  return (size === 's' ? item.sizes[0] : item.sizes.at(-1)) ?? item.size
+}
 
 /** An item's size on its own stage. */
 const sizeOf = (layout: StagedLayout, item: LayoutItem): ItemSize =>
@@ -433,6 +518,12 @@ const readEvent = (layout: StagedLayout): void => {
   if (!layoutGeometry(layout.map, unowned).clear) eventStrip = null
 }
 
+/** Whether an item can go in a group, or is one. */
+const canGroup = (id: string): boolean => {
+  const item = liveItem(id)
+  return item !== undefined && canBeGrouped(item)
+}
+
 const stage = (): Stage => ({
   width: document.documentElement.clientWidth,
   height: document.documentElement.clientHeight,
@@ -448,6 +539,7 @@ const stage = (): Stage => ({
           far: document.documentElement.clientHeight - eventStrip.top,
         },
   stays: (id) => layoutItem.get(id)?.hideable === false,
+  groups: canGroup,
   shrunk: geometry?.shrunk ?? {},
 })
 
@@ -498,7 +590,8 @@ const railDock = (): HTMLElement | null => {
  */
 const liftedOverPopout = (layout: StagedLayout): HTMLElement[] => {
   if (railDock()?.closest('dialog') == null) return []
-  return layout.panel.docks.rail.flat().flatMap((id) => {
+  const raised = layout.panel.docks.rail.flat().flatMap((id) => [id, ...openMembers(id)])
+  return raised.flatMap((id) => {
     const lift = liveItem(id)?.lift
     const dock = lift === undefined ? null : document.querySelector<HTMLElement>(lift)
     return dock === null ? [] : [dock]
@@ -551,7 +644,8 @@ const shownMenuDock = (dock: MenuDockId): HTMLElement | null => {
 }
 
 /** Only Caelestis's items that can hide go in the menu, which leaves the screen when it closes. */
-const fitsMenu = (item: LayoutItem): boolean => item.owner === 'caelestis' && item.hideable
+const fitsMenu = (item: LayoutItem): boolean =>
+  item.owner === 'caelestis' && item.hideable && !isGroup(item.id)
 
 const isSlot = (el: Element): boolean => el.id.startsWith(RAIL_SLOT_PREFIX)
 
@@ -690,7 +784,8 @@ const arrangeItems = (layout: StagedLayout): void => {
     }
   }
   arrangeMenu(layout, carriedItem === undefined ? null : ownElement(carriedItem))
-  for (const item of LAYOUT_ITEMS) {
+  arrangeOpenGroup(layout, carried)
+  for (const item of allItems()) {
     const own = item.element?.()
     if (own === undefined) continue
     // Switched off: off the page wherever the layout keeps it.
@@ -709,14 +804,42 @@ const arrangeItems = (layout: StagedLayout): void => {
     // On the map it's one of Wplace's buttons, in Wplace's menu one of the menu's, and on the
     // panel's rail one of the panel's.
     const menu = inMenu(layout, item.id)
-    wearWplaceButton(own, home === 'panel' ? 'rail' : menu ? 'menu' : 'map', item.label)
+    const group = groupOfItem(layout[home], item.id)
+    const rail = home === 'panel' && group === null
+    wearWplaceButton(own, rail ? 'rail' : menu ? 'menu' : 'map', item.label)
     if (menu) continue
+    if (group !== null) {
+      if (group !== openGroup) own.remove()
+      continue
+    }
     if (home === 'map' && !layout.map.hidden.includes(item.id)) {
       if (own.parentElement === railContainer()) continue
       own.removeAttribute('slot')
       railContainer().append(own)
     } else if (panel === null || !onRail(layout, item.id)) own.remove()
   }
+}
+
+/** Our own controls of the open group, in its order, in the container that shows them. */
+const arrangeOpenGroup = (layout: StagedLayout, carried: HTMLElement | undefined): void => {
+  const open = openGroup === null ? undefined : groups.get(openGroup)
+  let container = document.getElementById(OPEN_GROUP_ID)
+  if (open === undefined && container === null) return
+  if (container === null) {
+    container = document.createElement('div')
+    container.id = OPEN_GROUP_ID
+    container.setAttribute('role', 'group')
+    container.style.cssText = `position: fixed; z-index: ${PANEL_CONTROL_LAYER}`
+    document.body.append(container)
+  }
+  container.setAttribute('aria-label', open?.item.label ?? '')
+  const held = (open?.members ?? []).filter(
+    ({ id }) => groupOfItem(layout[homeOf(layout, id)], id) === openGroup,
+  )
+  const listed = held.flatMap((item) => item.element?.() ?? []).filter((el) => el !== carried)
+  const now = [...container.children]
+  if (now.length !== listed.length || now.some((child, i) => child !== listed[i]))
+    container.replaceChildren(...listed)
 }
 
 const rectOf = (el: Element): LayoutRect => {
@@ -764,12 +887,12 @@ const scrollingRail = (): HTMLElement | null => {
  */
 const railUnder = (event: UIEvent, point: Point): HTMLElement | null => {
   const nav = scrollingRail()
-  if (nav === null || distance(rectOf(nav), point) > 0) return null
+  if (nav === null || distanceTo(rectOf(nav), point) > 0) return null
   const path = event.composedPath()
   if (path.includes(nav) || path.some((node) => node instanceof HTMLDialogElement)) return null
   if (drag !== null) {
     const menu = openMenu()
-    return menu !== null && distance(menu, point) === 0 ? null : nav
+    return menu !== null && distanceTo(menu, point) === 0 ? null : nav
   }
   if (path.some((node) => node instanceof Element && node.matches('.dropdown-content'))) return null
   const overControl = (draft ?? saved).panel.docks.rail.flat().some((id) => {
@@ -875,16 +998,48 @@ let lastRailRects = new Map<string, LayoutRect>()
 let lastMenuRects = new Map<string, LayoutRect>()
 /** Where the items without a place in the layout were last drawn by their owner. */
 let lastOwnerRects = new Map<string, LayoutRect>()
+/** Where the open group's controls last lined up, and on which side of it. */
+let lastGroup: { readonly rects: ReadonlyMap<string, LayoutRect>; readonly side: Side } | null =
+  null
 
 type Point = { readonly x: number; readonly y: number }
 
-const distance = (zone: LayoutRect, pointer: Point): number =>
-  Math.hypot(
-    Math.max(zone.x - pointer.x, 0, pointer.x - (zone.x + zone.w)),
-    Math.max(zone.y - pointer.y, 0, pointer.y - (zone.y + zone.h)),
-  )
+const near = (zone: LayoutRect, pointer: Point): boolean => distanceTo(zone, pointer) <= DOCK_REACH
 
-const near = (zone: LayoutRect, pointer: Point): boolean => distance(zone, pointer) <= DOCK_REACH
+/** The box around `rects`, or null when there are none. */
+const boundsOf = (rects: readonly LayoutRect[]): LayoutRect | null => {
+  if (rects.length === 0) return null
+  const x = Math.min(...rects.map((rect) => rect.x))
+  const y = Math.min(...rects.map((rect) => rect.y))
+  const right = Math.max(...rects.map((rect) => rect.x + rect.w))
+  const bottom = Math.max(...rects.map((rect) => rect.y + rect.h))
+  return { x, y, w: right - x, h: bottom - y }
+}
+
+/** Where the open group's controls take a drop. */
+const groupZone = (): LayoutRect | null => boundsOf([...(lastGroup?.rects.values() ?? [])])
+
+/** A spot in the open group for a drop with the pointer at (x, y), or null when it's not over it. */
+const openGroupTarget = (id: string, pointer: Point): DropTarget | null => {
+  const zone = groupZone()
+  if (zone === null || lastGroup === null || openGroup === null) return null
+  if (isGroup(id) || !canGroup(id) || distanceTo(zone, pointer) > ZONE_MARGIN) return null
+  const others = [...lastGroup.rects].filter(([each]) => each !== id)
+  // The group's own list may hold controls that aren't on screen now.
+  const index = lineIndex(
+    others.map(([, rect]) => rect),
+    lastGroup.side,
+    pointer,
+  )
+  const members = current()[homeOf(current(), openGroup)].groups[openGroup] ?? []
+  const before = members.filter((each) => each !== id)
+  const next = others[index]
+  return {
+    kind: 'group',
+    with: openGroup,
+    index: next === undefined ? before.length : before.indexOf(next[0]),
+  }
+}
 
 /**
  * A spot in a profile menu dock for a drop with the pointer at (x, y): the nearest dock, anywhere
@@ -894,10 +1049,10 @@ const menuTarget = (layout: StagedLayout, id: string, pointer: Point): DropTarge
   const item = liveItem(id)
   const menu = openMenu()
   if (item === undefined || !fitsMenu(item) || menu === null) return null
-  const over = distance(menu, pointer) === 0
+  const over = distanceTo(menu, pointer) === 0
   let best: { dock: MenuDockId; distance: number } | null = null
   for (const [dock, zone] of menuZones()) {
-    const away = distance(zone, pointer)
+    const away = distanceTo(zone, pointer)
     if ((over || away <= DOCK_REACH) && (best === null || away < best.distance))
       best = { dock, distance: away }
   }
@@ -917,6 +1072,8 @@ const railTarget = (layout: StagedLayout, id: string, pointer: Point): DropTarge
   // Only items that can hide can sit on the rail: it leaves the screen with the panel.
   if (zone === null || item?.hideable !== true || item.fitsRail === false) return null
   if (!near(zone, pointer)) return null
+  const group = groupTarget(lastRailRects, id, pointer, canGroup)
+  if (group !== null) return group
   const others = (layout.panel.docks.rail[0] ?? []).filter((each) => each !== id)
   let index = 0
   for (const [i, each] of others.entries()) {
@@ -984,7 +1141,7 @@ ${PROFILE_MENU} > * { flex-shrink: 0 !important; }`)
   const inEvent = ['@layer caelestis-layout {']
   const next = new Set<string>()
   const lifted = liftedOverPopout(layout)
-  for (const item of LAYOUT_ITEMS) {
+  for (const item of allItems()) {
     if (!onPage.has(item.id)) {
       zooms.delete(item.id)
       continue
@@ -992,7 +1149,7 @@ ${PROFILE_MENU} > * { flex-shrink: 0 !important; }`)
     const el = element(item)
     const rules = item.within === undefined ? out : inEvent
     // Our items in the open profile menu sit in the lifted dock too, and show with the menu.
-    const besideRail = !onRail(layout, item.id) && !inMenu(layout, item.id)
+    const besideRail = !overPanel(layout, item.id) && !inMenu(layout, item.id)
     if (besideRail && lifted.some((dock) => el !== null && dock.contains(el)))
       out.push(`${item.box} { visibility: hidden !important; }`)
     // A finger on a Wplace control placed on the rail scrolls the rail; see `swipeRailUnder`.
@@ -1029,7 +1186,7 @@ ${PROFILE_MENU} > * { flex-shrink: 0 !important; }`)
 }`)
     if (item.scales !== undefined && zoom !== 1)
       out.push(`${item.box} > ${item.scales} { zoom: ${zoom} !important; }`)
-    if (item.lift !== undefined && item.element === undefined && onRail(layout, item.id))
+    if (item.lift !== undefined && item.element === undefined && overPanel(layout, item.id))
       out.push(`${item.lift} { z-index: ${PANEL_CONTROL_LAYER} !important; }`)
   }
   out.push('}')
@@ -1047,7 +1204,7 @@ ${PROFILE_MENU} > * { flex-shrink: 0 !important; }`)
 /** Reads each ruled item's containing block; true when one moved, so the rules need rewriting. */
 const updateOrigins = (): boolean => {
   let moved = false
-  for (const item of LAYOUT_ITEMS) {
+  for (const item of allItems()) {
     const el = element(item)
     if (el === null || !ruled.has(item.id)) continue
     const origin = containingBlockOrigin(el)
@@ -1061,42 +1218,53 @@ const updateOrigins = (): boolean => {
 
 // ---- Rendering --------------------------------------------------------------------------------
 
-/** Outside edit layout, an open overflow menu lines its real controls up away from its dock. */
-const lineUpOverflow = (
-  dock: DockId,
-  layout: StageLayout,
-  placed: StageGeometry,
-  rects: Map<string, LayoutRect>,
-  { width, height, edge, gap }: Stage,
-): void => {
-  const at = placed.docks[dock].overflowAt
-  if (at === null) return
-  const side = awayFromDock(dock)
-  let cursor = 0
-  for (const id of placed.docks[dock].overflow) {
+/** `ids` on the page, each with its size, to line up from an overflow button or a group. */
+const sized = (ids: readonly string[], layout: StageLayout) =>
+  ids.flatMap((id) => {
     const size = dims(id, layout)
-    if (size === null) continue
-    const { w, h } = size
-    const x =
-      side === 'left'
-        ? at.x - gap - cursor - w
-        : side === 'right'
-          ? at.x + at.w + gap + cursor
-          : at.x + at.w / 2 - w / 2
-    const y =
-      side === 'up'
-        ? at.y - gap - cursor - h
-        : side === 'down'
-          ? at.y + at.h + gap + cursor
-          : at.y + at.h / 2 - h / 2
-    rects.set(id, {
-      x: Math.min(Math.max(x, edge), width - edge - w),
-      y: Math.min(Math.max(y, edge), height - edge - h),
-      w,
-      h,
-    })
-    cursor += (side === 'up' || side === 'down' ? h : w) + gap
+    return size === null ? [] : [{ id, size }]
+  })
+
+/**
+ * Lines up the open group's controls beside it, away from its dock's screen edge and past the dock's
+ * other rows or the panel's rail. A floating group opens toward the screen's centre, and one in an
+ * open overflow menu across the menu.
+ */
+const lineUpGroup = (
+  layout: StagedLayout,
+  placed: StageGeometry,
+  rects: ReadonlyMap<string, LayoutRect>,
+): typeof lastGroup => {
+  const at = openGroup === null ? undefined : rects.get(openGroup)
+  if (openGroup === null || at === undefined) return null
+  const home = homeOf(layout, openGroup)
+  const { width, height } = stage()
+  const toCentre = {
+    x: at.x + at.w / 2 < width / 2 ? 'right' : 'left',
+    y: at.y + at.h / 2 < height / 2 ? 'down' : 'up',
+  } as const
+  let side: Side = toCentre.x
+  let beside: LayoutRect | null = null
+  const dock = dockOfItem(layout.map, openGroup)
+  if (home === 'panel') beside = railView()
+  else if (dock !== null && dock !== 'rail' && !isMenuDock(dock)) {
+    if (placed.docks[dock].overflow.includes(openGroup)) {
+      const opens = awayFromDock(dock)
+      side = opens === 'left' || opens === 'right' ? toCentre.y : toCentre.x
+    } else {
+      side = inwardFromDock(dock)
+      const items = placed.docks[dock].bands.flatMap((band) => band.items)
+      beside = boundsOf(items.flatMap(({ id }) => rects.get(id) ?? []))
+    }
   }
+  const from =
+    beside === null
+      ? at
+      : side === 'left' || side === 'right'
+        ? { ...at, x: beside.x, w: beside.w }
+        : { ...at, y: beside.y, h: beside.h }
+  const members = sized(layout[home].groups[openGroup] ?? [], layout[home])
+  return { rects: lineUp(members, from, side, stage()), side }
 }
 
 const inflate = (rect: LayoutRect, by: number): LayoutRect => ({
@@ -1118,11 +1286,18 @@ const toolbarFor = (
   const { width, height } = stage()
   const across = Math.abs(rect.x + rect.w / 2 - width / 2) / width
   const along = Math.abs(rect.y + rect.h / 2 - height / 2) / height
-  const side: EditLayoutSide =
+  let side: Side =
     across > along ? (rect.x < width / 2 ? 'right' : 'left') : rect.y < height / 2 ? 'down' : 'up'
   const dock = dockOfItem(layout.map, item.id)
   const box = ownElement(item)?.parentElement
   const menu = openMenu()
+  const group = groupOfItem(layout[homeOf(layout, item.id)], item.id)
+  // Beside the open group, so its other controls stay in view.
+  if (group !== null && lastGroup !== null) {
+    const across = lastGroup.side === 'left' || lastGroup.side === 'right'
+    if (across) side = rect.y < height / 2 ? 'down' : 'up'
+    else side = rect.x < width / 2 ? 'right' : 'left'
+  }
   const zone = onRail(layout, item.id)
     ? railZone()
     : inMenu(layout, item.id)
@@ -1144,9 +1319,35 @@ const toolbarFor = (
     anchor,
     side,
     size: sizeOf(current(), item),
-    sizes: item.sizes,
+    sizes: group === null ? item.sizes : [],
     hideable: item.hideable,
+    groupWith: group === null ? groupChoices(layout, item) : [],
+    ...(isGroup(item.id)
+      ? { ungroups: 'group' as const }
+      : group === null
+        ? {}
+        : { ungroups: 'control' as const }),
   }
+}
+
+/** What `item` can be grouped with, where it shows: groups first, then our controls and Wplace's. */
+const groupChoices = (layout: StagedLayout, item: LayoutItem): EditLayoutModel['hidden'] => {
+  if (isGroup(item.id) || !canBeGrouped(item)) return []
+  const rank = ({ id, owner }: LayoutItem) => (isGroup(id) ? 0 : owner === 'caelestis' ? 1 : 2)
+  return liveItems()
+    .filter((other) => {
+      const home = homeOf(layout, other.id)
+      return (
+        other.id !== item.id &&
+        onPage.has(other.id) &&
+        canBeGrouped(other) &&
+        groupOfItem(layout[home], other.id) === null &&
+        !layout[home].hidden.includes(other.id) &&
+        (home === 'map' || (home === 'panel' && item.fitsRail !== false))
+      )
+    })
+    .sort((a, b) => rank(a) - rank(b))
+    .map(({ id, label }) => ({ id, label }))
 }
 
 const modelFor = (
@@ -1174,20 +1375,25 @@ const modelFor = (
   const menu = openMenu()
   const covered = (rect: LayoutRect): boolean => menu !== null && overlaps(rect, menu)
   const railScrolls = scrollingRail() !== null
-  const zone = (dock: StageDockId, rect: LayoutRect | null) =>
-    rect === null || (!isMenuDock(dock) && covered(rect))
+  const inGroup = target?.kind === 'group' && target.index !== undefined
+  const zone = (dock: StageDockId | 'group', rect: LayoutRect | null) =>
+    rect === null || ((dock === 'group' || !isMenuDock(dock)) && covered(rect))
       ? []
       : [
           {
             dock,
             rect: inflate(rect, ZONE_MARGIN),
-            target: target?.kind === 'dock' && target.dock === dock,
+            target: dock === 'group' ? inGroup : target?.kind === 'dock' && target.dock === dock,
           },
         ]
   return {
     ...empty,
     editing: true,
-    items: liveItems().flatMap((item) => {
+    // The open group's controls draw over what's behind them, so they're the first to take a press.
+    items: [
+      ...liveItems().filter(({ id }) => lastGroup?.rects.has(id)),
+      ...liveItems().filter(({ id }) => !lastGroup?.rects.has(id)),
+    ].flatMap((item) => {
       const rect = rects.get(item.id)
       if (rect === undefined) return []
       // An item the menu partly covers is pressed by the part still showing.
@@ -1210,6 +1416,7 @@ const modelFor = (
       ...DOCKS.flatMap((dock) => zone(dock, placed.docks[dock].zone)),
       ...zone('rail', railZone()),
       ...menuZones().flatMap(([dock, rect]) => zone(dock, rect)),
+      ...zone('group', groupZone()),
     ],
     scrollable: [menu, railView()].filter((rect) => rect !== null),
     layouts: {
@@ -1223,6 +1430,7 @@ const modelFor = (
     trayTarget: target?.kind === 'hidden',
     ...(selected === null ? {} : { selected }),
     ...(drag === null ? {} : { dragging: drag.id }),
+    ...(target?.kind === 'group' && !inGroup ? { grouping: target.with } : {}),
     ...(target?.kind === 'float' && dragged !== null
       ? { guide: { x: target.x, y: target.y, ...dragged } }
       : {}),
@@ -1258,9 +1466,8 @@ const render = (): void => {
   // finishes as Done, keeping every change.
   if (draft !== null && isPaintOpen()) leaveEditLayout(true)
   const base = current()
-  let shown = base
   // While dragging, every other item makes way for the spot the drop would take.
-  if (drag?.target != null) shown = moveItem(base, drag.id, drag.to, drag.target, stage())
+  let shown = readGroups(drag?.shown ?? base)
   arrange(shown)
   onPage = new Set(
     liveItems()
@@ -1291,8 +1498,17 @@ const render = (): void => {
     }
   }
   const rects = new Map(placed.rects)
-  if (draft === null && openDock !== null)
-    lineUpOverflow(openDock, shown.map, placed, rects, stage())
+  const overflowing = openDock === null ? undefined : placed.docks[openDock]
+  if (
+    draft === null &&
+    openDock !== null &&
+    overflowing != null &&
+    overflowing.overflowAt !== null
+  ) {
+    const items = sized(overflowing.overflow, shown.map)
+    const lined = lineUp(items, overflowing.overflowAt, awayFromDock(openDock), stage())
+    for (const [id, rect] of lined) rects.set(id, rect)
+  }
   const untouched = new Set([...placed.untouched, ...unplaced])
   lastRailRects =
     railDock() === null
@@ -1323,6 +1539,13 @@ const render = (): void => {
     const inView = menu === null ? null : shownWithin(rect, menu)
     if (inView !== null) rects.set(id, inView)
     untouched.add(id)
+  }
+  lastGroup = lineUpGroup(shown, placed, rects)
+  for (const [id, rect] of lastGroup?.rects ?? []) rects.set(id, rect)
+  // Its button left the screen, with the panel or an overflow menu, so its controls do too.
+  if (openGroup !== null && lastGroup === null && drag === null) {
+    openGroup = null
+    schedule()
   }
   if (drag !== null) {
     const size = dims(drag.id, shown[drag.to])
@@ -1422,12 +1645,14 @@ export const openEditLayout = (): void => {
   draft = saved
   selected = null
   openDock = null
+  openGroup = null
   const items = liveItems().flatMap((item) => element(item) ?? [])
   const map = document.getElementById('map')
   inerted = [...document.body.children, ...(map === null ? [] : [map])].filter(
     // The profile menu's docks may wait in the body now and move into the menu while editing.
     (el) =>
       el !== host &&
+      el.id !== OPEN_GROUP_ID &&
       !el.hasAttribute(MENU_SPOT) &&
       !el.hasAttribute('inert') &&
       !items.some((item) => el.contains(item) || el.shadowRoot?.contains(item)),
@@ -1462,6 +1687,7 @@ const leaveEditLayout = (save: boolean): void => {
   drag = null
   selected = null
   openDock = null
+  openGroup = null
   for (const el of inerted) el.removeAttribute('inert')
   inerted = []
   document.documentElement.removeAttribute(EDITING)
@@ -1480,6 +1706,7 @@ const cornerOf = (at: Point, grip: Point, size: Extent): Point => ({
 const carry = (intent: DragIntent, layout: StagedLayout): void => {
   const at = { x: intent.x, y: intent.y }
   const home = homeOf(layout, intent.id)
+  const before = drag?.id === intent.id ? drag.shown : layout
   const size = dims(intent.id, layout[home]) ?? { w: OVERFLOW_BUTTON, h: OVERFLOW_BUTTON }
   let grip = drag?.id === intent.id ? drag.grip : null
   if (grip === null) {
@@ -1488,6 +1715,7 @@ const carry = (intent: DragIntent, layout: StagedLayout): void => {
         ? (lastRailRects.get(intent.id) ??
           lastMenuRects.get(intent.id) ??
           lastOwnerRects.get(intent.id) ??
+          lastGroup?.rects.get(intent.id) ??
           geometry?.rects.get(intent.id))
         : undefined
     // A chip has no spot on screen yet, so the item grows out of the pointer.
@@ -1497,10 +1725,12 @@ const carry = (intent: DragIntent, layout: StagedLayout): void => {
         : { x: (intent.grab.x - rect.x) / rect.w, y: (intent.grab.y - rect.y) / rect.h }
     selected = null
     openDock = null
+    if (openGroup === intent.id) openGroup = null
   }
   const hideable = liveItem(intent.id)?.hideable === true
   // The open profile menu draws over the panel, so its docks come first.
   const menu = intent.overTray ? null : menuTarget(layout, intent.id, at)
+  const group = intent.overTray || menu !== null ? null : openGroupTarget(intent.id, at)
   const rail = intent.overTray || menu !== null ? null : railTarget(layout, intent.id, at)
   const corner = cornerOf(at, grip, size)
   // Over the open menu, with no dock in reach, what it covers can't take a drop.
@@ -1518,12 +1748,16 @@ const carry = (intent: DragIntent, layout: StagedLayout): void => {
       ? ['profile', menu]
       : covered
         ? [home, null]
-        : rail !== null
-          ? ['panel', rail]
-          : spot !== undefined && near(spot, at)
-            ? ['map', { kind: 'owner' }]
-            : ['map', dropTarget(layout.map, intent.id, stage(), at, corner)]
-  drag = { id: intent.id, grip, at, to, target, intent }
+        : group !== null && openGroup !== null
+          ? [homeOf(layout, openGroup), group]
+          : rail !== null
+            ? ['panel', rail]
+            : spot !== undefined && near(spot, at)
+              ? ['map', { kind: 'owner' }]
+              : ['map', dropTarget(before.map, intent.id, stage(), at, corner)]
+  const holds = target?.kind === 'group' && target.index === undefined
+  const shown = target === null ? layout : moveItem(layout, intent.id, to, target, stage())
+  drag = { id: intent.id, grip, at, to, target, shown: holds ? before : shown, intent }
 }
 
 const handleIntent = (intent: EditLayoutIntent): void => {
@@ -1541,6 +1775,7 @@ const handleIntent = (intent: EditLayoutIntent): void => {
     draft = arrangementOf(next)
     selected = null
     openDock = null
+    openGroup = null
   }
   switch (intent.type) {
     case 'layout-switch':
@@ -1569,6 +1804,7 @@ const handleIntent = (intent: EditLayoutIntent): void => {
       // A long press can arrive twice, as itself and as the browser's context menu.
       selected = intent.id
       openDock = null
+      if (openGroup === intent.id) openGroup = null
       break
     case 'size': {
       const home = homeOf(layout, intent.id)
@@ -1581,10 +1817,30 @@ const handleIntent = (intent: EditLayoutIntent): void => {
       draft = moveItem(layout, intent.id, homeOf(layout, intent.id), { kind: 'hidden' }, stage())
       selected = null
       break
+    case 'group':
+      draft = moveItem(
+        layout,
+        intent.id,
+        homeOf(layout, intent.with),
+        { kind: 'group', with: intent.with },
+        stage(),
+      )
+      selected = null
+      break
+    case 'ungroup': {
+      const home = homeOf(layout, intent.id)
+      const undo = isGroup(intent.id) ? ungroup : takeFromGroup
+      draft = { ...layout, [home]: undo(layout[home], intent.id) }
+      selected = null
+      break
+    }
     case 'dismiss':
-      // A press on the stage with nothing else to dismiss closes the profile menu, as it would
-      // outside edit layout.
-      if (selected === null && openDock === null && drag === null) closeProfileMenu()
+      // A press on the stage closes the popover first, then the open group, and with neither the
+      // profile menu, as it would outside edit layout.
+      if (selected === null && openDock === null && drag === null) {
+        if (openGroup === null) closeProfileMenu()
+        openGroup = null
+      }
       selected = null
       openDock = null
       drag = null
@@ -1593,6 +1849,7 @@ const handleIntent = (intent: EditLayoutIntent): void => {
       draft = DEFAULT_LAYOUT
       selected = null
       openDock = null
+      openGroup = null
       break
     case 'done':
     case 'cancel':
@@ -1612,12 +1869,18 @@ const focusedElement = (): Element | null => {
 /**
  * While editing, no key reaches Wplace or Caelestis: they stop at the window, where only Escape
  * acts. It closes a popover first, then finishes as Done. A modal dialog an item opened, such as
- * Search's, takes its own keys, Escape closing it. Outside edit layout, Escape closes an open
- * overflow menu.
+ * Search's, takes its own keys, Escape closing it. Outside edit layout, Escape closes an open group,
+ * and nothing else with it, or an open overflow menu.
  */
 const onKey = (event: KeyboardEvent): void => {
   if (draft === null) {
-    if (event.type === 'keydown' && event.key === 'Escape' && openDock !== null) {
+    const escaped = event.type === 'keydown' && event.key === 'Escape'
+    if (escaped && openGroup !== null && !groupHasPopup()) {
+      if (focusedElement()?.closest(':modal') != null) return
+      event.stopImmediatePropagation()
+      event.preventDefault()
+      closeGroup()
+    } else if (escaped && openDock !== null) {
       openDock = null
       render()
     }
@@ -1631,7 +1894,62 @@ const onKey = (event: KeyboardEvent): void => {
     selected = null
     openDock = null
     render()
-  } else leaveEditLayout(true)
+  } else if (openGroup !== null) closeGroup()
+  else leaveEditLayout(true)
+}
+
+/** Closes the open group from the keyboard, giving its button any focus inside it. */
+const closeGroup = (): void => {
+  const button = openGroup === null ? undefined : liveItem(openGroup)?.element?.()
+  if (document.getElementById(OPEN_GROUP_ID)?.contains(document.activeElement)) button?.focus()
+  openGroup = null
+  render()
+}
+
+/** Whether a control in the open group has a popup open, such as Friends' menu, which hangs from it. */
+const groupHasPopup = (): boolean =>
+  openGroup !== null &&
+  groups.get(openGroup)?.members.some((item) => item.element?.().model.expanded === true) === true
+
+/** Whether an event lands on the open group: its button, or one of its controls. */
+const onOpenGroup = (event: Event): boolean => {
+  if (openGroup === null) return false
+  const path = event.composedPath()
+  return [openGroup, ...openMembers(openGroup)].some((id) => {
+    const item = liveItem(id)
+    const el = item === undefined ? null : element(item)
+    return el !== null && path.includes(el)
+  })
+}
+
+const PRESS_EVENTS = [
+  'pointerdown',
+  'mousedown',
+  'touchstart',
+  'touchmove',
+  'pointerup',
+  'mouseup',
+  'touchend',
+  'click',
+] as const
+/** Whether the press under way closed a group, on the map, and does nothing else there. */
+let closingPress = false
+
+/**
+ * Outside edit layout, a press off the open group closes it. On the map that's all it does, so it
+ * never paints, opens a pixel or moves the map; on another control it still does its own job.
+ */
+const pressOffGroup = (event: Event): void => {
+  if (event.type === 'pointerdown') {
+    closingPress = false
+    if (draft !== null || openGroup === null || onOpenGroup(event) || groupHasPopup()) return
+    openGroup = null
+    schedule()
+    closingPress = event.composedPath().some((node) => node instanceof Element && node.id === 'map')
+  }
+  if (!closingPress) return
+  event.stopImmediatePropagation()
+  if (event.cancelable) event.preventDefault()
 }
 
 /** Pointer input that lands on the overlay while editing goes no further than it. */
@@ -1704,12 +2022,16 @@ export const installLayout = (): void => {
     'click',
     (event) => {
       if (draft !== null || openDock === null || host === null) return
-      if (event.composedPath().includes(host)) return
+      if (event.composedPath().includes(host) || onOpenGroup(event)) return
       openDock = null
       schedule()
     },
     true,
   )
+  for (const type of PRESS_EVENTS)
+    window.addEventListener(type, pressOffGroup, { capture: true, passive: false })
+  // A toggle changed, from its shortcut or the panel too, so its group may show another state.
+  onRailModelChange(syncGroups)
   // Wplace re-creates its controls and moves its docks; every change outside the map re-reads the
   // page, as do our own items moving.
   new MutationObserver((records) => {
