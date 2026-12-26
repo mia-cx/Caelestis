@@ -19,6 +19,10 @@ Open **Settings → Privacy and sharing**. All three switches are on by default.
 
 **Report my activity** and **Share tiles** go only to a server that has a template on that tile. A [tile](Glossary#tile) is 1,000 × 1,000 pixels, larger than most templates, so a server also gets the pixels around its templates on that tile.
 
+The server compares each tile with its templates, then discards the image. It keeps counts and a record of which pixels match, are blank or have the wrong colour. It also records who sent the tile and when. [Dashboard timelapses](Dashboard#watch-a-timelapse) come from Wplace Museum.
+
+The server uses paint reports to credit contributions and repairs. For 30 days it can [credit pixels that match a later version](Share-and-publish-artwork#replace-the-artwork).
+
 **Share where I am** sends only while the tab is in front. When you switch to another tab, others stop seeing your view and drafts. Your [quick claims](See-other-painters-and-claim-areas#claim-an-area-for-this-painting-session) stay until you close the paint drawer or the tab.
 
 ### What a server gets with every switch off

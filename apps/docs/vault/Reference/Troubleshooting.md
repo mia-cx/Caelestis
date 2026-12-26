@@ -86,8 +86,10 @@ When you open an old link, your browser carries over the server, token and view 
 ## Progress looks stale
 
 1. Click **Reload tiles** in the panel header to load the map under your templates again.
-2. Wait. The server counts only tiles it has [observed](Glossary#observed), from painters' browsers or its own download every 6 hours, so a pixel can appear on Wplace before the server records it.
-3. Open **Settings → Privacy and sharing**. **Share tiles** sends the map you see to the server, and **Report my activity** credits your own paint. If your contribution is missing, check both, and check that your token is **Report** or **Admin**.
+2. Check **Settings → Privacy and sharing**. **Share tiles** lets the server count what you see. The server also checks Wplace when artwork changes or goes public, then every six hours.
+3. For missing contributions, check **Report my activity** and make sure your token is **Report** or **Admin**. Check the clock on your device too. The server skips a paint if its time is more than 30 seconds ahead of the server's, or if Wplace accepted only part of it.
+
+If the graph is up to date but the [timelapse](Dashboard#watch-a-timelapse) looks old, check the time beside the player. Wplace Museum records the map separately.
 
 A [coverage gap](Glossary#coverage-gap) means part of the template hasn't been observed yet. It doesn't mean that part is finished.
 

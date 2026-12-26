@@ -86,7 +86,7 @@ Small shapes Caelestis draws on single pixels so you can see work at a glance:
 
 ## Observed
 
-Seen on the map by a server. A server observes a tile when a painter's browser sends it, and when the server downloads its templates' tiles from Wplace: every 6 hours, and when a template is published or changes. It keeps the counts, not the image. A change on the map appears in the server's progress only after one of those. See [Follow progress](Follow-progress).
+Seen on the map by a server. A server observes a tile when a painter's browser sends it, and when the server downloads its templates' tiles from Wplace: every 6 hours, and when a template is published or changes. The server keeps counts and a record of which pixels match, are blank or have the wrong colour. It discards the image. A change on the map appears in the server's progress only after one of those. See [Follow progress](Follow-progress).
 
 ## Overlay
 
@@ -154,4 +154,4 @@ A Caelestis control that shows information instead of only a button, such as the
 
 ## Wplace Museum
 
-A public archive of the Wplace map at [wplace.museum](https://wplace.museum), made by the same people as Caelestis. A server for [season](#season) 0 can [backfill](#backfill) template history from it. Its snapshots up to 10 December 2026 come from [Wplace Daily Archives](https://wplace.eralyon.net) by Hugi-R. See [World timelapse](World-timelapse).
+A public archive of the Wplace map at [wplace.museum](https://wplace.museum), made by the same people as Caelestis. A server for [season](#season) 0 can [backfill](#backfill) template history from it. For backfill, the daily snapshots up to 10 December 2026 come from [Wplace Daily Archives](https://wplace.eralyon.net) by Hugi-R. See [World timelapse](World-timelapse).

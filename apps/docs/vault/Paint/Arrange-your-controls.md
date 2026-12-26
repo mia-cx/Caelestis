@@ -14,7 +14,7 @@ Move, resize or hide the buttons on the map, Wplace's and Caelestis's alike, and
 2. Open the Caelestis panel with the moon and choose **Edit layout** at the foot of its [rail](Glossary#rail). The map dims, and outlined docks appear at each corner and in the middle of each edge.
 3. Drag a control to a dock. Drop it between two items to put it there, or drop it on the map outside a dock to leave it floating. When a dock is full, its arrow opens a menu with the rest of its items.
 4. To resize a control, right-click it or press and hold it, then choose **S**, **M** or **L**. Some controls offer only one or two sizes.
-5. To hide a control, drag it to **Hidden** in the edit layout bar, or choose **Hide** in the same menu. To bring it back, drag it from **Hidden** onto the map or into a dock. The paint button and the Caelestis moon can't be hidden.
+5. To hide a control, drag it to **Hidden** in the edit layout bar, or choose **Hide** in the same menu. To bring it back, drag it from **Hidden** onto the map or into a dock. **Paint** and the Caelestis moon stay visible. If space is tight on a phone, they can shrink to fit without changing your saved sizes.
 6. Choose **Done** to keep your changes, or **Cancel** to throw them away.
 
 ![In Edit layout, a control dragged from the right edge into the bottom-left dock beside Settings; the dock outline lights up as it lands.](images/panel/edit-layout-drag.gif)
@@ -22,6 +22,8 @@ Move, resize or hide the buttons on the map, Wplace's and Caelestis's alike, and
 ![The edit layout bar: the Layout menu with New, Duplicate and Delete, Name, the Hidden tray holding Overlays, and Reset, Cancel and Done.](images/panel/edit-layout-bar.png)
 
 The panel's rail is a dock too. Drag a button from the rail onto the map, or put a map control such as Wplace's **Search** on the rail. Controls on the rail travel with the panel when you pop it out, and disappear while the panel is closed.
+
+During the Christmas event, move **Album**, **Packs**, **Challenges** and **Help** while your village is on screen. Move away from it to arrange **My village**. You can put these buttons on the map or in **Hidden**. The panel's rail doesn't accept them. When there's room, the charge countdown sits above the event buttons.
 
 A hidden control keeps working, and so does its keyboard shortcut. To switch a feature off completely, use [**Settings → Features**](Settings-and-shortcuts#features).
 
@@ -44,7 +46,7 @@ In the default layout:
 
 - The Caelestis moon sits in the bottom-right corner, beside Wplace's **Favorite places**.
 - Down the left edge: **Show only the selected colour**, then the mismatch, target and overflow marker buttons. See [Make the overlay readable](Make-the-overlay-readable#set-up-markers).
-- Down the right edge: **Measure a distance**, **Claim a region**, **Show other painters and claims**, [**Friends**](Friends) and the [**Finish calendar**](Follow-progress#see-when-templates-finish).
+- Down the right edge: **Measure a distance**, **Claim a region**, **Show other painters and claims**, [**Friends**](Friends), [**Finish calendar**](Follow-progress#see-when-templates-finish) and **Christmas challenges** during the event.
 - On the panel's rail: tile borders and art outside templates.
 - Above Wplace's **Paint** button: the [charge countdown](Charge-and-level-reminders).
 - In your profile menu: the [level calculator](Charge-and-level-reminders#estimate-the-time-to-a-level).

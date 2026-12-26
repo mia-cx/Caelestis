@@ -17,6 +17,8 @@ Read the release notes on [GitHub releases](https://github.com/mia-cx/Caelestis/
 
 If your server runs on MariaDB, don't update yet. Backend 2.0.0 removed MariaDB, and only the version you run now can export your data. On that version, [export a server archive](Back-up-restore-and-move#back-up-with-a-server-archive), [import it](Back-up-restore-and-move#restore-a-server-archive) into a new SQLite or PostgreSQL server, and update that one.
 
+Check the server's clock before you upgrade or restore an older archive. The server drops contribution counts dated more than 30 seconds in the future. It keeps the original reports for auditing.
+
 Don't change the database or storage settings during an update. That points the server at a new, empty store.
 
 ## Docker
@@ -116,7 +118,14 @@ Then start them with step 4's `docker compose up` command.
    pnpm --dir apps/backend exec wrangler queues consumer remove my-caelestis-social-refresh my-caelestis-backend
    ~~~
 
-   After the deploy, delete the queue with `wrangler queues delete my-caelestis-social-refresh`. If your frontend config has `main` or `assets.directory` lines, delete them. The build sets both.
+   In the backend config, remove `TILE_BLOB_GC_MODE` if present. Keep both schedules under `[triggers]`. The server checks the map every six hours and finishes counting contributions after artwork updates every hour.
+
+   ~~~toml
+   [triggers]
+   crons = ["0 */6 * * *", "30 */1 * * *"]
+   ~~~
+
+   If you disconnected a queue, delete it after the deploy with `wrangler queues delete my-caelestis-social-refresh`. If your frontend config has `main` or `assets.directory` lines, delete them. The build sets both.
 4. Update the database, then deploy the backend before the dashboard:
 
    ~~~sh
