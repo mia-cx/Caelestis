@@ -5,6 +5,7 @@
     DROPLET_PACKS,
     PAINT_CHARGES_PACK,
     paintAtOnce,
+    STARTING_MAX_CHARGES,
   } from '@caelestis/shared'
   import { whole } from '#lib/tools/format.js'
   import ToolPage from '#lib/tools/ToolPage.svelte'
@@ -19,7 +20,11 @@
 
   const count = (value: number | null): number => Math.max(0, Math.floor(value ?? 0))
   const buy = $derived(
-    paintAtOnce(count(pixels), { maxCharges: count(maxCharges), droplets: count(droplets) }),
+    // A blank max charges is a new account's: every account holds at least that many.
+    paintAtOnce(count(pixels), {
+      maxCharges: count(maxCharges ?? STARTING_MAX_CHARGES),
+      droplets: count(droplets),
+    }),
   )
   const bought = $derived(
     buy.packs.flatMap((packs, index) => (packs > 0 ? [{ packs, ...DROPLET_PACKS[index]! }] : [])),
@@ -43,7 +48,7 @@
     <div class="grid gap-6 sm:grid-cols-2">
       <label class="flex flex-col gap-2">
         {m.paint_at_once_max_charges()}
-        <input class="caelestis-field min-h-11 px-3 text-text tabular-nums" type="number" inputmode="numeric" min="0" step="1" placeholder="0" bind:value={maxCharges} />
+        <input class="caelestis-field min-h-11 px-3 text-text tabular-nums" type="number" inputmode="numeric" min="0" step="1" placeholder={String(STARTING_MAX_CHARGES)} bind:value={maxCharges} />
         <span class="text-muted">{m.paint_at_once_max_charges_hint()}</span>
       </label>
       <label class="flex flex-col gap-2">
