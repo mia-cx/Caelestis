@@ -1,5 +1,24 @@
 # @caelestis/wplace-museum
 
+## 0.8.0
+
+### Minor Changes
+
+- 2919c69: Click an alliance’s headquarters or its name in a leaderboard to see its members, pixels and description, and its headquarters as large as you like.
+- 2919c69: Alliance headquarters are marked on the map with their picture, as on Wplace, at every zoom and at the moment on screen. Turn them off beside the map modes.
+- 4ff5fd7: The archiver can record Wplace's alliances: where every headquarters is each hour, and profiles, pictures and headquarters canvases each day, with a backfill from August 30, 2026.
+- 2919c69: Leaderboards shows who painted most as of the moment on screen, worldwide or in a region near where you are looking.
+- e2641a8: The archiver can publish Wplace's recorded leaderboards, headquarters and alliances for Wplace Museum to show, without Discord names and IDs.
+- 24bb3ba: The community's record attempt of December 26 is marked on the map, on every artwork it paints.
+
+### Patch Changes
+
+- 5ca4f0e: On a slow computer the museum no longer makes everything else stutter.
+- 5ca4f0e: Opening the map downloads less than half as much.
+- 151d9f5: The file size shown before a download is measured from the place and time you picked.
+- 31fd89d: Playing with Flash changes on is several times smoother.
+- 5ca4f0e: Playback is much smoother, above all on older computers: the map redraws only what changed.
+
 ## 0.7.0
 
 ### Minor Changes
