@@ -94,11 +94,13 @@ const SAMPLE: string | undefined = import.meta.env.DEV
   ? import.meta.env.VITE_RANKINGS_SAMPLE
   : undefined
 
-/** The published rankings, or undefined while there are none. */
-export async function openRankings(): Promise<Rankings | undefined> {
-  if (SAMPLE) return (await import('./sample.ts')).openSample(SAMPLE)
-  const manifest = await fetchManifest()
-  return manifest && read(manifest)
+/** Before the first manifest is in, or while none is published: nothing recorded. */
+const NOTHING: Manifest = { start: {}, end: Number.NEGATIVE_INFINITY, days: {}, months: {} }
+
+/** The published rankings. The first question fetches their manifest, so a page can show its
+ * controls before it knows what was recorded. */
+export async function openRankings(): Promise<Rankings> {
+  return SAMPLE ? (await import('./sample.ts')).openSample(SAMPLE) : published()
 }
 
 async function fetchManifest(init?: RequestInit): Promise<Manifest | undefined> {
@@ -108,18 +110,22 @@ async function fetchManifest(init?: RequestInit): Promise<Manifest | undefined> 
   return response.json()
 }
 
-function read(manifest: Manifest): Rankings {
-  let checked = Date.now()
+function published(): Rankings {
+  let manifest = NOTHING
+  /** Whether the CDN has answered, if only that nothing is published. */
+  let answered = false
+  let checked = 0
   let checking: Promise<void> | undefined
   const chunks = cache()
   /** The last headquarters answered, given again while nothing about them changed. */
   let stood: Headquarters[] = []
 
-  /** Fetches the manifest again, once for everyone asking. */
+  /** Fetches the manifest, once for everyone asking. */
   function refresh(init?: RequestInit): Promise<void> {
     checking ??= fetchManifest(init)
       .then((newer) => {
         manifest = newer ?? manifest
+        answered = true
       })
       .finally(() => {
         checked = Date.now()
@@ -136,8 +142,9 @@ function read(manifest: Manifest): Rankings {
     find: () => Promise<T>,
   ): Promise<T> {
     signal?.throwIfAborted()
+    if (!answered) await refresh()
     // What was published before is still right if this fails.
-    if (t > manifest.end && Date.now() - checked > FRESH) await refresh().catch(() => {})
+    else if (t > manifest.end && Date.now() - checked > FRESH) await refresh().catch(() => {})
     signal?.throwIfAborted()
     try {
       return await find()

@@ -54,18 +54,29 @@ beforeEach(async () => {
   gone = new Set()
   held = undefined
   manifest = undefined
-  const opened = await openRankings()
-  if (!opened) throw new Error('nothing published')
-  rankings = opened
+  rankings = await openRankings()
+  // Any question reads the manifest first; nothing was recorded then, so this reads no more.
+  await rankings.world('player', 'today', 0)
   asked = []
 })
 afterEach(() => {
   vi.useRealTimers()
 })
 
-it('has no rankings while none are published', async () => {
+it('answers that nothing was recorded while no rankings are published', async () => {
   gone.add('manifest.json')
-  expect(await openRankings()).toBeUndefined()
+  const none = await openRankings()
+  expect(await none.world('player', 'today', RESET)).toBeUndefined()
+  expect(await none.headquarters(RESET)).toBeUndefined()
+  expect(none.start).toEqual({ boards: Infinity, alliances: Infinity })
+})
+
+it('asks for the manifest again after it failed to load', async () => {
+  manifest = 'cut off'
+  const opened = await openRankings()
+  await expect(opened.world('player', 'today', RESET - SECOND)).rejects.toThrow()
+  manifest = undefined
+  expect(await opened.world('player', 'today', RESET - SECOND)).toBeDefined()
 })
 
 it('says when the first of each was recorded', async () => {
@@ -75,7 +86,9 @@ it('says when the first of each was recorded', async () => {
   })
   const { start, ...rest } = JSON.parse(await readFile(`${PUBLISHED}manifest.json`, 'utf8'))
   manifest = JSON.stringify({ ...rest, start: { boards: start.boards } })
-  expect((await openRankings())?.start).toEqual({
+  const opened = await openRankings()
+  await opened.world('player', 'today', 0)
+  expect(opened.start).toEqual({
     boards: RESET - 15 * HOUR + SECOND,
     alliances: Infinity,
   })
