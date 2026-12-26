@@ -15,8 +15,14 @@
     description,
     path,
     children,
-  }: { title: string; lede: string; description: string; path: string; children: Snippet } =
-    $props()
+  }: {
+    title: string
+    /** Left out when the tool explains itself. */
+    lede?: string
+    description: string
+    path: string
+    children: Snippet
+  } = $props()
 </script>
 
 <Seo title="{title} · Caelestis" {description} {path} />
@@ -26,6 +32,6 @@
 <article data-caelestis-style="pixel" class="container mx-auto flex flex-col gap-6 px-4 py-12 sm:px-8">
   <a href="/tools/" class="self-start text-muted">{m.tools_all()}</a>
   <h1 class="text-xl">{title}</h1>
-  <p class="text-muted">{lede}</p>
+  {#if lede}<p class="text-muted">{lede}</p>{/if}
   {@render children()}
 </article>

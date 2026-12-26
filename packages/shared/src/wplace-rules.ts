@@ -47,6 +47,7 @@ export const DROPLET_PACKS = [
  * every other country pays the dollar price.
  */
 export const BRAZIL_PRICE_MULTIPLIER = 4
+const ALL_PERCENT = 100
 /** A day of charges, 2,880: the max charges that hold a whole day away from Wplace. */
 export const DAY_OF_CHARGES = (24 * 60 * 60 * 1000) / CHARGE_COOLDOWN_MS
 /**
@@ -171,17 +172,23 @@ const cheapestDropletPacks = (droplets: number): { packs: number[]; cents: numbe
 }
 
 /**
- * The least money that paints `pixels` at once. Waiting fills the painter's `maxCharges` for free,
- * so only the charges past them are bought, in paint charge packs, with the `droplets` they hold
- * spent first. `packs` counts each of `DROPLET_PACKS` to buy, and `cents` is their dollar price.
+ * The least money that paints `pixels`, buying `boughtPercent` (a whole 0 to 100) of the charges
+ * past the painter's `maxCharges` and waiting for the rest. Waiting fills `maxCharges` for free, so
+ * buying 100 paints everything at once. Bought charges come in paint charge packs, with
+ * the `droplets` the painter holds spent first. `packs` counts each of `DROPLET_PACKS` to buy,
+ * `cents` is their dollar price, and `waitMs` is the time the charges not bought take to refill.
  */
 export const paintAtOnce = (
   pixels: number,
   held: { readonly maxCharges: number; readonly droplets: number },
+  boughtPercent = ALL_PERCENT,
 ) => {
-  const chargePacks = Math.ceil(Math.max(0, pixels - held.maxCharges) / PAINT_CHARGES_PACK.charges)
+  const past = Math.max(0, pixels - held.maxCharges)
+  // Whole numbers throughout, so an exact share never rounds up to an extra pack.
+  const chargePacks = Math.ceil((past * boughtPercent) / (ALL_PERCENT * PAINT_CHARGES_PACK.charges))
   const droplets = Math.max(0, chargePacks * PAINT_CHARGES_PACK.droplets - held.droplets)
-  return { chargePacks, droplets, ...cheapestDropletPacks(droplets) }
+  const waitMs = Math.max(0, past - chargePacks * PAINT_CHARGES_PACK.charges) * CHARGE_COOLDOWN_MS
+  return { chargePacks, droplets, waitMs, ...cheapestDropletPacks(droplets) }
 }
 
 /** The max charges a level gives an account that has bought none. */

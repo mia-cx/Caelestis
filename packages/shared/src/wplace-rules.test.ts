@@ -105,6 +105,33 @@ describe('painting at once', () => {
     expect(buy.packs).toEqual([1, 0, 0, 0, 0, 0])
   })
 
+  it('waits for every charge past max charges when buying none', () => {
+    // 3,000 pixels from 60 max charges: 2,940 charges, 30 seconds each.
+    expect(paintAtOnce(3_000, { maxCharges: 60, droplets: 5_000 }, 0)).toMatchObject({
+      chargePacks: 0,
+      cents: 0,
+      waitMs: 2_940 * 30_000,
+    })
+  })
+
+  it('buys a share of the charges and waits for the rest', () => {
+    // Half of 2,940 is 49 packs of 30; the other 1,470 charges are waited for.
+    expect(paintAtOnce(3_000, { maxCharges: 60, droplets: 0 }, 50)).toMatchObject({
+      chargePacks: 49,
+      droplets: 24_500,
+      cents: 500,
+      waitMs: 1_470 * 30_000,
+    })
+  })
+
+  it('buys exactly the packs a share holds, with no extra from rounding', () => {
+    // 55% of 1,800 is exactly 990 charges, 33 packs; 16,500 held droplets pay for all of them.
+    expect(paintAtOnce(1_860, { maxCharges: 60, droplets: 16_500 }, 55)).toMatchObject({
+      chargePacks: 33,
+      cents: 0,
+    })
+  })
+
   it('takes one bigger pack over several smaller ones that cost more', () => {
     // 165,000 droplets: the $30 pack, not 2 × 78,750 + 25,000 for $35.
     const buy = paintAtOnce(9_900, held)
