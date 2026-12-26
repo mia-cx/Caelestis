@@ -37,14 +37,14 @@ A template you create or copy to the server stays hidden from painters until you
    ![The template list with the Moonlit Pixels menu open and Edit server details outlined.](images/self-hosting/edit-server-details-button.png)
 
 2. Set **Name**, **Description**, **Home page copy** and **Discord invite**. The Discord invite adds a join button to the dashboard header.
-3. Set **Logo text**, or upload a **Logo image**. **Link preview image** is the picture Discord and other apps show for links to the dashboard.
+3. Set **Logo text**, or upload a **Logo image**. **Link preview image** is the picture Discord and other apps show for links to the home page and folders.
 4. Click **Save details**.
 
    ![Edit server details with a name, description, home page copy, logo text and the logo and link preview uploads.](images/self-hosting/edit-server-details.png)
 
 The dashboard header shows your logo image. Without one, it shows your logo text, and without that, the name. The name also titles the browser tab, and the home page copy shows above the template folders.
 
-A link to a published template shows an animated preview in Discord and other apps. The server renders each template's preview again once a day.
+For a published template on the main map, [Wplace Museum](World-timelapse) draws the link preview. It shows a [timelapse or a still](Dashboard#find-the-artwork).
 
 The dashboard also opens these guides at `/docs`, for example `https://caelestis.example.com/docs`, so you can point painters there.
 

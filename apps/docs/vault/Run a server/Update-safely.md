@@ -116,7 +116,14 @@ Then start them with step 4's `docker compose up` command.
    pnpm --dir apps/backend exec wrangler queues consumer remove my-caelestis-social-refresh my-caelestis-backend
    ~~~
 
-   After the deploy, delete the queue with `wrangler queues delete my-caelestis-social-refresh`. If your frontend config has `main` or `assets.directory` lines, delete them. The build sets both.
+   In the backend config, remove `TILE_BLOB_GC_MODE` if present. Keep both schedules under `[triggers]`. The server checks the map every six hours and finishes counting contributions after artwork updates every hour.
+
+   ~~~toml
+   [triggers]
+   crons = ["0 */6 * * *", "30 */1 * * *"]
+   ~~~
+
+   If you disconnected a queue, delete it after the deploy with `wrangler queues delete my-caelestis-social-refresh`. If your frontend config has `main` or `assets.directory` lines, delete them. The build sets both.
 4. Update the database, then deploy the backend before the dashboard:
 
    ~~~sh

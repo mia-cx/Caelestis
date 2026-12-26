@@ -23,6 +23,8 @@ Move, resize or hide the buttons on the map, Wplace's and Caelestis's alike, and
 
 The panel's rail is a dock too. Drag a button from the rail onto the map, or put a map control such as Wplace's **Search** on the rail. Controls on the rail travel with the panel when you pop it out, and disappear while the panel is closed.
 
+During the Christmas event, move **Album**, **Packs**, **Challenges** and **Help** while your village is on screen. Move away from it to arrange **My village**. These buttons can sit on the map or in **Hidden**, but won't fit on the panel's rail.
+
 A hidden control keeps working, and so does its keyboard shortcut. To switch a feature off completely, use [**Settings → Features**](Settings-and-shortcuts#features).
 
 ### Put a control in your profile menu
@@ -44,7 +46,7 @@ In the default layout:
 
 - The Caelestis moon sits in the bottom-right corner, beside Wplace's **Favorite places**.
 - Down the left edge: **Show only the selected colour**, then the mismatch, target and overflow marker buttons. See [Make the overlay readable](Make-the-overlay-readable#set-up-markers).
-- Down the right edge: **Measure a distance**, **Claim a region**, **Show other painters and claims**, [**Friends**](Friends) and the [**Finish calendar**](Follow-progress#see-when-templates-finish).
+- Down the right edge: **Measure a distance**, **Claim a region**, **Show other painters and claims**, [**Friends**](Friends), [**Finish calendar**](Follow-progress#see-when-templates-finish) and **Christmas challenges** during the event.
 - On the panel's rail: tile borders and art outside templates.
 - Above Wplace's **Paint** button: the [charge countdown](Charge-and-level-reminders).
 - In your profile menu: the [level calculator](Charge-and-level-reminders#estimate-the-time-to-a-level).

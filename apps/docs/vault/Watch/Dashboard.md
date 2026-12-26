@@ -18,13 +18,13 @@ The home page lists your server's folders, each with its progress bar, and **Ung
 
 ![The dashboard home page for Moonlit Pixels: the header with Join on Discord, Install Caelestis and the theme button, the home page copy, the Amsterdam folder expanded to its template card, and Ungrouped templates below.](images/dashboard/home.png)
 
-![The Starry Night page with its size and position, View on wplace, the progress bar, the map and the timelapse controls.](images/dashboard/template.png)
+![The Museum wall template at 75%, with View on wplace, the recorded map and the Template overlay slider.](images/dashboard/template.png)
 
-To share a template or folder, copy the page's address. Discord shows a preview with the template's timelapse or the server's image. A server you connected to yourself is remembered only in your browser, so someone else opening a link to the official dashboard won't see your server. Share your group's own dashboard address instead.
+To share a template or folder, copy the page's address. For a main-map template, Wplace Museum draws the preview. An active template's replay runs up to midnight UTC. A new template can show a still until there's enough history to play. Folder links use the server's preview image. A server you connected to yourself is remembered only in your browser, so someone else opening a link to the official dashboard won't see your server. Share your group's own dashboard address instead.
 
 ## Watch a timelapse
 
-The timelapse plays [Wplace Museum](World-timelapse)'s recording of the map around the artwork, from the start of its history to now, or to when it was finished.
+The timelapse plays [Wplace Museum](World-timelapse)'s recording of the map around the artwork, over the dates your group [set for progress](Manage-a-templates-history#set-progress-dates). A folder's replay continues until all its templates stop.
 
 1. Open a template or folder. Drag the map to move it, and zoom with the buttons, or with the wheel while holding Ctrl or ⌘. On a touch screen, use two fingers. A folder opens where most of its artwork is.
 2. Drag **Template overlay** to compare the target with what's on the map.
@@ -34,7 +34,7 @@ The timelapse plays [Wplace Museum](World-timelapse)'s recording of the map arou
 
 ![The speed menu open above the timelapse controls, with speed presets and Whole history in 10 s, 30 s and 1 min.](images/dashboard/timelapse.png)
 
-![A folder timelapse paused on 31 October, with the progress chart's playhead at the same point.](images/dashboard/timelapse-playhead.png)
+![The player paused on 23 December, with the blue line on Progress & pace at the same time.](images/dashboard/timelapse-playhead.png)
 
 If a template moved nearby after a [backfill](Manage-a-templates-history#backfill-a-template-or-folder), the timelapse opens on both places.
 
@@ -48,10 +48,10 @@ The museum records Wplace's main map only, so a server for a Wplace event shows 
 | --- | --- |
 | **based on** | The history the finish estimate uses. The default is seven days. |
 | **pace** | Pace lines averaged over windows from **30m** to **30d**. A short window shows bursts of work, and a long one smooths them out. The 30-minute line uses the last day's detailed history. |
-| **who** | **All users** draws the pace of the whole map. Pick painters to add a line for each: the pixels their browser reported, in their Wplace colour. |
+| **who** | **All users** shows the net change in matching pixels for this template or folder. Pick painters to add a line for each: the pixels their browser reported, in their Wplace colour. |
 | **range** | How much history to show. Drag the handles below the graph to narrow the dates, or double-click the time window to show everything. |
 
-![Progress & pace over the whole history with the 1d pace line, and the range handles below the graph.](images/dashboard/pace.png)
+![Progress & pace over the whole history with the 1h and 6h pace lines, and the range handles below the graph.](images/dashboard/pace.png)
 
 ![The who selector open, listing All users and each painter with their reported pixels.](images/dashboard/pace-who.png)
 
@@ -69,11 +69,7 @@ How to read the lines:
 
 ## See colours and contributions
 
-**Progress by colour** shows how many pixels match in each colour. Use **Sort by** to find the biggest jobs left. On a folder page, it appears once every published template in the folder has been counted.
-
-![Progress by colour, sorted by palette index, with a bar and count for each colour.](images/dashboard/colour-progress.png)
-
-**Leaderboard** ranks up to 100 painters by the pixels their browsers reported.
+**Leaderboard** ranks up to 100 painters by the pixels their browsers reported on the artwork. A painter can [earn credit after an artwork update](Share-and-publish-artwork#replace-the-artwork).
 
 ![The Leaderboard ranking five demonstration painters by pixels placed, with active days and last seen.](images/dashboard/leaderboard.png)
 
@@ -82,6 +78,10 @@ How to read the lines:
 ![Contributions with who set to all users, above a calendar of daily activity.](images/dashboard/contributions.png)
 
 ![Contributions filtered to one painter with the who selector.](images/dashboard/contributions-who.png)
+
+**Progress by colour** shows how many pixels match in each colour. Use **Sort by** to find the biggest jobs left. On a folder page, it appears once every published template in the folder has been counted.
+
+![Progress by colour, sorted by palette index, with a bar and count for each colour.](images/dashboard/colour-progress.png)
 
 ## Connect the dashboard
 

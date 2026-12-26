@@ -14,7 +14,7 @@ See how much of a shared template is done, how fast it's moving and when it shou
 3. Read the three counts: pixels painted the right colour, pixels painted the wrong colour (mismatched), and pixels nobody has painted yet.
 4. Choose **Show colour progress** to see each colour's correct pixels out of its total. In a narrow panel each colour shows a percentage instead. To count what's left in each colour, see [Find what's left to paint](Find-whats-left-to-paint).
 
-![The panel with Starry Night's row expanded: its counts, the progress graph with its pace line, the 7d pace selector and Complete.](images/progress/template-progress.png)
+![Museum wall at 75% with the three pixel counts, an estimated three days left and the graph set to 7d pace.](images/progress/template-progress.png)
 
 Where the numbers come from depends on the template:
 
@@ -22,13 +22,15 @@ Where the numbers come from depends on the template:
 - **A Local template:** your own browser counts what it draws.
 - **A template on an alliance canvas:** your browser counts the copy drawn in the editor.
 
+The graph in the panel shows counts. To see the map at a point on the graph, [open the template on the dashboard](Dashboard#watch-a-timelapse).
+
 ## Watch the pace and the finish estimate
 
 A published server template's expanded row also shows a graph of correct and mismatched pixels over time. A folder's row adds up its published templates on one graph.
 
 1. Expand the row, as above.
 2. Choose a **Pace window**, from 30 minutes to 30 days. The [pace](Glossary#pace) line averages over that period. A short window shows bursts of work, and a long one smooths them out.
-3. Read the estimate under the graph. When the template is moving forward, Caelestis estimates when it finishes from the pace over the same window.
+3. Read the estimate above the graph. When the template is moving forward, Caelestis estimates when it finishes from the pace over the same window.
 
 ## See when templates finish
 

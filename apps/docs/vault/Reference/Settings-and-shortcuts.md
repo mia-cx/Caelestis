@@ -44,6 +44,7 @@ Switching a feature off stops it, removes its controls from the map and from the
 | Map | **Measure** | The measuring tool. |
 | Map | **Friends** | Your [friends list](Friends) and friends' notes on Wplace's pixel card. |
 | Map | **Finish calendar** | The calendar of when each server template finishes at its pace. |
+| Map | **Christmas challenges** | The [list of sticker challenges](Paint#find-christmas-challenges) in villages you've seen in this tab. Available through December 2026. |
 | Markers | **Selected colour** | **Show only the selected colour** and `S`, which hide every colour but the one selected in Wplace's paint drawer. |
 | Markers | **Mismatch markers** | Markers on pixels painted the wrong colour. |
 | Markers | **Target markers** | Markers on unfinished pixels that need the colour selected in Wplace's paint drawer. |

@@ -25,6 +25,7 @@ Caelestis lays your image over the [Wplace](https://wplace.live) map as a templa
 - [Paint an alliance HQ, avatar or banner](Paint-an-alliance-canvas)
 - [Move, resize or hide the controls on the map](Arrange-your-controls)
 - [Know when my charges are full, or when I reach a level](Charge-and-level-reminders)
+- [Find Christmas sticker challenges](Paint#find-christmas-challenges)
 - [Keep Caelestis up to date](Keep-Caelestis-up-to-date)
 
 ## Your templates
@@ -52,6 +53,8 @@ Caelestis lays your image over the [Wplace](https://wplace.live) map as a templa
 
 - [Follow my group's templates in a browser, without Wplace](Dashboard)
 - [Watch the whole world map change over time](World-timelapse)
+- [Compare two moments on the map](World-timelapse#compare-two-moments)
+- [Look up a leaderboard or an alliance](World-timelapse#find-painters-and-alliances)
 
 ## Run a server
 

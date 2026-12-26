@@ -7,6 +7,8 @@ aliases:
 
 Install Caelestis in the browser you paint in. When it works, a moon button appears among Wplace's map controls, and clicking it opens the Caelestis panel.
 
+Caelestis follows the language you choose in Wplace. The dashboard and Wplace Museum follow your browser. Untranslated text appears in English. You can [help translate Caelestis](https://translate.caelest.is/).
+
 ## Choose how to install
 
 | You paint in | Install |

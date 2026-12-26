@@ -5,7 +5,7 @@ order: 2
 
 Run a Caelestis server on one machine with Docker. At the end, the dashboard opens at `http://localhost:3000` on that machine, ready for you to [set up for your group](Set-up-your-server-for-a-group).
 
-This guide uses the default stack: SQLite for records, and Docker volumes for artwork and tile history. For PostgreSQL or S3 storage, see [Docker Compose stacks](Docker-Compose-stacks) before step 3.
+This guide uses the default stack: SQLite for records and progress history, with Docker volumes for the database and artwork. For PostgreSQL or S3 storage, see [Docker Compose stacks](Docker-Compose-stacks) before step 3.
 
 ## Requirements
 
