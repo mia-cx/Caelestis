@@ -36,6 +36,9 @@ const museum = async (requests: string[]) => {
     recording: { startMs: snapshotMs(3), endMs: snapshotMs(3), tiles: [] },
   })
   return (request: Request): Response => {
+    // Creating templates also asks Wplace for their tiles.
+    if (new URL(request.url).hostname === 'backend.wplace.live')
+      return new Response(null, { status: 503 })
     requests.push(request.url)
     return serveMuseum(files, request)
   }
@@ -102,11 +105,17 @@ describe('Cloudflare folder backfill', { timeout: 120_000 }, () => {
     while (job?.status === 'running')
       job = await call<FolderBackfillJob | null>(`/admin/backfill/folders/${folder.id}/job`)
 
-    expect(job).toMatchObject({ status: 'completed', imported: started.total, failed: 0 })
-    // Each tile's one segment has two parts, and two indexes name them all.
+    // The recording's one hour adds a third snapshot, in which nobody had seen these tiles.
+    expect(job).toMatchObject({
+      status: 'completed',
+      imported: 2 * preview.tileCount,
+      skipped: preview.tileCount,
+      failed: 0,
+    })
+    // Each tile's one segment has two parts, and an index names them.
     expect(requests.every((url) => url.startsWith('https://cdn.wplace.museum/'))).toBe(true)
     expect(requests.filter((url) => url.includes('/packs/'))).toHaveLength(
-      preview.tileCount * 2 + 2,
+      preview.tileCount * 2 + 1,
     )
     const histories = await Promise.all(
       templates.map((id) =>
@@ -117,10 +126,12 @@ describe('Cloudflare folder backfill', { timeout: 120_000 }, () => {
       [
         { correct: 1, mismatched: 0 },
         { correct: 0, mismatched: 1 },
+        { correct: null, mismatched: null },
       ],
       [
         { correct: 0, mismatched: 1 },
         { correct: 1, mismatched: 0 },
+        { correct: null, mismatched: null },
       ],
     ])
 

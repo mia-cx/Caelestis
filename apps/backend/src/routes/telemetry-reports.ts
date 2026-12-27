@@ -25,8 +25,9 @@ import {
 import type { BackendRuntime } from '../runtime/backend-runtime.js'
 import { runBackendHttp } from '../runtime/hono.js'
 import type { StatusProjectionChange } from '../status-read-model/model.js'
-import { MAX_CANVAS_TILE_BYTES, offerTiles, uploadTile } from '../telemetry/ingest.js'
+import { offerTiles, uploadTile } from '../telemetry/ingest.js'
 import { recordPaint } from '../telemetry/paint.js'
+import { MAX_CANVAS_TILE_BYTES } from '../telemetry/wplace-tile.js'
 import { readBoundedBody } from './body.js'
 
 /** A reply carries its status delta only while it stays small; a client reconciles otherwise. */

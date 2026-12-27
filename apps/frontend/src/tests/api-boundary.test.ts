@@ -28,6 +28,7 @@ import {
   getAlarms,
   getArchiveHistory,
   getCanvas,
+  getCanvasTile,
   getContributions,
   getHistory,
   getLeaderboard,
@@ -39,9 +40,7 @@ import {
   getServer,
   getStatus,
   getTemplateProgressHistory,
-  getTileHistory,
   serverAssetUrl,
-  tileImageUrl,
   writeConnection,
 } from '../lib/api/client'
 import { adminToken, authorized, createTestBackend, frontendFetch } from './backend'
@@ -136,6 +135,8 @@ const seedTelemetry = async (
   const correct = new Uint8Array(1_000_000).fill(TRANSPARENT_INDEX)
   correct[8_004] = 1
   const initial = await upload(correct, observedAt)
+  // Both as a server from before #1315 left them: servers store no canvas images any more.
+  await backend.blobs.put('tiles', initial.hash, initial.canvas)
   await backend.blobs.put('archives', initial.hash, initial.canvas)
   const painted = await backend.app.fetch(
     authorized('/telemetry/paints', {
@@ -497,6 +498,87 @@ describe('frontend API client against the built backend', () => {
     // Seeding 181 templates and replaying every one twice takes seconds, not a flaky wait.
   }, 30_000)
 
+  it('reads a tile as Wplace shows it now, and knows whether that is the one it heard of', async () => {
+    const { backend } = await createPublishedTemplate()
+    const picture = await encodeIndexedPng(1_000, 1_000, new Uint8Array(1_000_000).fill(1))
+    const heard = await sha256Hex(picture)
+    const wplace = vi.fn(async () => new Response(new Uint8Array(picture)))
+    const client = frontendFetch(backend.app)
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).startsWith('https://backend.wplace.live/') ? wplace() : client(input, init),
+    )
+    const shown: Blob[] = []
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+      shown.push(blob as Blob)
+      return `blob:${shown.length}`
+    })
+    const tile = { x: 0, y: 0 }
+    await getServer()
+
+    await expect(getCanvasTile(3, tile, heard)).resolves.toEqual({ url: 'blob:1', final: true })
+    expect(new Uint8Array(await (shown[0] as Blob).arrayBuffer())).toEqual(picture)
+    await expect(getCanvasTile(3, tile, 'b'.repeat(64))).resolves.toEqual({
+      url: 'blob:2',
+      final: false,
+    })
+    // No template shows this one, which the server says itself: no older server to fall back for.
+    await expect(getCanvasTile(3, { x: 900, y: 900 }, heard)).rejects.toMatchObject({
+      status: 404,
+      explained: true,
+    })
+  })
+
+  it('reads the stored tile from a server that predates the live one, and stops asking it', async () => {
+    const { backend, template } = await createPublishedTemplate()
+    const telemetry = await seedTelemetry(backend, template)
+    const requests: Request[] = []
+    const client = frontendFetch(backend.app, requests)
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) =>
+      // How the backend's router answers a path it doesn't have.
+      String(input).includes('/canvas/')
+        ? new Response('404 Not Found', { status: 404 })
+        : client(input, init),
+    )
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:stored')
+    await getServer()
+    requests.length = 0
+    const read = () => getCanvasTile(3, { x: 0, y: 0 }, telemetry.initialHash)
+    await expect(read()).resolves.toEqual({ url: 'blob:stored', final: true })
+    vi.stubGlobal('fetch', client)
+    await expect(read()).resolves.toEqual({ url: 'blob:stored', final: true })
+    expect(requests.map(({ url }) => new URL(url).pathname)).toEqual(
+      Array(2).fill(`/v1/tiles/${telemetry.initialHash}`),
+    )
+  })
+
+  it('reads when a template’s timelapse was frozen, which finishing it later doesn’t move', async () => {
+    const { backend, template } = await createPublishedTemplate()
+    vi.stubGlobal('fetch', frontendFetch(backend.app))
+    const patchAt = async (at: number, change: Record<string, boolean>) => {
+      vi.mocked(Date.now).mockReturnValue(at)
+      const response = await backend.app.fetch(
+        authorized(`/admin/templates/${template.templateId}`, { method: 'PATCH', ...json(change) }),
+      )
+      expect(response.status).toBe(200)
+      return (await getManifest(3)).templates[0]
+    }
+    const monday = fixtureNow * 1_000
+    const friday = monday + 4 * 86_400_000
+    const [frozen, finished] = [{ timelapseFrozen: true }, { finished: true }]
+    expect(await patchAt(monday, frozen)).toMatchObject({ ...frozen, timelapseFrozenAt: monday })
+    expect(await patchAt(friday, frozen)).toMatchObject({ ...frozen, timelapseFrozenAt: monday })
+    expect(await patchAt(friday, finished)).toMatchObject({
+      finishedAt: friday,
+      timelapseFrozenAt: monday,
+    })
+
+    const thawed = await patchAt(friday, { finished: false, timelapseFrozen: false })
+    expect(thawed).toMatchObject({ finishedAt: null, timelapseFrozen: false })
+    expect(thawed).not.toHaveProperty('timelapseFrozenAt')
+    // Finishing one that isn't frozen freezes it then.
+    expect(await patchAt(friday, finished)).toMatchObject({ timelapseFrozenAt: friday })
+  })
+
   it('reads populated telemetry from real canvas and paint reports', async () => {
     const { backend, template } = await createPublishedTemplate()
     const telemetry = await seedTelemetry(backend, template)
@@ -514,7 +596,6 @@ describe('frontend API client against the built backend', () => {
       contributions,
       leaderboard,
       canvas,
-      tiles,
     ] = await Promise.all([
       getStatus(3),
       getAlarms(3),
@@ -525,7 +606,6 @@ describe('frontend API client against the built backend', () => {
       getContributions(templateIds, range.from, range.to),
       getLeaderboard(3, { templateIds, from: range.from, to: range.to, limit: 10 }),
       getCanvas(3),
-      getTileHistory(0, 0, 3, range.from, range.to),
     ])
 
     expect(status.templates).toContainEqual(
@@ -562,15 +642,10 @@ describe('frontend API client against the built backend', () => {
     expect(canvas.tiles).toContainEqual(
       expect.objectContaining({ tile: '0/0', hash: telemetry.hash }),
     )
-    expect(tiles.frames).toContainEqual(expect.objectContaining({ hash: telemetry.hash }))
-    await expect(tileImageUrl(telemetry.initialHash)).resolves.toBe('blob:boundary-canvas')
-    await expect(tileImageUrl(`archive:${telemetry.initialHash}`)).resolves.toBe(
-      'blob:boundary-canvas',
-    )
 
-    await expect(getTileHistory(-1, 0, 3, range.from, range.to)).rejects.toMatchObject({
+    await expect(getCanvas(-1)).rejects.toMatchObject({
       status: 400,
-      message: 'tile coordinates must be on the canvas',
+      message: 'season must be a non-negative integer',
     } satisfies Partial<ApiError>)
   })
 
@@ -621,19 +696,12 @@ describe('frontend API client against the built backend', () => {
     )
     expect(renamed.status).toBe(200)
     vi.stubGlobal('fetch', frontendFetch(backend.app))
-    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:archive-frame')
 
     await expect(getServer()).resolves.toMatchObject({ name: 'Boundary server' })
     await expect(getArchiveHistory(archiveTemplateId, archiveVersionId)).resolves.toMatchObject({
       basis: { templateId: archiveTemplateId, versionId: archiveVersionId },
       samples: [{ snapshotId: archiveSnapshot.id, correct: 1, mismatched: 0, total: 1 }],
     })
-    const frames = await getArchiveHistory(archiveTemplateId, archiveVersionId, { x: 0, y: 0 })
-    expect(frames.frames).toHaveLength(1)
-    const hash = frames.frames[0]?.hash
-    if (hash === null || hash === undefined)
-      throw new Error('Archive importer did not persist a frame')
-    await expect(tileImageUrl(`archive:${hash}`)).resolves.toBe('blob:archive-frame')
     await expect(
       getArchiveHistory('01890f3e-7b2c-7abc-8def-012345678901', template.versionId),
     ).resolves.toEqual({
@@ -642,6 +710,5 @@ describe('frontend API client against the built backend', () => {
       samples: [],
       frames: [],
     })
-    await expect(tileImageUrl(`archive:${'b'.repeat(64)}`)).rejects.toMatchObject({ status: 404 })
   })
 })

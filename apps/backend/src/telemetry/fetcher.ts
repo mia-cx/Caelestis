@@ -18,18 +18,8 @@ import {
   ALARM_SCAN_JITTER_SECONDS,
 } from './alarms/policy.js'
 import type { AlarmProbe } from './alarms/store.js'
-import {
-  createDerivedArtifactWriter,
-  type DerivedArtifactWriter,
-} from './derived-artifact-writer.js'
-import {
-  createIngestSinks,
-  flushIngestSinks,
-  type IngestSinks,
-  MAX_CANVAS_TILE_BYTES,
-  type MirrorOutcome,
-  mirrorTile,
-} from './ingest.js'
+import { createProjectionSink, mirrorTile, type ProjectionSink } from './ingest.js'
+import { blankTile, downloadWplaceTile } from './wplace-tile.js'
 
 export const FETCHER_DISPLAY_NAME = 'Caelestis tile fetcher'
 
@@ -44,13 +34,16 @@ export const FETCHER_USER_ID = 0
 const MAX_FETCH_TILES_PER_RUN = 100
 const MAX_ALARM_PROBES_PER_RUN = 25
 
+/** New artwork is read a few tiles at a time, as a map opening on it would. */
+const NEW_ARTWORK_TILES_AT_ONCE = 4
+/** A Worker lets work after a reply run for 30 seconds. The hourly job picks up the rest. */
+const NEW_ARTWORK_MILLISECONDS = 20_000
+
 export interface FetcherStores {
   readonly blobs: BlobStore
   readonly sql: SqlStore
   readonly statusReadModel?: StatusReadModelPort
 }
-
-const WPLACE_TILE_USER_AGENT = 'Caelestis-Tile-Fetcher/1.0'
 
 export interface FetchReport {
   readonly fetched: number
@@ -77,19 +70,14 @@ const compareAlarmTileFreshness = (
   left.tile.y - right.tile.y ||
   left.tile.x - right.tile.x
 
-const wplaceTileUrl = (season: number, tile: TileCoord): string =>
-  `https://backend.wplace.live/files/s${season}/tiles/${tile.x}/${tile.y}.png`
-
-/** One fetcher job: its stores, clock, and the sinks its tiles share until the job ends. */
+/** One fetcher job: its stores, clock, and the projection its tiles share until the job ends. */
 interface FetchRun {
   readonly stores: {
     readonly blobs: BlobStore
     readonly sql: SqlStore
     readonly statusReadModel: StatusReadModelPort
   }
-  readonly sinks: IngestSinks
-  /** The job's own writer, so the job can wait for its masks; it has no reply to keep fast. */
-  readonly writer: DerivedArtifactWriter
+  readonly sink: ProjectionSink
   readonly fetchImpl: typeof fetch
   readonly now: Seconds
   readonly tokenHash: string
@@ -100,37 +88,14 @@ const startRun = async (
   options: { readonly now?: Seconds; readonly fetchImpl?: typeof fetch },
 ): Promise<FetchRun> => {
   const statusReadModel = ports.statusReadModel ?? new DirectStatusReadModel(ports.sql)
-  const writer = createDerivedArtifactWriter()
   return {
     stores: { blobs: ports.blobs, sql: ports.sql, statusReadModel },
-    sinks: createIngestSinks({ blobs: ports.blobs, statusReadModel }, writer),
-    writer,
+    sink: createProjectionSink(statusReadModel),
     // Bound because Workers reject fetch called as a method of `run`.
     fetchImpl: options.fetchImpl ?? globalThis.fetch.bind(globalThis),
     now: options.now ?? seconds(Math.floor(Date.now() / 1_000)),
     tokenHash: await sha256Hex(new TextEncoder().encode('caelestis-tile-fetcher')),
   }
-}
-
-const finishRun = async (run: FetchRun): Promise<void> => {
-  try {
-    await flushIngestSinks(run.sinks)
-  } finally {
-    await run.writer.drain()
-  }
-}
-
-const downloadTile = async (
-  run: FetchRun,
-  season: number,
-  tile: TileCoord,
-): Promise<Uint8Array | null> => {
-  const response = await run.fetchImpl(wplaceTileUrl(season, tile), {
-    headers: { 'user-agent': WPLACE_TILE_USER_AGENT },
-  })
-  if (!response.ok) return null
-  const bytes = new Uint8Array(await response.arrayBuffer())
-  return bytes.byteLength === 0 || bytes.byteLength > MAX_CANVAS_TILE_BYTES ? null : bytes
 }
 
 const mirror = async (
@@ -140,7 +105,7 @@ const mirror = async (
   bytes: Uint8Array,
   latestHash: string | null,
   recordHistory?: boolean,
-): Promise<MirrorOutcome> =>
+): ReturnType<typeof mirrorTile> =>
   mirrorTile(
     run.stores,
     {
@@ -156,7 +121,7 @@ const mirror = async (
     },
     bytes,
     latestHash,
-    run.sinks,
+    run.sink,
   )
 
 /**
@@ -167,9 +132,9 @@ const mirror = async (
  * timelapse. Context tiles are server-owned and never gate on template coverage.
  *
  * Deduplication happens at three layers, which is why overlapping templates cost nothing extra:
- * the complete plan is a set keyed by tile (two templates sharing a tile fetch it once), the blob
- * store is content-addressed (identical bytes from anywhere store once), and a tile whose hash
- * matches the latest accepted observation is skipped without writing history at all.
+ * the complete plan is a set keyed by tile (two templates sharing a tile fetch it once), masks are
+ * keyed by the canvas they compare (the same canvas again stores nothing), and a tile whose hash
+ * matches the latest accepted observation writes no history.
  */
 export const fetchCanvasTiles = async (
   ports: FetcherStores,
@@ -243,7 +208,7 @@ export const fetchCanvasTiles = async (
   try {
     for (const { tile, template, recordHistory, latest } of budgeted) {
       try {
-        const bytes = await downloadTile(run, season, tile)
+        const { bytes } = await downloadWplaceTile(season, tile, run)
         if (bytes === null) {
           failed++
           continue
@@ -259,7 +224,7 @@ export const fetchCanvasTiles = async (
       }
     }
   } finally {
-    await finishRun(run)
+    await run.sink.flush()
   }
 
   const refreshedAlarmTiles = await ports.sql.listAlarmTiles(season)
@@ -320,6 +285,64 @@ export const fetchCanvasTiles = async (
   }
 }
 
+/**
+ * Record the canvas under artwork nobody has reported on yet, so new, changed and just published
+ * templates show their progress without waiting for a painter: one template's as it is published,
+ * or whatever is left of the season's, which the hourly job asks for. A tile nobody has painted counts
+ * as blank, unless the server has seen something else on it. At most
+ * `MAX_FETCH_TILES_PER_RUN` tiles each time. Resolves to how many were recorded.
+ */
+export const fetchNewArtwork = async (
+  ports: FetcherStores,
+  options: {
+    readonly season: number
+    readonly templateId?: string
+    readonly fetchImpl?: typeof fetch
+  },
+): Promise<number> => {
+  const { season, templateId } = options
+  const tiles = await ports.sql.listUnobservedArtworkTiles(
+    season,
+    MAX_FETCH_TILES_PER_RUN,
+    templateId,
+  )
+  if (tiles.length === 0) return 0
+  const run = await startRun(ports, options)
+  const signal = AbortSignal.timeout(NEW_ARTWORK_MILLISECONDS)
+  const waiting = tiles.values()
+  let blank: Promise<{ readonly bytes: Uint8Array; readonly hash: string }> | undefined
+  let recorded = 0
+  try {
+    await Promise.all(
+      Array.from({ length: NEW_ARTWORK_TILES_AT_ONCE }, async () => {
+        for (const tile of waiting) {
+          if (signal.aborted) return
+          try {
+            const { status, bytes } = await downloadWplaceTile(season, tile, {
+              fetchImpl: run.fetchImpl,
+              signal,
+            })
+            const latest = (await ports.sql.readLatestTile(season, tile))?.hash ?? null
+            if (bytes !== null) await mirror(run, season, tile, bytes, latest)
+            else if (status === 404) {
+              blank ??= blankTile().then(async (bytes) => ({ bytes, hash: await sha256Hex(bytes) }))
+              const unpainted = await blank
+              if (latest !== null && latest !== unpainted.hash) continue
+              await mirror(run, season, tile, unpainted.bytes, latest)
+            } else continue
+            recorded++
+          } catch (error) {
+            console.error(`new artwork's tile ${season}:${tileKey(tile)} was not recorded`, error)
+          }
+        }
+      }),
+    )
+  } finally {
+    await run.sink.flush()
+  }
+  return recorded
+}
+
 /** Refetch only the templates whose six-hour scan opened a regression episode. */
 export const fetchAlarmFollowUps = async (
   ports: FetcherStores,
@@ -378,7 +401,7 @@ export const fetchAlarmFollowUps = async (
         for (const { tile } of batch) {
           remaining--
           try {
-            const bytes = await downloadTile(run, probe.season, tile)
+            const { bytes } = await downloadWplaceTile(probe.season, tile, run)
             if (bytes === null) {
               complete = false
               break
@@ -434,7 +457,7 @@ export const fetchAlarmFollowUps = async (
         evaluated++
       }
     } finally {
-      await finishRun(run)
+      await run.sink.flush()
     }
   })
 

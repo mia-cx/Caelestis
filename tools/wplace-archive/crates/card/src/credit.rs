@@ -2,7 +2,7 @@
 
 use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Transform};
 
-use crate::{SIZE, Theme, Themed};
+use crate::{SIZE, Theme, Themed, shrunk};
 
 // Match the credits in apps/museum/src/lib/basemap.ts.
 const CANVAS: &str = "Canvas from wplace.live";
@@ -22,8 +22,9 @@ pub(crate) const CREDIT_HEIGHT: u32 = (FONT_PIXELS_PER_EM + 2 * PAD[1]) * FONT_S
 const SURFACE: Themed<[u8; 3]> = Themed { day: [0xfb, 0xfb, 0xfc], night: [0x1b, 0x1c, 0x20] };
 const MUTED: Themed<[u8; 3]> = Themed { day: [0x5f, 0x62, 0x6a], night: [0x8b, 0x8d, 0x94] };
 
-/// Fill the strip below the artwork, naming only the layers actually rendered.
-pub(crate) fn draw(rgb: &mut [u8], street: bool, theme: Theme) {
+/// Fill the strip below the artwork of a card `shrink` times smaller than [`SIZE`], naming only
+/// the layers actually rendered.
+pub(crate) fn draw(rgb: &mut [u8], street: bool, theme: Theme, shrink: u32) {
     let (surface, muted) = (SURFACE.of(theme), MUTED.of(theme));
     let face = ttf_parser::Face::parse(FALSETYPE, 0).expect("FalseType is a font");
     let units = f32::from(face.units_per_em()) / FONT_PIXELS_PER_EM as f32;
@@ -48,10 +49,10 @@ pub(crate) fn draw(rgb: &mut [u8], street: bool, theme: Theme) {
         paint.anti_alias = false;
         pixmap.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
     }
-    let strip = &mut rgb[(SIZE[0] * SIZE[1] * 3) as usize..];
-    for (out, pixel) in strip.chunks_exact_mut(3).zip(pixmap.data().chunks_exact(4)) {
-        out.copy_from_slice(&pixel[..3]);
-    }
+    let banner: Vec<u8> = pixmap.data().chunks_exact(4).flat_map(|pixel| [pixel[0], pixel[1], pixel[2]]).collect();
+    let banner = shrunk(&banner, SIZE[0], shrink);
+    let map = rgb.len() - banner.len();
+    rgb[map..].copy_from_slice(&banner);
 }
 
 /// Glyph outlines into one path: font units up from the baseline at `at`, in pixels down.
@@ -100,7 +101,7 @@ mod tests {
         let width = SIZE[0] as usize;
         let rows = SIZE[1] as usize + CREDIT_HEIGHT as usize;
         let mut frame = vec![7u8; width * rows * 3];
-        draw(&mut frame, true, Theme::Night);
+        draw(&mut frame, true, Theme::Night, 1);
         let banner_start = (rows - CREDIT_HEIGHT as usize) * width * 3;
         assert!(frame[..banner_start].iter().all(|&v| v == 7), "the art above stays");
         let pixel = |x: usize, y: usize| -> [u8; 3] {
@@ -122,9 +123,9 @@ mod tests {
         assert!((0..width).all(|x| padded(x, 0) && padded(x, CREDIT_HEIGHT as usize - 1)), "text clear of the top and bottom");
         assert!((0..CREDIT_HEIGHT as usize).all(|y| padded(0, y) && padded(width - 1, y)), "text clear of both sides");
         let once = frame.clone();
-        draw(&mut frame, true, Theme::Night);
+        draw(&mut frame, true, Theme::Night, 1);
         assert_eq!(frame, once);
-        draw(&mut frame, false, Theme::Night);
+        draw(&mut frame, false, Theme::Night, 1);
         let ink = |frame: &[u8]| frame[banner_start..].chunks_exact(3).filter(|p| *p == MUTED.night).count();
         let canvas = ink(&frame);
         assert!(canvas > 0 && canvas < text, "the canvas credit remains without streets");

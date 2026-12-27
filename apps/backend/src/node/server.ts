@@ -32,7 +32,6 @@ export const listenNodeServer = async (
           CAELESTIS_READ_TOKEN: runtime.readToken,
           CAELESTIS_BACKEND: { fetch: http.backendFetch },
         },
-        objectStorage: runtime.objects,
       },
     })
     const failed = (error?: unknown) => {
@@ -79,7 +78,7 @@ export const listenNodeServer = async (
     })
   })
   const { port } = server.address() as AddressInfo
-  runtime.start(port)
+  runtime.scheduler.start()
   return {
     server,
     port,

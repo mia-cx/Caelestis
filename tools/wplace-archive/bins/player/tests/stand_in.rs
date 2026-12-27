@@ -93,10 +93,15 @@ impl Screen {
             assert_eq!(pages.receive(fetched), None);
         }
         let slots = &mut self.pages;
-        self.table = pages.table(frame, None, &self.beyond, TILES, t, Lead::Still, loader, &mut |page, _, rows, bytes| {
-            let state = slots.entry(page).or_insert_with(|| vec![0; PAGE_SAMPLES * sample_bytes(page.level)]);
-            let row = bytes.len() / rows.len();
-            state[rows.start as usize * row..][..bytes.len()].copy_from_slice(bytes);
+        self.table = pages.table(frame, None, &self.beyond, TILES, t, Lead::Still, loader, &mut |page, _, area, bytes| {
+            let sample = sample_bytes(page.level);
+            let state = slots.entry(page).or_insert_with(|| vec![0; PAGE_SAMPLES * sample]);
+            let row_bytes = area.columns.len() * sample;
+            let page_row = 1_000 * sample;
+            for (y, chunk) in area.rows.clone().zip(bytes.chunks_exact(row_bytes)) {
+                let at = y as usize * page_row + area.columns.start as usize * sample;
+                state[at..at + row_bytes].copy_from_slice(chunk);
+            }
         });
     }
 
@@ -440,7 +445,7 @@ fn scrubbing_past_a_loading_segment_shows_the_playhead() {
     let mut loader = Loader::new(&server.url, || {});
     loader.manifest();
     let mut pages = Pages::default();
-    let mut screen = Screen { beyond: Beyond { stand_in: Some(stand_in), finer: Vec::new() }, ..Screen::default() };
+    let mut screen = Screen { beyond: Beyond { stand_in: Some(stand_in), ..Beyond::default() }, ..Screen::default() };
     wait_until("the first segment draws while the next is in flight", || {
         screen.draw(&mut pages, &mut loader, &view, 1_000);
         screen.up(&view, page) == Some(0) && screen.pages.contains_key(&coarse) && !server.held().is_empty()
@@ -605,7 +610,7 @@ fn current_image_is_independent_of_the_recording() {
         let mut pages = Pages::default();
         let mut pixels = None;
         let mut errors = Vec::new();
-        let beyond = Beyond { stand_in: view.stand_in(), finer: Vec::new() };
+        let beyond = Beyond { stand_in: view.stand_in(), ..Beyond::default() };
         wait_until("latest visible frame", || {
             errors.extend(loader.drain().into_iter().filter_map(|f| pages.receive(f)));
             pages.table(&view, None, &beyond, TILES, 10_000, Lead::Still, &mut loader, &mut |_, _, _, bytes| {
@@ -632,7 +637,7 @@ fn current_image_is_independent_of_the_recording() {
 /// detail responses while the regional recording is damaged and the top absent.
 fn draw_regional_preview_without_overview(root: &str, region: PageId) {
     let view = Frame::new(&Camera { center: [28_000.0; 2], zoom: 1.0 / 8.0 }, [600.0; 2]);
-    let mut screen = Screen { beyond: Beyond { stand_in: view.stand_in(), finer: Vec::new() }, ..Screen::default() };
+    let mut screen = Screen { beyond: Beyond { stand_in: view.stand_in(), ..Beyond::default() }, ..Screen::default() };
     let mut pages = Pages::default();
     let mut loader = Loader::new(root, || {});
     loader.manifest();
@@ -650,7 +655,7 @@ fn draw_regional_preview_without_overview(root: &str, region: PageId) {
     pages.release_slots();
     // A paused switch can use the preview, even while flying to a different zoom.
     let landing = view_of(PageId::new(0, 5, 5));
-    let beyond = Beyond { stand_in: landing.stand_in(), finer: Vec::new() };
+    let beyond = Beyond { stand_in: landing.stand_in(), ..Beyond::default() };
     assert!(pages.prepare_handoff(&view, TILES, 10_000, Lead::Still, &mut loader));
     screen.table = pages.table(&view, Some(&landing), &beyond, TILES, 10_000, Lead::Still, &mut loader, &mut |_, _, _, _| {});
     assert_eq!(screen.up(&view, PageId::new(3, 3, 3)), Some(3), "paused handoff lost its regional preview");
@@ -688,7 +693,7 @@ fn draw_while_detail_is_held(overview: bool) {
     if !overview {
         pages.receive(Fetched::Index(TOP_PAGE, Ok(None)));
     }
-    let mut screen = Screen { beyond: Beyond { stand_in: Some(stand_in), finer: Vec::new() }, ..Screen::default() };
+    let mut screen = Screen { beyond: Beyond { stand_in: Some(stand_in), ..Beyond::default() }, ..Screen::default() };
 
     wait_until("the stand-in draws", || {
         screen.draw(&mut pages, &mut loader, &view, 2_000);
@@ -720,7 +725,7 @@ fn zooming_in_lands_on_pages_loaded_ahead() {
         let mut loader = Loader::new(dir.path().to_str().unwrap(), || {});
         loader.manifest();
         let mut pages = Pages::default();
-        let mut screen = Screen { beyond: Beyond { stand_in: None, finer }, ..Screen::default() };
+        let mut screen = Screen { beyond: Beyond { finer, ..Beyond::default() }, ..Screen::default() };
         screen.settle(&mut pages, &mut loader, &out, 2_000);
         screen.beyond = Beyond::default();
         screen.draw(&mut pages, &mut loader, &into, 2_000);

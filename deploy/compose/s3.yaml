@@ -17,8 +17,6 @@ services:
     depends_on:
       s3-init:
         condition: service_completed_successfully
-  frontend:
-    environment: *s3
   # Copies an older stack's MinIO volume into the RustFS volume once, before RustFS first starts.
   # RustFS converts MinIO's single-drive layout itself. The MinIO volume is mounted read-only and
   # never changes, so it stays a complete rollback copy until you delete it.

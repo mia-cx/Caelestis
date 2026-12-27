@@ -7,7 +7,6 @@ import {
 import { ARCHIVE_SETTLE_MILLISECONDS } from '../archive/fence.js'
 import { MAX_LIVE_SUBSCRIBERS } from '../live/session.js'
 import { MUSEUM_ARCHIVE_URL } from '../museum/archive.js'
-import type { TileBlobGcMode } from '../telemetry/tile-blobs.js'
 import { buildId, type Release } from './release.js'
 
 /** The variables every host reads. Worker `Env` and `process.env` both satisfy it. */
@@ -20,7 +19,6 @@ export type ServerEnvironment = {
     | 'SERVER_NAME'
     | 'SERVER_DESCRIPTION'
     | 'ADMIN_TOKEN'
-    | 'TILE_BLOB_GC_MODE'
     | 'ARCHIVE_SETTLE_SECONDS'
     | 'BASE_PATH'
     | 'SHARD_STRATEGY'
@@ -41,7 +39,6 @@ export interface ServerConfig {
   readonly serverDescription: string | undefined
   /** The operator's bootstrap credential; absent once a real admin token exists. */
   readonly adminToken: string | undefined
-  readonly tileGc: TileBlobGcMode
   /** How long a restore waits for cached gate reads to expire before accepting records. */
   readonly archiveSettleMilliseconds: number
   /** Where the host mounts the app, or undefined when it serves the app at the root. */
@@ -111,10 +108,6 @@ export const parseServerConfig = (env: ServerEnvironment, release: Release = {})
   if (serverDescription !== undefined && serverDescription.length > MAX_DESCRIPTION_LENGTH)
     refuse('SERVER_DESCRIPTION', `at most ${MAX_DESCRIPTION_LENGTH} characters`)
 
-  const tileGc = read('TILE_BLOB_GC_MODE') ?? 'dry-run'
-  if (tileGc !== 'dry-run' && tileGc !== 'delete')
-    return refuse('TILE_BLOB_GC_MODE', 'dry-run or delete')
-
   const rawBasePath = read('BASE_PATH')
   const basePath = rawBasePath === '/' ? undefined : rawBasePath
   if (
@@ -142,7 +135,6 @@ export const parseServerConfig = (env: ServerEnvironment, release: Release = {})
     serverName,
     serverDescription,
     adminToken: read('ADMIN_TOKEN'),
-    tileGc,
     archiveSettleMilliseconds:
       read('ARCHIVE_SETTLE_SECONDS') === undefined
         ? ARCHIVE_SETTLE_MILLISECONDS

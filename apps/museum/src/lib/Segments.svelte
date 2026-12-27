@@ -26,6 +26,9 @@
   }
 
   let { options, value, labelledby, label, disabled = false, onChange }: Props = $props()
+
+  /** The option Tab reaches: the picked one, or the first while none is. */
+  const reached = $derived(Math.max(0, options.findIndex((option) => option.value === value)))
 </script>
 
 <div class="segments" role="radiogroup" aria-labelledby={labelledby} aria-label={label}>
@@ -35,7 +38,7 @@
       class="caelestis-bevel"
       role="radio"
       aria-checked={checked}
-      tabindex={checked ? 0 : -1}
+      tabindex={i === reached ? 0 : -1}
       title={option.title}
       {disabled}
       onclick={() => onChange(option.value)}

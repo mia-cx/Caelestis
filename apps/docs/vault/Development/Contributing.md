@@ -47,7 +47,7 @@ Run `pnpm changeset` once for each user-visible change.
 pnpm changeset
 ~~~
 
-Target each affected deployable app. The userscript package also covers the extension. The frontend and backend have their own versions. Do not target shared, UI, or wire-schema packages.
+Target each affected deployable app. The userscript package also covers the extension. The frontend and backend have their own versions. Give Wplace Museum and its archiver a separate Changeset for `@caelestis/wplace-museum`. Do not target shared, UI, or wire-schema packages.
 
 Documentation-only changes do not need a Changeset.
 

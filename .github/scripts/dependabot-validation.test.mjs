@@ -216,7 +216,7 @@ describe('Dependabot workflow boundaries', () => {
         userscript.includes(`pnpm exec turbo run ${command} --filter=@caelestis/userscript...`),
       )
     }
-    for (const command of ['lint', 'test:capacity', 'test:progress']) {
+    for (const command of ['lint', 'test:capacity']) {
       assert.ok(userscript.includes(`pnpm ${command}`))
     }
     for (const path of ['test/import-contract.test.ts', 'test/api-telemetry.test.ts']) {

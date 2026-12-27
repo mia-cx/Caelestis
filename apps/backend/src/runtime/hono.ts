@@ -39,6 +39,15 @@ export const errorResponse = (context: Context, error: unknown): Response => {
 const isAnswerable = (error: unknown): error is Exclude<BackendHttpError, StorageError> =>
   error instanceof Error && '_tag' in error && 'status' in error && !(error instanceof StorageError)
 
+/** Keep `work` running after the reply. Workers need `waitUntil`; Node runs the promise anyway. */
+export const afterResponse = (context: Context, work: Promise<unknown>): void => {
+  try {
+    context.executionCtx.waitUntil(work)
+  } catch {
+    // Hono throws when the host passed no ExecutionContext, as on Node; `work` is already running.
+  }
+}
+
 /** Run one Effect use case at the Hono boundary while leaving defects to Hono's error handler. */
 export const runBackendHttp = <A, E extends BackendHttpError>(
   context: Context,

@@ -14,7 +14,7 @@ Use the repository guides to check release procedures, storage requirements and 
 
 ## Data and performance
 
-- [Progress accounting](https://github.com/mia-cx/Caelestis/blob/main/docs/progress-recount.md): historical measurements and repair.
+- [Progress accounting](https://github.com/mia-cx/Caelestis/blob/main/docs/progress-recount.md): how progress is counted, and recounted from older images or Wplace Museum.
 - [Capacity metrics](https://github.com/mia-cx/Caelestis/blob/main/docs/capacity-metrics.md): metrics and repeatable queries.
 - [Collaboration performance](https://github.com/mia-cx/Caelestis/blob/main/docs/collaboration-performance.md): measured userscript profiling.
 - [Live-sync acceptance](https://github.com/mia-cx/Caelestis/blob/main/docs/sync-acceptance.md): recovery and rollout checks.

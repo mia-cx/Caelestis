@@ -3,10 +3,16 @@ name = "wpa-backfill"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
+default-run = "wpa-backfill"
 rust-version.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+clap = { version = "4.5", features = ["derive"] }
+humantime = "2.1"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+tempfile = "3"
+wpa-leaderboards = { path = "../leaderboards" }
 blake3 = "1"
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde.workspace = true
@@ -19,6 +25,5 @@ wpa-pyramid = { path = "../../crates/pyramid" }
 zstd = { version = "0.14.5", default-features = false }
 
 [dev-dependencies]
-tempfile = "3"
 tokio.workspace = true
 wpa-publish = { path = "../../crates/publish", features = ["mock"] }

@@ -471,7 +471,10 @@ export interface LeaderboardResponse {
   readonly entries: readonly LeaderboardEntry[]
 }
 
-/** The newest accepted observation of one canvas tile. The bytes live at `GET /tiles/:hash`. */
+/**
+ * The newest accepted observation of one canvas tile. `GET /tiles/:hash` has its image only when a
+ * server from before they stopped storing them kept it.
+ */
 export interface CanvasTileSummary {
   readonly tile: TileKey
   readonly hash: string

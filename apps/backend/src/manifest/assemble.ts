@@ -124,7 +124,10 @@ export const assembleManifest = async (
       published: template.published,
       finished: template.finished,
       finishedAt: template.finishedAt,
-      timelapseFrozen: template.timelapseFrozen,
+      timelapseFrozen: template.timelapseFrozenAt !== null,
+      ...(template.timelapseFrozenAt === null
+        ? {}
+        : { timelapseFrozenAt: template.timelapseFrozenAt }),
       ...(template.progressWindow === undefined ? {} : { progressWindow: template.progressWindow }),
       createdAt: template.createdAt,
       updatedAt: template.updatedAt,

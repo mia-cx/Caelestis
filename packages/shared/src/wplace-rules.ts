@@ -30,6 +30,24 @@ export const STARTING_MAX_CHARGES = 60
 export const PAINT_CHARGES_PACK = { droplets: 500, charges: 30 } as const
 export const MAX_CHARGES_PACK = { droplets: 500, charges: 5 } as const
 export const FLAG_DROPLETS = 20_000
+/**
+ * The droplet packs Wplace sells for money, bonus droplets included, at their regular prices in US
+ * cents: products 10 to 60 of the client's store and `/store/offers`.
+ */
+export const DROPLET_PACKS = [
+  { droplets: 25_000, cents: 500 },
+  { droplets: 78_750, cents: 1_500 },
+  { droplets: 165_000, cents: 3_000 },
+  { droplets: 287_500, cents: 5_000 },
+  { droplets: 450_000, cents: 7_500 },
+  { droplets: 625_000, cents: 10_000 },
+] as const
+/**
+ * Wplace has two price lists: Brazil pays in reais, each dollar price times this ($5 is R$20), and
+ * every other country pays the dollar price.
+ */
+export const BRAZIL_PRICE_MULTIPLIER = 4
+const ALL_PERCENT = 100
 /** A day of charges, 2,880: the max charges that hold a whole day away from Wplace. */
 export const DAY_OF_CHARGES = (24 * 60 * 60 * 1000) / CHARGE_COOLDOWN_MS
 /**
@@ -104,6 +122,73 @@ export const chargesToWait = (pixels: number, start: Start & { spend: DropletSpe
       ? Math.min(wait(pixels, start, PLANS.charges), wait(pixels, start, FLAG_FIRST))
       : wait(pixels, start, PLANS[start.spend])
   return tenths / TENTHS
+}
+
+type DropletPack = (typeof DROPLET_PACKS)[number]
+/** Every droplet pack holds a whole number of these, so the search counts in them. */
+const DROPLET_STEP = 1_250
+/**
+ * The largest pack sells droplets cheapest, so all but the last few packs of a big buy are the
+ * largest; the search picks the rest.
+ */
+const SEARCHED_LARGEST_PACKS = 8
+
+/**
+ * The cheapest droplet packs that hold at least `droplets`: how many of each `DROPLET_PACKS`. Of
+ * equally cheap choices it takes the fewest packs, each a checkout of its own.
+ */
+const cheapestDropletPacks = (droplets: number): { packs: number[]; cents: number } => {
+  const largest = DROPLET_PACKS.reduce((most, pack) =>
+    pack.droplets > most.droplets ? pack : most,
+  )
+  const bulk = Math.max(0, Math.ceil(droplets / largest.droplets) - SEARCHED_LARGEST_PACKS)
+  const steps = Math.ceil((droplets - bulk * largest.droplets) / DROPLET_STEP)
+  // best[s]: the cheapest packs for at least s steps of droplets, their count, and the last one.
+  const best: { cents: number; count: number; pack?: DropletPack }[] = [{ cents: 0, count: 0 }]
+  for (let step = 1; step <= steps; step++) {
+    const options = DROPLET_PACKS.map((pack) => {
+      const before = best[Math.max(0, step - pack.droplets / DROPLET_STEP)]
+      return { cents: (before?.cents ?? 0) + pack.cents, count: (before?.count ?? 0) + 1, pack }
+    })
+    best.push(
+      options.reduce((cheapest, option) =>
+        option.cents < cheapest.cents ||
+        (option.cents === cheapest.cents && option.count < cheapest.count)
+          ? option
+          : cheapest,
+      ),
+    )
+  }
+  const counts = new Map<DropletPack, number>([[largest, bulk]])
+  let step = steps
+  for (let pack = best[step]?.pack; pack !== undefined; pack = best[step]?.pack) {
+    counts.set(pack, (counts.get(pack) ?? 0) + 1)
+    step -= pack.droplets / DROPLET_STEP
+  }
+  return {
+    packs: DROPLET_PACKS.map((pack) => counts.get(pack) ?? 0),
+    cents: (best[steps]?.cents ?? 0) + bulk * largest.cents,
+  }
+}
+
+/**
+ * The least money that paints `pixels`, buying `boughtPercent` (a whole 0 to 100) of the charges
+ * past the painter's `maxCharges` and waiting for the rest. Waiting fills `maxCharges` for free, so
+ * buying 100 paints everything at once. Bought charges come in paint charge packs, with
+ * the `droplets` the painter holds spent first. `packs` counts each of `DROPLET_PACKS` to buy,
+ * `cents` is their dollar price, and `waitMs` is the time the charges not bought take to refill.
+ */
+export const paintAtOnce = (
+  pixels: number,
+  held: { readonly maxCharges: number; readonly droplets: number },
+  boughtPercent = ALL_PERCENT,
+) => {
+  const past = Math.max(0, pixels - held.maxCharges)
+  // Whole numbers throughout, so an exact share never rounds up to an extra pack.
+  const chargePacks = Math.ceil((past * boughtPercent) / (ALL_PERCENT * PAINT_CHARGES_PACK.charges))
+  const droplets = Math.max(0, chargePacks * PAINT_CHARGES_PACK.droplets - held.droplets)
+  const waitMs = Math.max(0, past - chargePacks * PAINT_CHARGES_PACK.charges) * CHARGE_COOLDOWN_MS
+  return { chargePacks, droplets, waitMs, ...cheapestDropletPacks(droplets) }
 }
 
 /** The max charges a level gives an account that has bought none. */

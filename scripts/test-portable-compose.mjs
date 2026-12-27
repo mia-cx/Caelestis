@@ -172,23 +172,6 @@ try {
     )
     compose('up', '-d', '--no-build', '--wait', '--wait-timeout', '180')
   }
-  compose(
-    'exec',
-    '-T',
-    'backend',
-    'node',
-    '--input-type=module',
-    '-e',
-    `
-    import { Worker } from 'node:worker_threads';
-    import { once } from 'node:events';
-    const worker = new Worker('/app/apps/backend/dist/node/social-worker.js', { execArgv: [], workerData: {
-      api: 'http://127.0.0.1:3000/backend/v1/', readToken: process.env.CAELESTIS_READ_TOKEN
-    } });
-    const [code] = await once(worker, 'exit');
-    if (code !== 0) throw new Error('Packaged social worker failed');
-  `,
-  )
   await verify()
   const variables = JSON.parse(
     execFileSync(
@@ -197,7 +180,11 @@ try {
       { encoding: 'utf8' },
     ),
   )
-  assert.ok(!variables.some((value) => /^(ADMIN_TOKEN|PGPASSWORD|DATABASE_URL)=/.test(value)))
+  assert.ok(
+    !variables.some((value) =>
+      /^(ADMIN_TOKEN|PGPASSWORD|DATABASE_URL|AWS_SECRET_ACCESS_KEY)=/.test(value),
+    ),
+  )
   const rivalName = `${project}-rival`
   try {
     const rival = spawnSync(

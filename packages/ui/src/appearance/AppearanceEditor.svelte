@@ -167,7 +167,7 @@
       </div>
       {#if model.showOnlySelectedColour !== false}
         <button class="choice only-selected caelestis-bevel" type="button" class:active={model.onlySelectedColour} aria-label={m.appearance_only_selected()} aria-pressed={model.onlySelectedColour} title={model.paintOpen ? m.appearance_only_selected() : m.appearance_only_selected_closed()} onclick={() => emit({ type: 'only-selected-colour', value: !model.onlySelectedColour })}>
-          <Icon name="palette" size="1rem" />
+          <Icon name="selectedColour" size="1rem" />
         </button>
       {/if}
     </div>

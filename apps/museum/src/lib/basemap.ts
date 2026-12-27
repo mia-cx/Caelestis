@@ -18,6 +18,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import type { Rect } from './export.ts'
 import { CANVAS_PIXELS, fromCanvas, type Place } from './geo.ts'
 import { darken } from './night.ts'
+import { markWebgl, pace } from './pace.ts'
 import { BASEMAP_CREDIT } from './startup.ts'
 import type { Theme } from './theme.ts'
 
@@ -133,6 +134,16 @@ export function createBasemap(look: Look): Basemap | undefined {
     if (error instanceof GPUInitializationError) return undefined
     throw error
   }
+  let drew = false
+  map.on('render', () => (drew = true))
+  pace({
+    drew() {
+      const since = drew
+      drew = false
+      return since
+    },
+    mark: () => markWebgl(map.getCanvas()),
+  })
   // The camera last followed: a view that only moved in time leaves the street map as it is.
   let at = { lat: Number.NaN, lng: Number.NaN, zoom: Number.NaN }
   return {

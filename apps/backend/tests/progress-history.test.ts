@@ -500,6 +500,34 @@ describe('template lifetime progress', () => {
     })
   })
 
+  it('keeps detail up to the finish of a template that was frozen before', async () => {
+    const day = Math.floor(start / 86_400) * 86_400
+    const now = day + 40 * 86_400
+    const clock = vi.spyOn(Date, 'now').mockReturnValue((day + 60) * 1_000)
+    const backend = await createTestBackend()
+    await backend.sql.createTemplate(version(originalId, day, 10, [0]))
+    await observe(backend.sql, originalId, 0, day + 7_800, 5, 5)
+    await observe(backend.sql, originalId, 0, day + 8_400, 7, 3)
+    const mark = async (at: number, change: Record<string, boolean>) => {
+      clock.mockReturnValue(at * 1_000)
+      const response = await backend.app.fetch(
+        authorized(`/admin/templates/${templateId}`, {
+          method: 'PATCH',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(change),
+        }),
+      )
+      expect(response.status).toBe(200)
+    }
+    await mark(day + 60, { timelapseFrozen: true })
+    await mark(day + 86_400, { finished: true })
+    await backend.sql.foldTileHistory(3, { x: 0, y: 0 }, seconds(now))
+    const playback = await backend.app.fetch(
+      authorized(`/telemetry/tiles/0/0/history?season=3&from=${day}&to=${day + 86_400}`),
+    )
+    expect(((await playback.json()) as { frames: unknown[] }).frames).toHaveLength(2)
+  })
+
   it.each([
     { resolution: 3_600, age: 3 * 86_400 },
     { resolution: 86_400, age: 40 * 86_400 },

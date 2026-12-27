@@ -64,7 +64,6 @@ export async function cloudflareConfigs({
         directory: resolve(dirname(frontendConfig), frontend.assets.directory),
       },
       services: [{ binding: 'CAELESTIS_BACKEND', service: `${prefix}-backend` }],
-      r2_buckets: [{ binding: 'SOCIAL_IMAGES', bucket_name: prefix }],
       vars: { CAELESTIS_READ_TOKEN: readToken },
     }),
     { mode: 0o600 },

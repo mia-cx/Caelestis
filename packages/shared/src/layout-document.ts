@@ -5,10 +5,13 @@ import {
   type FloatingSpot,
   ITEM_SIZES,
   type ItemSize,
+  isGroup,
   type Layout,
+  replaceItem,
   STAGE_DOCKS,
   type StageDockId,
   type StageLayout,
+  ungroup,
   withoutItem,
 } from './layout.js'
 
@@ -16,6 +19,11 @@ import {
  * A saved layout, in the one shape it is stored, synced and exported (`.caelestis-layout.json`).
  * It keeps only what differs from the default layout, stage by stage, so items a release adds
  * arrive where their defaults put them, and items that no longer exist are skipped on load.
+ *
+ * A group is stored as an id that names its controls, `g-1:c-measure,c-claims`, followed by those
+ * controls, wherever the group sits. A version from before groups skips the id, as it skips any it
+ * doesn't know, and shows the controls side by side there. It keeps the ids of a layout it doesn't
+ * rearrange, so saving another layout there loses no group.
  */
 export interface LayoutDocument {
   readonly version: typeof LAYOUT_DOCUMENT_VERSION
@@ -42,8 +50,25 @@ export interface StageLayoutChanges {
 const sameRows = (a: readonly (readonly string[])[], b: readonly (readonly string[])[]) =>
   a.length === b.length && a.every((row, i) => row.join('\n') === b[i]?.join('\n'))
 
-/** What `layout` changes from `defaults`. */
-export const layoutChanges = (layout: StageLayout, defaults: StageLayout): StageLayoutChanges => {
+/** Between a stored group's id and its controls, and between those. */
+const GROUP_IS = ':'
+const GROUP_AND = ','
+
+/** The item a stored id names, without a group's list of controls. */
+const itemOf = (stored: string): string => stored.split(GROUP_IS)[0] ?? stored
+
+/** `layout` as it's stored, with each group's controls beside it. */
+const spelledOut = (layout: StageLayout): StageLayout =>
+  Object.entries(layout.groups).reduce<StageLayout>(
+    (next, [group, members]) =>
+      replaceItem(next, group, [`${group}${GROUP_IS}${members.join(GROUP_AND)}`, ...members]),
+    layout,
+  )
+
+/** What `arranged` changes from `standard`. */
+export const layoutChanges = (arranged: StageLayout, standard: StageLayout): StageLayoutChanges => {
+  const layout = spelledOut(arranged)
+  const defaults = spelledOut(standard)
   const docks = Object.fromEntries(
     STAGE_DOCKS.filter((dock) => !sameRows(layout.docks[dock], defaults.docks[dock])).map(
       (dock) => [dock, layout.docks[dock].map((row) => [...row])],
@@ -75,40 +100,84 @@ const placedBy = (changes: StageLayoutChanges): string[] => [
   ...(changes.hidden ?? []),
 ]
 
+/** The groups `stored` ids name, each control in the first that has it. */
+const groupsIn = (stored: readonly string[], known: (id: string) => boolean) => {
+  const groups = new Map<string, string[]>()
+  const grouped = new Set<string>()
+  for (const each of stored) {
+    const [group = '', members] = each.split(GROUP_IS)
+    if (!isGroup(group) || members === undefined || groups.has(group)) continue
+    const ids = members.split(GROUP_AND).filter((id) => known(id) && !grouped.has(id))
+    for (const id of ids) grouped.add(id)
+    groups.set(group, ids)
+  }
+  return { groups, grouped }
+}
+
 /**
  * Every stage of `defaults` with its saved changes applied. Ids `known` rejects are skipped. An
  * item the changes place anywhere leaves its default spot on every stage, and keeps only its first
  * saved place, so it has one home. Items the changes never mention keep their default spot, at the
- * end of its row in a dock the changes rearranged.
+ * end of its row in a dock the changes rearranged, or of its group.
+ *
+ * A default group the changes don't hold stands only while they place and size none of its
+ * controls. Otherwise the painter arranged those one by one, and they all stay out of a group.
  */
 export const applyLayoutDocument = <S extends string>(
   defaults: Layout<S>,
   stages: LayoutDocument['stages'],
   known: (id: string) => boolean,
 ): Layout<S> => {
-  const moved = new Set(Object.values(stages).flatMap(placedBy))
+  const stored = Object.values(stages).flatMap(placedBy)
+  const { groups, grouped } = groupsIn(stored, known)
+  const moved = new Set([...stored.map(itemOf), ...grouped])
   const placed = new Set<string>()
   const next: Record<S, StageLayout> = { ...defaults }
+  for (const stage in next)
+    for (const [group, members] of Object.entries(next[stage].groups)) {
+      const sized = stages[stage]?.sizes ?? {}
+      const saved = groups.get(group)
+      if (saved !== undefined) {
+        saved.push(...members.filter((id) => !moved.has(id)))
+        next[stage] = withoutItem(next[stage], group)
+      } else if (members.some((id) => moved.has(id) || id in sized))
+        next[stage] = ungroup(next[stage], group)
+    }
   for (const stage in next) {
     let base = next[stage]
     for (const id of moved) base = withoutItem(base, id)
-    next[stage] = applyChanges(base, stages[stage] ?? {}, known, placed)
+    next[stage] = applyChanges(base, stages[stage] ?? {}, { known, placed, groups, grouped })
   }
   return next
 }
 
-/** `base` with `changes` applied, skipping ids `known` rejects and ids already `placed`. */
+/**
+ * `base` with `changes` applied, skipping ids `known` rejects, ids already `placed`, and controls
+ * already in one of the saved `groups`.
+ */
 const applyChanges = (
   base: StageLayout,
   changes: StageLayoutChanges,
-  known: (id: string) => boolean,
-  placed: Set<string>,
+  {
+    known,
+    placed,
+    groups,
+    grouped,
+  }: {
+    readonly known: (id: string) => boolean
+    readonly placed: Set<string>
+    readonly groups: ReadonlyMap<string, readonly string[]>
+    readonly grouped: ReadonlySet<string>
+  },
 ): StageLayout => {
-  /** Each id once, in its first saved place. */
+  const held: Record<string, readonly string[]> = { ...base.groups }
+  /** Each item once, in its first saved place. */
   const once = (ids: readonly string[]) =>
-    ids.filter((id) => {
-      if (!known(id) || placed.has(id)) return false
+    ids.map(itemOf).filter((id) => {
+      const members = groups.get(id)
+      if ((members === undefined && !known(id)) || grouped.has(id) || placed.has(id)) return false
       placed.add(id)
+      if (members !== undefined) held[id] = members
       return true
     })
   const docks = emptyDocks()
@@ -127,17 +196,24 @@ const applyChanges = (
     ]).filter((row) => row.length > 0)
   }
   const floating: Record<string, FloatingSpot> = { ...base.floating }
-  for (const [id, spot] of Object.entries(changes.floating ?? {}))
-    if (once([id]).length > 0) floating[id] = spot
-  return {
-    docks,
-    floating,
-    hidden: [...base.hidden, ...once(changes.hidden ?? [])],
-    sizes: {
-      ...base.sizes,
-      ...Object.fromEntries(Object.entries(changes.sizes ?? {}).filter(([id]) => known(id))),
-    },
-  }
+  for (const [stored, spot] of Object.entries(changes.floating ?? {}))
+    for (const id of once([stored])) floating[id] = spot
+  const hidden = [...base.hidden, ...once(changes.hidden ?? [])]
+  const sizes = Object.fromEntries(
+    Object.entries({ ...base.sizes, ...changes.sizes }).filter(
+      ([id]) => (known(id) || id in held) && !grouped.has(id),
+    ),
+  )
+  // A group whose controls no longer exist, but for one, is that control.
+  return Object.entries(held)
+    .filter(([, members]) => members.length < 2)
+    .reduce<StageLayout>((layout, [group]) => ungroup(layout, group), {
+      docks,
+      floating,
+      hidden,
+      sizes,
+      groups: held,
+    })
 }
 
 const CORNERS: readonly string[] = ['tl', 'tr', 'bl', 'br'] satisfies readonly Corner[]

@@ -51,7 +51,7 @@ Pixels you've placed in Wplace's paint mode but not submitted yet. A draft costs
 
 ## Edit layout
 
-The Caelestis tool for moving, resizing and hiding the controls on the map. Hidden controls go to its **Hidden** tray. See [Arrange your controls](Arrange-your-controls#edit-layout).
+The Caelestis tool for moving, grouping, resizing and hiding the controls on the map. Hidden controls go to its **Hidden** tray. See [Arrange your controls](Arrange-your-controls#edit-layout).
 
 ## Favourite
 
@@ -64,6 +64,10 @@ A month calendar of the day each server template should finish, at its current [
 ## Finished and frozen
 
 Marks an administrator puts on a server template. **Finished** says the work is done and freezes its timelapse. **Frozen** stops the timelapse only. See [Manage a template's history](Manage-a-templates-history).
+
+## Group
+
+A set of controls behind one button on the map. For example, **Markers** opens four controls on the left edge of the map. See [Group controls behind one button](Arrange-your-controls#group-controls-behind-one-button).
 
 ## Invite link
 
@@ -86,7 +90,7 @@ Small shapes Caelestis draws on single pixels so you can see work at a glance:
 
 ## Observed
 
-Seen on the map by a server. A server observes a tile when a painter's browser sends it, and when the server downloads its templates' tiles from Wplace every 6 hours. A change on the map appears in the server's progress only after one of those. See [Follow progress](Follow-progress).
+Seen on the map by a server. A server observes a tile when a painter's browser sends it, and when the server downloads its templates' tiles from Wplace: every 6 hours, and when a template is published or changes. The server keeps counts and a record of which pixels match, are blank or have the wrong colour. It discards the image. A change on the map appears in the server's progress only after one of those. See [Follow progress](Follow-progress).
 
 ## Overlay
 
@@ -154,4 +158,4 @@ A Caelestis control that shows information instead of only a button, such as the
 
 ## Wplace Museum
 
-A public archive of the Wplace map at [wplace.museum](https://wplace.museum), made by the same people as Caelestis. A server for [season](#season) 0 can [backfill](#backfill) template history from it. Its snapshots up to 10 December 2026 come from [Wplace Daily Archives](https://wplace.eralyon.net) by Hugi-R. See [World timelapse](World-timelapse).
+A public archive of the Wplace map at [wplace.museum](https://wplace.museum), made by the same people as Caelestis. A server for [season](#season) 0 can [backfill](#backfill) template history from it. For backfill, the daily snapshots up to 10 December 2026 come from [Wplace Daily Archives](https://wplace.eralyon.net) by Hugi-R. See [World timelapse](World-timelapse).

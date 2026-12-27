@@ -9,7 +9,7 @@ Every Caelestis setting and keyboard shortcut, in the order the **Settings** pag
 
 To open Settings on Wplace, click the Caelestis moon beside **Favorite places** to open the panel, then choose **Settings** at the foot of the panel rail. The top level lists these pages: **Servers**, **Features**, **Notifications**, **Other painters**, **Privacy and sharing**, **Painting**, **Keyboard**, **Accessibility**, **Performance** and **About**. Some rows show a short summary, such as how many servers you have or how many features are on. Choose a page to open it, and use the back button in the panel header to return.
 
-![The Settings top level with ten pages: Servers (2 servers), Features (All on), Notifications (1 on), Other painters (On), Privacy and sharing, Painting, Keyboard, Accessibility, Performance (7 of 7 fixes) and About (1.17.1).](images/settings/settings-top.png)
+![The Settings top level with ten pages: Servers (2 servers), Features (All on), Notifications (1 on), Other painters (On), Privacy and sharing, Painting, Keyboard, Accessibility, Performance (7 of 7 fixes) and About with the installed version.](images/settings/settings-top.png)
 
 The extension's button in the browser toolbar opens a popup with the settings that apply to every Wplace tab. It names some groups differently: **Contribution** and **Painters** hold the switches of **Privacy and sharing** and **Other painters**, **Map** holds **Tile borders**, and **Dangerous settings** is the **Danger zone**. A change in the popup applies to open Wplace tabs straight away.
 
@@ -44,6 +44,7 @@ Switching a feature off stops it, removes its controls from the map and from the
 | Map | **Measure** | The measuring tool. |
 | Map | **Friends** | Your [friends list](Friends) and friends' notes on Wplace's pixel card. |
 | Map | **Finish calendar** | The calendar of when each server template finishes at its pace. |
+| Map | **Christmas challenges** | The [list of sticker challenges](Paint#find-christmas-challenges) in villages you've seen in this tab. Available through December 2026. |
 | Markers | **Selected colour** | **Show only the selected colour** and `S`, which hide every colour but the one selected in Wplace's paint drawer. |
 | Markers | **Mismatch markers** | Markers on pixels painted the wrong colour. |
 | Markers | **Target markers** | Markers on unfinished pixels that need the colour selected in Wplace's paint drawer. |
@@ -182,6 +183,8 @@ To use a colour-blind filter, choose it and its strength in Wplace's settings. C
 ## About
 
 **Settings → About** shows your Caelestis version, labelled **Extension** or **Userscript**.
+
+**Show**, beside **Guide**, opens the guide from your first run again: what each button does, and where to [arrange them](Arrange-your-controls).
 
 When the extension and the userscript are both installed in this browser, About also shows **Import from userscript** and **Send to userscript** (or **Import from extension** and **Send to extension**). They move your servers and settings from one copy to the other. See [Install Caelestis](Install#move-from-the-userscript-to-the-extension).
 

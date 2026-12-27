@@ -26,7 +26,7 @@ import {
   PresenceService,
   SqlStoreService,
 } from '../runtime/backend-runtime.js'
-import { runBackendHttp } from '../runtime/hono.js'
+import { afterResponse, runBackendHttp } from '../runtime/hono.js'
 import { parseSurface } from './params.js'
 
 const LIVE_PROTOCOLS = [LIVE_PROTOCOL_V2, LIVE_PROTOCOL_V1] as const
@@ -81,15 +81,6 @@ const clientHashOf = (c: Context, caller: Caller): Promise<string | null> => {
 
 /** Workers admit a socket with 101 and Node with 200; every refusal is a 4xx or 5xx. */
 const ADMISSION_REFUSED = 400
-
-/** Keep `work` running after the reply. Workers need `waitUntil`; Node runs the promise anyway. */
-const afterResponse = (c: Context, work: Promise<void>): void => {
-  try {
-    c.executionCtx.waitUntil(work)
-  } catch {
-    // Hono throws when the host passed no ExecutionContext, as on Node; `work` is already running.
-  }
-}
 
 const NOT_SERVED = 'season is not served by this live endpoint'
 const INVALID_CLIENT_ID = 'clientId must be a UUID'

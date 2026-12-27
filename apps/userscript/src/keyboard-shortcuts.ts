@@ -16,6 +16,7 @@ import type { FeatureId } from './features.js'
 import { requestMapFrame } from './map-view.js'
 import { setOverlayPeekActive } from './overlay-peek.js'
 import { cycleFocusedColour, navigateFocusedSelectedColour } from './palette-navigation.js'
+import { hasServer } from './server-connections.js'
 import { getState, onlySelectedColourFor, setOnlySelectedColourFor, setState } from './settings.js'
 import { activeShortcutBindings, shortcutFor } from './shortcuts.js'
 import { isForwardedEvent, simulatedInputAllowed } from './simulated-input.js'
@@ -25,7 +26,7 @@ import { isMoving } from './templates/move.js'
 import { focusedTemplate } from './templates/nearest.js'
 import { setLocalVisible, updateAppearance } from './templates/template-edits.js'
 import { toggleSurfaceAppearance, updateSurfaceAppearance } from './ui/appearance.js'
-import { isEditingLayout } from './ui/layout.js'
+import { escapeClosesLayer, isEditingLayout } from './ui/layout.js'
 import { refreshOverlayMenu, toggleOverlayMenu } from './ui/overlay-menu.js'
 import { togglePanel } from './ui/panel.js'
 import { toggleShortcutHelp } from './ui/shortcut-help.js'
@@ -190,6 +191,8 @@ export const installKeyboardShortcuts = (
     },
     'toggle-presence': {
       run: () => {
+        // Nothing to show or hide yet, and the switch would surprise on the first server.
+        if (!hasServer()) return false
         setState({ showPresence: !getState().showPresence })
         return true
       },
@@ -271,6 +274,8 @@ export const installKeyboardShortcuts = (
     // Claim mode is its own keyboard world: tool letters, confirm, cancel, delete all belong to it.
     // So is edit layout, where the rest of the page stops responding.
     if (isClaimModeActive() || isEditingLayout()) return
+    // Escape closes an open group or overflow menu first, and leaves the paint drawer to the next.
+    if (event.key === 'Escape' && escapeClosesLayer()) return
     const shortcut = shortcutFor(event, platform)
     if (shortcut === null) return
     const alliance = activeAllianceSurface()

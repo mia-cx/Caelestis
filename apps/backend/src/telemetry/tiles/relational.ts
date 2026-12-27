@@ -105,8 +105,7 @@ export class RelationalTileStore extends RelationalStore implements TileStore {
         WITH painted AS (SELECT ${jsonField('x')} AS x, ${jsonField('y')} AS y FROM ${jsonEach})
         SELECT t.id AS "templateId", v.id AS "versionId", p.x AS "tileX", p.y AS "tileY", chunk.hash,
           v.min_x AS "minX", v.min_y AS "minY", v.max_x AS "maxX", v.max_y AS "maxY",
-          canvas.sha256 AS "canvasHash",
-          (SELECT MIN(blob_key) FROM tile_blob_objects WHERE sha256 = canvas.sha256 AND state = 'active') AS "blobKey"
+          canvas.sha256 AS "canvasHash"
         FROM painted AS p
         CROSS JOIN version_tiles AS chunk
         CROSS JOIN template_versions AS v
@@ -125,9 +124,7 @@ export class RelationalTileStore extends RelationalStore implements TileStore {
     return targets
   }
 
-  commitTileObservation(
-    commit: TileObservationCommitRequest,
-  ): Promise<TileObservationCommit | null> {
+  commitTileObservation(commit: TileObservationCommitRequest): Promise<TileObservationCommit> {
     return commitTileObservation(this.client, this.syntax, commit)
   }
 
@@ -188,6 +185,29 @@ export class RelationalTileStore extends RelationalStore implements TileStore {
           }
         }),
       )
+  }
+
+  async listUnobservedArtworkTiles(
+    season: number,
+    limit: number,
+    templateId?: string,
+  ): Promise<readonly TileCoord[]> {
+    const { results } = await this.client
+      .prepare(`
+        SELECT chunk.tile_x AS x, chunk.tile_y AS y
+        FROM templates AS template
+        INNER JOIN version_tiles AS chunk ON chunk.version_id = template.current_version_id
+        LEFT JOIN template_tile_statuses AS status
+          ON status.template_id = template.id AND status.version_id = chunk.version_id
+          AND status.tile_x = chunk.tile_x AND status.tile_y = chunk.tile_y
+        WHERE template.season = ? AND template.surface_kind = 'world'
+          AND status.template_id IS NULL ${templateId === undefined ? '' : 'AND template.id = ?'}
+        GROUP BY chunk.tile_x, chunk.tile_y
+        ORDER BY random()
+        LIMIT ?`)
+      .bind(season, ...(templateId === undefined ? [] : [templateId]), limit)
+      .all<{ x: number; y: number }>()
+    return results
   }
 
   async readLatestTile(season: number, tile: { readonly x: number; readonly y: number }) {
@@ -391,6 +411,7 @@ export class RelationalTileStore extends RelationalStore implements TileStore {
     const frozenTemplates = await this.database
       .select({
         frozenAt: templates.timelapseFrozenAt,
+        finishedAt: templates.finishedAt,
         minX: templateVersions.minX,
         minY: templateVersions.minY,
         maxX: templateVersions.maxX,
@@ -419,7 +440,8 @@ export class RelationalTileStore extends RelationalStore implements TileStore {
             tile,
           ),
         )
-        .map((template) => template.frozenAt ?? -1),
+        // Progress carries on after a freeze, so finished artwork keeps its detail to the finish.
+        .map((template) => template.finishedAt ?? template.frozenAt ?? -1),
     )
 
     for (const edge of TILE_HISTORY_DECAY_EDGES) {

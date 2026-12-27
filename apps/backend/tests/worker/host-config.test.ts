@@ -38,7 +38,6 @@ describe('server configuration', () => {
     expect(() => parseServerConfig({ OPEN_ACCESS: 'TRUE' })).toThrow('OPEN_ACCESS')
     expect(() => parseServerConfig({ SERVER_ID: 'not-a-uuid' })).toThrow('SERVER_ID')
     expect(() => parseServerConfig({ SHARD_STRATEGY: 'region' })).toThrow('SHARD_STRATEGY')
-    expect(() => parseServerConfig({ TILE_BLOB_GC_MODE: 'purge' })).toThrow('TILE_BLOB_GC_MODE')
     expect(() => parseServerConfig({ BASE_PATH: '/backend/' })).toThrow('BASE_PATH')
     for (const url of [
       'museum.test',

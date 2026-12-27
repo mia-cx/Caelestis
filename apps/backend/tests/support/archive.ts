@@ -10,7 +10,7 @@ import {
 } from '@caelestis/shared'
 import type { ObjectStorage, PutOptions, StoredObject } from '@caelestis/storage'
 import { FilesystemObjectStorage } from '@caelestis/storage/filesystem'
-import { expect } from 'vitest'
+import { expect, vi } from 'vitest'
 import { coordinatorDatabase } from '../../src/adapters/node/coordinator-database.js'
 import { SqlCoordinatorStorage } from '../../src/adapters/node/coordinator-storage.js'
 import type { ArchiveClient } from '../../src/archive/cli.js'
@@ -29,6 +29,16 @@ export const archiveClient = (fetch: Fetch, api: string): ArchiveClient => ({
   wait: async () => {},
 })
 
+/**
+ * Publishing a template reads its tiles from Wplace after the reply. Answer that here with a refusal,
+ * so no test depends on Wplace, or records a tile while its server's files are being deleted.
+ */
+const realFetch = globalThis.fetch
+vi.stubGlobal('fetch', (async (input, init) =>
+  (input instanceof Request ? input.url : String(input)).startsWith('https://backend.wplace.live/')
+    ? new Response(null, { status: 503 })
+    : realFetch(input, init)) satisfies typeof fetch)
+
 /** A portable server: the Node runtime over any database configuration and object store. */
 export const openPortableServer = async (
   options: {
@@ -46,14 +56,14 @@ export const openPortableServer = async (
     SEASON: String(SEASON),
     ...options.env,
   })
-  const runtime = await openNodeRuntime(
-    options.config?.(base) ?? base,
-    options.objects ?? new FilesystemObjectStorage(join(directory, 'objects')),
-    { onOwnershipLost() {} },
-  )
+  const objects = options.objects ?? new FilesystemObjectStorage(join(directory, 'objects'))
+  const runtime = await openNodeRuntime(options.config?.(base) ?? base, objects, {
+    onOwnershipLost() {},
+  })
   const fetch: Fetch = async (input, init) => runtime.app.fetch(new Request(input, init))
   return {
     runtime,
+    objects,
     fetch,
     api: 'https://portable.test/v1',
     close: async () => {

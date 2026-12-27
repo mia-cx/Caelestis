@@ -101,16 +101,7 @@ const TOKENLESS_READER: Caller = {
 }
 
 /**
- * Marks a request the server makes to its own app, such as the share-image renderer reading the
- * API it serves: `app.fetch(request, { [IN_PROCESS_READ]: true })`. It grants `read` without a
- * stored token. A symbol key in Hono's per-request env cannot arrive over the network — no host
- * adapter puts one there — so only code holding this export can claim it.
- */
-export const IN_PROCESS_READ = Symbol('in-process read')
-
-/**
- * Authenticate one request, requiring at least `required` scope. `inProcess` is whether the
- * request carries `IN_PROCESS_READ`.
+ * Authenticate one request, requiring at least `required` scope.
  *
  * Every rejection is a bare 401 or 403: the body is a constant per status, identical for a missing
  * header, a malformed scheme, an unknown token and a deleted one. Distinguishing them would let a
@@ -121,12 +112,11 @@ export const authenticateRequest = (
   authorization: string | undefined,
   config: AuthOptions,
   required: Scope,
-  inProcess = false,
 ): Effect.Effect<Caller, UnauthorizedError | ForbiddenError | StorageError, SqlStoreService> =>
   Effect.gen(function* () {
     const presented = bearerToken(authorization)
     if (presented === null) {
-      const tokenless = required === 'read' && (inProcess || config.openAccess === true)
+      const tokenless = required === 'read' && config.openAccess === true
       return tokenless ? TOKENLESS_READER : yield* Effect.fail(new UnauthorizedError())
     }
 
@@ -151,23 +141,16 @@ export const authenticateRequest = (
 /** Authenticate every request a mount guards and record its `caller`. */
 export const requireScopeEffect =
   (runtime: BackendRuntime, config: AuthOptions, required: Scope): MiddlewareHandler =>
-  async (c, next) => {
-    const env: { [IN_PROCESS_READ]?: boolean } | undefined = c.env
-    return runBackendMiddleware(
+  async (c, next) =>
+    runBackendMiddleware(
       c,
       runtime,
-      authenticateRequest(
-        c.req.header('authorization'),
-        config,
-        required,
-        env?.[IN_PROCESS_READ] === true,
-      ),
+      authenticateRequest(c.req.header('authorization'), config, required),
       (caller) => {
         c.set('caller', caller)
         return next()
       },
     )
-  }
 
 /**
  * Raise one route above its mount's scope, such as a `report` write under a `read` mount. The

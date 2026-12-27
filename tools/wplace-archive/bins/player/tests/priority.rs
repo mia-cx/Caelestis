@@ -113,6 +113,37 @@ fn flying(
     dropped
 }
 
+/// Criterion: the first scrub back from the moment it opened on shows the canvas as it was, if
+/// coarsely, before any page in view has fetched its earlier segment. Those pages still fetch
+/// nothing earlier until then.
+#[test]
+fn the_first_scrub_back_has_the_whole_canvas_to_show() {
+    let view = Frame::new(&Camera { center: [5_000.0, 5_000.0], zoom: 1.0 / 1.25 }, [1_600.0, 900.0]);
+    let top = PageId::new(TOP, 0, 0);
+    let dir = tempfile::tempdir().unwrap();
+    directory(dir.path(), &[pages_of(&view), vec![top]].concat());
+    let mut loader = Loader::new(dir.path().to_str().unwrap(), || {});
+    loader.manifest();
+    let mut pages = Pages::new(Slots::MAX);
+    let tiles = TileBounds { x: [0, 2047], y: [0, 2047] };
+    let mut show = |loader: &mut Loader, t: u64, lead: Lead| {
+        for fetched in loader.drain() {
+            assert_eq!(pages.receive(fetched), None);
+        }
+        pages.table(&view, None, &Beyond::default(), tiles, t, lead, loader, &mut |_, _, _, _| {})
+    };
+    wait_until("the view and its neighbours load", || {
+        let table = show(&mut loader, 4_500, Lead::Opened);
+        table.iter().all(|&entry| entry >> 31 == 1 && entry >> 16 & 0xff == 0) && !loader.busy()
+    });
+
+    let table = show(&mut loader, 3_500, Lead::Still);
+    let levels = view.grids.iter().flat_map(|grid| std::iter::repeat_n(grid.level, grid.cells()));
+    for (entry, level) in table.into_iter().zip(levels) {
+        assert_eq!(entry >> 16 & 0xff, u32::from(TOP - level), "level {level} draws from the top page");
+    }
+}
+
 /// Criterion: in flight, the pages of the place it lands on go before those of the view it
 /// passes.
 #[test]

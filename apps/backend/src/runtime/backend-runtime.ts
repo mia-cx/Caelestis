@@ -35,6 +35,12 @@ export class MuseumService extends Context.Service<MuseumService, CanvasRecord>(
   '@caelestis/backend/Museum',
 ) {}
 
+/** How this host reaches Wplace for canvas tiles, or null where it must not, such as in tests. */
+export class WplaceService extends Context.Service<
+  WplaceService,
+  { readonly fetch: typeof fetch | null }
+>()('@caelestis/backend/Wplace') {}
+
 export type BackendServices =
   | BlobStoreService
   | SqlStoreService
@@ -42,6 +48,7 @@ export type BackendServices =
   | PresenceService
   | LiveSyncService
   | BackfillService
+  | WplaceService
   | MuseumService
 export type BackendContext = Context.Context<BackendServices>
 
@@ -50,6 +57,7 @@ export interface HostPorts {
   readonly presence?: PresenceRooms
   readonly liveSync?: LiveSyncPort
   readonly backfill?: BackfillClients
+  readonly wplaceFetch?: typeof fetch
   readonly museum?: CanvasRecord
 }
 
@@ -65,6 +73,7 @@ export const makeBackendContext = (
     Context.add(PresenceService, host.presence ?? noPresence),
     Context.add(LiveSyncService, host.liveSync ?? noLiveSync),
     Context.add(BackfillService, host.backfill ?? noBackfill),
+    Context.add(WplaceService, { fetch: host.wplaceFetch ?? null }),
     Context.add(MuseumService, host.museum ?? noCanvasRecord),
   )
 

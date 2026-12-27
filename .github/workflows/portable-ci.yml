@@ -115,8 +115,7 @@ jobs:
           ^fixtures/stack-tests/
           ^scripts/stack-tests/
           ^scripts/runtime-benchmark/
-          ^scripts/(test-cloudflare-stack|test-helm-stack|test-portable-compose|test-portable-image|social-images|osm-tiles)\.
-          ^scripts/social-images\.test\.mjs$
+          ^scripts/(test-cloudflare-stack|test-helm-stack|test-portable-compose|test-portable-image)\.
           ^Dockerfile$
           ^\.dockerignore$
           ^package\.json$
@@ -247,7 +246,6 @@ jobs:
           pnpm test:services
           pnpm test:runtime
           pnpm test:worker
-          pnpm test:social
           pnpm test:performance
           node --test scripts/stack-tests/*.test.mjs
           node --test scripts/runtime-benchmark/resources.test.mjs

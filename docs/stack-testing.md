@@ -15,7 +15,7 @@ GitHub provides the runners. Each Kubernetes test creates its own kind cluster a
 
 The shared suite in `scripts/stack-tests/acceptance.mjs` checks authenticated HTTP, frontend SSR, template creation and updates, exact chunk bytes, tile uploads, WebSocket paint reports, duplicate rejection, read-only WebSocket permissions, and live reconciliation. It repeats reads and duplicate reports after restart, pod replacement, or migration. Deleting a template retains shared chunks by design.
 
-Compose also runs the packaged social renderer, rejects a competing backend owner, and kills the backend without a graceful flush. Kubernetes tests use the shipped chart and example values, including real CNPG-generated credentials and verified TLS. Adapter tests retain their separate coverage of storage metadata, conditional writes, deletion, transactions, deadlines, and recovery.
+Compose also rejects a competing backend owner and kills the backend without a graceful flush. Kubernetes tests use the shipped chart and example values, including real CNPG-generated credentials and verified TLS. Adapter tests retain their separate coverage of storage metadata, conditional writes, deletion, transactions, deadlines, and recovery.
 
 Each matrix job runs independently with `fail-fast: false`. Logs and results stay in Actions artifacts for seven days. The `stack-tests` job fails if any required job fails, gets cancelled, or is unexpectedly skipped. A missing database service is a failure.
 
@@ -101,8 +101,6 @@ docker build --target frontend -t caelestis-frontend:test .
 node scripts/test-portable-compose.mjs caelestis-backend:test caelestis-frontend:test postgres s3
 node scripts/test-portable-image.mjs caelestis-backend:test caelestis-frontend:test
 ```
-
-The populated social renderer runs after candidate migration during upgrades.
 
 For Kubernetes, install kind, kubectl and Helm, then run:
 

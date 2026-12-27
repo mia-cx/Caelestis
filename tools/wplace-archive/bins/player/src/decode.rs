@@ -3,13 +3,13 @@
 //! urgent one ([`decode`]), so what the view needs now never waits behind a queue.
 //!
 //! On the web each worker is a web worker running a second instance of this same wasm module,
-//! which calls [`decode_parts`]: the WebP keyframe and the zstd events, the costly half of
-//! opening a segment. A lossy keyframe (a mip's) decodes with the browser's own WebP decoder
+//! handed over compiled, which calls [`open_segment`]: the WebP keyframe, the zstd events, and
+//! what each event changes. A lossy keyframe (a mip's) decodes with the browser's own WebP decoder
 //! where it has one (`webp.js`, which states how near it comes), and with image-webp
-//! elsewhere, as every keyframe does natively. The decoded buffers come back transferred, not copied, and the main
-//! thread builds the [`Decoder`] from them ([`Decoder::from_parts`]), which only parses the
-//! events, a bounded amount a frame ([`settle`]). The pool starts with the player ([`start`]),
-//! so the workers have loaded the module by the time the first segment arrives. A worker that
+//! elsewhere, as every keyframe does natively. The decoder comes back as plain arrays,
+//! transferred, and the main thread only copies them in ([`Decoder::from_flat`]), a bounded
+//! amount a frame ([`settle`]). The pool starts with the player ([`start`]),
+//! so the workers have instantiated the module by the time the first segment arrives. A worker that
 //! can't start (its module fails to load, or the wasm to instantiate) fails every decode
 //! waiting on the workers, and decoding moves to the page's thread, a segment a frame.
 //!
@@ -71,15 +71,12 @@ mod web {
     use std::cell::RefCell;
     use std::collections::{HashMap, VecDeque};
 
-    use js_sys::{Object, Reflect, Uint8Array};
+    use js_sys::{Array, Float64Array, Uint8Array, Uint32Array};
+    use js_sys::{Object, Reflect};
     use wasm_bindgen::prelude::*;
-    use wpa_codec::Parts;
+    use wpa_codec::{Flat, Parts};
 
     use super::*;
-
-    /// Bytes of decoded segments a frame copies in and opens on the page's thread: about two
-    /// colour pages, a few milliseconds.
-    const SETTLE_BUDGET: usize = 8 << 20;
 
     #[wasm_bindgen(inline_js = r#"
 export function cores() {
@@ -87,19 +84,24 @@ export function cores() {
 }
 
 // A module worker that loads this same wasm-bindgen module, from the snippet's own URL
-// (snippets/<crate>/inline0.js beside wpa_player.js), and decodes what it is sent. One that
+// (snippets/<crate>/inline0.js beside wpa_player.js), around `module`, the wasm this page
+// compiled, and decodes what it is sent. One that
 // can't start says so with `failed`: its module didn't load (an error event), or the wasm
 // didn't instantiate.
-export function spawn(receive) {
+export function spawn(receive, module) {
   const glue = new URL('../../wpa_player.js', import.meta.url).href
-  const source = `import init, { decode_parts } from ${JSON.stringify(glue)}
-const ready = init()
-ready.catch((error) => postMessage({ failed: true, error: String(error) }))
-onmessage = async ({ data: { id, bytes, palette } }) => {
+  const source = `import init, { open_segment } from ${JSON.stringify(glue)}
+let ready
+onmessage = async ({ data: { module, id, bytes, palette } }) => {
+  if (module) {
+    ready = init({ module_or_path: module })
+    ready.catch((error) => postMessage({ failed: true, error: String(error) }))
+    return
+  }
   try {
     await ready
-    const { sample, keyframe, events } = await decode_parts(new Uint8Array(bytes), new Uint8Array(palette))
-    postMessage({ id, sample, keyframe: keyframe.buffer, events: events.buffer }, [keyframe.buffer, events.buffer])
+    const { arrays, ...segment } = await open_segment(new Uint8Array(bytes), new Uint8Array(palette))
+    postMessage({ id, arrays, ...segment }, arrays.map((array) => array.buffer))
   } catch (error) {
     postMessage({ id, error: String(error) })
   }
@@ -108,6 +110,7 @@ onmessage = async ({ data: { id, bytes, palette } }) => {
   const worker = new Worker(url, { type: 'module' })
   worker.onmessage = ({ data }) => receive(data)
   worker.onerror = (event) => receive({ failed: true, error: event.message || 'A decode worker failed to start.' })
+  worker.postMessage({ module })
   return worker
 }
 
@@ -122,7 +125,7 @@ export function post(worker, id, bytes, palette) {
     extern "C" {
         fn cores() -> u32;
         #[wasm_bindgen(catch)]
-        fn spawn(receive: &Closure<dyn FnMut(JsValue)>) -> Result<JsValue, JsValue>;
+        fn spawn(receive: &Closure<dyn FnMut(JsValue)>, module: &JsValue) -> Result<JsValue, JsValue>;
         fn post(worker: &JsValue, id: u32, bytes: Uint8Array, palette: Uint8Array);
         fn terminate(worker: &JsValue);
     }
@@ -135,11 +138,11 @@ export function post(worker, id, bytes, palette) {
         async fn browser_webp(bytes: Uint8Array) -> JsValue;
     }
 
-    /// The worker side: decode a segment's keyframe and events into `{sample, keyframe,
-    /// events}`, the last two as byte arrays to transfer back. `palette` is the manifest's,
+    /// The worker side: open a segment into `{ sample, start, arrays: [state, delta, events,
+    /// runs] }`, a [`Flat`] whose arrays are to transfer back. `palette` is the manifest's,
     /// flattened.
     #[wasm_bindgen]
-    pub async fn decode_parts(bytes: Vec<u8>, palette: Vec<u8>) -> Result<Object, JsError> {
+    pub async fn open_segment(bytes: Vec<u8>, palette: Vec<u8>) -> Result<Object, JsError> {
         let error = |e: anyhow::Error| JsError::new(&format!("{e:#}"));
         let rgba = match Parts::lossy_keyframe(&bytes).map_err(error)? {
             Some(webp) => browser_webp(Uint8Array::from(webp)).await.dyn_into::<Uint8Array>().ok(),
@@ -154,12 +157,19 @@ export function post(worker, id, bytes, palette) {
             }
         }
         .map_err(error)?;
+        let flat = Decoder::from_parts(parts).map_err(error)?.into_flat();
+        let arrays = Array::of4(
+            &Uint8Array::from(&flat.state[..]),
+            &Uint8Array::from(&flat.delta[..]),
+            &Float64Array::from(&flat.events[..]),
+            &Uint32Array::from(&flat.runs[..]),
+        );
         let out = Object::new();
         let set = |key: &str, value: JsValue| Reflect::set(&out, &key.into(), &value).map(drop);
-        set("sample", (parts.sample as u32).into())
-            .and(set("keyframe", Uint8Array::from(&parts.keyframe[..]).into()))
-            .and(set("events", Uint8Array::from(&parts.events[..]).into()))
-            .map_err(|_| JsError::new("building the decoded parts"))?;
+        set("sample", (flat.sample as u32).into())
+            .and(set("start", flat.start_ms.into()))
+            .and(set("arrays", arrays.into()))
+            .map_err(|_| JsError::new("building the opened segment"))?;
         Ok(out)
     }
 
@@ -228,7 +238,7 @@ export function post(worker, id, bytes, palette) {
         fn start() -> Self {
             let receive = Closure::<dyn FnMut(JsValue)>::new(receive);
             let workers = (0..workers(cores() as usize))
-                .map_while(|_| spawn(&receive).ok())
+                .map_while(|_| spawn(&receive, &wasm_bindgen::module()).ok())
                 .collect();
             Self { workers, id: 0, pending: HashMap::new(), landed: VecDeque::new(), _receive: receive }
         }
@@ -253,31 +263,32 @@ export function post(worker, id, bytes, palette) {
         });
     }
 
-    /// Build the decoders of the segments the workers sent back, oldest first, and hand each
-    /// to whoever waits on it: at least one, and then as many as fit in [`SETTLE_BUDGET`]
-    /// bytes, so many landing together spread over frames. The loader calls it each frame.
+    /// Take in finished decoders oldest first, sharing this frame's time with
+    /// whole-page uploads. A loader stays busy until its callback runs.
     pub fn settle() {
-        let mut copied = 0;
-        while copied == 0 || copied < SETTLE_BUDGET {
-            let Some((done, message)) =
-                POOL.with_borrow_mut(|pool| pool.as_mut()?.landed.pop_front())
-            else {
-                return;
-            };
+        while let Some((done, message)) = POOL.with_borrow_mut(|pool| {
+            let landed = &mut pool.as_mut()?.landed;
+            if landed.is_empty() || !crate::turn::may_land() {
+                return None;
+            }
+            landed.pop_front()
+        }) {
             let decoder = match field(&message, "error").as_string() {
                 Some(error) => Err(anyhow::anyhow!(error)),
                 None => {
-                    let (keyframe, events) = (field(&message, "keyframe"), field(&message, "events"));
-                    let (keyframe, events) = (Uint8Array::new(&keyframe), Uint8Array::new(&events));
-                    copied += (keyframe.length() + events.length()) as usize;
-                    Decoder::from_parts(Parts {
-                        sample: field(&message, "sample").as_f64().unwrap_or(0.0) as usize,
-                        keyframe: keyframe.to_vec(),
-                        events: events.to_vec(),
-                    })
+                    let arrays = Array::from(&field(&message, "arrays"));
+                    let number = |key| field(&message, key).as_f64().unwrap_or(0.0);
+                    let flat = Flat {
+                        start_ms: number("start"),
+                        sample: number("sample") as usize,
+                        state: arrays.get(0).unchecked_into::<Uint8Array>().to_vec(),
+                        delta: arrays.get(1).unchecked_into::<Uint8Array>().to_vec(),
+                        events: arrays.get(2).unchecked_into::<Float64Array>().to_vec(),
+                        runs: arrays.get(3).unchecked_into::<Uint32Array>().to_vec(),
+                    };
+                    Ok(Decoder::from_flat(flat))
                 }
             };
-            copied = copied.max(1);
             done(decoder);
         }
     }
@@ -288,4 +299,4 @@ export function post(worker, id, bytes, palette) {
 }
 
 #[cfg(target_arch = "wasm32")]
-pub use web::{decode, decode_parts, free, settle, start};
+pub use web::{decode, free, open_segment, settle, start};

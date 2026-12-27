@@ -130,7 +130,7 @@ export default defineConfig(({ command }) => {
         },
 
         adapter: node ? nodeAdapter({ out: 'build' }) : cloudflareAdapter(),
-        // Absolute paths, so server code can build share URLs from `resolve()`.
+        // Absolute paths, so server code can redirect to what `resolve()` returns.
         paths: { base: basePath, relative: false },
         // The former dashboard host posts saved browser state to /moved (see dashboard-move.ts).
         csrf: { trustedOrigins: [FORMER_DASHBOARD_ORIGIN] },

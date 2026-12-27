@@ -28,9 +28,13 @@
   const NAMES: Record<WplaceEvent['id'], () => string> = {
     'territory-2026': m.museum_event_territory,
     'christmas-2026': m.museum_event_christmas,
+    'record-2026': m.museum_event_record,
   }
 
-  const events = $derived(eventsAt(t))
+  /** Every area of the events running at this moment. */
+  const marks = $derived(
+    eventsAt(t).flatMap(({ areas, ...event }) => areas.map((area) => ({ ...event, area }))),
+  )
   /** Where this moment's part of the map starts and ends, in CSS pixels. */
   const west = $derived((size.width * from) / 100)
   const east = $derived((size.width * to) / 100)
@@ -62,7 +66,7 @@
 </script>
 
 <div class="events" style:height={`${size.height}px`} style:clip-path={`inset(0 ${100 - to}% 0 ${from}%)`}>
-  {#each events as { id, area, start, end } (id)}
+  {#each marks as { id, area, start, end } (area)}
     {@const box = screenRect(place, area, size)}
     {@const framed = box.width >= FRAMED_AT}
     {@const name = NAMES[id]()}
@@ -82,7 +86,7 @@
         style:left={`${badge.left}px`}
         style:top={`${badge.top}px`}
         aria-label={name}
-        title={`${name}, ${days.formatRange(start, end)}`}
+        title={`${name}, ${days.formatRange(start, end - 1)}`}
         onclick={() => onVisit(area)}
         {onwheel}
       >
@@ -92,6 +96,10 @@
             <path fill="#95682a" d="M7 13h2v2H7z" />
             <path fill="#f9dd3b" d="M7 1h2v2H7zM9 8h1v1H9zM5 11h1v1H5z" />
             <path fill="#ed1c24" d="M7 6h1v1H7zM10 11h1v1h-1z" />
+          {:else if id === 'record-2026'}
+            <path fill="#f6aa09" d="M4 2h8v5h-1v1h-1v1H6V8H5V7H4zM2 3h2v1H3v2h1v1H2zM12 3h2v4h-2V6h1V4h-1zM7 9h2v3H7z" />
+            <path fill="#f9dd3b" d="M5 3h2v4H6V6H5z" />
+            <path fill="#95682a" d="M5 12h6v2H5z" />
           {:else}
             <path fill="#4093e4" d="M2 2h6v6H2z" />
             <path fill="#ff7f27" d="M8 2h6v6H8z" />
@@ -126,6 +134,9 @@
   }
   .christmas-2026::before {
     border-image: repeating-linear-gradient(-45deg, #ed1c24 0 8px, #ffffff 8px 16px) 4;
+  }
+  .record-2026::before {
+    border-image: repeating-linear-gradient(-45deg, #f6aa09 0 8px, #f9dd3b 8px 16px) 4;
   }
   /* Each team's colour at its own corner of the arena. */
   .territory-2026::before {

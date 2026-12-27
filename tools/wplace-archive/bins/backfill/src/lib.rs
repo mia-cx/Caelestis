@@ -14,6 +14,7 @@
 //! Each region commits its pages and progress together. Until the week's upper levels
 //! and manifest commit, the local tree is mixed and must never be uploaded or pruned.
 
+pub mod alliances;
 pub mod eralyon;
 
 use std::fs;

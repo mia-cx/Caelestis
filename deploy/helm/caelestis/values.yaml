@@ -50,7 +50,7 @@ storage:
     region: us-east-1
     forcePathStyle: false
     existingSecret: ''
-# Required for SQLite or filesystem storage. With PostgreSQL and S3, `/data` only caches.
+# Required for SQLite or filesystem storage. With PostgreSQL and S3, `/data` stays empty.
 persistence:
   enabled: false
   existingClaim: ''

@@ -1,5 +1,4 @@
 import { BACKEND_MOUNT } from '@caelestis/shared'
-import { nodeObjectStorage } from '@caelestis/storage/node'
 import { createFrontendServer, ORIGIN_PROTOCOL_HEADER } from './server.mjs'
 
 const origin = process.env.ORIGIN ? new URL(process.env.ORIGIN) : undefined
@@ -7,11 +6,9 @@ const origin = process.env.ORIGIN ? new URL(process.env.ORIGIN) : undefined
 if (origin !== undefined) process.env.PROTOCOL_HEADER = ORIGIN_PROTOCOL_HEADER
 const { handler } = await import('../build/handler.js')
 
-const objects = nodeObjectStorage(process.env)
 const { server, close } = createFrontendServer(handler, {
   backend: process.env.CAELESTIS_SERVER ?? `http://backend:3000${BACKEND_MOUNT}`,
   readToken: process.env.CAELESTIS_READ_TOKEN,
-  objects,
   origin,
 })
 const port = Number(process.env.PORT ?? 3000)
@@ -21,11 +18,7 @@ let stopping = false
 const shutdown = async () => {
   if (stopping) return
   stopping = true
-  try {
-    await close()
-  } finally {
-    objects.close?.()
-  }
+  await close()
 }
 process.once('SIGTERM', () => {
   void shutdown()

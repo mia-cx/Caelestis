@@ -63,7 +63,7 @@ Keep the common `ADMIN_TOKEN`, `CAELESTIS_READ_TOKEN` and `SEASON` settings. `cn
 
 The database lives in CNPG. Artwork stays in the Docker `objects` volume, unless you [use S3 instead](S3-object-storage).
 
-CNPG's own backups cover the database only, not Caelestis artwork or tile history. Back up both, or take a [server archive](Back-up-restore-and-move#back-up-with-a-server-archive), which holds everything.
+CNPG's own backups cover the database only, not Caelestis artwork. Back up both, or take a [server archive](Back-up-restore-and-move#back-up-with-a-server-archive), which holds everything.
 
 ## Failover and operations
 

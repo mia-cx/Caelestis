@@ -328,37 +328,6 @@ impl Settings {
             _ => Ok(()),
         }
     }
-
-    /// A rough size of the file in bytes, before anything is read: what the research's
-    /// measurements and the exports tried so far average per pixel. Upscaled pixels repeat
-    /// their neighbours, so they cost far less than new ones.
-    pub fn estimate(&self, credit_height: u32) -> u64 {
-        let [width, height] = self.size(credit_height);
-        let footer = height - self.samples().height().saturating_mul(self.scale);
-        let pixels = f64::from(width) * (f64::from(self.samples().height()) + f64::from(footer));
-        let first = pixels
-            * if self.format == Format::Webp {
-                0.2
-            } else {
-                0.3
-            };
-        let later = match self.format {
-            Format::Png | Format::Webp => 0.0,
-            Format::Apng => 0.003,
-            Format::Gif | Format::Awebp => 0.004,
-            // At 2×, its default: a video pays for upscaled pixels too.
-            Format::Mp4 => 0.05,
-        };
-        // Each change shows in many frames, as it fades.
-        let later = if self.flashes() { later * 2.0 } else { later };
-        let later = if self.format == Format::Awebp && self.tight { later * 0.85 } else { later };
-        // Past 30 fps the same changes only spread over more frames.
-        let spread = match self.time {
-            Time::Range { fps, .. } => (30.0 / f64::from(fps)).min(1.0),
-            Time::Moment { .. } => 1.0,
-        };
-        (first + pixels * later * spread * (self.frames() - 1) as f64) as u64
-    }
 }
 
 /// The least seconds an animation shows its first and last frames, so a viewer can compare them
@@ -538,7 +507,6 @@ mod tests {
         for (case, settings) in cases {
             settings.size(0);
             settings.time.frames();
-            settings.estimate(0);
             assert!(settings.check(0).is_err(), "{case}");
         }
         let tall = Settings { area: rect([0, 300], [0, 16_370]), format: Format::Webp, ..still };

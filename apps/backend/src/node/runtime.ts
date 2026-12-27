@@ -29,13 +29,10 @@ import { portableStores } from '../server/stores.js'
 import { StatusCoordinator } from '../status-read-model/coordinator.js'
 import { type StatusShard, statusShardName } from '../status-read-model/shard.js'
 import { runAlarmWatcherCycle, scheduleAlarmWakeup } from '../telemetry/alarm-watcher-cycle.js'
-import { derivedArtifactWriter } from '../telemetry/derived-artifact-writer.js'
 import { AdmissionCounters, EventLoopLag, snapshotCapacity } from './capacity.js'
 import type { NodeConfig } from './config.js'
 import { NodeLiveHost } from './live.js'
 import { provisionReadToken } from './read-token.js'
-
-const DERIVED_ARTIFACT_DRAIN_TIMEOUT_MS = 10_000
 
 /** Who owns a row of durable state and its wakeup. The names are stored, so they must not change. */
 type Actor =
@@ -124,11 +121,7 @@ const liveActor = <Coordinator extends LiveCoordinator>(
 export const openNodeRuntime = async (
   config: NodeConfig,
   objects: ObjectStorage,
-  options: {
-    onOwnershipLost: (error: Error) => void
-    /** Render the share images through this server's API at `api`, read with its frontend token. */
-    refreshSocial?: (api: string, readToken: string) => Promise<void>
-  },
+  options: { onOwnershipLost: (error: Error) => void },
 ) => {
   let releaseSqlite: (() => void) | undefined
   if (config.adapter === 'sqlite') {
@@ -242,21 +235,6 @@ export const openNodeRuntime = async (
       config,
     )
 
-    const { refreshSocial } = options
-    // Set by `start`, which runs jobs only once the listener has bound its port; `PORT=0` binds
-    // one the config does not know.
-    let api: string | undefined
-    const jobs: Partial<Record<JobName, () => Promise<void>>> = {
-      ...backend.jobs,
-      ...(refreshSocial
-        ? {
-            social: () =>
-              api === undefined
-                ? Promise.reject(new Error('Share images render through a listening server'))
-                : refreshSocial(api, readToken),
-          }
-        : {}),
-    }
     const wake = async (name: string): Promise<void> => {
       const actor = parseWoken(name)
       switch (actor?.kind) {
@@ -268,12 +246,9 @@ export const openNodeRuntime = async (
           return rooms.get(actor).coordinator.alarm()
         case 'backfill':
           return backfills.get(actor.name).step()
-        case 'job': {
-          const job = jobs[actor.name]
-          if (job === undefined) break
-          await job()
+        case 'job':
+          await backend.jobs[actor.name]()
           return state(actor).setAlarm(Date.now() + JOBS[actor.name].every)
-        }
       }
       // Retrying a wakeup nothing handles, such as a job this process no longer runs, could
       // never succeed. Returning lets the scheduler delete it.
@@ -282,7 +257,6 @@ export const openNodeRuntime = async (
     const scheduler = new DurableScheduler(database, wake)
     await scheduleAlarms()
     for (const name of JOB_NAMES) {
-      if (jobs[name] === undefined) continue
       const job = state({ kind: 'job', name })
       if ((await job.getAlarm()) === null) await job.setAlarm(Date.now() + JOBS[name].every)
     }
@@ -293,15 +267,9 @@ export const openNodeRuntime = async (
       sql,
       counters,
       scheduler,
-      objects,
       readToken,
       serverId,
       connection,
-      /** Run durable jobs, now that the listener has bound `port`. */
-      start(port: number) {
-        api = `http://127.0.0.1:${port}${config.basePath}/v1/`
-        scheduler.start()
-      },
       capacity: {
         admissions: new AdmissionCounters(),
         eventLoopLag,
@@ -336,13 +304,6 @@ export const openNodeRuntime = async (
           await host.close()
           coordinator.stop()
         }
-        // Queued mismatch artifacts are reconstructible; give them a bounded chance to land.
-        await Promise.race([
-          derivedArtifactWriter.drain(),
-          new Promise<void>((resolve) =>
-            setTimeout(resolve, DERIVED_ARTIFACT_DRAIN_TIMEOUT_MS).unref?.(),
-          ),
-        ])
         await connection.close()
         releaseSqlite?.()
       },

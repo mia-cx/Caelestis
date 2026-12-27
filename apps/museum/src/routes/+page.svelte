@@ -13,7 +13,8 @@
   import Divider from '../lib/Divider.svelte'
   import EventLayer from '../lib/EventLayer.svelte'
   import { canvasAt, framingRect, type Rect, screenRect, spanning } from '../lib/export.ts'
-  import ExportPanel from '../lib/ExportPanel.svelte'
+  import { type ExportPreset, parseExportLink } from '../lib/export-link.ts'
+  import ExportPanel, { framingBeside } from '../lib/ExportPanel.svelte'
   import MapCredits from '../lib/MapCredits.svelte'
   import {
     type Bounds,
@@ -33,6 +34,8 @@
   import PlaceSearch from '../lib/PlaceSearch.svelte'
   import type { PlaceKind } from '../lib/places/search.ts'
   import { enableBrowserShortcuts, type Layers, loadPlayer, type Player, startError, type View } from '../lib/player.ts'
+  import type { Opened } from '../lib/rankings/RankingsPanel.svelte'
+  import type { Headquarters, Rankings } from '../lib/rankings/types.ts'
   import RegionLayer from '../lib/RegionLayer.svelte'
   import Selection from '../lib/Selection.svelte'
   import { CDN, HISTORY_CREDIT, showsHistory, sources, warmUp } from '../lib/startup.ts'
@@ -54,8 +57,12 @@
   const ARCHIVES_STORE = 'timelapse-archives'
   /** Where the viewer's choice to mark event areas is remembered in this browser. */
   const EVENTS_STORE = 'timelapse-events'
+  /** Where the viewer's choice to mark alliance headquarters is remembered in this browser. */
+  const HEADQUARTERS_STORE = 'timelapse-headquarters'
   /** The room left around an event's area when the map flies to it, as a share of the area. */
   const EVENT_MARGIN = 0.15
+  /** How far apart the older snapshots are. */
+  const SNAPSHOT_MS = 86_400_000
   /** The player's control bar height in CSS pixels (`BAR_HEIGHT` in its app.rs): the map is
    * the canvas above it. Narrower than `STACKED_BELOW`, the bar stacks the time, the
    * timeline and its buttons and is `STACKED_BAR` tall (the same names in app.rs). */
@@ -101,6 +108,14 @@
   let regionOpacity = $state(0.55)
   /** Mark the areas of Wplace events while they ran, unless the viewer opts out. */
   let events = $state(true)
+  /** The leaderboards and alliances, once the map is up, if any are published. */
+  let rankings = $state.raw<Rankings>()
+  /** Mark alliance headquarters, unless the viewer opts out. */
+  let headquarters = $state(true)
+  /** What the leaderboards' panel shows while it is open. */
+  let ranked = $state.raw<Opened>()
+  /** The area of the region picked or pointed at in the panel. */
+  let rankedArea = $state.raw<Rect>()
   /** Show other archives before the museum's own recording unless the viewer opts out. */
   let archives = $state(true)
   let menu = $state<{ x: number; y: number; spot: Spot }>()
@@ -124,8 +139,12 @@
   const mapSize = $derived({ width: innerWidth, height: innerHeight - bar })
   /** The art's opacity remembered from an earlier visit, until the player takes it. */
   let storedArt: number | undefined
+  /** What the link fills Download in with, until its selection ends. */
+  let preset = $state.raw<ExportPreset>()
   /** Where the viewer searched for while the player was still loading. */
   let destination: Place | undefined
+  /** When the museum's own recording starts, if its manifest loaded. */
+  let liveStart: number | undefined
 
   onMount(followBrowserLanguage)
   onMount(() => {
@@ -134,6 +153,7 @@
     try {
       archives = localStorage.getItem(ARCHIVES_STORE) !== 'off'
       events = localStorage.getItem(EVENTS_STORE) !== 'off'
+      headquarters = localStorage.getItem(HEADQUARTERS_STORE) !== 'off'
     } catch {}
     try {
       clean = sessionStorage.getItem(CLEAN_STORE) === 'on'
@@ -144,11 +164,21 @@
   })
 
   async function play() {
-    const link = parsePermalink(new URLSearchParams(location.search))
+    const asked = new URLSearchParams(location.search)
+    const link = parsePermalink(asked)
+    preset = parseExportLink(asked)
+    if (preset) {
+      selection = preset.rect
+      // The map shows what the file will, without changing what this browser remembers.
+      themeChoice = preset.theme
+      greyscale = preset.greyscale
+      clean = false
+    }
     const [loaded, home, warm] = await Promise.all([loadPlayer(), link.place ? null : homeArea(), warmUp()])
     warm.prime(loaded)
     // A link opens at `t`, which starts its span if it has one, at the span's speed.
     const { t } = link
+    liveStart = warm.start
     const speed = link.span?.speed ?? link.speed
     // Wait for history only when the opening seek could otherwise land on the wrong date.
     // If the live manifest needs a retry, we don't know yet which recording covers a date.
@@ -165,10 +195,12 @@
     // A link opens on its view and moment, paused, without a flight; otherwise the visitor's
     // country, or the whole map.
     opened = link.span && { span: link.span }
-    const place = destination ?? link.place ?? (home && framing(home, mapSize.width, mapSize.height))
+    const framed = preset && framingBeside(preset.rect, mapSize)
+    const place = destination ?? framed ?? link.place ?? (home && framing(home, mapSize.width, mapSize.height))
     if (place) loaded.flyTo(place.lat, place.lng, place.zoom, false)
-    if (t !== undefined) loaded.seek(t)
-    if (link.compare !== undefined) loaded.compare(link.compare, split / 100, true)
+    const opening = preset?.at ?? preset?.from ?? t
+    if (opening !== undefined) loaded.seek(opening)
+    if (link.compare !== undefined && !preset) loaded.compare(link.compare, split / 100, true)
     if (speed !== undefined) loaded.setSpeed(speed)
     // The other layers start as the player's own do.
     if (link.flash && still()) flashesHeld = true
@@ -250,6 +282,74 @@
     } catch {}
   }
 
+  // Asked for once the map is up, so nothing a visitor waits for waits for these, or when their
+  // panel is opened before that.
+  const mapUp = $derived(!!view && !view.loading)
+  let rankingsAsked = false
+  $effect(() => {
+    if (!(mapUp || ranked) || rankingsAsked) return
+    rankingsAsked = true
+    import('../lib/rankings/source.ts')
+      .then(({ openRankings }) => openRankings())
+      .then((opened) => (rankings = opened))
+      .catch((error) => {
+        // Opening the panel tries again.
+        rankingsAsked = false
+        console.error(error)
+      })
+  })
+
+  function pickHeadquarters(shown: boolean) {
+    headquarters = shown
+    try {
+      localStorage.setItem(HEADQUARTERS_STORE, shown ? 'on' : 'off')
+    } catch {}
+  }
+
+  /** Opens the leaderboards, or closes them; from an alliance opened on the map it goes to them. */
+  function toggleRankings() {
+    if (ranked?.board) return closeRankings()
+    selection = undefined
+    ranked = { board: true }
+  }
+
+  /** The moment an alliance's card shows: its own side's, when it was opened in a comparison. */
+  const rankedT = $derived.by(() => {
+    const side = ranked?.alliance?.side
+    return side && (side === 'left' ? left : right)
+  })
+
+  /** Opens an alliance's card from its badge, which in a comparison is on one side. */
+  function openAlliance({ alliance: id, name }: Headquarters, focus: boolean, side?: 'left' | 'right') {
+    ranked = { board: !!ranked?.board, alliance: { id, name, focus, side } }
+  }
+
+  function closeRankings() {
+    const { alliance } = ranked ?? {}
+    ranked = undefined
+    // The panel takes the focus with it, unless the map has it: back to the badge, or the map.
+    if (document.activeElement === canvas) return
+    const badge = alliance && document.querySelector<HTMLElement>(`[data-alliance="${alliance.id}"]`)
+    ;(badge ?? canvas).focus()
+  }
+
+  /** Goes to where a recording starts. Daily snapshots play before the museum's own recording, and
+   * a seek lands on the nearest: half a day on, that is the first one after `t`. */
+  function seekFirst(t: number) {
+    player?.seek(showsHistory(t, liveStart) ? t + SNAPSHOT_MS / 2 : t)
+  }
+
+  async function outlineRegion(region: number | undefined) {
+    const { regionArea } = await import('../lib/rankings/room.ts')
+    rankedArea = region === undefined ? undefined : regionArea(region)
+  }
+
+  /** Flies to an area picked in the panel, into the part of the map it leaves free. */
+  async function visitBeside(area: Rect) {
+    const { framingBeside } = await import('../lib/rankings/room.ts')
+    flyTo(framingBeside(area, mapSize))
+  }
+
   function visitEvent({ x, y }: Rect) {
     const margin = (x[1] - x[0]) * EVENT_MARGIN
     const around = { x: [x[0] - margin, x[1] + margin], y: [y[0] - margin, y[1] + margin] } satisfies Rect
@@ -300,6 +400,16 @@
     } catch {}
   }
 
+  // However its selection ends, a link that filled in Download is done: the look returns to the
+  // viewer's own and the address follows the view again.
+  $effect(() => {
+    if (!preset || selection) return
+    preset = undefined
+    themeChoice = storedTheme()
+    greyscale = storedGreyscale()
+    followAddress()
+  })
+
   let urlTimer: ReturnType<typeof setTimeout> | undefined
   /** The span the link opened with, and the view it opened on: the address keeps the span
    * until the viewer plays, seeks, changes the speed or moves the view. */
@@ -310,11 +420,15 @@
   const flashing = $derived(!!view?.layers.flash || flashesHeld)
   /** Links carry the street map choice, the theme shown, for their previews, and the flashes. */
   const linkLook = $derived({ street: basemapOn, theme, flash: flashing })
-  // The Wplace link follows every frame. Only writes to browser history are throttled.
-  const query = $derived.by(() => {
+  /** The link to what shows now, and to the same place on Wplace. */
+  function currentQuery(): string {
     if (!view) return ''
     return opened ? formatSpan(view, opened.span, linkLook) : placeQuery(view)
-  })
+  }
+  /** The query as the address last took it. The Wplace link takes it afresh when reached for:
+   * writing either every frame would restyle the page as often as playback draws. */
+  let query = $state('')
+  const refreshQuery = () => (query = currentQuery())
 
   /** The address and the context menu share the same dates, even at a different spot. */
   function placeQuery(shown: View) {
@@ -344,11 +458,13 @@
   }
 
   /** The address bar follows the view, the street map choice and the theme without adding history;
-   * copying it shares them. */
+   * copying it shares them. A link that filled in Download stays while its selection does, so
+   * reloading opens it again. */
   function followAddress() {
     urlTimer ??= setTimeout(() => {
       urlTimer = undefined
-      if (query) goto(`?${query}`, { shallow: true, replace: true })
+      refreshQuery()
+      if (query && !preset) goto(`?${query}`, { shallow: true, replace: true })
     }, URL_MS)
   }
 
@@ -444,10 +560,17 @@
 
   function onKeydown(event: KeyboardEvent) {
     // Escape closes an open tooltip before what's around it.
-    if (event.key === 'Escape' && document.querySelector('[role="tooltip"]:popover-open')) return
+    if (event.key === 'Escape' && document.querySelector('[role="tooltip"]:popover-open, dialog[open]')) return
     if (selection && !menu && event.key === 'Escape') {
       event.preventDefault()
       return stopSelecting()
+    }
+    const focused = document.activeElement
+    // The panel before the comparison under it, whose moments its card may be showing.
+    if (ranked && !view?.popup && !menu && event.key === 'Escape' && focused &&
+      (focused === canvas || focused === document.body || focused.closest('.rankings, .rankings-toggle, .headquarters'))) {
+      event.preventDefault()
+      return closeRankings()
     }
     if (comparison && !view?.popup && !menu && event.key === 'Escape' && event.target instanceof Element &&
       (event.target === canvas || event.target.closest('.comparison, .compare-toggle'))) {
@@ -456,7 +579,6 @@
       canvas.focus()
       return
     }
-    const focused = document.activeElement
     const key = !event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase()
     // On the map, or on the toggle, the one control the clean view leaves.
     if (key === CLEAN_KEY && (focused === canvas || focused === cleanToggle)) {
@@ -486,6 +608,7 @@
 
   /** Selects the Wplace tile under `spot` for export. */
   function selectTile(spot: Spot) {
+    ranked = undefined
     if (comparison) toggleCompare()
     const { x, y } = tileAt(spot.lat, spot.lng)
     selection = { x: [x * TILE_PIXELS, (x + 1) * TILE_PIXELS], y: [y * TILE_PIXELS, (y + 1) * TILE_PIXELS] }
@@ -495,6 +618,7 @@
   function toggleSelecting() {
     if (selection) return stopSelecting()
     if (!view) return
+    ranked = undefined
     if (comparison) toggleCompare()
     const { width, height } = mapSize
     selection = spanning(canvasAt(view, width / 4, height / 4, mapSize), canvasAt(view, (3 * width) / 4, (3 * height) / 4, mapSize))
@@ -580,6 +704,31 @@
     <EventLayer {...layer} t={view.t} />
   {/if}
 {/if}
+{#if rankedArea && view && !clean && !view.popup}
+  {@const area = screenRect(view, rankedArea, mapSize)}
+  <!-- Far out a region is a few pixels: its mark stays large enough to find. -->
+  {@const side = Math.max(area.width, 14)}
+  <div class="ranked-area" style:height={`${mapSize.height}px`}>
+    <div
+      style:left={`${area.left - (side - area.width) / 2}px`}
+      style:top={`${area.top - (side - area.width) / 2}px`}
+      style:width={`${side}px`}
+      style:height={`${side}px`}
+    ></div>
+  </div>
+{/if}
+{#if rankings && headquarters && view && !clean && !selection && !view.popup}
+  {@const { lat, lng, zoom } = view}
+  {@const layer = { lat, lng, zoom, rankings, size: mapSize, open: ranked?.alliance?.id, isMap: onMap, onOpen: openAlliance }}
+  {#await import('../lib/rankings/Headquarters.svelte') then { default: HeadquartersLayer }}
+    {#if comparison && left !== undefined && right !== undefined}
+      <HeadquartersLayer {...layer} t={left} to={split} onOpen={(hq, focus) => openAlliance(hq, focus, 'left')} />
+      <HeadquartersLayer {...layer} t={right} from={split} onOpen={(hq, focus) => openAlliance(hq, focus, 'right')} />
+    {:else}
+      <HeadquartersLayer {...layer} t={view.t} />
+    {/if}
+  {/await}
+{/if}
 <!-- Hidden rather than removed in the clean view, so a search typed keeps its place. -->
 <div class="hud" class:hidden={clean}>
   <PlaceSearch
@@ -623,11 +772,12 @@
       rect={selection}
       anchor={screenRect(view, selection, mapSize)}
       size={mapSize}
+      {preset}
       onClose={stopSelecting}
     />
   {/if}
   <div class="hud" class:hidden={clean}>
-    <div class="top-right">
+    <div class="top-right" class:raised={!!ranked}>
       <LayersMenu
         {regions}
         onRegions={(shown) => (regions = shown)}
@@ -701,11 +851,46 @@
         <path fill="currentColor" d="M2 4h5v12H2z" />
       </svg>
     </button>
+    <button
+      class="rankings-toggle caelestis-bevel"
+      aria-label={m.rankings_leaderboards()}
+      title={m.rankings_leaderboards()}
+      aria-pressed={!!ranked?.board}
+      onclick={toggleRankings}
+    >
+      <!-- A podium. -->
+      <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+        <path d="M7.5 16.5v-13h5v13M7.5 9h-5v7.5h15V12h-5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+    </button>
+    {#if ranked && rankings && player}
+      {@const opened = ranked}
+      <div class="rankings">
+        {#await import('../lib/rankings/RankingsPanel.svelte') then { default: RankingsPanel }}
+          <RankingsPanel
+            {rankings}
+            t={view.t}
+            allianceT={rankedT ?? view.t}
+            place={view}
+            size={mapSize}
+            {opened}
+            onChange={(next) => (ranked = next)}
+            onVisit={visitBeside}
+            onSeek={seekFirst}
+            onRegion={outlineRegion}
+            onClose={closeRankings}
+          />
+        {/await}
+      </div>
+    {/if}
     <!-- Last in the tools' column, where it never meets the search field. -->
     <div class="loading"><Throbber active={view.loading} label={m.museum_loading_map()} chip /></div>
     <a
       class="switch-map caelestis-bevel"
       href={`https://wplace.live/?${query}`}
+      onpointerenter={refreshQuery}
+      onpointerdown={refreshQuery}
+      onfocus={refreshQuery}
       aria-label={m.museum_open_in_wplace()}
       title={m.museum_open_in_wplace()}
     >
@@ -714,7 +899,14 @@
       </svg>
     </a>
     <div hidden={view.popup}>
-      <ModeSwitcher {layers} {theme} pixel={uiStyle === 'pixel'} onChange={setLayers} />
+      <ModeSwitcher
+        {layers}
+        {theme}
+        pixel={uiStyle === 'pixel'}
+        onChange={setLayers}
+        {headquarters}
+        onHeadquarters={pickHeadquarters}
+      />
     </div>
   </div>
   <button
@@ -825,11 +1017,15 @@
     align-items: flex-start;
     gap: 8px;
   }
+  .top-right.raised {
+    z-index: 3;
+  }
   /* Beneath the Layers button, where it stays in the clean view, faded until wanted; Export
      beneath it. */
   .clean-toggle,
   .switch-map,
   .compare-toggle,
+  .rankings-toggle,
   .export {
     position: fixed;
     box-sizing: border-box;
@@ -858,6 +1054,26 @@
   .compare-toggle {
     top: 156px;
     right: 12px;
+  }
+  .rankings-toggle {
+    top: calc(12px + 4 * (40px + 8px));
+    right: 12px;
+  }
+  .rankings {
+    display: contents;
+  }
+  /* Which region is picked or pointed at. The light line keeps it visible on any art. */
+  .ranked-area {
+    position: fixed;
+    inset: 0 0 auto;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .ranked-area div {
+    position: absolute;
+    box-sizing: border-box;
+    border: 4px solid var(--caelestis-primary);
+    outline: 1px solid #fff;
   }
   .comparison {
     position: fixed;
@@ -893,15 +1109,15 @@
     time { white-space: normal; max-width: 13ch; }
   }
   /* Pixel draws them as Wplace's bevelled buttons (caelestis-bevel). */
-  :global([data-caelestis-style='classic']) :is(.clean-toggle, .export, .switch-map, .compare-toggle, .moments button) {
+  :global([data-caelestis-style='classic']) :is(.clean-toggle, .export, .switch-map, .compare-toggle, .rankings-toggle, .moments button) {
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--surface-glass);
   }
-  :global([data-caelestis-style='classic']) :is(.clean-toggle, .export, .switch-map, .compare-toggle, .moments button):hover {
+  :global([data-caelestis-style='classic']) :is(.clean-toggle, .export, .switch-map, .compare-toggle, .rankings-toggle, .moments button):hover {
     background: var(--hover);
   }
-  :global([data-caelestis-style='classic']) :is(.export, .compare-toggle, .moments button)[aria-pressed='true'] {
+  :global([data-caelestis-style='classic']) :is(.export, .compare-toggle, .rankings-toggle, .moments button)[aria-pressed='true'] {
     background: var(--selected);
   }
   /* Faded, yet still findable over the busiest art. */
@@ -912,6 +1128,7 @@
   .switch-map:focus-visible,
   .moments button:focus-visible,
   .compare-toggle:focus-visible,
+  .rankings-toggle:focus-visible,
   .export:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
@@ -921,10 +1138,10 @@
       transition: none;
     }
   }
-  /* Beneath Compare, centred in the 40 px column. */
+  /* Beneath the last tool, centred in the 40 px column. */
   .loading {
     position: fixed;
-    top: calc(12px + 4 * (40px + 8px));
+    top: calc(12px + 5 * (40px + 8px));
     right: 12px;
     display: grid;
     place-items: center;

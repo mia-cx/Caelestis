@@ -63,7 +63,7 @@ export interface ArchiveSource {
 
 const HOURS_PER_WEEK = 168
 
-/** Imports walk the archive a week at a time, tile by tile within it. */
+/** The archive week older imports walk by, tile by tile within it. */
 export const archiveWeek = (snapshotId: number): number => Math.floor(snapshotId / HOURS_PER_WEEK)
 
 /** What an import covers: one template, or every template below a folder. */

@@ -6,6 +6,16 @@
 {{- end -}}
 {{- end -}}
 
+{{- /* The leaderboard recorder's image: its own digest when set, so it can be deployed or
+updated without restarting the shards and the encoder. */ -}}
+{{- define "wpa.leaderboardsImage" -}}
+{{- if .Values.leaderboards.digest -}}
+{{ .Values.image.repository }}@{{ .Values.leaderboards.digest }}
+{{- else -}}
+{{ include "wpa.image" . }}
+{{- end -}}
+{{- end -}}
+
 {{- /* The encoder's config, encoder.toml in the ConfigMap. The encoder's pods hash it alone,
 so a change to the shards' config doesn't restart the encoder. */ -}}
 {{- define "wpa.encoderToml" -}}

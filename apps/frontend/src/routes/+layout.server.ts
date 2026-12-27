@@ -8,7 +8,6 @@ import {
 } from '@caelestis/shared'
 import { readBackendJson } from '#lib/server/backend.js'
 import { socialMetadata } from '#lib/server/social.js'
-import { ensureSocialImage } from '#lib/server/social-images.js'
 import { sanitizeServerInfo } from '#lib/server-info.js'
 import type { AppBootstrap } from '#lib/state/app.svelte.js'
 import type { LayoutServerLoad } from './$types'
@@ -34,22 +33,10 @@ export const load: LayoutServerLoad = async (event) => {
   // A copy: reading any part of `event.url` itself would track it again.
   const url = event.untrack(() => new URL(event.url))
   const backend = { fetch: event.fetch, locals: event.locals, url }
-  const withSocial = async (bootstrap: AppBootstrap) => {
-    const manifest = bootstrap.manifest
-    // A missing preview must not prevent the dashboard from loading.
-    let social: Awaited<ReturnType<typeof socialMetadata>>
-    try {
-      social = await socialMetadata(
-        url,
-        bootstrap,
-        manifest ? (template) => ensureSocialImage(backend, manifest.season, template) : undefined,
-      )
-    } catch (error) {
-      console.error('social image lookup failed', error)
-      social = await socialMetadata(url, bootstrap)
-    }
-    return { bootstrap, social }
-  }
+  const withSocial = (bootstrap: AppBootstrap) => ({
+    bootstrap,
+    social: socialMetadata(url, bootstrap),
+  })
   try {
     const [serverInfo, manifest] = await Promise.all([
       readBackendJson<ServerInfo>(backend, `${API_VERSION_PATH}/server`),

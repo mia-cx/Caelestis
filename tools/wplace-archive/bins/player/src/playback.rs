@@ -71,10 +71,20 @@ pub enum Direction {
 /// Which way the playhead moves and how much archive time ahead of it should be loaded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lead {
+    /// Paused where it opened: the segment just after the playhead, for playing on. Many
+    /// visits never move it, and the segments before it weigh as much as the view itself.
+    Opened,
     /// Paused, scrubbing or seeking: the segments just before and after the playhead.
     Still,
     /// Playing: the segments the playhead enters within this many archive milliseconds.
     Ahead(Direction, u64),
+}
+
+impl Lead {
+    /// Whether the playhead stands still, wherever it may go next.
+    pub fn still(self) -> bool {
+        !matches!(self, Lead::Ahead(..))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

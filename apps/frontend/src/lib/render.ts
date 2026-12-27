@@ -10,8 +10,10 @@ import {
   timelapseCaptureRect,
   WORLD_PIXELS,
 } from '@caelestis/shared'
-import { osmSpan } from '@caelestis/social'
-import { chunkImageUrl, tileImageUrl } from '#lib/api/client.js'
+import { chunkImageUrl } from '#lib/api/client.js'
+import { ShownTiles } from '#lib/canvas-tiles.js'
+import { loadImage } from '#lib/image.js'
+import { osmSpan } from '#lib/osm-geometry.js'
 
 interface TilePlacement {
   readonly key: TileKey
@@ -63,34 +65,13 @@ const evictImages = (): void => {
   }
 }
 
-const loadImage = (url: Promise<string>, cors = false): Promise<HTMLImageElement> =>
-  url.then(
-    (src) =>
-      new Promise((resolve, reject) => {
-        const image = new Image()
-        // CORS-clean, so drawing a basemap tile never taints the canvas.
-        if (cors) image.crossOrigin = 'anonymous'
-        image.onload = () => {
-          // The decoded image stays drawable; only the blob behind an authenticated read is freed.
-          if (src.startsWith('blob:')) URL.revokeObjectURL(src)
-          resolve(image)
-        }
-        image.onerror = () => {
-          if (src.startsWith('blob:')) URL.revokeObjectURL(src)
-          reject(new Error(`image failed to load: ${src}`))
-        }
-        image.src = src
-      }),
-  )
-
 /**
  * Load an image once and share it while it stays among the most recently used. `FrameImages` holds
  * what a drawing keeps using, so eviction only costs a later reload.
  */
 const cachedImage = (
   cacheKey: string,
-  url: () => Promise<string>,
-  cors = false,
+  load: () => Promise<HTMLImageElement>,
 ): Promise<HTMLImageElement> => {
   const hit = imageCache.get(cacheKey)
   if (hit !== undefined) {
@@ -99,7 +80,7 @@ const cachedImage = (
     return hit.image
   }
   const entry: CachedImage = {
-    image: loadImage(url(), cors).then(
+    image: load().then(
       (image) => {
         if (imageCache.get(cacheKey) === entry) {
           entry.pixels = image.naturalWidth * image.naturalHeight
@@ -119,11 +100,8 @@ const cachedImage = (
   return entry.image
 }
 
-const tileImage = (hash: string): Promise<HTMLImageElement> =>
-  cachedImage(`tile:${hash}`, () => tileImageUrl(hash))
-
 export const chunkImage = (hash: string): Promise<HTMLImageElement> =>
-  cachedImage(`chunk:${hash}`, () => chunkImageUrl(hash))
+  cachedImage(`chunk:${hash}`, async () => loadImage(await chunkImageUrl(hash)))
 
 /** Destination rectangle for one slippy-map tile in canvas-pixel coordinates. */
 const osmTileDrawRect = (
@@ -142,10 +120,8 @@ const osmTileDrawRect = (
 })
 
 const osmImage = (z: number, x: number, y: number): Promise<HTMLImageElement> =>
-  cachedImage(
-    `osm:${z}/${x}/${y}`,
-    () => Promise.resolve(`https://tile.openstreetmap.org/${z}/${x}/${y}.png`),
-    true,
+  cachedImage(`osm:${z}/${x}/${y}`, () =>
+    loadImage(`https://tile.openstreetmap.org/${z}/${x}/${y}.png`, { cors: true }),
   )
 
 /** One chunk's draw position in world (canvas-pixel) coordinates. */
@@ -155,20 +131,16 @@ interface ChunkPlacement {
   readonly y: number
 }
 
-/** One captured canvas tile in world pixels, with every template whose capture covers it. */
+/** One captured canvas tile in world pixels. */
 interface TimelapseTile {
   readonly key: TileKey
   readonly x: number
   readonly y: number
-  /** Templates whose current capture covers the tile. */
-  readonly templates: readonly Template[]
-  /** Templates whose imported history covers the tile, but whose current capture does not. */
-  readonly archived: readonly Template[]
 }
 
 /** Several templates' timelapse captures arranged on one world canvas. */
 export interface TimelapseLayout {
-  /** The union of every capture rectangle: the viewer's pan limit and opening view. */
+  /** The union of every capture rectangle: a card's and the timelapse's opening view. */
   readonly bounds: CanvasRect
   /** The union of the artwork alone. */
   readonly art: CanvasRect
@@ -202,8 +174,8 @@ const unionRect = (rects: readonly CanvasRect[]): CanvasRect => {
  * Longitude wraps, so the layout starts after the widest empty span between captures. Templates on
  * both sides of the world seam then sit next to each other instead of a world apart.
  *
- * `imported` maps a template ID to the artwork bounds its imported history was scored against. Each
- * adds its capture's tiles, so a version that moved the artwork keeps the frames of its old area.
+ * `imported` maps a template ID to the artwork bounds its imported history was scored against, so
+ * `bounds` also shows where a template was before it moved.
  */
 export const timelapseLayout = (
   templates: readonly Template[],
@@ -234,21 +206,12 @@ export const timelapseLayout = (
   const current = placed.filter((capture) => capture.current)
 
   // Keyed by draw position: a tile cut by the layout's start also belongs at its far end.
-  const tiles = new Map<
-    string,
-    { key: TileKey; x: number; y: number; templates: Set<Template>; archived: Set<Template> }
-  >()
-  for (const { template, current, rect } of placed) {
-    for (const placement of tilesInRect(rect)) {
-      const x = rect.x + placement.drawX
-      const y = rect.y + placement.drawY
-      let tile = tiles.get(`${x}/${y}`)
-      if (tile === undefined) {
-        tile = { key: placement.key, x, y, templates: new Set(), archived: new Set() }
-        tiles.set(`${x}/${y}`, tile)
-      }
-      if (current) tile.templates.add(template)
-      else tile.archived.add(template)
+  const tiles = new Map<string, TimelapseTile>()
+  for (const { rect } of placed) {
+    for (const { key, drawX, drawY } of tilesInRect(rect)) {
+      const x = rect.x + drawX
+      const y = rect.y + drawY
+      tiles.set(`${x}/${y}`, { key, x, y })
     }
   }
 
@@ -260,11 +223,7 @@ export const timelapseLayout = (
         return { ...art, x: wrapInto(art.x, rect.x) }
       }),
     ),
-    tiles: [...tiles.values()].map(({ templates, archived, ...tile }) => ({
-      ...tile,
-      templates: [...templates],
-      archived: [...archived].filter((template) => !templates.has(template)),
-    })),
+    tiles: [...tiles.values()],
     chunks: current.flatMap(({ template, rect }) =>
       template.chunks.flatMap((chunk) => {
         const coord = parseTileKey(chunk.tile)
@@ -290,15 +249,13 @@ export const timelapseLayout = (
 /**
  * The decoded images one drawing uses, and when to draw again. A drawing asks for each image
  * synchronously; one that is not decoded yet starts loading and asks for the next drawing once it
- * is. Each drawing keeps only the images it used, so panning and scrubbing release what scrolled
- * away.
+ * is. Each drawing keeps only the images it used.
  */
 export class FrameImages {
   #held = new Map<string, HTMLImageElement>()
   #drawn = new Map<string, HTMLImageElement>()
   readonly #pending = new Set<string>()
-  /** Last decoded observation per tile, independent of the frame being drawn. */
-  readonly #presented = new Map<TileKey, HTMLImageElement>()
+  readonly #tiles = new ShownTiles(() => this.invalidate())
 
   readonly #redraw: () => void
   #queued = false
@@ -310,8 +267,8 @@ export class FrameImages {
 
   /**
    * Ask for a drawing. Requests before it runs share one. A microtask, not requestAnimationFrame:
-   * rAF never fires in an occluded tab, so a zoom or a scrub done while the window is covered
-   * would silently draw nothing.
+   * rAF never fires in an occluded tab, so an image that loads while the window is covered would
+   * silently draw nothing.
    */
   invalidate(): void {
     if (this.#queued) return
@@ -335,11 +292,16 @@ export class FrameImages {
           this.#held.set(key, image)
           this.invalidate()
         })
-        // A failed image stays undrawn: the basemap or the last observation shows through.
+        // A failed image stays undrawn.
         .catch(() => {})
         .finally(() => this.#pending.delete(key))
     }
     return null
+  }
+
+  /** The drawing went off screen, so its canvas tiles stop loading until the next drawing. */
+  leave(): void {
+    this.#tiles.leave()
   }
 
   /**
@@ -353,15 +315,16 @@ export class FrameImages {
       view,
       scale,
       basemapZoom,
+      season,
       hashFor,
-      overlayAlpha,
     }: {
       readonly layout: TimelapseLayout
       readonly view: CanvasRect
       readonly scale: number
       readonly basemapZoom: number
+      readonly season: number
+      /** The newest hash heard for a tile. One nobody has observed isn't drawn. */
       readonly hashFor: (key: TileKey) => string | undefined
-      readonly overlayAlpha: number
     },
   ): void {
     ctx.setTransform(1, 0, 0, 1, 0, 0)
@@ -390,31 +353,14 @@ export class FrameImages {
     // wplace's own answer to moiré, measured off its GL calls: LINEAR below 1:1, NEAREST above.
     ctx.imageSmoothingEnabled = scale < 1
     for (const tile of layout.tiles) {
-      if (
-        tile.x + TILE_SIZE < view.x ||
-        tile.x > view.x + view.width ||
-        tile.y + TILE_SIZE < view.y ||
-        tile.y > view.y + view.height
-      )
-        continue
       const hash = hashFor(tile.key)
-      if (hash === undefined) continue
-      const loaded = this.#get(`tile:${hash}`, () => tileImage(hash))
-      if (loaded !== null) this.#presented.set(tile.key, loaded)
-      // A requested frame shows only once decoded. Pending, missing and failed images keep the last
-      // valid observation instead of exposing the basemap as a false blank. An undefined hash means
-      // the selected time predates this tile's first observation, so nothing later leaks back.
-      const image = loaded ?? this.#presented.get(tile.key)
-      if (image !== undefined) ctx.drawImage(image, tile.x, tile.y)
+      const image = hash === undefined ? null : this.#tiles.get(season, tile.key, hash)
+      if (image !== null) ctx.drawImage(image, tile.x, tile.y)
     }
 
-    if (overlayAlpha > 0) {
-      ctx.globalAlpha = overlayAlpha
-      for (const chunk of layout.chunks) {
-        const image = this.#get(`chunk:${chunk.hash}`, () => chunkImage(chunk.hash))
-        if (image !== null) ctx.drawImage(image, chunk.x, chunk.y)
-      }
-      ctx.globalAlpha = 1
+    for (const chunk of layout.chunks) {
+      const image = this.#get(`chunk:${chunk.hash}`, () => chunkImage(chunk.hash))
+      if (image !== null) ctx.drawImage(image, chunk.x, chunk.y)
     }
     this.#held = this.#drawn
   }

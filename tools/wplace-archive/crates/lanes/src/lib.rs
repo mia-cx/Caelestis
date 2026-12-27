@@ -68,6 +68,19 @@ impl AddressPool {
         })
     }
 
+    /// The one address this machine sends from without a prefix of its own. `::` leaves the
+    /// choice to the system's routing.
+    pub fn single(address: Ipv6Addr) -> Self {
+        Self { addresses: vec![address] }
+    }
+
+    /// Split off the addresses from `at` on into a pool of their own, so two kinds of work
+    /// can't spend, or lose to a 429, each other's budget. Errors unless both keep one.
+    pub fn split_off(&mut self, at: usize) -> anyhow::Result<Self> {
+        ensure!(at > 0 && at < self.addresses.len(), "both address pools need at least one address");
+        Ok(Self { addresses: self.addresses.split_off(at) })
+    }
+
     /// The derived addresses, in the order lanes hand them out.
     pub fn addresses(&self) -> &[Ipv6Addr] {
         &self.addresses

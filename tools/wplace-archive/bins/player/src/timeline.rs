@@ -212,6 +212,30 @@ enum Drag {
 pub struct Timeline {
     window: Option<Window>,
     drag: Option<Drag>,
+    ruler: Option<Ruler>,
+    /// The track as last drawn: playback moves the playhead every frame, but seldom changes this.
+    track: Option<(Track, [egui::Shape; 2])>,
+}
+
+/// Playback moves the playhead without changing the ruler's dates. Keep the
+/// labels, leaving egui to lay them out in the current font and scale.
+struct Ruler {
+    window: Window,
+    width: f32,
+    labels: Vec<(f64, String)>,
+}
+
+/// What the track's picture depends on.
+#[derive(PartialEq)]
+struct Track {
+    rect: Rect,
+    window: Window,
+    /// Columns behind the playhead.
+    played: usize,
+    /// Each timelapse's start and end.
+    spans: Vec<[u64; 2]>,
+    palette: Palette,
+    pixel: bool,
 }
 
 impl Timeline {
@@ -325,8 +349,35 @@ impl Timeline {
             draw_overview(&painter, palette, overview, window, bounds, t);
         }
         let x = window.x(t, left, width);
-        draw_ruler(&painter, palette, ruler, window);
-        let hovered = draw_track(&painter, palette, track, chain, window, x);
+        let width = ruler.width();
+        if self.ruler.as_ref().is_some_and(|r| r.window != window || r.width != width) {
+            self.ruler = None;
+        }
+        let ticks = self.ruler.get_or_insert_with(|| Ruler { window, width, labels: ticks(window, width) });
+        draw_ruler(&painter, palette, ruler, ticks);
+        draw_ground(&painter, palette, track, chain, window);
+        // A column is behind the playhead once its middle is.
+        let key = Track {
+            rect: track,
+            window,
+            played: (x - left + 0.5).max(0.0) as usize,
+            spans: chain.iter().map(|manifest| [manifest.start_ms, manifest.end_ms]).collect(),
+            palette: *palette,
+            pixel: commands::pixel(),
+        };
+        let mut hovered = None;
+        // Under the pointer the marks say which moment they are.
+        let pointed = ui.ctx().pointer_hover_pos().is_some_and(|pointer| track.contains(pointer));
+        let shapes = match self.track.take() {
+            Some((drawn, shapes)) if drawn == key && !pointed => shapes,
+            _ => {
+                let shapes;
+                (shapes, hovered) = track_shapes(ui.ctx(), palette, track, chain, window, key.played);
+                shapes
+            }
+        };
+        painter.extend(shapes.iter().cloned());
+        self.track = Some((key, shapes));
         if commands::pixel() {
             painter.rect_stroke(frame, CornerRadius::ZERO, Stroke::new(PIXEL_EDGE, palette.ink), egui::StrokeKind::Inside);
         }
@@ -413,12 +464,12 @@ fn draw_overview(painter: &egui::Painter, palette: &Palette, rect: Rect, window:
 
 /// The ruler: each tick a short mark above the track with its label centred over it, leaving
 /// out a label that would run off either end.
-fn draw_ruler(painter: &egui::Painter, palette: &Palette, ruler: Rect, window: Window) {
+fn draw_ruler(painter: &egui::Painter, palette: &Palette, ruler: Rect, ticks: &Ruler) {
     let font = theme::font(10.0);
-    for (t, label) in ticks(window, ruler.width()) {
-        let x = window.x(t, ruler.left(), ruler.width());
+    for (t, label) in &ticks.labels {
+        let x = ticks.window.x(*t, ruler.left(), ruler.width());
         painter.line_segment([Pos2::new(x, ruler.bottom() - 4.0), Pos2::new(x, ruler.bottom() - 1.0)], Stroke::new(1.0, palette.border));
-        let galley = painter.layout_no_wrap(label, font.clone(), palette.muted);
+        let galley = painter.layout_no_wrap(label.clone(), font.clone(), palette.muted);
         let half = galley.size().x / 2.0;
         if x - half < ruler.left() || x + half > ruler.right() {
             continue;
@@ -434,15 +485,29 @@ struct Mark<'a> {
     at: u64,
 }
 
-/// Draw snapshot lines and live activity. Return the time of the mark under the pointer.
-fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&Manifest], window: Window, played: f32) -> Option<u64> {
-    let corner = theme::corner(TRACK_CORNER);
-    painter.rect_filled(rect, corner, palette.raised);
+/// The track itself in `rect`, hatched where nobody watched.
+fn draw_ground(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&Manifest], window: Window) {
+    painter.rect_filled(rect, theme::corner(TRACK_CORNER), palette.raised);
+    let x = |t: f64| window.x(t, rect.left(), rect.width()).clamp(rect.left(), rect.right());
+    for (i, manifest) in chain.iter().enumerate() {
+        let [from, to] = chain::span(chain, i).map(|ms| ms as f64);
+        for [gap_from, gap_to] in &manifest.unwatched {
+            let (gap_from, gap_to) = ((*gap_from as f64).max(from), (*gap_to as f64).min(to));
+            if gap_from < gap_to {
+                hatch(painter, Rect::from_x_y_ranges(x(gap_from)..=x(gap_to), rect.y_range()), palette.unwatched);
+            }
+        }
+    }
+}
+
+/// The snapshot lines and live activity, the first `played` columns behind the playhead, and
+/// the time of the mark under the pointer.
+fn track_shapes(ctx: &egui::Context, palette: &Palette, rect: Rect, chain: &[&Manifest], window: Window, played: usize) -> ([egui::Shape; 2], Option<u64>) {
     let (left, width) = (rect.left(), rect.width());
     let x = |t: f64| window.x(t, left, width).clamp(left, rect.right());
     let columns = width.max(1.0) as usize;
     let mut heights = vec![0u64; columns];
-    let pointer = painter.ctx().pointer_hover_pos();
+    let pointer = ctx.pointer_hover_pos();
     let pointer_time = pointer.map(|p| window.time(p.x, left, width) as u64);
     let mut marks = Vec::<Mark>::new();
     for (i, manifest) in chain.iter().enumerate() {
@@ -496,12 +561,6 @@ fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&
                 marks.push(Mark { column: mark.column, source: None, at });
             }
         }
-        for [gap_from, gap_to] in &manifest.unwatched {
-            let (gap_from, gap_to) = ((*gap_from as f64).max(from), (*gap_to as f64).min(to));
-            if gap_from < gap_to {
-                hatch(painter, Rect::from_x_y_ranges(x(gap_from)..=x(gap_to), rect.y_range()), palette.unwatched);
-            }
-        }
     }
     // Use the same activity scale for snapshots and the live recording.
     let shares: Vec<f32> = heights.iter().map(|&h| (h as f32).sqrt()).collect();
@@ -526,7 +585,7 @@ fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&
         for (i, mark) in group.iter().enumerate() {
             let bottom = baseline - i as f32 * step;
             let colour = mark.source.map_or(palette.accent, |source| palette.snapshot(source));
-            let colour = if x + 0.5 <= played { colour } else { colour.gamma_multiply(AHEAD) };
+            let colour = if column < played { colour } else { colour.gamma_multiply(AHEAD) };
             let segment = Rect::from_x_y_ranges(x..=x + 1.0, bottom - step..=bottom);
             lines.add_colored_rect(segment, colour);
             if pointer.is_some_and(|p| segment.contains(p)) {
@@ -536,21 +595,24 @@ fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&
     }
     // The live recording is continuous, fading towards the foot of the track.
     let mut area = egui::Mesh::default();
+    let flat = |column: usize| smooth.get(column).is_none_or(|&share| share == 0.0);
     for (column, &share) in smooth.iter().enumerate() {
+        // Its triangles would have no height; a slope starts at the flat column beside it.
+        if flat(column) && flat(column.wrapping_sub(1)) && flat(column + 1) {
+            continue;
+        }
         let x = left + column as f32 + 0.5;
         let top = if share == 0.0 { foot } else { foot - 1.0 - share / tallest * room };
-        let colour = if x <= played { palette.accent } else { palette.accent.gamma_multiply(AHEAD) };
+        let colour = if column < played { palette.accent } else { palette.accent.gamma_multiply(AHEAD) };
+        let at = area.vertices.len() as u32;
         area.colored_vertex(Pos2::new(x, foot), colour.gamma_multiply(AREA_FOOT));
         area.colored_vertex(Pos2::new(x, top), colour);
-        if column > 0 {
-            let at = 2 * column as u32;
+        if at > 0 {
             area.add_triangle(at - 2, at - 1, at);
             area.add_triangle(at - 1, at + 1, at);
         }
     }
-    painter.add(area);
-    painter.add(lines);
-    hovered
+    ([area.into(), lines.into()], hovered)
 }
 
 /// Diagonal lines across `rect`, clipped to it, or a plain shade when it's too narrow for them.
@@ -593,7 +655,8 @@ mod tests {
         let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, 24.0));
         let window = Window::whole([0.0, history.end_ms as f64]);
         let mut output = egui::Context::default().run_ui(Default::default(), |ui| {
-            draw_track(ui.painter(), &theme::NIGHT, rect, &[history], window, rect.right());
+            let (shapes, _) = track_shapes(ui.ctx(), &theme::NIGHT, rect, &[history], window, width as usize);
+            ui.painter().extend(shapes);
         });
         output.textures_delta.clear();
         for &at in times {

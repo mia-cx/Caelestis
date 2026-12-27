@@ -8,3 +8,6 @@ The frontend Worker reads manifests and telemetry from `/backend` with its priva
 URL instead.
 
 Run it with `pnpm --filter @caelestis/frontend dev`.
+
+The timelapse embeds [Wplace Museum](https://wplace.museum). Set `VITE_CAELESTIS_MUSEUM` to another
+museum's origin, such as `http://localhost:5199`, to develop against one that runs locally.

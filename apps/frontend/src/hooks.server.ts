@@ -1,5 +1,4 @@
 import { env } from 'cloudflare:workers'
-import { R2ObjectStorage } from '@caelestis/storage/r2'
 import type { Handle } from '@sveltejs/kit/hooks'
 import { DEV_TUNNEL_HOST, STORAGE_KEYS, THEMES } from '#lib/deployment.js'
 import { MOVE_URL, receiveMove } from '#lib/server/dashboard-move.js'
@@ -25,11 +24,7 @@ export const handle: Handle = ({ event, resolve }) => {
   }
 
   // The custom Node server attaches its config to the request. Workers expose bindings as `env`.
-  const node = event.platform?.req.caelestis
-  event.locals.backendEnvironment = node?.env ?? env
-  event.locals.objectStorage =
-    node?.objectStorage ??
-    (env.SOCIAL_IMAGES === undefined ? undefined : new R2ObjectStorage(env.SOCIAL_IMAGES))
+  event.locals.backendEnvironment = event.platform?.req.caelestis?.env ?? env
   // Preserve the public HTTPS origin when cloudflared forwards to Vite over HTTP.
   if (dev && event.url.hostname === DEV_TUNNEL_HOST) {
     event.url.protocol = 'https:'

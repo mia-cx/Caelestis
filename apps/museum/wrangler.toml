@@ -9,6 +9,10 @@ routes = [
   { pattern = "wplace.caelest.is", custom_domain = true },
 ]
 
+# A long, busy preview (src/lib/server/card.ts) can take more than the usual 30 seconds.
+[limits]
+cpu_ms = 60_000
+
 [assets]
 directory = ".svelte-kit/cloudflare"
 binding = "ASSETS"

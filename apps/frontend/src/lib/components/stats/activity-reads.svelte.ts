@@ -43,7 +43,7 @@ export class ActivityReads {
   constructor(
     scope: StatsScope,
     selection: PaceSelection,
-    chartRange: () => TimeWindow | null | undefined,
+    chartRange: () => TimeWindow | undefined,
   ) {
     let held: HeldHistory<HistoryResponse> | null = null
     let loadedScope: string | undefined

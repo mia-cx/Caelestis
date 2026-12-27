@@ -20,25 +20,25 @@ Its web dashboard shows templates, contributions, and timelapses outside Wplace.
 
 Other browsers can run the [Caelestis userscript](https://github.com/mia-cx/Caelestis/releases/latest/download/caelestis.user.js) in a userscript manager.
 
-Open Wplace and click the Caelestis moon. If you already use the userscript, leave it enabled when you install the extension so your settings transfer. Follow the [installation guide](https://caelest.is/docs/start-here/install/) or [place your first template](https://caelest.is/docs/start-here/getting-started/).
+Open Wplace and click the Caelestis moon. If you already use the userscript, leave it enabled when you install the extension so your settings transfer. Follow the [installation guide](https://caelest.is/docs/start-here/install/) or [place your first template](https://caelest.is/docs/start-here/your-first-template/).
 
 ## Templates
 
-Use the [template studio](https://caelest.is/docs/use-caelestis/template-studio/) to crop, scale and dither an image with Wplace colours. On the world map you can also import Blue Marble and native `.wplace` files at their saved positions. Work on an alliance HQ, avatar or banner inside its editor.
+Use the [template studio](https://caelest.is/docs/paint/prepare-an-image/) to crop, scale and dither an image with Wplace colours. On the world map you can also import Blue Marble and native `.wplace` files at their saved positions. Work on an alliance HQ, avatar or banner inside its editor.
 
 Organise artwork with folders, tags and filters. Export the artwork as PNG or keep its placement in a `.wplace` file. Back up local templates before clearing Wplace's site data.
 
-![The Caelestis template tree beside a placed Wplace overlay.](docs/assets/readme/templates-and-overlay.png)
+![The Caelestis template tree beside a placed Wplace overlay.](apps/docs/vault/images/overview/hero.png)
 
 ## Painting
 
-Choose full, corner, or small overlay pixels, then adjust their size, rounding, opacity, and outlines.
-These controls change how the overlay looks. From Caelestis 1.1.0, Wplace's picker reads template colours directly on the map.
+Choose Small pixel, Full pixel, Corner or Diamond markers, then adjust their size, rounding, opacity and outlines.
+Wplace's picker reads template colours directly on the map.
 
 Mark mismatches or work for the selected colour, and navigate to unfinished pixels.
 Press `Shift+/` for your current keyboard shortcuts.
 
-![The Wplace colour palette with Caelestis remaining-work markers.](docs/assets/readme/colour-work.png)
+![The Wplace palette and the pixels that need the selected colour.](apps/docs/vault/images/painting/target-markers.png)
 
 ## Paint with a group
 
@@ -46,7 +46,7 @@ Connect to a group's server to use its shared templates and per-colour progress.
 Painters can share their viewports and drafts, and draw claims around areas they plan to paint.
 Activity reports, tile sharing and presence have separate settings.
 
-The dashboard shows recorded progress, painting pace, contributions, and timelapses.
+The dashboard shows progress, painting pace and contributions. Drag the blue line on the graph to see the artwork at that moment in the player from [Wplace Museum](https://wplace.museum/).
 
 ![A server template with timelapse and progress controls.](docs/assets/readme/dashboard-timelapse.png)
 
@@ -56,18 +56,18 @@ The backend stores shared artwork and progress. The frontend serves the dashboar
 Run both with [Docker](https://caelest.is/docs/run-a-server/run-with-docker/)
 or [Cloudflare](https://caelest.is/docs/run-a-server/deploy-on-cloudflare/).
 
-Docker uses SQLite and filesystem storage by default. The [self-hosting guides](https://caelest.is/docs/run-a-server/self-hosting/)
+Docker uses SQLite and filesystem storage by default. The [self-hosting guides](https://caelest.is/docs/run-a-server/choose-a-deployment/)
 also cover PostgreSQL, CNPG, S3, and Kubernetes.
 
 ## Guides
 
 | Task | Guide |
 | --- | --- |
-| Import and organise artwork | [Templates](https://caelest.is/docs/use-caelestis/templates/) |
-| Adjust pixels, outlines, and markers | [Overlay and painting](https://caelest.is/docs/use-caelestis/overlay-and-painting/) |
-| Join a group's server | [Connect to a server](https://caelest.is/docs/start-here/connect-to-a-server/) |
-| Change sharing or keyboard bindings | [Settings and shortcuts](https://caelest.is/docs/use-caelestis/settings-and-shortcuts/) |
-| Fix a problem | [Troubleshooting](https://caelest.is/docs/use-caelestis/troubleshooting/) |
+| Import and organise artwork | [Templates](https://caelest.is/docs/your-templates/bring-templates-in/) |
+| Adjust pixels, outlines, and markers | [Overlay and painting](https://caelest.is/docs/paint/make-the-overlay-readable/) |
+| Join a group's server | [Connect to a server](https://caelest.is/docs/start-here/join-your-groups-server/) |
+| Change sharing or keyboard bindings | [Settings and shortcuts](https://caelest.is/docs/reference/settings-and-shortcuts/) |
+| Fix a problem | [Troubleshooting](https://caelest.is/docs/reference/troubleshooting/) |
 
 ## Project links
 

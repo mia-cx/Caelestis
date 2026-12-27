@@ -11,6 +11,7 @@
 mod awebp;
 pub mod encode;
 mod flash;
+pub mod measure;
 pub mod plan;
 mod read;
 pub mod stamp;
@@ -208,27 +209,12 @@ impl Exporter {
             if !(self.ready)() {
                 return self.working();
             }
-            let t = self.settings.moment(self.next);
-            let manifests: Vec<&Manifest> =
-                self.sources.iter().map(|source| &source.manifest).collect();
-            let source = chain::playing(&manifests, t);
-            if self.reader.as_ref().is_none_or(|(i, _)| *i != source) {
-                let wake = self.wake.clone();
-                let reader = AreaReader::new(
-                    &self.sources[source].base,
-                    self.settings.level,
-                    self.settings.samples(),
-                    move || wake(),
-                );
-                self.reader = Some((source, reader));
-            }
-            let (_, reader) = self.reader.as_mut().expect("a reader was just made");
-            match reader.read(t, &mut self.read) {
+            match self.read(self.next) {
                 Err(error) => return Step::Failed(error),
                 Ok(false) => return self.working(),
                 Ok(true) => {}
             }
-            self.compose(source, t);
+            self.compose(self.next);
             let encoder = self
                 .encoder
                 .as_mut()
@@ -255,8 +241,72 @@ impl Exporter {
         }
     }
 
-    /// Make the frame at `t` from the samples read from `source` into `out`.
-    fn compose(&mut self, source: usize, t: u64) {
+    /// The timelapse playing on frame `k`.
+    fn playing(&self, k: u64) -> usize {
+        let manifests: Vec<&Manifest> = self.sources.iter().map(|source| &source.manifest).collect();
+        chain::playing(&manifests, self.settings.moment(k))
+    }
+
+    /// Whether a timelapse itself begins on frame `k`, so nothing in it changed.
+    fn begins(&self, k: u64) -> bool {
+        k == 0 || self.settings.moment(k - 1) < self.sources[self.playing(k)].manifest.start_ms
+    }
+
+    /// The shades a flash fades in when every colour of a GIF fades at once.
+    fn fewest_shades(&self) -> usize {
+        self.gif_colours.map_or(usize::MAX, |most| (most.saturating_sub(self.colours) / self.colours).max(1))
+    }
+
+    /// Read frame `k`'s samples; `Ok(false)` while something they need is loading.
+    fn read(&mut self, k: u64) -> Result<bool, String> {
+        let source = self.playing(k);
+        if self.reader.as_ref().is_none_or(|(i, _)| *i != source) {
+            let wake = self.wake.clone();
+            let reader = AreaReader::new(
+                &self.sources[source].base,
+                self.settings.level,
+                self.settings.samples(),
+                move || wake(),
+            );
+            self.reader = Some((source, reader));
+        }
+        let (_, reader) = self.reader.as_mut().expect("a reader was just made");
+        reader.read(self.settings.moment(k), &mut self.read)
+    }
+
+    /// Hand `each` every sample that differs on frame `k` from the frame before, the last one
+    /// read, of the same timelapse: where it is, its alpha before and now, and whether it
+    /// flashes. `Ok(false)` while something they need is loading.
+    fn changes(&mut self, k: u64, mut each: impl FnMut(usize, u8, u8, bool)) -> Result<bool, String> {
+        let begins = self.begins(k);
+        let t = self.settings.moment(k);
+        let (source, reader) = self.reader.as_mut().expect("the frame before was read");
+        let palette = &self.sources[*source].manifest.palette;
+        let colour = |sample: &[u8]| match self.settings.level {
+            0 => palette.get(usize::from(sample[0])).copied().unwrap_or_default(),
+            _ => self.straight.of(sample),
+        };
+        reader.changes(t, |i, before, now| {
+            let (before, now) = (colour(before), colour(now));
+            let flashes = !begins && self.flash.as_ref().is_some_and(|flash| flash.starts(&before, &now));
+            each(i, before[3], now[3], flashes);
+        })
+    }
+
+    /// Make frame `k` from the samples read into `out`.
+    fn compose(&mut self, k: u64) {
+        self.art();
+        let begins = self.begins(k);
+        if let Some(flash) = &mut self.flash {
+            flash.next(&self.base, begins);
+        }
+        self.finish(k);
+    }
+
+    /// Turn the samples read into the export's pixels, in `base`.
+    fn art(&mut self) {
+        let (source, _) = self.reader.as_ref().expect("the samples were read");
+        let source = *source;
         let palette = &self.sources[source].manifest.palette;
         let colour = |i: u8| palette.get(usize::from(i)).copied().unwrap_or_default();
         match (&self.pixels, self.settings.level) {
@@ -278,11 +328,12 @@ impl Exporter {
                 }
             }
         }
-        // Nothing changed where a timelapse itself begins.
-        let start = self.sources[source].manifest.start_ms;
-        let begins = self.next == 0 || self.settings.moment(self.next - 1) < start;
+    }
+
+    /// Lay the flashes, street map, upscale and stamp of frame `k` over the art in `base`, into
+    /// `out`.
+    fn finish(&mut self, k: u64) {
         if let Some(flash) = &mut self.flash {
-            flash.next(&self.base, begins);
             let shades = self.gif_colours.map_or(usize::MAX, |colours| flash.shades(&self.read, colours));
             flash.paint(&mut self.base, shades);
         }
@@ -304,7 +355,7 @@ impl Exporter {
         upscale(&self.base, samples, bytes, scale, art);
         if self.settings.timestamp {
             let size = [width, stamp::height(width)];
-            stamp::draw(&stamp::text(t), size, |x, y, cover| {
+            stamp::draw(&stamp::text(self.settings.moment(k)), size, |x, y, cover| {
                 let i = (y * width + x) as usize;
                 match self.pixels {
                     Pixels::Indexed(_) => {

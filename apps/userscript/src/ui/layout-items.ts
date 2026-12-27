@@ -6,6 +6,7 @@ import {
   type Layout,
   type StageLayout,
 } from '@caelestis/shared'
+import { isClaimModeActive } from '../claim-editor.js'
 import type { FeatureId } from '../features.js'
 import { EVENT_CONTROLS, eventRoot } from '../wplace-event.js'
 import { LEVEL_CALCULATOR_ID } from './level-calculator.js'
@@ -70,6 +71,11 @@ export interface LayoutItem {
    * tray, and comes back where the layout keeps it when switched on again.
    */
   readonly feature?: FeatureId
+  /**
+   * Whether it does nothing without a server right now. Until the painter saves one, the item is
+   * off the screen and out of the hidden tray, as with a feature switched off.
+   */
+  readonly needsServer?: () => boolean
 }
 
 /** Wplace's map stage. Its docks are this element's children; the paint drawer is one too. */
@@ -145,6 +151,7 @@ const toggle = (
   label: string,
   name: Parameters<typeof panelToggle>[0],
   feature?: FeatureId,
+  more: Partial<LayoutItem> = {},
 ): LayoutItem => ({
   id,
   label,
@@ -156,6 +163,7 @@ const toggle = (
   hideable: true,
   element: () => panelToggle(name),
   ...(feature && { feature }),
+  ...more,
 })
 
 export const LAYOUT_ITEMS: readonly LayoutItem[] = [
@@ -244,16 +252,27 @@ export const LAYOUT_ITEMS: readonly LayoutItem[] = [
   toggle('c-markers', m.appearance_mismatch_markers(), 'markers', 'mismatch-markers'),
   toggle('c-target', m.appearance_target_markers(), 'target', 'target-markers'),
   toggle('c-overflow', m.appearance_overflow_markers(), 'overflow', 'overflow-markers'),
-  toggle('c-painters', m.settings_page_painters(), 'painters', 'other-painters'),
-  toggle('c-claims', m.claim_bar_claims(), 'claims', 'claims'),
+  toggle('c-painters', m.settings_page_painters(), 'painters', 'other-painters', {
+    needsServer: () => true,
+  }),
+  // While the claim editor is open it's the way out, and capturing map art opens that without a server.
+  toggle('c-claims', m.claim_bar_claims(), 'claims', 'claims', {
+    needsServer: () => !isClaimModeActive(),
+  }),
   toggle('c-tile-borders', m.settings_tile_borders(), 'tileBorders', 'tile-borders'),
   toggle('c-painted-art', m.layout_art_outside(), 'paintedArt', 'hide-painted-art'),
   toggle('c-measure', m.feature_measure(), 'measure', 'measure'),
   toggle('c-friends', m.friends_title(), 'friends', 'friends'),
-  toggle('c-finish-calendar', m.finish_calendar_label(), 'finishCalendar', 'finish-calendar'),
+  // It lists server templates only: servers alone keep the history an estimate comes from.
+  toggle('c-finish-calendar', m.finish_calendar_label(), 'finishCalendar', 'finish-calendar', {
+    needsServer: () => true,
+  }),
   // Leaves the screen with its feature on 1 January 2027; saved layouts may keep it.
   toggle('c-challenges', m.event_challenges_title(), 'challenges', 'event-challenges'),
 ]
+
+/** Whether a control can go in a group. Those always on screen can't, and nor can widgets. */
+export const canBeGrouped = (item: LayoutItem): boolean => item.kind === 'control' && item.hideable
 
 export const layoutItem = new Map(LAYOUT_ITEMS.map((item) => [item.id, item]))
 
@@ -295,13 +314,18 @@ export const OWNER_PLACEMENT: StageLayout = {
   floating: {},
   hidden: [],
   sizes: sizesOf(Object.values(OWNER_DOCKS).flat(2)),
+  groups: {},
 }
+
+/** The marker toggles, which start as one group. */
+export const MARKER_TOGGLES = ['c-colour', 'c-markers', 'c-target', 'c-overflow']
+const MARKER_GROUP = 'g-markers'
 
 const MAP_DOCKS = {
   tl: [['w-info', 'w-zoom-in', 'w-zoom-out', 'w-event']],
   tr: [['w-profile', 'w-login', 'w-store', 'w-leaderboard', 'w-search', 'w-alliance']],
   r: [['c-measure', 'c-claims', 'c-painters', 'c-friends', 'c-finish-calendar', 'c-challenges']],
-  l: [['c-colour', 'c-markers', 'c-target', 'c-overflow']],
+  l: [[MARKER_GROUP]],
   bl: [['w-settings', 'c-archive']],
   br: [['c-menu', 'w-favourites']],
   b: [['w-paint', 'w-welcome'], ['c-countdown']],
@@ -314,7 +338,7 @@ const MENU = [['c-level']]
 
 /**
  * The layout every painter starts with: Wplace's controls along the right edge, the Caelestis
- * button by Favourites, the marker toggles down the left edge and Measure, Claims, Other painters,
+ * button by Favourites, the marker toggles in a group on the left edge and Measure, Claims, Other painters,
  * Friends, the finish calendar and the Christmas challenges down the right, Tile borders and Art
  * outside templates on the panel's rail, the level calculator at the end of the profile menu, and
  * Overlays hidden.
@@ -328,10 +352,7 @@ export const DEFAULT_LAYOUT: Layout<StageName> = {
       ...sizesOf(Object.values(MAP_DOCKS).flat(2)),
       'c-menu': 'l',
       'w-favourites': 'm',
-      'c-colour': 'm',
-      'c-markers': 'm',
-      'c-target': 'm',
-      'c-overflow': 'm',
+      [MARKER_GROUP]: 'm',
       'c-painters': 'm',
       'c-claims': 'm',
       'c-measure': 'm',
@@ -339,17 +360,20 @@ export const DEFAULT_LAYOUT: Layout<StageName> = {
       'c-finish-calendar': 'm',
       'c-challenges': 'm',
     },
+    groups: { [MARKER_GROUP]: MARKER_TOGGLES },
   },
   panel: {
     docks: { ...emptyDocks(), rail: RAIL },
     floating: {},
     hidden: [],
     sizes: sizesOf(RAIL.flat()),
+    groups: {},
   },
   profile: {
     docks: { ...emptyDocks(), menu: MENU },
     floating: {},
     hidden: [],
     sizes: sizesOf(MENU.flat()),
+    groups: {},
   },
 }

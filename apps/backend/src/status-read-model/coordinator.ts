@@ -67,9 +67,10 @@ import {
   makeBackendContext,
 } from '../runtime/backend-runtime.js'
 import { ValidationError } from '../runtime/errors.js'
-import { MAX_CANVAS_TILE_BYTES, offerTiles, uploadTile } from '../telemetry/ingest.js'
+import { offerTiles, uploadTile } from '../telemetry/ingest.js'
 import { recordPaint } from '../telemetry/paint.js'
 import { readAlarms, readContributions, readLeaderboard } from '../telemetry/queries.js'
+import { MAX_CANVAS_TILE_BYTES } from '../telemetry/wplace-tile.js'
 import type {
   StatusProjectionChange,
   StatusProjectionMutation,

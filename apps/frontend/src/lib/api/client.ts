@@ -11,6 +11,7 @@ import {
   LIVE_PROTOCOL_V2,
   type LinkedAccountsResponse,
   liveCredentialProtocol,
+  liveTilePath,
   type Manifest,
   type PainterHistoryResponse,
   type PainterTotalsResponse,
@@ -27,8 +28,7 @@ import {
   scopeHistoryRequest,
   serverAssetPath,
   type TemplateProgressHistoryResponse,
-  type TileHistoryResponse,
-  tileImagePath,
+  type TileCoord,
   uuidV7,
 } from '@caelestis/shared'
 import { READ_PROXY_PATH } from '../base-path.js'
@@ -42,6 +42,8 @@ type ApiVersionPath = typeof API_VERSION_PATH | ''
 const legacyServers = new Set<string>()
 /** Servers without `POST /telemetry/progress` (see `getScopeProgressHistory`). */
 const perTemplateHistoryServers = new Set<string>()
+/** Servers without `GET /canvas/:x/:y` (see `getCanvasTile`). */
+const storedTileServers = new Set<string>()
 /** Templates an older server's scope reads at once, as the dashboard did before the scope route. */
 const PER_TEMPLATE_HISTORY_CONCURRENCY = 4
 const apiVersionPath = (): ApiVersionPath =>
@@ -136,6 +138,8 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** The server gave the reason itself, so it knows the path. */
+    readonly explained = false,
   ) {
     super(message)
   }
@@ -180,14 +184,14 @@ const request = async (
   const endpoint = `${proxy ? READ_PROXY_PATH : readServerUrl()}${versionPath}${path}`
   const response = await fetchWithTransientRetry(endpoint, { ...init, headers })
   if (!response.ok) {
-    let message = response.statusText
+    let reason: string | undefined
     try {
       const body = (await response.json()) as { error?: string }
-      if (typeof body.error === 'string') message = body.error
+      if (typeof body.error === 'string') reason = body.error
     } catch {
       // A non-JSON error body keeps the status text.
     }
-    throw new ApiError(response.status, message)
+    throw new ApiError(response.status, reason ?? response.statusText, reason !== undefined)
   }
   return response
 }
@@ -203,6 +207,7 @@ export const getServer = async (): Promise<ServerInfo> => {
   const url = readServerUrl()
   legacyServers.delete(url)
   perTemplateHistoryServers.delete(url)
+  storedTileServers.delete(url)
   try {
     return sanitizeServerInfo(await json('/server', API_VERSION_PATH))
   } catch (error) {
@@ -390,40 +395,54 @@ export const getLeaderboard = (
 export const getCanvas = (season: number): Promise<CanvasTilesResponse> =>
   json(`/telemetry/canvas?season=${season}`)
 
-export const getTileHistory = (
-  x: number,
-  y: number,
-  season: number,
-  from: number,
-  to: number,
-): Promise<TileHistoryResponse> =>
-  json(`/telemetry/tiles/${x}/${y}/history?season=${season}&from=${from}&to=${to}`)
-
 /**
- * `/chunks` and `/tiles` require a bearer token, which an `<img src>` cannot carry, so an image is
+ * Image routes require a bearer token, which an `<img src>` cannot carry, so an image is
  * fetched as a blob behind an object URL. The caller owns the URL; `render.ts` caches the decoded
  * image and revokes it.
  */
 const loadImageUrl = async (path: string): Promise<string> =>
   URL.createObjectURL(await (await request(path)).blob())
 
+/** A stored template chunk's PNG. */
+export const getChunk = async (hash: string): Promise<Blob> =>
+  (await request(`/chunks/${hash}`)).blob()
+
 export const chunkImageUrl = (hash: string): Promise<string> => loadImageUrl(`/chunks/${hash}`)
-export const tileImageUrl = (hash: string): Promise<string> =>
-  loadImageUrl(`/${tileImagePath(hash)}`)
+
+/**
+ * A canvas tile as Wplace shows it now. `hash` is the newest one heard for it. The picture is
+ * `final` when it is that very one; any other may be newer or a little older, as `liveTilePath`
+ * says. A server that predates the route has the picture stored under its hash, and isn't asked
+ * for the route again until `getServer`.
+ */
+export const getCanvasTile = async (
+  season: number,
+  tile: TileCoord,
+  hash: string,
+): Promise<{ readonly url: string; readonly final: boolean }> => {
+  const server = readServerUrl()
+  if (!storedTileServers.has(server)) {
+    try {
+      const response = await request(`/${liveTilePath(season, tile, hash)}`)
+      // A proxy that recompresses a reply marks its ETag weak.
+      const etag = response.headers.get('etag')?.replace(/^W\//, '')
+      return { url: URL.createObjectURL(await response.blob()), final: etag === `"${hash}"` }
+    } catch (error) {
+      // The route explains its own 404: no visible template shows the tile.
+      if (!(error instanceof ApiError && error.status === 404 && !error.explained)) throw error
+      storedTileServers.add(server)
+    }
+  }
+  return { url: await loadImageUrl(`/tiles/${hash}`), final: true }
+}
 
 /** Read sparse observations, treating older backends without this route as no archive. */
 export const getArchiveHistory = async (
   templateId: string,
   version: string,
-  tile?: { x: number; y: number },
 ): Promise<ArchiveHistory> => {
-  const query = new URLSearchParams({ version })
-  if (tile !== undefined) {
-    query.set('x', String(tile.x))
-    query.set('y', String(tile.y))
-  }
   try {
-    return await json(`/archive/templates/${templateId}?${query}`)
+    return await json(`/archive/templates/${templateId}?${new URLSearchParams({ version })}`)
   } catch (error) {
     if (error instanceof ApiError && error.status === 404)
       return { source: 'eralyon', basis: null, samples: [], frames: [] }

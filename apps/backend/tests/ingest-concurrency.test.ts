@@ -13,7 +13,6 @@ import { relationalSqlStore } from '../src/adapters/relational-sql-store.js'
 import { openMemoryStores } from '../src/node/memory-stores.js'
 import type { SqlStore } from '../src/ports/sql-store.js'
 import { createBackendRuntime, makeBackendContext } from '../src/runtime/backend-runtime.js'
-import { RelationalTileBlobStore } from '../src/telemetry/blobs/relational.js'
 import { offerTiles, type TileMetadata, uploadTile } from '../src/telemetry/ingest.js'
 import { RelationalTileStore } from '../src/telemetry/tiles/relational.js'
 
@@ -22,6 +21,9 @@ const seed = async (sql: SqlStore, blobs: MemoryBlobStore) => {
   const chunk = await encodeIndexedPng(2, 1, new Uint8Array([1, 1]))
   const chunkHash = await sha256Hex(chunk)
   await blobs.put('chunks', chunkHash, chunk)
+  const row = await encodeIndexedPng(1000, 1, new Uint8Array(1000).fill(1))
+  const rowHash = await sha256Hex(row)
+  await blobs.put('chunks', rowHash, row)
   await sql.createTemplate({
     templateId: uuidV7(),
     versionId: uuidV7(),
@@ -33,8 +35,12 @@ const seed = async (sql: SqlStore, blobs: MemoryBlobStore) => {
     createdByUserId: null,
     createdAt: millis(at * 1000),
     bbox: { minX: 0, minY: 0, maxX: 5002, maxY: 1 },
-    totalPixels: 12,
-    chunks: Array.from({ length: 6 }, (_, x) => ({ tileX: x, tileY: 0, hash: chunkHash })),
+    totalPixels: 5_002,
+    chunks: Array.from({ length: 6 }, (_, x) => ({
+      tileX: x,
+      tileY: 0,
+      hash: x === 5 ? chunkHash : rowHash,
+    })),
   })
   const pixels = new Uint8Array(1_000_000).fill(TRANSPARENT_INDEX)
   pixels.set([1, 2])
@@ -61,74 +67,42 @@ const seed = async (sql: SqlStore, blobs: MemoryBlobStore) => {
   return { bytes, hash, metadata, history }
 }
 
-it.each(['before-put', 'before-commit'])(
-  'shares uploaded bytes between reporters overlapping %s',
-  async (phase) => {
-    const gate = Promise.withResolvers<void>()
-    const entered = Promise.withResolvers<void>()
-    const reserved = Promise.withResolvers<void>()
-    let reservations = 0
-    let commits = 0
-    let tilePuts = 0
-    class DelayedStore extends RelationalTileBlobStore {
-      override async reserveTileBlobUpload(
-        ...args: Parameters<RelationalTileBlobStore['reserveTileBlobUpload']>
-      ) {
-        const value = await super.reserveTileBlobUpload(...args)
-        if (++reservations === 2) reserved.resolve()
-        return value
+it('stores one mask for reporters who upload the same canvas at the same moment, and records both', async () => {
+  const gate = Promise.withResolvers<void>()
+  const entered = Promise.withResolvers<void>()
+  let maskWrites = 0
+  class DelayedObjects extends MemoryBlobStore {
+    override async put(...args: Parameters<MemoryBlobStore['put']>) {
+      if (args[0] === 'derived') {
+        maskWrites++
+        entered.resolve()
+        await gate.promise
       }
-      override async readTileBlob(...args: Parameters<RelationalTileBlobStore['readTileBlob']>) {
-        if (phase === 'before-put') {
-          entered.resolve()
-          await gate.promise
-        }
-        return super.readTileBlob(...args)
-      }
+      return super.put(...args)
     }
-    class DelayedCommits extends RelationalTileStore {
-      override async commitTileObservation(
-        ...args: Parameters<RelationalTileStore['commitTileObservation']>
-      ) {
-        if (phase === 'before-commit' && ++commits === 1) {
-          entered.resolve()
-          await gate.promise
-        }
-        return super.commitTileObservation(...args)
-      }
-    }
-    class CountingObjects extends MemoryBlobStore {
-      override async put(...args: Parameters<MemoryBlobStore['put']>) {
-        if (args[0] === 'tiles') tilePuts++
-        return super.put(...args)
-      }
-    }
-    const opened = await openMemoryStores({
-      sql: (connection) =>
-        relationalSqlStore(connection, { tileBlobs: DelayedStore, tiles: DelayedCommits }),
-    })
-    const pending: Promise<unknown>[] = []
-    try {
-      const { sql } = opened
-      const blobs = new CountingObjects()
-      const { bytes, metadata, history } = await seed(sql, blobs)
-      const runtime = createBackendRuntime(makeBackendContext(blobs, sql))
-      pending.push(runtime.run(uploadTile(metadata(1), bytes)))
-      await entered.promise
-      pending.push(runtime.run(uploadTile(metadata(2), bytes)))
-      await reserved.promise
-      if (phase === 'before-commit') await pending[1]
-      gate.resolve()
-      await Promise.all(pending)
-      expect(tilePuts).toBe(1)
-      expect(await history()).toHaveLength(2)
-    } finally {
-      gate.resolve()
-      await Promise.allSettled(pending)
-      await opened.close()
-    }
-  },
-)
+  }
+  const opened = await openMemoryStores()
+  const pending: Promise<unknown>[] = []
+  try {
+    const { sql } = opened
+    const blobs = new DelayedObjects()
+    const { bytes, metadata, history } = await seed(sql, blobs)
+    const runtime = createBackendRuntime(makeBackendContext(blobs, sql))
+    pending.push(runtime.run(uploadTile(metadata(1), bytes)))
+    pending.push(runtime.run(uploadTile(metadata(2), bytes)))
+    await entered.promise
+    // Neither report counts before the mask that explains it is stored.
+    expect(await history()).toEqual([])
+    gate.resolve()
+    await Promise.all(pending)
+    expect(maskWrites).toBe(1)
+    expect(await history()).toHaveLength(2)
+  } finally {
+    gate.resolve()
+    await Promise.allSettled(pending)
+    await opened.close()
+  }
+})
 
 it('settles started offers before reporting batch failure and never starts queued offers', async () => {
   const gate = Promise.withResolvers<void>()
@@ -157,12 +131,15 @@ it('settles started offers before reporting batch failure and never starts queue
     const { sql, blobs } = opened
     const { bytes, metadata, history } = await seed(sql, blobs)
     const runtime = createBackendRuntime(makeBackendContext(blobs, sql))
-    await runtime.run(uploadTile(metadata(1), bytes))
-    // Keep the offered hash stored but no longer current, so tile 0 must enter ingestion.
+    // Every tile showed the offered canvas once and another since, so each offer enters ingestion.
+    const tiles = [0, 1, 2, 3, 4, 5]
+    for (const x of tiles) await runtime.run(uploadTile(metadata(1, x), bytes))
     const newerPixels = new Uint8Array(1_000_000).fill(TRANSPARENT_INDEX)
     newerPixels.set([2, 2])
     const newer = await encodeIndexedPng(1000, 1000, newerPixels)
-    await runtime.run(uploadTile({ ...metadata(2), hash: await sha256Hex(newer) }, newer))
+    const newerHash = await sha256Hex(newer)
+    for (const x of tiles)
+      await runtime.run(uploadTile({ ...metadata(2, x), hash: newerHash }, newer))
     delaying = true
     let settled = false
     batch = runtime
@@ -185,7 +162,7 @@ it('settles started offers before reporting batch failure and never starts queue
         async (error: unknown) => {
           settled = true
           // The batch cannot return failure until every started observation has committed.
-          for (const x of [1, 2, 3]) expect(await history(x)).toHaveLength(1)
+          for (const x of [1, 2, 3]) expect(await history(x)).toHaveLength(3)
           return error
         },
       )
@@ -194,7 +171,7 @@ it('settles started offers before reporting batch failure and never starts queue
     gate.resolve()
     expect(await batch).toMatchObject({ operation: 'offerTile' })
     expect([...started].sort()).toEqual([0, 1, 2, 3])
-    for (const x of [4, 5]) expect(await history(x)).toEqual([])
+    for (const x of [4, 5]) expect(await history(x)).toHaveLength(2)
   } finally {
     gate.resolve()
     await Promise.allSettled(batch ? [batch] : [])

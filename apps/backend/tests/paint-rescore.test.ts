@@ -409,7 +409,7 @@ describe('paint credit across template versions', () => {
     vi.spyOn(Date, 'now').mockReturnValue((at + 7 * 3_600) * 1_000)
     await paint(server, '01890f3e-7b2c-7abc-8def-0123456789a3', 1, 3, at)
     expect(await credit(server, templateId)).toEqual(everywhere(4, 3))
-    await portableJobs(server, { season: 3, tileGc: 'dry-run' }, async () => {}).rescore()
+    await portableJobs(server, { season: 3 }, async () => {}).rescore()
     expect(await credit(server, templateId)).toEqual(everywhere(4, 3))
     await update(server, templateId, 1, 3)
     expect(await credit(server, templateId)).toEqual(everywhere(4, 4))
@@ -560,11 +560,7 @@ describe('paint credit across template versions', () => {
 
     const statusReadModel = new DirectStatusReadModel(server.sql)
     const notify = vi.spyOn(statusReadModel, 'notifyDashboardChange')
-    const jobs = portableJobs(
-      { ...server, statusReadModel },
-      { season: 3, tileGc: 'dry-run' },
-      async () => {},
-    )
+    const jobs = portableJobs({ ...server, statusReadModel }, { season: 3 }, async () => {})
     await jobs.rescore()
     expect(await credit(server, templateId)).toEqual(everywhere(2 * paints, 2 * paints))
     await jobs.rescore()
@@ -642,7 +638,7 @@ describe('paint credit across template versions', () => {
     failing = false
     expect((await credit(server, templateId)).contributions.correct).toBe(1)
 
-    await portableJobs(server, { season: 3, tileGc: 'dry-run' }, async () => {}).rescore()
+    await portableJobs(server, { season: 3 }, async () => {}).rescore()
     expect(await credit(server, templateId)).toEqual(everywhere(2, 2))
   })
 })

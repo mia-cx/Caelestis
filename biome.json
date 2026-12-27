@@ -25,6 +25,7 @@
       "!apps/web/src/app.css",
       "!apps/web/static",
       "!apps/museum/static/regions.json",
+      "!apps/museum/src/lib/fixtures/rankings",
       "!deploy/helm/*/templates",
       "!tools/wplace-archive/chart/templates"
     ]

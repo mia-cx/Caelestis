@@ -43,7 +43,9 @@ Pick the route that matches where the new version is:
 
 ![Replace from image in the studio: the new image previewed in the Rainbow apple's footprint, with the Replace “Rainbow apple”? confirmation open.](images/templates/replace-from-image.png)
 
-From then on the server compares the map with the new artwork, so the progress line can jump without anyone painting.
+The server checks the new artwork against Wplace. The progress line can jump even if nobody paints. To recount earlier progress, the server uses saved map images where it has them and [Wplace Museum](World-timelapse) elsewhere.
+
+If someone painted ahead of the update, the server checks the last 30 days of reported pixels again. A pixel that now matches earns credit for the original painter on the day they placed it. This includes pixels where the previous artwork was transparent. Earlier credit stays.
 
 ### Move it to another folder
 
@@ -64,6 +66,6 @@ Caelestis won't move a published template, so unpublish it first.
 
 **Unpublish** hides a template from members again. On a folder, **Unpublish folder** appears only when every template in it is published. A folder that mixes published and unpublished templates offers **Publish folder** instead, so publish the rest first, then unpublish the folder.
 
-To delete a template, choose **Delete** in its menu in the panel. It works on a published template too, and everyone connected stops seeing it. The template's **⋮** menu on the map only deletes an unpublished template.
+To delete a template, choose **Delete** in its menu in the panel. It works on a published template too, and everyone connected stops seeing it. Deleting a template also deletes its paint history and contribution totals. Deleting a folder does the same for every template inside. The template's **⋮** menu on the map only deletes an unpublished template.
 
 To mark work finished, freeze its timelapse or import older history, see [Manage a template's history](Manage-a-templates-history).

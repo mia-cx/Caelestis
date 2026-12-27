@@ -18,6 +18,7 @@ import {
   type TileHistoryResponse,
   type TileKey,
   tileKey,
+  timelapseCaptureIncludesTile,
   WORLD_TEMPLATE_SURFACE,
 } from '@caelestis/shared'
 import { Effect } from 'effect'
@@ -32,13 +33,8 @@ import {
 import { type StorageError, storage } from '../runtime/errors.js'
 import type { TemplateStore } from '../templates/store.js'
 import type { TileBlobStore } from './blobs/store.js'
-import { classificationKey, classifyTarget, readDecodedCanvas } from './classification.js'
+import { recallClassification } from './classification.js'
 import { type DecayEdge, foldCutoff, targetWindowStart } from './decay.js'
-import {
-  logArtifactFailure,
-  putMismatchArtifact,
-  readMismatchArtifact,
-} from './derived-artifacts.js'
 import { LADDER_RESOLUTIONS, TELEMETRY_DECAY_EDGES } from './history/ladder.js'
 import { painterLabel } from './history/store.js'
 import {
@@ -497,6 +493,43 @@ const currentSeasonTileVisible = (
     return candidates.some(({ templateId, versionId }) => current.has(`${templateId}:${versionId}`))
   })
 
+/** One canvas tile a caller asks about. */
+interface TileScope {
+  readonly season: number
+  readonly tile: TileCoord
+  /** Present for the current season, whose visibility the manifest read model caches. */
+  readonly server?: ServerInfo | undefined
+}
+
+/** Whether a published template's timelapse capture covers a tile. */
+const publishedTileVisible = ({
+  season,
+  tile,
+  server,
+}: TileScope): Effect.Effect<boolean, StorageError, SqlStoreService | StatusReadModelService> =>
+  Effect.gen(function* () {
+    if (server !== undefined) return yield* currentSeasonTileVisible(server, season, tileKey(tile))
+    const sql = yield* SqlStoreService
+    const tiles = yield* storage('listManifestTemplates', () => publishedCanvasTiles(sql, season))
+    return tiles.has(tileKey(tile))
+  })
+
+/**
+ * Whether a template the caller can see covers a tile, or shows it around itself in the
+ * dashboard's 16:9 view.
+ */
+export const isTileInView = (
+  scope: TileScope & { readonly includeUnpublished: boolean },
+): Effect.Effect<boolean, StorageError, SqlStoreService | StatusReadModelService> =>
+  Effect.gen(function* () {
+    if (!scope.includeUnpublished) return yield* publishedTileVisible(scope)
+    const sql = yield* SqlStoreService
+    const templates = yield* storage('listManifestTemplates', () =>
+      sql.listManifestTemplates({ season: scope.season, surface: WORLD_TEMPLATE_SURFACE }, true),
+    )
+    return templates.some(({ bbox }) => timelapseCaptureIncludesTile(bbox, scope.tile))
+  })
+
 export const readTileHistory = (input: {
   readonly season: number
   readonly tile: TileCoord
@@ -509,15 +542,9 @@ export const readTileHistory = (input: {
   Effect.gen(function* () {
     const sql = yield* SqlStoreService
     const resolution = input.legacyResolution
-    const hidden = input.includeUnpublished
-      ? false
-      : input.server === undefined
-        ? !(yield* storage('listManifestTemplates', () =>
-            publishedCanvasTiles(sql, input.season),
-          )).has(tileKey(input.tile))
-        : !(yield* currentSeasonTileVisible(input.server, input.season, tileKey(input.tile)))
     // Indistinguishable from a tile nobody captured.
-    if (hidden) return { ...(resolution === undefined ? {} : { resolution }), frames: [] }
+    if (!input.includeUnpublished && !(yield* publishedTileVisible(input)))
+      return { ...(resolution === undefined ? {} : { resolution }), frames: [] }
     const resolutions = resolution === undefined ? TILE_HISTORY_RESOLUTIONS : [resolution]
     const tiers = yield* storage('readTileHistory', () =>
       Promise.all(
@@ -570,15 +597,9 @@ const readMismatchMaskPromise = async (
   if (target === undefined) return { kind: 'not-found' }
   const latest = await ports.sql.readLatestTile(query.season, query.tile)
   if (latest === null) return { kind: 'unobserved' }
-  const key = classificationKey(target, latest.hash)
-  const artifact = await readMismatchArtifact(ports.blobs, key)
-  if (artifact !== null) return { kind: 'found', bytes: artifact, hash: await sha256Hex(artifact) }
-  const canvas = await readDecodedCanvas(ports, latest.hash)
-  if (canvas === null) return { kind: 'unobserved' }
-  const classified = await classifyTarget(ports, target, canvas, latest.hash)
-  if (classified === null) return { kind: 'unobserved' }
-  await putMismatchArtifact(ports.blobs, key, classified.mask).catch(logArtifactFailure)
-  return { kind: 'found', bytes: classified.mask, hash: await sha256Hex(classified.mask) }
+  const recalled = await recallClassification(ports, target, latest.hash)
+  if (!recalled) return { kind: 'unobserved' }
+  return { kind: 'found', bytes: recalled.mask, hash: await sha256Hex(recalled.mask) }
 }
 
 /** The server-owned classification mask of the latest accepted canvas observation. */

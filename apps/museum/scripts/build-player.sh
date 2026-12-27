@@ -12,8 +12,12 @@ trap 'rm -rf "$out"' EXIT
 
 # rust-toolchain.toml applies from the archive's directory, not from --manifest-path.
 cd "$archive"
-cargo rustc -p wpa-player --lib --release --target wasm32-unknown-unknown --crate-type cdylib
-wasm-bindgen --target web --no-typescript --out-dir "$out" \
+# Every visitor downloads and compiles it before the map draws: link-time optimisation and
+# leaving out function names make it a quarter smaller, and it decodes as fast.
+cargo rustc -p wpa-player --lib --release --target wasm32-unknown-unknown --crate-type cdylib \
+  --config 'profile.release.lto="fat"' --config profile.release.codegen-units=1 \
+  --config 'profile.release.panic="abort"'
+wasm-bindgen --target web --no-typescript --remove-name-section --out-dir "$out" \
   target/wasm32-unknown-unknown/release/wpa_player.wasm
 
 hash=$(cd "$out" && find . -type f | LC_ALL=C sort | xargs shasum -a 256 | shasum -a 256 | cut -c1-16)

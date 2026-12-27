@@ -1,13 +1,3 @@
-x-storage: &storage
-  OBJECT_STORAGE: ${OBJECT_STORAGE:-filesystem}
-  OBJECT_DIRECTORY: /objects
-  S3_BUCKET: ${S3_BUCKET:-}
-  S3_ENDPOINT: ${S3_ENDPOINT:-}
-  S3_REGION: ${S3_REGION:-us-east-1}
-  S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-false}
-  AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
-  AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
-  AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
 x-runtime: &runtime
   restart: unless-stopped
   stop_grace_period: 35s
@@ -22,7 +12,15 @@ services:
     image: ${CAELESTIS_BACKEND_IMAGE:-miacx/caelestis-backend:latest}
     env_file: ${CAELESTIS_ENV_FILE:-.env}
     environment:
-      <<: *storage
+      OBJECT_STORAGE: ${OBJECT_STORAGE:-filesystem}
+      OBJECT_DIRECTORY: /objects
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-false}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
       ADMIN_TOKEN: ${ADMIN_TOKEN:?Set ADMIN_TOKEN in .env}
       CAELESTIS_READ_TOKEN: ${CAELESTIS_READ_TOKEN:?Set CAELESTIS_READ_TOKEN in .env}
       HOST: 0.0.0.0
@@ -36,7 +34,6 @@ services:
     <<: *runtime
     image: ${CAELESTIS_FRONTEND_IMAGE:-miacx/caelestis-frontend:latest}
     environment:
-      <<: *storage
       CAELESTIS_SERVER: http://backend:3000/backend
       CAELESTIS_READ_TOKEN: ${CAELESTIS_READ_TOKEN:?Set CAELESTIS_READ_TOKEN in .env}
       HOST: 0.0.0.0
@@ -47,8 +44,6 @@ services:
         condition: service_healthy
     ports:
       - '${CAELESTIS_BIND_ADDRESS:-127.0.0.1}:${CAELESTIS_HTTP_PORT:-3000}:3000'
-    volumes:
-      - objects:/objects
 
 volumes:
   data:

@@ -39,7 +39,7 @@ test('the archive page reads as before', () => {
     '<p>Drag the timeline back until you see it again. Pause there to save a PNG or send a friend a link to that spot in time. For older artwork, turn on the daily snapshots from <a href="https://wplace.eralyon.net/">Wplace Daily Archives</a> by Hugi-R in <strong>Layers</strong>.</p>',
   )
   expect(block(body, 'Choose')).toBe(
-    '<p>Choose <strong>Share or download</strong> and draw a box around your art. Switch to <strong>Download</strong>, then pick <strong>Animation</strong> and <strong>GIF</strong>. Set the dates a week apart, leave <strong>Length</strong> at ten seconds and choose <strong>Download GIF</strong>.</p>',
+    '<p>Choose <strong>Share or download</strong> and draw a box around your art. Switch to <strong>Download</strong>, then pick <strong>Timelapse</strong> and <strong>GIF</strong>. Set the dates a week apart, leave <strong>Length</strong> at ten seconds and choose <strong>Download GIF</strong>.</p>',
   )
   expect(block(body, 'You can replay')).toBe(
     '<p>You can replay and export without an account or extension. To follow <a href="/alliances/">your alliance’s templates</a> alongside a progress graph, <a href="/frontend/">try the demo dashboard</a>.</p>',

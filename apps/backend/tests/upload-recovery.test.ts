@@ -7,7 +7,7 @@ import { uploadTile } from '../src/telemetry/ingest.js'
 import { readMismatchMask } from '../src/telemetry/queries.js'
 import { authorized, createTestBackend } from './support/backend.js'
 
-it('recovers a failed object upload, preserving each reporter observation without duplicating stored bytes', async () => {
+it('records nothing until the masks are stored, and recovers from a failed write', async () => {
   const { app, sql, blobs } = await createTestBackend()
   const form = new FormData()
   form.set('png', new File([await encodeIndexedPng(2, 1, new Uint8Array([1, 2]))], 'art.png'))
@@ -25,7 +25,7 @@ it('recovers a failed object upload, preserving each reporter observation withou
   // Object storage is the external failure boundary. SQL and classification stay real.
   class RecoveringObjects extends MemoryBlobStore {
     override async put(...args: Parameters<BlobStore['put']>) {
-      if (args[0] === 'tiles' && fail) {
+      if (args[0] === 'derived' && fail) {
         fail = false
         throw new Error('object store unavailable')
       }
@@ -52,6 +52,8 @@ it('recovers a failed object upload, preserving each reporter observation withou
     displayName: `Reporter ${reporter}`,
   })
   await expect(runtime.run(uploadTile(metadata(1), bytes))).rejects.toThrow()
+  expect(await sql.readLatestTile(3, { x: 0, y: 0 })).toBeNull()
+  expect(await sql.readTemplateStatuses(3, true)).toEqual([])
   await runtime.run(uploadTile(metadata(1), bytes))
   await runtime.run(uploadTile(metadata(2), bytes))
   expect(await sql.readTemplateStatuses(3, true)).toMatchObject([
@@ -66,9 +68,6 @@ it('recovers a failed object upload, preserving each reporter observation withou
       toSeconds: seconds(at + 3),
     }),
   ).toHaveLength(2)
-  const stored = await sql.readTileBlob(hash)
-  expect(stored?.state).toBe('active')
-  expect(await blobs.get('tiles', stored?.blobKey ?? '')).toEqual(bytes)
   const mask = await runtime.run(
     readMismatchMask({
       season: 3,

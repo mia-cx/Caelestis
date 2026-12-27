@@ -1,4 +1,12 @@
 <script module lang="ts">
+  /** One drag of a linked timelapse's playhead. */
+  export interface PlayheadDrag {
+    move(t: number): void
+    end(): void
+    /** The browser took the pointer away: put position and playback back as the drag found them. */
+    cancel(): void
+  }
+
   /** The plot's height, which the panel's loading and error states keep too. */
   export const CHART_HEIGHT = 240
 </script>
@@ -55,7 +63,7 @@
     painterHistories,
     playhead = null,
     onSeek,
-    onScrubStart,
+    onScrub,
   }: {
     /**
      * Saved observations merged with imported archive samples, ending with the current or frozen
@@ -76,13 +84,13 @@
     /** A timelapse's recorded time, drawn as a playhead wherever it falls inside the range. */
     playhead?: number | null
     /**
-     * Links the plot to that timelapse: a click seeks to the time under the pointer and a drag
-     * that starts on the playhead scrubs it. Whoever owns the timelapse clamps and applies the
-     * time; the chart only draws `playhead`. Absent, the plot keeps its zoom-only gestures.
+     * Links the plot to that timelapse: a click seeks to the time under the pointer. Whoever owns
+     * the timelapse clamps and applies the time; the chart only draws `playhead`. Absent, the plot
+     * keeps its zoom-only gestures.
      */
     onSeek?: (t: number) => void
-    /** Capture the playback state before a drag; the returned callback rolls back cancellation. */
-    onScrubStart?: () => () => void
+    /** Begins a drag that started on the playhead, which moves the timelapse with it. */
+    onScrub?: () => PlayheadDrag
   } = $props()
 
   const timeWindow = new ChartWindow(() => ({ from, to, resolution }))
@@ -453,10 +461,10 @@
     if (event.button !== 0 || hoverSnapTimes.length === 0) return
     const plot = event.currentTarget as SVGSVGElement
     const seek = onSeek
-    const scrub =
-      seek !== undefined &&
-      overPlayhead(event.clientX, plot.getBoundingClientRect().left, event.pointerType)
-    const cancelScrub = scrub ? onScrubStart?.() : undefined
+    const scrub = overPlayhead(event.clientX, plot.getBoundingClientRect().left, event.pointerType)
+      ? onScrub
+      : undefined
+    let playheadDrag: PlayheadDrag | undefined
     const dragView = { from: shownView.from, to: shownView.to }
     void shownWindow.set(dragView, { duration: 0 })
     const clampView = (t: number): number => Math.min(dragView.to, Math.max(dragView.from, t))
@@ -470,9 +478,10 @@
         const left = plot.getBoundingClientRect().left
         const current = clampView(timeIn(dragView, move.clientX, left))
         if (!moved && Math.abs(move.clientX - startX) > DRAG_THRESHOLD_PX) moved = true
-        if (moved && scrub && seek !== undefined) {
+        if (moved && scrub !== undefined) {
           scrubbing = true
-          seek(current)
+          playheadDrag ??= scrub()
+          playheadDrag.move(current)
         } else if (moved) {
           plotDrag = { from: start, to: current }
         }
@@ -480,7 +489,8 @@
       },
       end: (end, cancelled) => {
         // A cancelled press, such as a touch the browser took for scrolling, never seeks.
-        if (cancelled && moved && scrub) cancelScrub?.()
+        if (cancelled) playheadDrag?.cancel()
+        else playheadDrag?.end()
         if (!cancelled && !moved && seek !== undefined) seek(start)
         const drag = plotDrag
         plotDrag = null

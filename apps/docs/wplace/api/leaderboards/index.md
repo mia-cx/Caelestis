@@ -6,6 +6,8 @@ order: 3
 
 Every leaderboard takes a period: `today`, `week`, `month` or `all-time`. Other values answer `400`. Public boards return the top 50.
 
+The `today` boards reset at 00:00 UTC. Sampled over the reset of 25 December 2026, they still showed the day before 0.3 seconds after midnight, and the new day by 0.6 seconds. The `week` and `month` boards did not reset that Friday. **Unverified:** the week's totals fit a start on Monday 00:00 UTC.
+
 - [[Get-player-leaderboard|Get the player leaderboard]]: Get the top 50 players by pixels painted, worldwide or in one country.
 - [[Get-player-leaderboard-rank|Get my player rank]]: Get the signed-in player's own row and rank on the player leaderboard.
 - [[Get-player-leaderboard-regions|List regions in a country]]: Search the regions of one country, 50 at a time, for a leaderboard filter.

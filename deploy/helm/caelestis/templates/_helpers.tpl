@@ -36,17 +36,6 @@ securityContext:
 {{- with .Values.imagePullSecrets }}
 imagePullSecrets: {{ toYaml . | nindent 2 }}
 {{- end }}
-initContainers:
-  - name: prepare-objects
-    image: {{ include "caelestis.image" . | quote }}
-    imagePullPolicy: {{ .Values.image.pullPolicy }}
-    command: [node, -e, "require('node:fs').mkdirSync('/data/objects', {recursive:true, mode:0o700})"]
-    securityContext:
-      allowPrivilegeEscalation: false
-      readOnlyRootFilesystem: true
-      capabilities: { drop: [ALL] }
-    volumeMounts:
-      - { name: data, mountPath: /data }
 containers:
   - name: backend
     image: {{ include "caelestis.image" . | quote }}
@@ -154,10 +143,6 @@ containers:
       readOnlyRootFilesystem: true
       capabilities: { drop: [ALL] }
     resources: {{ toYaml .Values.frontend.resources | nindent 6 }}
-    {{- with $s3Secret }}
-    envFrom:
-      - secretRef: { name: {{ . | quote }} }
-    {{- end }}
     env:
       - { name: CAELESTIS_SERVER, value: {{ printf "http://127.0.0.1:3001%s" .Values.server.basePath | quote }} }
       - name: CAELESTIS_READ_TOKEN
@@ -165,25 +150,14 @@ containers:
           secretKeyRef:
             name: {{ required "server.existingSecret must contain ADMIN_TOKEN and CAELESTIS_READ_TOKEN" .Values.server.existingSecret | quote }}
             key: CAELESTIS_READ_TOKEN
-      - { name: OBJECT_STORAGE, value: {{ $objects | quote }} }
       {{- with .Values.server.origin }}
       - { name: ORIGIN, value: {{ . | quote }} }
       {{- end }}
-      {{- if eq $objects "s3" }}
-      - { name: S3_BUCKET, value: {{ .Values.storage.s3.bucket | quote }} }
-      - { name: S3_REGION, value: {{ .Values.storage.s3.region | quote }} }
-      - { name: S3_FORCE_PATH_STYLE, value: {{ .Values.storage.s3.forcePathStyle | quote }} }
-      {{- with .Values.storage.s3.endpoint }}
-      - { name: S3_ENDPOINT, value: {{ . | quote }} }
-      {{- end }}
-      {{- end }}
     volumeMounts:
-      - { name: data, mountPath: /data/objects, subPath: objects }
       - { name: frontend-tmp, mountPath: /tmp }
   {{- end }}
 volumes:
-  # SQLite and filesystem objects need the volume. With PostgreSQL and S3 it only caches
-  # rendered images and map tiles.
+  # SQLite and filesystem objects need the volume. PostgreSQL and S3 leave it empty.
   - name: data
     {{- if $persistent }}
     persistentVolumeClaim:

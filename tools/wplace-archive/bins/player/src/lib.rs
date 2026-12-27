@@ -26,6 +26,7 @@ pub mod headless;
 pub mod heat;
 pub mod heatmap;
 pub mod inertia;
+pub mod kept;
 pub mod loader;
 pub mod pages;
 pub mod pixels;
@@ -33,6 +34,7 @@ pub mod playback;
 pub mod theme;
 pub mod timeline;
 pub mod trends;
+pub mod turn;
 pub use wpa_view::frame as view;
 #[cfg(target_arch = "wasm32")]
 pub mod web;

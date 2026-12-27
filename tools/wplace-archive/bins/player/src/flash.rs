@@ -11,7 +11,7 @@ use std::ops::Range;
 use wpa_pyramid::{PAGE, PAGE_SAMPLES};
 use wpa_view::flash::FADE;
 
-use crate::gpu::{JOIN_ROWS, Map};
+use crate::gpu::{Area, Map, pack_area, upload_areas};
 use crate::pages::Flashed;
 
 /// Ticks a second; [`FADE`] of them, `FLASH_TICKS` in `map.wgsl`, is how long one flashes.
@@ -27,6 +27,8 @@ pub type Slot = (usize, u32);
 #[derive(Default)]
 pub struct Flashes {
     pages: HashMap<Slot, Stamps>,
+    /// Reusable buffer for packing narrow multi-row flash areas before GPU upload.
+    scratch: Vec<u8>,
 }
 
 /// A slot's stamps, as on the GPU.
@@ -40,14 +42,14 @@ struct Stamps {
 }
 
 impl Stamps {
-    fn write(&self, slot: Slot, rows: Range<u32>, gpu: &dyn Map) {
+    fn write_rows(&self, slot: Slot, rows: Range<u32>, gpu: &dyn Map, active: Option<bool>) {
         let bytes = (rows.start * PAGE) as usize..(rows.end * PAGE) as usize;
-        gpu.write_flash(slot, rows, &self.stamps[bytes]);
+        gpu.write_flash(slot, Area::rows(rows), &self.stamps[bytes], active);
     }
 
     fn clear(mut self, slot: Slot, gpu: &dyn Map) {
         self.stamps.fill(0);
-        self.write(slot, self.rows.clone(), gpu);
+        self.write_rows(slot, self.rows.clone(), gpu, Some(false));
     }
 }
 
@@ -76,8 +78,10 @@ impl Flashes {
             let old = |stamp: u8| (tick + ROUND + 1 - u32::from(stamp)) % ROUND > (FADE * TICKS) as u32;
             page.stamps.iter_mut().filter(|stamp| **stamp > 0 && old(**stamp)).for_each(|stamp| *stamp = 0);
             page.oldest = now - FADE;
-            page.write(slot, page.rows.clone(), gpu);
+            // Only already-faded stamps changed to 0: scrub the GPU texture without spoiling flashes.
+            page.write_rows(slot, page.rows.clone(), gpu, None);
         }
+        let mut ranges: Vec<Range<u32>> = Vec::new();
         for (slot, samples) in flashed.changed {
             let page = self.pages.entry(slot).or_insert_with(|| Stamps {
                 stamps: vec![0; PAGE_SAMPLES],
@@ -86,18 +90,19 @@ impl Flashes {
                 newest: now,
             });
             page.newest = now;
-            let mut rows: Vec<Range<u32>> = Vec::new();
+            ranges.clear();
             for sample in samples {
                 page.stamps[sample as usize] = tick as u8 + 1;
-                let row = sample / PAGE;
-                match rows.last_mut() {
-                    Some(last) if row < last.end + JOIN_ROWS => last.end = last.end.max(row + 1),
-                    _ => rows.push(row..row + 1),
+                match ranges.last_mut() {
+                    Some(last) if sample == last.end => last.end = sample + 1,
+                    Some(last) if sample < last.end => {}
+                    _ => ranges.push(sample..sample + 1),
                 }
             }
-            for rows in rows {
-                page.rows = page.rows.start.min(rows.start)..page.rows.end.max(rows.end);
-                page.write(slot, rows, gpu);
+            for area in upload_areas(&ranges, 0) {
+                page.rows = page.rows.start.min(area.rows.start)..page.rows.end.max(area.rows.end);
+                let packed = pack_area(&area, 0, &page.stamps, &mut self.scratch);
+                gpu.write_flash(slot, area, packed, Some(true));
             }
         }
     }

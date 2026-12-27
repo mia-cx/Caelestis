@@ -34,8 +34,9 @@ export async function videoCodecs(): Promise<Codec[]> {
 }
 
 export type Mp4 = {
-  /** Takes the next frame: RGBA, when it starts and how long it lasts, in milliseconds. */
-  add: (rgba: Uint8Array, starts: number, lasts: number) => void
+  /** Takes the next frame: RGBA, when it starts and how long it lasts, in milliseconds, and
+   * whether to encode it whole rather than from the one before; the encoder decides if unsaid. */
+  add: (rgba: Uint8Array, starts: number, lasts: number, whole?: boolean) => void
   /** Whether it has room for another frame. */
   ready: () => boolean
   /** Why a frame failed to encode, if one did. */
@@ -47,13 +48,15 @@ export type Mp4 = {
 }
 
 /** An MP4 of `width` × `height` frames over `background`, which shows through unpainted
- * canvas: a video has no transparency. `onError` hears once that a frame failed. */
+ * canvas: a video has no transparency. `onError` hears once that a frame failed, `onFrame` when
+ * each starts, in seconds, and the bytes it took. */
 export async function createMp4(
   width: number,
   height: number,
   background: string,
   { codec, quality }: { codec: Codec; quality: VideoQuality },
   onError: () => void,
+  onFrame?: (starts: number, bytes: number) => void,
 ): Promise<Mp4> {
   const { BufferTarget, CanvasSource, Mp4OutputFormat, Output, Quality } = await import(
     'mediabunny'
@@ -64,13 +67,17 @@ export async function createMp4(
   if (!pixels || !drawn) throw new Error('This browser can’t draw a video this large.')
   const target = new BufferTarget()
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target })
-  const source = new CanvasSource(frame, { codec, quality: new Quality(quality) })
+  const source = new CanvasSource(frame, {
+    codec,
+    quality: new Quality(quality),
+    onEncodedPacket: (packet) => onFrame?.(packet.timestamp, packet.byteLength),
+  })
   output.addVideoTrack(source)
 
   let waiting = 0
   let failure: { reason: unknown } | undefined
   let work = output.start()
-  const encode = async (rgba: Uint8Array, starts: number, lasts: number) => {
+  const encode = async (rgba: Uint8Array, starts: number, lasts: number, whole?: boolean) => {
     const bytes = new Uint8ClampedArray(rgba.buffer as ArrayBuffer, rgba.byteOffset, rgba.length)
     pixels.putImageData(new ImageData(bytes, width, height), 0, 0)
     drawn.fillStyle = background
@@ -81,13 +88,13 @@ export async function createMp4(
       drawn.drawImage(frame, 0, height - 1, frame.width, 1, 0, height, frame.width, 1)
     if (frame.width > width)
       drawn.drawImage(frame, width - 1, 0, 1, frame.height, width, 0, 1, frame.height)
-    await source.add(starts / 1000, lasts / 1000)
+    await source.add(starts / 1000, lasts / 1000, { keyFrame: whole })
   }
   return {
-    add(rgba, starts, lasts) {
+    add(rgba, starts, lasts, whole) {
       waiting++
       work = work
-        .then(() => (failure ? undefined : encode(rgba, starts, lasts)))
+        .then(() => (failure ? undefined : encode(rgba, starts, lasts, whole)))
         .catch((reason) => {
           if (failure) return
           failure = { reason }
@@ -107,6 +114,46 @@ export async function createMp4(
     async cancel() {
       await work.catch(() => {})
       await output.cancel()
+    },
+  }
+}
+
+/** What an MP4 is encoded as, and what `createMp4` draws it over. */
+export type Mp4Settings = {
+  width: number
+  height: number
+  background: string
+  codec: Codec
+  quality: VideoQuality
+  fps: number
+}
+
+/** Encodes the frames the player picks to measure an MP4 by (`measureFile` in player.ts), as
+ * `createMp4` would encode them all; `finish` resolves to about its size in bytes. */
+export async function measureMp4({ width, height, background, fps, ...choice }: Mp4Settings) {
+  const lasts = 1000 / fps
+  const counts: number[] = []
+  let bytes = 0
+  const mp4 = await createMp4(
+    width,
+    height,
+    background,
+    choice,
+    () => {},
+    (starts, took) => {
+      bytes += took * counts[Math.round(starts * fps)]
+    },
+  )
+  return {
+    /** Takes a frame whose bytes count for `count` frames. */
+    add(rgba: Uint8Array, whole: boolean, count: number) {
+      mp4.add(rgba, (counts.push(count) - 1) * lasts, lasts, whole)
+    },
+    // A frame that failed makes `finish` say so, so the rest needn't wait for it.
+    ready: () => mp4.failure() !== undefined || mp4.ready(),
+    async finish() {
+      await mp4.finish()
+      return bytes
     },
   }
 }

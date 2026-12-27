@@ -14,7 +14,7 @@ export const ORIGIN_PROTOCOL_HEADER = 'x-caelestis-origin-protocol'
  * A public `origin` overrides each request's host and protocol, since adapter-node only takes one
  * at build time. Set `PROTOCOL_HEADER` to `ORIGIN_PROTOCOL_HEADER` before loading the handler.
  */
-export const createFrontendServer = (handler, { backend, readToken, objects, origin }) => {
+export const createFrontendServer = (handler, { backend, readToken, origin }) => {
   const base = new URL(backend)
   if (!['http:', 'https:'].includes(base.protocol) || base.username || base.password)
     throw new Error('CAELESTIS_SERVER must be an HTTP(S) backend URL without credentials')
@@ -115,7 +115,6 @@ export const createFrontendServer = (handler, { backend, readToken, objects, ori
     }
     request.caelestis = {
       env: { CAELESTIS_SERVER: base.href, CAELESTIS_READ_TOKEN: readToken },
-      objectStorage: objects,
     }
     if (origin !== undefined) {
       request.headers.host = origin.host

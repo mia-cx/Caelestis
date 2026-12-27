@@ -290,7 +290,7 @@ impl Decoder {
     /// which level 0's keyframes are stored in.
     pub fn new(bytes: &[u8], palette: &[[u8; 4]]) -> anyhow::Result<Self> {
         let mut decoder = Self::from_parts(Parts::decode(bytes, palette)?)?;
-        decoder.seek_events(0);
+        decoder.apply(0, |_| {});
         Ok(decoder)
     }
 
@@ -312,22 +312,20 @@ impl Decoder {
             keyframe.len() == PAGE_SAMPLES * sample,
             "the keyframe isn't one page"
         );
+        // Record what each run changes, so seeking backward is a replay in reverse rather
+        // than a decode from the keyframe.
+        let mut state = keyframe.into_boxed_slice();
+        let mut delta = Vec::with_capacity(payload.len());
         let Events {
             start_ms,
             list,
             runs,
             ..
-        } = parse_events(&payload, sample)?;
-        // Record what each run changes, so seeking backward is a replay in reverse rather
-        // than a decode from the keyframe.
-        let mut state = keyframe.into_boxed_slice();
-        let mut delta = vec![0; runs.last().map_or(0, |run| run.delta_bytes().end)];
-        for run in &runs {
-            let (old, new) = (&mut state[run.range()], &payload[run.new_bytes()]);
-            for ((delta, old), new) in delta[run.delta_bytes()].iter_mut().zip(old).zip(new) {
-                (*delta, *old) = (*old ^ new, *new);
-            }
-        }
+        } = parse_events(&payload, sample, |range, new| {
+            let old = &mut state[range];
+            delta.extend(old.iter_mut().zip(new).map(|(old, &new)| std::mem::replace(old, new) ^ new));
+        })?;
+        delta.shrink_to_fit();
         let applied = list.len();
         Ok(Self {
             start_ms,
@@ -338,6 +336,36 @@ impl Decoder {
             state,
             applied,
         })
+    }
+
+    /// Take an opened segment apart into plain arrays, to hand to another thread's memory
+    /// ([`Decoder::from_flat`]).
+    pub fn into_flat(self) -> Flat {
+        let events = self.events.iter().flat_map(|event| [event.at_ms as f64, event.runs_end as f64]);
+        Flat {
+            start_ms: self.start_ms as f64,
+            sample: self.sample,
+            events: events.collect(),
+            runs: self.runs.iter().flat_map(|run| [run.start, run.len, run.delta]).collect(),
+            delta: self.delta,
+            state: self.state.into_vec(),
+        }
+    }
+
+    /// Put together what [`Decoder::into_flat`] took apart after opening.
+    pub fn from_flat(flat: Flat) -> Self {
+        let events = flat.events.chunks_exact(2);
+        let events: Vec<Event> = events.map(|e| Event { at_ms: e[0] as u64, runs_end: e[1] as usize }).collect();
+        let runs = flat.runs.chunks_exact(3);
+        Self {
+            start_ms: flat.start_ms as u64,
+            sample: flat.sample,
+            applied: events.len(),
+            events,
+            runs: runs.map(|r| Run { start: r[0], len: r[1], delta: r[2] }).collect(),
+            delta: flat.delta,
+            state: flat.state.into_boxed_slice(),
+        }
     }
 
     /// The keyframe's time.
@@ -383,6 +411,13 @@ impl Decoder {
         self.seek_events(self.events.partition_point(|e| e.at_ms <= at_ms))
     }
 
+    /// The whole page as it was at `at_ms`, moved there as [`Decoder::seek`] does without
+    /// working out what changed.
+    pub fn state_at(&mut self, at_ms: u64) -> &[u8] {
+        self.apply(self.events.partition_point(|e| e.at_ms <= at_ms), |_| {});
+        &self.state
+    }
+
     /// Each event's time, oldest first.
     pub fn event_times(&self) -> impl ExactSizeIterator<Item = u64> + '_ {
         self.events.iter().map(|e| e.at_ms)
@@ -422,36 +457,55 @@ impl Decoder {
     /// tells apart events that share a time. Returns the changed ranges as [`Decoder::seek`]
     /// does.
     pub fn seek_events(&mut self, count: usize) -> Vec<Range<u32>> {
-        let target = count.min(self.events.len());
         let mut dirty = Vec::new();
-        while self.applied < target {
-            for run in &self.runs[self.span(self.applied)] {
-                xor(&mut self.state[run.range()], &self.delta[run.delta_bytes()]);
-                dirty.push(run.start..run.start + run.len);
-            }
-            self.applied += 1;
-        }
-        while self.applied > target {
-            self.applied -= 1;
-            for run in self.runs[self.span(self.applied)].iter().rev() {
-                xor(&mut self.state[run.range()], &self.delta[run.delta_bytes()]);
-                dirty.push(run.start..run.start + run.len);
-            }
-        }
+        self.apply(count, |range| dirty.push(range));
         merge(dirty)
+    }
+
+    /// Move the page to how it was after its first `count` events, telling `changed` each
+    /// range written. XORs come out the same in any order, so either way it reads the runs
+    /// in between forward.
+    fn apply(&mut self, count: usize, mut changed: impl FnMut(Range<u32>)) {
+        let target = count.min(self.events.len());
+        let (from, to) = (self.runs_before(self.applied), self.runs_before(target));
+        for run in &self.runs[from.min(to)..from.max(to)] {
+            xor(&mut self.state[run.range()], &self.delta[run.delta_bytes()]);
+            changed(run.start..run.start + run.len);
+        }
+        self.applied = target;
+    }
+
+    /// How many of [`Decoder::runs`] the first `n` events have.
+    fn runs_before(&self, n: usize) -> usize {
+        n.checked_sub(1).map_or(0, |last| self.events[last].runs_end)
     }
 
     /// Event `n`'s runs, in [`Decoder::runs`].
     fn span(&self, n: usize) -> Range<usize> {
-        let start = n
-            .checked_sub(1)
-            .map_or(0, |prev| self.events[prev].runs_end);
-        start..self.events[n].runs_end
+        self.runs_before(n)..self.runs_before(n + 1)
     }
+}
+
+/// A just opened [`Decoder`] as plain arrays.
+pub struct Flat {
+    /// Unix milliseconds, which a double holds exactly.
+    pub start_ms: f64,
+    pub sample: usize,
+    /// Two an event: its time, and where its runs end among all runs.
+    pub events: Vec<f64>,
+    /// Three a run: where it starts in the page, its length, and where it starts in `delta`.
+    pub runs: Vec<u32>,
+    pub delta: Vec<u8>,
+    pub state: Vec<u8>,
 }
 
 /// XOR `delta` into `bytes`, which are as long.
 fn xor(bytes: &mut [u8], delta: &[u8]) {
+    let (words, bytes) = bytes.as_chunks_mut::<8>();
+    let (changes, delta) = delta.as_chunks::<8>();
+    for (word, change) in words.iter_mut().zip(changes) {
+        *word = (u64::from_ne_bytes(*word) ^ u64::from_ne_bytes(*change)).to_ne_bytes();
+    }
     bytes.iter_mut().zip(delta).for_each(|(byte, delta)| *byte ^= delta);
 }
 
@@ -487,8 +541,6 @@ struct Run {
     start: u32,
     /// Bytes long.
     len: u32,
-    /// Where its new bytes are in the decompressed events.
-    new: u32,
     /// Where its bytes are in [`Decoder::delta`]: the runs' lengths summed before it.
     delta: u32,
 }
@@ -496,10 +548,6 @@ struct Run {
 impl Run {
     fn range(&self) -> Range<usize> {
         self.start as usize..(self.start + self.len) as usize
-    }
-
-    fn new_bytes(&self) -> Range<usize> {
-        self.new as usize..(self.new + self.len) as usize
     }
 
     fn delta_bytes(&self) -> Range<usize> {
@@ -631,9 +679,10 @@ fn decompress_events(mut frames: &[u8], sample: usize) -> anyhow::Result<Vec<u8>
 /// Decompress the zstd frame at the start of `frames`, moving past it; more than `limit`
 /// bytes is an error.
 fn decompress_frame(frames: &mut &[u8], limit: u64) -> anyhow::Result<Vec<u8>> {
-    let mut out = Vec::new();
-    ruzstd::decoding::StreamingDecoder::new(&mut *frames)
-        .context("opening the segment's zstd frame")?
+    let decoder = ruzstd::decoding::StreamingDecoder::new(&mut *frames)
+        .context("opening the segment's zstd frame")?;
+    let mut out = Vec::with_capacity(decoder.decoder.content_size().min(limit) as usize + 1);
+    decoder
         .take(limit + 1)
         .read_to_end(&mut out)
         .context("decompressing the segment's events")?;
@@ -651,23 +700,30 @@ struct Events {
     /// Every event's runs, in order.
     runs: Vec<Run>,
     /// Where the events begin in the decompressed bytes, and where each ends after that.
-    #[cfg_attr(not(feature = "write"), allow(dead_code))]
+    #[cfg(feature = "write")]
     at: usize,
-    #[cfg_attr(not(feature = "write"), allow(dead_code))]
+    #[cfg(feature = "write")]
     ends: Vec<usize>,
 }
 
-/// Parse decompressed events (see [`Parts::events`]) of samples of `sample` bytes.
-fn parse_events(payload: &[u8], sample: usize) -> anyhow::Result<Events> {
+/// Parse decompressed events (see [`Parts::events`]) of samples of `sample` bytes, handing
+/// `run` each run's range in the page and its new bytes, in order.
+fn parse_events(
+    payload: &[u8],
+    sample: usize,
+    mut run: impl FnMut(Range<usize>, &[u8]),
+) -> anyhow::Result<Events> {
     let mut reader = Reader {
         bytes: payload,
         at: 0,
     };
     let start_ms = reader.varint()?;
     let count = reader.varint()?;
+    #[cfg(feature = "write")]
     let events_at = reader.at;
     let mut events = Vec::new();
     let mut runs = Vec::new();
+    #[cfg(feature = "write")]
     let mut event_ends = Vec::new();
     let mut at_ms = start_ms;
     let mut delta = 0u32;
@@ -687,12 +743,12 @@ fn parse_events(payload: &[u8], sample: usize) -> anyhow::Result<Events> {
                 len > 0 && end <= PAGE_SAMPLES,
                 "run {start}..{end} is outside the page"
             );
-            let new = reader.at as u32;
-            let len = reader.take(len * sample)?.len() as u32;
+            let new = reader.take(len * sample)?;
+            run(start * sample..end * sample, new);
+            let len = new.len() as u32;
             runs.push(Run {
                 start: (start * sample) as u32,
                 len,
-                new,
                 delta,
             });
             delta = delta
@@ -703,6 +759,7 @@ fn parse_events(payload: &[u8], sample: usize) -> anyhow::Result<Events> {
             at_ms,
             runs_end: runs.len(),
         });
+        #[cfg(feature = "write")]
         event_ends.push(reader.at - events_at);
     }
     if reader.at != payload.len() {
@@ -715,7 +772,9 @@ fn parse_events(payload: &[u8], sample: usize) -> anyhow::Result<Events> {
         start_ms,
         list: events,
         runs,
+        #[cfg(feature = "write")]
         at: events_at,
+        #[cfg(feature = "write")]
         ends: event_ends,
     })
 }
@@ -731,17 +790,14 @@ impl<'a> Segment<'a> {
             },
             stored,
         ) = Parts::unpack(bytes, palette)?;
+        let mut state = keyframe.into_boxed_slice();
         let Events {
             start_ms,
             list,
-            runs,
             at,
             ends,
-        } = parse_events(&payload, sample)?;
-        let mut state = keyframe.into_boxed_slice();
-        for run in &runs {
-            state[run.range()].copy_from_slice(&payload[run.new_bytes()]);
-        }
+            ..
+        } = parse_events(&payload, sample, |range, new| state[range].copy_from_slice(new))?;
         let end_ms = list.last().map_or(start_ms, |event| event.at_ms);
         let stored = Stored {
             keyframe: stored,
@@ -783,14 +839,14 @@ fn changed_runs(old: &[u8], new: &[u8], sample: usize) -> Vec<Range<usize>> {
 /// Sort `ranges` and join any that overlap or touch.
 fn merge(mut ranges: Vec<Range<u32>>) -> Vec<Range<u32>> {
     ranges.sort_unstable_by_key(|r| r.start);
-    let mut merged: Vec<Range<u32>> = Vec::with_capacity(ranges.len());
-    for range in ranges {
-        match merged.last_mut() {
-            Some(last) if range.start <= last.end => last.end = last.end.max(range.end),
-            _ => merged.push(range),
+    ranges.dedup_by(|range, last| {
+        if range.start > last.end {
+            return false;
         }
-    }
-    merged
+        last.end = last.end.max(range.end);
+        true
+    });
+    ranges
 }
 
 /// A mip segment's bytes with its keyframe re-encoded lossy, when that is smaller; a keyframe
@@ -847,7 +903,7 @@ impl<'a> Split<'a> {
             at,
             ends,
             ..
-        } = parse_events(&payload, sample)?;
+        } = parse_events(&payload, sample, |_, _| {})?;
         Ok(Self {
             bytes,
             head,
@@ -1106,9 +1162,8 @@ mod tests {
             assert_eq!(decoder.end_ms(), until);
             assert!(decoder.event_times().all(|at| at <= until));
             for at in [states[0].0, times[3], until, until + 1, u64::MAX] {
-                decoder.seek(at);
                 assert!(
-                    decoder.state() == expected(&states, at.min(until)),
+                    decoder.state_at(at) == expected(&states, at.min(until)),
                     "at {at}"
                 );
             }
@@ -1434,5 +1489,18 @@ mod tests {
         let mut bad = blank[..HEADER + length].to_vec();
         bad.extend(zstd::bulk::compress(&payload, EVENT_LEVEL).unwrap());
         assert!(decode(&bad).is_err());
+    }
+
+    /// A decoder built in a worker plays on the page as it would have in the worker.
+    #[test]
+    fn a_decoder_taken_apart_and_put_together_plays_the_same() {
+        let frames = history(17, 6, 4);
+        let bytes = write(&frames);
+        let opened = Decoder::from_parts(Parts::decode(&bytes, &palette()).unwrap()).unwrap();
+        let mut decoder = Decoder::from_flat(opened.into_flat());
+        for &(at, _) in frames.iter().rev().chain(&frames) {
+            decoder.seek(at);
+            assert!(decoder.state() == expected(&frames, at), "at {at}");
+        }
     }
 }

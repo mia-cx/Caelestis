@@ -37,8 +37,8 @@ uses, changed since the previous release. A docs-only change goes out with the n
 Every push to `main` deploys `main` to staging (`staging.yml`), which search engines skip:
 
 - https://staging.caelest.is runs the product site, with the dashboard at `/frontend`, the docs at
-  `/docs`, and the backend at `/backend`. The backend has its own D1 database, R2 bucket, and
-  queue, and its admin and frontend read tokens are separate from production's.
+  `/docs`, and the backend at `/backend`. The backend has its own D1 database and R2 bucket,
+  and its admin and frontend read tokens are separate from production's.
 
 ## Publish
 
@@ -85,6 +85,19 @@ When GitHub has no macOS runner free, it drops the Safari job before it starts. 
 upload workflow checks every half hour and re-runs the newest release's job for up to a day after
 the release. After that, or when the upload fails for any other reason, the Finish release run stays
 failed until someone re-runs it.
+
+The Safari upload runs on a fresh Mac that holds no certificate, and it creates none:
+
+1. It archives both apps with an ad hoc signature, which carries each app's entitlements and needs no
+   certificate.
+2. The export signs them for the App Store with the distribution certificates Apple keeps for the
+   team, using the `APP_STORE_CONNECT_KEY` API key.
+3. Before each upload, the job checks that the exported app and its extension are signed by the team
+   and keep every entitlement they were archived with. If not, it fails and uploads nothing for that
+   platform.
+
+Re-running the job is safe: it skips a platform App Store Connect already has. A re-run uses the
+upload script from the released commit, so a fix to the script needs a new App release run.
 
 Each deploy runs the production checks and deploys the exact merge commit. Only after an app's
 deployment succeeds does the workflow publish its tag:

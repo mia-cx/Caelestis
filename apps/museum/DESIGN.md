@@ -136,15 +136,17 @@ from the edges.
   changes. Each numbered region covers 4 × 4 tiles. Zoom in to see the numbers. The
   directory loads on first use. Region opacity starts at 55% and affects only this
   overlay. Shared previews, embeds and downloaded files omit the region layer.
-  Event areas, on by default and remembered in this browser, marks where a Wplace event took
+  Event areas, on by default and remembered in this browser, marks where an event took
   place while the time on screen falls within it. A 4 px frame runs around the area, outside
   its edge so it covers no art: candy-cane stripes for Christmas, each team's colour at its own
-  corner for Territory Weekend. These are the only controls with colours of their own, since
+  corner for Territory Weekend, gold stripes and a trophy for the community's record attempt,
+  which has 22 areas. These are the only controls with colours of their own, since
   they belong to the event. A badge with the event's icon and name sits above the frame's top
   left corner, or in its visible part when that corner is out of view, and flies to the area.
   Under 64 px wide, the area is its icon alone. In a comparison each side shows its own
   moment's events. The clean view, selecting an area, shared previews, embeds and downloads
-  omit them. `src/lib/events.ts` lists the events, with areas and times from Wplace's client.
+  omit them. `src/lib/events.ts` lists the events; Wplace's own have
+  their areas and times from its client.
   Flash changes turns pixels white as playback changes them, fading to their new colour over
   half a second, as a download does. Only playing flashes: not scrubbing, a jump, a span
   starting over or a page that comes into view. It is off unless a link turns it on, and the
@@ -184,8 +186,11 @@ from the edges.
   follow the same camera. Drag the divider or focus it and use the arrow keys. The address
   keeps both times in screen order (`compare` on the left and `t` on the right). Selecting
   a heatmap or starting an export returns to the moment at the playhead.
+- **Leaderboards**, beneath Compare, opens [their panel](#leaderboards-and-alliances) (a podium).
+  Like every control, it is there from the start, before what it opens has loaded: nothing
+  appears later or moves.
 - **Top right, last in the column: loading.** While pages load, the throbber
-  ([Loading](#loading)) on a small `surface-glass` chip, centred under Compare, where it never
+  ([Loading](#loading)) on a small `surface-glass` chip, centred under the last tool, where it never
   meets the search field or covers the map's centre.
 - **Bottom left, above playback.** The 40 px **Open in Wplace** link carries the current
   query to `wplace.live`. Its vertical arrows match the button above Settings on Wplace
@@ -197,7 +202,11 @@ from the edges.
   three modes as preview tiles in a radio group (arrow keys move the choice; the picked one
   has a `text` ring), and while a heatmap shows, a divider and its settings: Window as a
   segmented control (24 h · 7 d · 30 d · All) and Opacity as a slider with its percentage.
-  On a phone the settings sit under the tiles. If the panel would run off the right edge,
+  Between the tiles and those settings is a switch for Alliance HQs
+  ([Leaderboards and alliances](#leaderboards-and-alliances)), on by default and remembered in this
+  browser. It works in every mode and stays in place as a heatmap's settings come and go; it lives
+  here rather than under Layers because the pins are part of what the map shows. Below 800 px
+  wide the parts stack under the tiles. If the panel would run off the right edge,
   it opens above the row. The previews are static crops of each mode
   (`static/modes/`), rendered from the app. H cycles the mode.
 - **Bottom right: reading the map.** A heatmap's legend (what it counts, the heat ramp, its
@@ -262,6 +271,59 @@ flash. It is a `role="status"` region named for what loads ("Loading the map", "
 player"), never focusable, and lets the pointer through. With reduced motion it steps every
 two-thirds of a second instead of every 110 ms: colours changing in place, nothing moving.
 
+## Leaderboards and alliances
+
+Badges on the map, an alliance's card and the leaderboards are one thing: a badge or a row opens
+the card, and the card's Show on map or a region's row flies the map there. All of them show the
+moment on screen (`src/lib/rankings/follow.ts`): while the timeline moves they ask at most every
+150 ms and one question at a time, quick answers swap in place, and an answer that nothing
+confirms for half a second gives way to the throbber. Going back before an answer was recorded
+drops it at once. Badges say since when each stands, so going back takes away only the later ones.
+
+- **A badge** is Wplace's own mark for a headquarters: the picture at 32 px in a `#615dff` frame,
+  with a stepped pointer whose tip is the exact spot. It keeps its size at every zoom and looks the
+  same in both styles and themes, since it belongs to the map. An alliance without a picture gets
+  the pattern Wplace draws from the same seed. Pointing at one, focusing it, or opening its card
+  shows a label above it, dark in both themes as Wplace's is: the name and "HQ".
+- **At every zoom, the most painted first.** Badges show from the whole world in. Where they
+  would overlap, the alliance that painted most keeps its place, then one with a picture, then the
+  older one. Each badge has one zoom from which it fits, so panning never reshuffles them and
+  zooming in only adds. Wherever one has no room another is near, so every part of the world that
+  has headquarters shows some. Out from zoom 8 each keeps more room, about twice as much for the
+  whole world: 50 to 90 are in view at any zoom, a few on each continent rather than a carpet.
+  Wplace shows none when zoomed out, so this is the museum's own choice.
+- **The crowded rest** shows from zoom 7, as 10 px blue squares on their spots with the same label
+  and card. Further out they would be hundreds, so there they are left out. A square whose spot
+  lies under a badge waits until zooming in makes room, so whatever shows can be pressed.
+- **The map repeats** east and west when it is narrower than the window, and the badges with it.
+- **Gestures stay the map's**: a drag, pinch, wheel or long press that starts on a badge works as
+  on the map around it, and only a press that doesn't move opens the card. The badges are one Tab
+  stop; the arrow keys go to the next badge that way.
+- **Turned off** with the switch beside the map modes.
+- **Left out** of the clean view, selecting an area, shared previews, embeds and downloads. In a
+  comparison each side shows its own moment's, and a badge opens the card as of its side.
+- **The panel** is 320 px wide beside the tools, clear of the credits. On a phone it is a sheet
+  along the bottom, always as tall, under the tools' column. Opening it ends a selection, and
+  selecting closes it. World or Nearby heads it as a segmented control. World ranks Players,
+  Alliances, Countries or Regions, for Today, Week, Month or All time. A line above the list says
+  what the numbers count and when they were recorded.
+- **Nearby** lists the 24 numbered regions nearest the middle of the map, by name. Picking one
+  ranks its players and alliances that day, with a button back to the list, and it stays open while
+  the map moves. The list follows the map once it rests, but never while someone points at it or
+  moves through it with the keyboard. The region picked or pointed at has a frame on the map, at
+  least 14 px wide so it can be found from far out.
+- **Flying** from the panel frames the place in the part of the map the panel leaves free.
+- **The card** takes the leaderboard's place, with a button back to it, or opens alone from a
+  badge. Show on map flies to the badge's spot.
+- **The headquarters** is a canvas of the alliance's own, apart from the world map. The card crops
+  it to what was painted, on a grey (`#c9ccd3`) that both black and white ink show on in either
+  theme, and enlarges it only by whole steps, up to 8×, so its pixels stay square and sharp.
+  Pressing it shows it as large as the window (up to 24×); pressing one larger than the window
+  shows it pixel for pixel, to scroll around in. Escape, the close button or a press beside it
+  goes back; moving through time changes the picture and leaves it open where it was. Without anything painted there is no picture.
+- **Flags** come from one sheet in Wplace's country order (`scripts/build-flags.ts`), since
+  Windows has no flag emoji.
+
 ## Export
 
 Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/export`).
@@ -306,11 +368,16 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
     Low to Highest, its default.
   - **Overlays**: Timestamp, off by default, and, as Share, Flash changes for a timelapse and
     Street map, both starting from what the player shows.
-  The footer shows how long a timelapse plays with its pauses, its frame count, the output's size
-  and a rough file size, then "Download PNG" (the format named); while it runs, a progress bar,
-  "Frame n of m" and Cancel, and Share is unavailable until it ends. The choices on top and the
+  The footer shows how long a timelapse plays with its pauses, its frame count and the output's
+  dimensions, then "Download PNG" (the format named); while it runs, a progress bar, "Frame n of
+  m" and Cancel, and Share is unavailable until it ends. The file's size joins the dimensions once
+  the player has measured it, and leaves as soon as a setting changes. The choices on top and the
   footer stay in sight while the settings scroll between them; in a window under 640 px tall the
   whole panel scrolls.
+  A link can open the panel here with every setting filled in ([Links](#links)). A setting that
+  this browser, area or format can't have gets one line under it, and its section starts open. A
+  size or frame rate falls back to the nearest on offer. A format or codec never does: none is
+  picked and Download waits for a choice.
 - **Times** are in UTC. Each field sits under its label with a Now button beside it.
   Now copies the second shown at the playhead into that field alone. Links, embeds and
   downloads keep that second at both ends of a replay. Scrubbing leaves the
@@ -370,6 +437,14 @@ at `t`, at its speed; embeds and link previews play it. While the viewer leaves 
 the address keeps the span; playing, seeking, changing the speed or moving the view turns it
 back into a link to the moment. A link whose moment falls before the live archive's start
 opens with the historic daily snapshots shown.
+
+With `export=1` and an exact area (`crop`), a link opens Download with its settings filled in
+(`src/lib/export-link.ts` lists the keys). The map frames the area beside the panel, paused at
+the download's first moment. Nothing downloads until the visitor presses Download. The page takes
+the link's theme and greyscale, which the file uses, and returns to the visitor's own when the
+panel closes; neither is remembered. The address keeps the link until then, so reloading fills
+the panel in again. If any value can't be read, the link opens the map as an ordinary one.
+Its preview is that of the same link without these keys.
 
 The archive homepage shares a 1200×630 PNG of the Wplace canvas in Kyoto on 28 August
 2025 at 23:00 UTC. A soft blur lets the city's colours show through while keeping the

@@ -1,14 +1,14 @@
 /**
- * Read at most `limit` bytes of a request body, or null when it is longer. Bytes are counted as
+ * Read at most `limit` bytes of a request's or response's body, or null when it is longer. Bytes are counted as
  * they stream, so a body without `Content-Length`, or with a false one, is bounded all the same.
  */
 export const readBoundedBody = async (
-  request: Request,
+  message: Pick<Request | Response, 'headers' | 'body'>,
   limit: number,
 ): Promise<Uint8Array | null> => {
-  if (Number(request.headers.get('content-length')) > limit) return null
-  if (request.body === null) return new Uint8Array()
-  const reader = request.body.getReader()
+  if (Number(message.headers.get('content-length')) > limit) return null
+  if (message.body === null) return new Uint8Array()
+  const reader = message.body.getReader()
   const chunks: Uint8Array[] = []
   let length = 0
   try {

@@ -7,8 +7,6 @@ import {
   templateAlarmTileStatuses,
   templateTileMeasurements,
   templateTileStatuses,
-  tileBlobObjects,
-  tileBlobReservations,
   tileHistory,
 } from '../../db/schema.js'
 import { type IngestCommand, ingestTimings } from '../../metrics/ingest-timing.js'
@@ -81,9 +79,7 @@ const limiter = (slots: number) => {
  *
  * Rows alone do not decide conflicts under SERIALIZABLE: these tables are small, so the planner
  * scans them whole and a read locks the relation, and two overlapping transactions that each
- * read and write one of them abort each other however disjoint their rows are. A reservation and
- * a commit both read and write the reservation and object tables, so letting them overlap turns
- * every warmup burst into a retry storm.
+ * read and write one of them abort each other however disjoint their rows are.
  */
 const TILE_LANE_TABLES = new RegExp(
   `\\b(${[
@@ -92,8 +88,6 @@ const TILE_LANE_TABLES = new RegExp(
     templateAlarmTileStatuses,
     templateTileMeasurements,
     templateTileStatuses,
-    tileBlobObjects,
-    tileBlobReservations,
     tileHistory,
   ]
     .map(getTableName)
