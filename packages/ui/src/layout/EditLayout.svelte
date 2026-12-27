@@ -366,7 +366,7 @@
   .handle.grouping { outline: 3px solid var(--caelestis-primary); outline-offset: 3px; background: color-mix(in oklab, var(--caelestis-primary) 35%, transparent); }
   .handle.selected, .handle:focus-visible { outline: 3px solid var(--caelestis-primary); outline-offset: 3px; }
 
-  .bar { position: absolute; inset-inline-start: 50%; translate: -50% 0; box-sizing: border-box; overflow-y: auto; touch-action: pan-y; display: flex; flex-direction: column; gap: 0.5rem; /* On a phone, clear of the docks on both sides. */ inline-size: min(22rem, max(100% - 7.5rem, 15rem)); padding: 0.75rem; box-shadow: var(--caelestis-popover-shadow); }
+  .bar { position: absolute; inset-inline-start: 50%; translate: -50% 0; box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; display: flex; flex-direction: column; gap: 0.5rem; /* On a phone, clear of the docks on both sides. */ inline-size: min(22rem, max(100% - 7.5rem, 15rem)); padding: 0.75rem; box-shadow: var(--caelestis-popover-shadow); }
   h2 { margin: 0; font: 600 0.75rem/1 var(--caelestis-font); color: var(--caelestis-muted-text); }
   .layouts { display: flex; gap: 0.25rem; align-items: center; }
   .layouts select { flex: 1; min-inline-size: 0; }

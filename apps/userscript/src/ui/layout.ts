@@ -2110,6 +2110,9 @@ const OUR_ITEMS = new Set([
   PANEL_ID,
 ])
 
+const isEditBar = (target: EventTarget): boolean =>
+  target instanceof Element && target.matches('.bar')
+
 const mountHost = (): EditLayoutHost => {
   const el = document.createElement('caelestis-edit-layout')
   el.id = HOST_ID
@@ -2126,7 +2129,8 @@ const mountHost = (): EditLayoutHost => {
     (event) => {
       if (draft === null) return
       event.stopPropagation()
-      event.preventDefault()
+      // The bar scrolls on a screen too short for it; nothing else under a wheel moves.
+      if (event.ctrlKey || !event.composedPath().some(isEditBar)) event.preventDefault()
     },
     { passive: false },
   )

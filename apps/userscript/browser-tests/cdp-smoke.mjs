@@ -274,6 +274,11 @@ try {
       if (phone?.filled !== width)
         throw new Error('phone rail contract returned an incomplete result')
     }
+  const shortBar = await runContract(
+    'runShortBarContract()',
+    'data:text/html,<!doctype html><title>short bar</title>',
+  )
+  if (!(shortBar?.scrolled > 0)) throw new Error("a wheel didn't scroll edit layout's bar")
 
   const page = 'data:text/html,<!doctype html><title>event layout</title>'
   const countdown = await runContract('runEventCountdownContract()', page)

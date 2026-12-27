@@ -367,4 +367,35 @@ export const runPhoneRailContract = async (width: number, height: number, count:
   return { filled }
 }
 
-Object.assign(window, { runRailScrollContracts, runRailDropContract, runPhoneRailContract })
+/** Browser contract: on a screen too short for edit layout's bar, a wheel over the bar scrolls it. */
+export const runShortBarContract = async () => {
+  const stored = new Map<string, string>()
+  Object.assign(globalThis, {
+    GM_getValue: (key: string) => stored.get(key) ?? null,
+    GM_setValue: (key: string, value: string) => stored.set(key, value),
+    GM_deleteValue: (key: string) => stored.delete(key),
+    GM_listValues: () => [...stored.keys()],
+  })
+  await browserInput({ screen: { height: 160 } })
+  registerCaelestisUi()
+  installPanel()
+  installLayout()
+  openEditLayout()
+  await settle()
+  const bar = document.querySelector('caelestis-edit-layout')?.shadowRoot?.querySelector('.bar')
+  if (bar == null) throw new Error('Short bar: no bar')
+  if (bar.scrollHeight <= bar.clientHeight)
+    throw new Error('Short bar: the bar fits, so nothing scrolls')
+  await browserInput({ wheel: { ...center(bar), deltaY: SWIPE } })
+  await settle()
+  const scrolled = bar.scrollTop
+  await browserInput({ screen: {} })
+  return { scrolled }
+}
+
+Object.assign(window, {
+  runRailScrollContracts,
+  runRailDropContract,
+  runPhoneRailContract,
+  runShortBarContract,
+})
