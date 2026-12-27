@@ -283,9 +283,24 @@ const current = (): StagedLayout => draft ?? saved
 /** Whether edit layout is open, so other keyboard handlers stand aside. */
 export const isEditingLayout = (): boolean => draft !== null
 
-/** Whether Escape would close an open group now, so other keyboard handlers leave it that. */
-export const escapeClosesGroup = (): boolean =>
-  openGroup !== null && !groupHasPopup() && focusedElement()?.closest(':modal') == null
+/**
+ * What's open over the map, top first: a popup a control opened, such as Friends' menu or Wplace's
+ * Search, then the open group, then the overflow menu that group may be in. A press or an Escape
+ * goes to the top one alone, and the ones under it stay. A popup closes itself.
+ */
+const topLayer = (): 'popup' | 'group' | 'overflow' | null => {
+  if (openGroup === null && openDock === null) return null
+  const members = openGroup === null ? [] : (groups.get(openGroup)?.members ?? [])
+  const hangs = members.some((item) => item.element?.().model.expanded === true)
+  if (hangs || focusedElement()?.closest(':modal') != null) return 'popup'
+  return openGroup === null ? 'overflow' : 'group'
+}
+
+/** Whether Escape closes a group or an overflow menu now, so other keyboard handlers leave it that. */
+export const escapeClosesLayer = (): boolean => {
+  const top = topLayer()
+  return top === 'group' || top === 'overflow'
+}
 
 const editListeners = new Set<() => void>()
 
@@ -1907,17 +1922,16 @@ const focusedElement = (): Element | null => {
 /**
  * While editing, no key reaches Wplace or Caelestis: they stop at the window, where only Escape
  * acts. It closes a popover first, then finishes as Done. A modal dialog an item opened, such as
- * Search's, takes its own keys, Escape closing it. Outside edit layout, Escape closes an open group,
- * and nothing else with it, or an open overflow menu.
+ * Search's, takes its own keys, Escape closing it. Outside edit layout, Escape closes the open group
+ * or overflow menu when that's the `topLayer`, and does nothing else then.
  */
 const onKey = (event: KeyboardEvent): void => {
   if (draft === null) {
-    const escaped = event.type === 'keydown' && event.key === 'Escape'
-    if (escaped && escapeClosesGroup()) {
-      event.stopImmediatePropagation()
-      event.preventDefault()
-      closeGroup()
-    } else if (escaped && openDock !== null) {
+    if (event.type !== 'keydown' || event.key !== 'Escape' || !escapeClosesLayer()) return
+    event.stopImmediatePropagation()
+    event.preventDefault()
+    if (openGroup !== null) closeGroup()
+    else {
       openDock = null
       render()
     }
@@ -1944,11 +1958,6 @@ const closeGroup = (): void => {
   render()
 }
 
-/** Whether a control in the open group has a popup open, such as Friends' menu, which hangs from it. */
-const groupHasPopup = (): boolean =>
-  openGroup !== null &&
-  groups.get(openGroup)?.members.some((item) => item.element?.().model.expanded === true) === true
-
 /** Whether an event lands on the open group: its button, or one of its controls. */
 const onOpenGroup = (event: Event): boolean => {
   if (openGroup === null) return false
@@ -1970,23 +1979,41 @@ const PRESS_EVENTS = [
   'touchend',
   'click',
 ] as const
-/** Whether the press under way closed a group, on the map, and does nothing else there. */
-let closingPress = false
+/** The press under way: what was on top as it began, and whether it only closes a group. */
+let press: { readonly top: ReturnType<typeof topLayer>; readonly closing: boolean } = {
+  top: null,
+  closing: false,
+}
 
 /**
- * Outside edit layout, a press off the open group closes it. On the map that's all it does, so it
- * never paints, opens a pixel or moves the map; on another control it still does its own job.
+ * Outside edit layout, a press off the `topLayer` closes that one. For a group on the map, that's
+ * all it does, so it never paints, opens a pixel or moves the map; on another control it still does
+ * its own job. The overflow menu closes after the click has done its job, unless that opened a group
+ * in the menu.
  */
-const pressOffGroup = (event: Event): void => {
+const onPress = (event: Event): void => {
+  const path = event.composedPath()
   if (event.type === 'pointerdown') {
-    closingPress = false
-    if (draft !== null || openGroup === null || onOpenGroup(event) || groupHasPopup()) return
+    press = { top: draft === null ? topLayer() : null, closing: false }
+    if (press.top !== 'group' || onOpenGroup(event)) return
     openGroup = null
     schedule()
-    closingPress = event.composedPath().some((node) => node instanceof Element && node.id === 'map')
+    const onMap = path.some((node) => node instanceof Element && node.id === 'map')
+    press = { top: 'group', closing: onMap }
   }
-  // A click with no detail came from the keyboard, not from that press.
-  if (!closingPress || (event.type === 'click' && (event as MouseEvent).detail === 0)) return
+  // A click with no detail came from the keyboard, with no press before it.
+  const typed = event.type === 'click' && (event as MouseEvent).detail === 0
+  if (event.type === 'click' && draft === null && (typed ? topLayer() : press.top) === 'overflow') {
+    const onButton = [...groups.values()].some(({ item }) => {
+      const button = element(item)
+      return button !== null && path.includes(button)
+    })
+    if (host !== null && !path.includes(host) && !onButton) {
+      openDock = null
+      schedule()
+    }
+  }
+  if (!press.closing || typed) return
   event.stopImmediatePropagation()
   if (event.cancelable) event.preventDefault()
 }
@@ -2056,19 +2083,8 @@ export const installLayout = (): void => {
   host = mountHost()
   for (const type of ['keydown', 'keyup', 'keypress'] as const)
     window.addEventListener(type, onKey, true)
-  // Outside edit layout, a click anywhere else closes an overflow menu after doing its own job.
-  window.addEventListener(
-    'click',
-    (event) => {
-      if (draft !== null || openDock === null || host === null) return
-      if (event.composedPath().includes(host) || onOpenGroup(event)) return
-      openDock = null
-      schedule()
-    },
-    true,
-  )
   for (const type of PRESS_EVENTS)
-    window.addEventListener(type, pressOffGroup, { capture: true, passive: false })
+    window.addEventListener(type, onPress, { capture: true, passive: false })
   // A toggle changed, from its shortcut or the panel too, so its group may show another state.
   onRailModelChange(syncGroups)
   // Wplace re-creates its controls and moves its docks; every change outside the map re-reads the

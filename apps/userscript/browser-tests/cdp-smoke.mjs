@@ -266,7 +266,9 @@ try {
   const opened = await runContract('runOpenGroupContract()', groups)
   const edited = await runContract('runEditGroupContract()', groups)
   const members = await runContract('runGroupMembersContract()', groups)
-  if (opened?.opened !== 4 || edited?.searches !== 1 || members?.x !== 200)
+  const stacked = await runContract('runStackedLayersContract()', groups)
+  const ran = opened?.opened === 4 && edited?.searches === 1 && members?.x === 200
+  if (!ran || stacked?.layers !== 3)
     throw new Error('layout group contracts returned an incomplete result')
 
   const production = await runContract('runProductionBrowserBoundaries()')

@@ -8,7 +8,7 @@ type Point = { readonly x: number; readonly y: number }
 type BrowserInput =
   | Point
   | { readonly key: string }
-  | { readonly screen: { readonly touch?: boolean } }
+  | { readonly screen: { readonly height?: number; readonly touch?: boolean } }
   | { readonly touch: readonly Point[] }
   | {
       readonly mouse: Point & { readonly type: 'mousePressed' | 'mouseMoved' | 'mouseReleased' }
@@ -97,6 +97,8 @@ const mountPage = (arranged: LayoutDocument['stages'][string] = {}) => {
 #map, .disable-pinch-zoom { position: absolute; inset: 0 }
 .disable-pinch-zoom { pointer-events: none }
 .disable-pinch-zoom button { pointer-events: auto; inline-size: 40px; block-size: 40px; padding: 0 }
+/* Wplace's square buttons, which ours wear on the map. */
+.btn-square { inline-size: 40px; block-size: 40px }
 .dock { position: absolute; right: 8px; top: 8px }`
   document.head.append(style)
   const map = document.createElement('div')
@@ -277,4 +279,68 @@ export const runGroupMembersContract = async () => {
   return { x }
 }
 
-Object.assign(window, { runOpenGroupContract, runEditGroupContract, runGroupMembersContract })
+/**
+ * Browser contract: on a screen too short for its dock, a group opens from the dock's overflow menu,
+ * and Wplace's Search from the group. Each Escape, and each press elsewhere, closes the top one only.
+ */
+export const runStackedLayersContract = async () => {
+  const tl = [
+    'c-tile-borders',
+    'c-painted-art',
+    'c-measure',
+    'c-friends',
+    'g-1:w-search,w-leaderboard',
+    'w-search',
+    'w-leaderboard',
+  ]
+  const { search, presses } = mountPage({ docks: { tl: [tl] } })
+  const dialog = document.createElement('dialog')
+  dialog.innerHTML = '<input />'
+  document.body.append(dialog)
+  search.addEventListener('click', () => dialog.showModal())
+  await browserInput({ screen: { height: 260 } })
+  await settle()
+  const editor = document.querySelector('caelestis-edit-layout')
+  const more = () => {
+    const rect = editor?.model.overflow[0]?.rect
+    if (rect === undefined) throw new Error('Layout groups: no dock overflows')
+    return { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 }
+  }
+  /** What's open, top first. */
+  const layers = () =>
+    [dialog.open && 'Search', search.checkVisibility() && 'group', onScreen(NEW_GROUP) && 'menu']
+      .filter((layer) => layer !== false)
+      .join(' ')
+  const open = async (at: Point, expected: string) => {
+    await browserInput(at)
+    await settle()
+    check(`"${expected}" should be open, not "${layers()}"`, layers() === expected)
+  }
+  const pressEscape = async (left: string) => {
+    await browserInput({ key: 'Escape' })
+    await settle()
+    check(`Escape should leave "${left}" open, not "${layers()}"`, layers() === left)
+  }
+  await open(more(), 'menu')
+  await open(center(byId(NEW_GROUP)), 'group menu')
+  await open(center(search), 'Search group menu')
+  await pressEscape('group menu')
+  await pressEscape('menu')
+  await pressEscape('')
+
+  await open(more(), 'menu')
+  await open(center(byId(NEW_GROUP)), 'group menu')
+  const map = { x: 900, y: 130 }
+  await open(map, 'menu')
+  check(`closing the group also pressed the map: ${presses}`, presses.length === 0)
+  await open(map, '')
+  await browserInput({ screen: {} })
+  return { layers: 3 }
+}
+
+Object.assign(window, {
+  runOpenGroupContract,
+  runEditGroupContract,
+  runGroupMembersContract,
+  runStackedLayersContract,
+})

@@ -26,7 +26,7 @@ import { isMoving } from './templates/move.js'
 import { focusedTemplate } from './templates/nearest.js'
 import { setLocalVisible, updateAppearance } from './templates/template-edits.js'
 import { toggleSurfaceAppearance, updateSurfaceAppearance } from './ui/appearance.js'
-import { escapeClosesGroup, isEditingLayout } from './ui/layout.js'
+import { escapeClosesLayer, isEditingLayout } from './ui/layout.js'
 import { refreshOverlayMenu, toggleOverlayMenu } from './ui/overlay-menu.js'
 import { togglePanel } from './ui/panel.js'
 import { toggleShortcutHelp } from './ui/shortcut-help.js'
@@ -274,8 +274,8 @@ export const installKeyboardShortcuts = (
     // Claim mode is its own keyboard world: tool letters, confirm, cancel, delete all belong to it.
     // So is edit layout, where the rest of the page stops responding.
     if (isClaimModeActive() || isEditingLayout()) return
-    // Escape closes an open group first, and leaves the paint drawer to the next one.
-    if (event.key === 'Escape' && escapeClosesGroup()) return
+    // Escape closes an open group or overflow menu first, and leaves the paint drawer to the next.
+    if (event.key === 'Escape' && escapeClosesLayer()) return
     const shortcut = shortcutFor(event, platform)
     if (shortcut === null) return
     const alliance = activeAllianceSurface()
