@@ -382,15 +382,71 @@ export const runShortBarContract = async () => {
   installLayout()
   openEditLayout()
   await settle()
-  const bar = document.querySelector('caelestis-edit-layout')?.shadowRoot?.querySelector('.bar')
-  if (bar == null) throw new Error('Short bar: no bar')
+  const editor = document.querySelector('caelestis-edit-layout')
+  const bar = editor?.shadowRoot?.querySelector('.bar')
+  if (editor == null || bar == null) throw new Error('Short bar: no bar')
   if (bar.scrollHeight <= bar.clientHeight)
     throw new Error('Short bar: the bar fits, so nothing scrolls')
   await browserInput({ wheel: { ...center(bar), deltaY: SWIPE } })
   await settle()
   const scrolled = bar.scrollTop
+  // Every step of a drag redraws the bar.
+  const { x, y } = center(bar)
+  editor.dispatchEvent(
+    new CustomEvent('caelestis-edit-layout-intent', {
+      detail: {
+        type: 'drag',
+        id: 'w-overlays',
+        from: 'chip',
+        grab: { x: 0, y: 0 },
+        x,
+        y,
+        overTray: true,
+      },
+    }),
+  )
+  await settle()
+  if (bar.scrollTop !== scrolled)
+    throw new Error(
+      `Short bar: a drag scrolled it back: ${scrolled} to ${bar.scrollTop}, ${bar.scrollHeight} in ${bar.clientHeight}`,
+    )
   await browserInput({ screen: {} })
   return { scrolled }
+}
+
+/** Browser contract: a phone's rail pushed far down by a full top dock never pushes the bar off the screen. */
+export const runCrowdedBarContract = async () => {
+  const rows = [['c-measure'], ['c-friends'], ['c-target'], ['c-overflow'], ['c-markers']]
+  const stages = { map: { docks: { t: rows } } }
+  const stored = new Map([
+    ['caelestis.layout.a', JSON.stringify({ version: 1, name: 'Crowded', stages })],
+    ['caelestis.layouts', JSON.stringify({ version: 1, ids: ['a'] })],
+    ['caelestis.local.active-layout', 'a'],
+  ])
+  Object.assign(globalThis, {
+    GM_getValue: (key: string) => stored.get(key) ?? null,
+    GM_setValue: (key: string, value: string) => stored.set(key, value),
+    GM_deleteValue: (key: string) => stored.delete(key),
+    GM_listValues: () => [...stored.keys()],
+  })
+  await browserInput({ screen: { width: 568, height: 320, touch: true } })
+  registerCaelestisUi()
+  installPanel()
+  installLayout()
+  togglePanel()
+  await settle()
+  openEditLayout()
+  await settle()
+  const root = document.querySelector('caelestis-edit-layout')?.shadowRoot
+  const bar = root?.querySelector('.bar')
+  const done = [...(bar?.querySelectorAll('button') ?? [])].at(-1)
+  if (bar == null || done === undefined) throw new Error('Crowded bar: no bar')
+  bar.scrollTop = bar.scrollHeight
+  const at = center(done)
+  if (root?.elementFromPoint(at.x, at.y)?.closest('button') !== done)
+    throw new Error('Crowded bar: Done is out of reach')
+  await browserInput({ screen: {} })
+  return { reached: done.textContent?.trim() }
 }
 
 Object.assign(window, {
@@ -398,4 +454,5 @@ Object.assign(window, {
   runRailDropContract,
   runPhoneRailContract,
   runShortBarContract,
+  runCrowdedBarContract,
 })

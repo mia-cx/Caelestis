@@ -279,6 +279,12 @@ try {
     'data:text/html,<!doctype html><title>short bar</title>',
   )
   if (!(shortBar?.scrolled > 0)) throw new Error("a wheel didn't scroll edit layout's bar")
+  const crowded = await runContract(
+    'runCrowdedBarContract()',
+    'data:text/html,<!doctype html><title>crowded bar</title>',
+  )
+  if (crowded?.reached !== 'Done')
+    throw new Error('crowded bar contract returned an incomplete result')
 
   const page = 'data:text/html,<!doctype html><title>event layout</title>'
   const countdown = await runContract('runEventCountdownContract()', page)

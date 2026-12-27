@@ -19,6 +19,8 @@
   const LONG_PRESS_MS = 500
   /** Space between a popover and what it opens from, and from the viewport's edge. */
   const POPOVER_GAP = 8
+  /** The least of the bar that shows, however little room there is: enough to scroll it by touch. */
+  const BAR_LEAST = 160
 
   let bar = $state<HTMLElement | null>()
   let tray = $state<HTMLElement>()
@@ -205,10 +207,13 @@
   $effect(() => {
     // Null once edit layout has closed and taken it away.
     if (bar == null) return
+    // Measured whole, which loses how far it's scrolled.
+    const scrolled = bar.scrollTop
     bar.style.maxHeight = ''
     const { offsetWidth: width, offsetHeight: height } = bar
     const x = (window.innerWidth - width) / 2
-    const from = model.barFrom ?? 0
+    // Over the rail rather than off the screen: Done and Cancel stay in reach, and the moon hides the rail.
+    const from = Math.min(model.barFrom ?? 0, window.innerHeight - Math.min(height, BAR_LEAST) - POPOVER_GAP)
     const middle = Math.max(from, (window.innerHeight - height) / 2)
     const group = model.zones.find((zone) => zone.dock === 'group')?.rect
     const covers =
@@ -219,6 +224,7 @@
     const top = below + height > window.innerHeight && above >= from ? above : below
     bar.style.top = `${top}px`
     bar.style.maxHeight = `${window.innerHeight - top - POPOVER_GAP}px`
+    bar.scrollTop = scrolled
   })
 </script>
 
