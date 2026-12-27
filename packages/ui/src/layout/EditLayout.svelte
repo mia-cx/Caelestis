@@ -19,7 +19,7 @@
   /** Space between a popover and what it opens from, and from the viewport's edge. */
   const POPOVER_GAP = 8
 
-  let bar = $state<HTMLElement>()
+  let bar = $state<HTMLElement | null>()
   let tray = $state<HTMLElement>()
   let toolbar = $state<HTMLElement>()
   let overflowMenu = $state<HTMLElement>()
@@ -201,7 +201,8 @@
   })
   // The bar sits in the middle, and steps past an open group it would cover, as one is on a phone.
   $effect(() => {
-    if (bar === undefined) return
+    // Null once edit layout has closed and taken it away.
+    if (bar == null) return
     const { offsetWidth: width, offsetHeight: height } = bar
     const x = (window.innerWidth - width) / 2
     const y = (window.innerHeight - height) / 2

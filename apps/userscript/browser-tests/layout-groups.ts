@@ -237,7 +237,10 @@ export const runEditGroupContract = async () => {
   check(`Measure landed at ${x},${y}`, Math.hypot(x - 300, y - 250) < 16)
   check('the group did not keep its other two', onScreen(NEW_GROUP) && onScreen(FRIENDS))
 
+  const errors: string[] = []
+  window.addEventListener('error', (event) => errors.push(event.message))
   await send({ type: 'done' })
+  check(`leaving edit layout threw ${errors}`, errors.length === 0)
   await browserInput(center(byId(NEW_GROUP)))
   await settle()
   await browserInput(center(search))
