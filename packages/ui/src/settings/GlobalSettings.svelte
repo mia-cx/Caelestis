@@ -56,7 +56,7 @@
   {#if heading}<SectionHeader title={m.settings_contribution()} icon="share" />{/if}
   {@render contribution()}
 {:else if section === 'painters'}
-  {#if heading}<SectionHeader title={m.settings_painters()} icon="share" />{/if}
+  {#if heading}<SectionHeader title={m.settings_painters()} icon="presence" />{/if}
   {@render sharePresence()}
   {@render presence(m.settings_show_presence_hint_rail())}
 {:else if section === 'other-painters'}
@@ -69,7 +69,7 @@
   {@render contribution()}
 {:else if section === 'wplace-performance'}
   {#if (model.wplacePatches ?? []).length > 0}
-    {#if heading}<SectionHeader title={m.settings_wplace_performance()} icon="tune" />{/if}
+    {#if heading}<SectionHeader title={m.settings_wplace_performance()} icon="speed" />{/if}
     <p class="subtle">{m.settings_wplace_performance_note()}</p>
     {#each model.wplacePatches ?? [] as patch (patch.id)}
       <SettingRow label={patch.label} hint={patch.hint}>{#snippet children()}<Toggle label={patch.label} checked={patch.enabled} onChange={(value) => onIntent?.({ type: 'set-wplace-patch', id: patch.id, enabled: value })} />{/snippet}</SettingRow>
@@ -85,7 +85,7 @@
   <SettingRow label={m.settings_falsetype()}>{#snippet children()}<Toggle label={m.settings_falsetype()} checked={accessibility.falseType} onChange={(value) => onIntent?.({ type: 'set-accessibility', key: 'falseType', value })} />{/snippet}</SettingRow>
   <SettingRow label={m.settings_cursors()}>{#snippet children()}<Toggle label={m.settings_cursors()} checked={accessibility.cursors} onChange={(value) => onIntent?.({ type: 'set-accessibility', key: 'cursors', value })} />{/snippet}</SettingRow>
 {:else if section === 'dangerous'}
-  {#if heading}<SectionHeader title={m.settings_dangerous()} icon="flag" />{/if}
+  {#if heading}<SectionHeader title={m.settings_dangerous()} icon="warning" />{/if}
   <p class="subtle">{m.settings_dangerous_note()}</p>
   <p class="subtle">{m.settings_dangerous_alliance_note()}</p>
   {#each SIMULATED_INPUT_IDS as id (id)}
