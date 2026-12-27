@@ -82,7 +82,7 @@ The moon opens the panel, your template library. The extension and the userscrip
 | Server name | A [connected server's](Join-your-groups-server) shared templates. Expand a row to see its progress. |
 | **Reload tiles** | Reloads the map under your templates, including parts outside your view. |
 | **Pop out menu** | Opens the library as a larger window with a grid of previews. Choose **Return to sidebar** or press Escape to dock it again. |
-| **Favourites** and **Painters** drawers | At the bottom of the panel. **Favourites** lists the templates you marked with **Favourite** in their menu. **Painters** lists painters near you and lets you claim a region. See [See other painters and claim areas](See-other-painters-and-claim-areas). |
+| **Favourites** and **Painters** drawers | At the bottom of the panel. **Favourites** lists the templates you marked with **Favourite** in their menu. **Painters** appears when you're connected to a server that shares painters' positions. It lists painters near you and lets you claim a region. See [See other painters and claim areas](See-other-painters-and-claim-areas). |
 | Rail foot | **Edit layout**, **Appearance** for [markers and colours](Make-the-overlay-readable), and **Settings**. |
 
 Drag the panel's inner edge to make it wider or narrower.
