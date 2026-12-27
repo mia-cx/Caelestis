@@ -5,6 +5,7 @@ import type { ChallengesIntent, ChallengesModel } from '../challenges/model.js'
 import type { ClaimModeIntent, ClaimModeModel } from '../claim/model.js'
 import type { FinishCalendarIntent, FinishCalendarModel } from '../finish-calendar/model.js'
 import type { FriendsMenuIntent, FriendsMenuModel } from '../friends/model.js'
+import type { GuideIntent, GuideModel } from '../guide/model.js'
 import type { EditLayoutIntent, EditLayoutModel } from '../layout/model.js'
 import type { NotificationsIntent, NotificationsModel } from '../notifications/model.js'
 import type { OverlayControlsIntent, OverlayControlsModel } from '../overlay/model.js'
@@ -39,6 +40,7 @@ export interface CaelestisElementTable {
     intent: FinishCalendarIntent
   }
   'caelestis-friends': { props: { model: FriendsMenuModel }; intent: FriendsMenuIntent }
+  'caelestis-guide': { props: { model: GuideModel }; intent: GuideIntent }
   'caelestis-notifications': { props: { model: NotificationsModel }; intent: NotificationsIntent }
   'caelestis-overlay-controls': {
     props: { model: OverlayControlsModel }

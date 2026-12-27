@@ -99,6 +99,10 @@ A control or widget that can't move while it is locked, like the paint button an
 **Hidden**:
 A control or widget that is in the layout but not on screen. Its feature keeps running, so its shortcut still works.
 
+**Guide**:
+The two steps a new painter sees on their first run: the moon is Caelestis, then what each button does and that every one can be arranged. It opens again from Settings.
+_Avoid_: Tour, onboarding, tutorial, walkthrough
+
 ## Friends
 
 **Friend**:

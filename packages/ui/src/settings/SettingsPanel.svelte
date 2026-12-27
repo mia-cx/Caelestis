@@ -335,6 +335,7 @@
       <Button label={m.settings_send_to_build({ build: other })} kind="ghost" size="small" onclick={() => emit({ type: 'send-to-other-build' })} />
     </div>
   {/if}
+  <SettingRow label={m.settings_guide()}>{#snippet children()}<Button label={m.settings_show_guide()} size="small" onclick={() => emit({ type: 'show-guide' })} />{/snippet}</SettingRow>
   <nav class="nav-list">{@render navRow('diagnostics', 'bug')}</nav>
 {:else if page === 'diagnostics'}
   <GlobalSettings section="diagnostics" heading={false} {model} onIntent={emitGlobal} />

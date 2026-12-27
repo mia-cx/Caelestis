@@ -65,6 +65,8 @@ In the default layout:
 - In your profile menu: the [level calculator](Charge-and-level-reminders#estimate-the-time-to-a-level).
 - In **Hidden**: Wplace's **Overlays**.
 
+To see what each of your Caelestis buttons does, open **Settings → About** and choose **Show** beside **Guide**. It's the guide you saw on your first run.
+
 ## The Caelestis panel
 
 The moon opens the panel, your template library. The extension and the userscript draw the same panel.

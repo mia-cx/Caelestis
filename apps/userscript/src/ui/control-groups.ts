@@ -12,18 +12,35 @@ import { mountRailButton, type RailControl, setRailModel } from './rail-button.j
  */
 
 const buttons = new Map<string, RailControl>()
+/** What each group last had to show. */
+const contents = new Map<string, readonly LayoutItem[]>()
 
 const buttonId = (group: string): string => `caelestis-group-${group}`
 
 const onlyMarkers = (members: readonly LayoutItem[]): boolean =>
   members.every(({ id }) => MARKER_TOGGLES.includes(id))
 
+const listOf = (members: readonly LayoutItem[]): string =>
+  new Intl.ListFormat(getLocale(), { style: 'narrow' }).format(members.map(({ label }) => label))
+
 const nameOf = (members: readonly LayoutItem[]): string =>
-  onlyMarkers(members)
-    ? m.feature_group_markers()
-    : new Intl.ListFormat(getLocale(), { style: 'narrow' }).format(
-        members.map(({ label }) => label),
-      )
+  onlyMarkers(members) ? m.feature_group_markers() : listOf(members)
+
+/** How many controls the guide names for a group before it counts the rest. */
+const NAMED = 2
+
+/**
+ * What the guide says beside a group's `button`: what the markers are for, or the first controls in
+ * a painter's own group. Null for any other button.
+ */
+export const sayGroup = (button: Element): string | null => {
+  const group = [...buttons].find(([, each]) => each === button)?.[0]
+  const members = group === undefined ? undefined : contents.get(group)
+  if (members === undefined) return null
+  if (onlyMarkers(members)) return m.guide_says_markers()
+  const more = members.length - NAMED
+  return `${listOf(members.slice(0, NAMED))}${more > 0 ? ` +${more}` : ''}`
+}
 
 const modelOf = (members: readonly LayoutItem[], open: boolean): RailControlModel => {
   const ours = members.flatMap(({ element }) => (element === undefined ? [] : [element().model]))
@@ -62,6 +79,7 @@ export const groupItem = (
       activate: (event) => press(group, event),
     })
   buttons.set(group, button)
+  contents.set(group, members)
   return {
     id: group,
     label: nameOf(members),

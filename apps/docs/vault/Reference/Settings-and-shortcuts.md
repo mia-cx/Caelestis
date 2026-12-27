@@ -184,6 +184,8 @@ To use a colour-blind filter, choose it and its strength in Wplace's settings. C
 
 **Settings → About** shows your Caelestis version, labelled **Extension** or **Userscript**.
 
+**Show**, beside **Guide**, opens the guide from your first run again: what each button does, and where to [arrange them](Arrange-your-controls).
+
 When the extension and the userscript are both installed in this browser, About also shows **Import from userscript** and **Send to userscript** (or **Import from extension** and **Send to extension**). They move your servers and settings from one copy to the other. See [Install Caelestis](Install#move-from-the-userscript-to-the-extension).
 
 ### Diagnostics

@@ -341,6 +341,10 @@ const live = (item: LayoutItem): boolean =>
 /** The groups with something to show, as items, and the controls each shows. */
 let groups = new Map<string, { readonly item: LayoutItem; readonly members: LayoutItem[] }>()
 
+/** The controls behind a group's button, open or not. */
+export const groupedControls = (): string[] =>
+  [...groups.values()].flatMap(({ members }) => members.map(({ id }) => id))
+
 /** The item `id` names, while it takes part in the layout. */
 const liveItem = (id: string): LayoutItem | undefined => {
   const item = groups.get(id)?.item ?? layoutItem.get(id)
