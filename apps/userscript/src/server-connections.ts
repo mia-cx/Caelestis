@@ -106,6 +106,12 @@ export const activeServerToken = (server: ServerConnection): string | null =>
 export const bearer = (token: string | null): Record<string, string> =>
   token === null ? {} : { authorization: `Bearer ${token}` }
 
+/**
+ * Whether the painter has saved a server, offline or signed out included. Without one, the controls
+ * and shortcuts that need a server aren't there.
+ */
+export const hasServer = (): boolean => getState().servers.length > 0
+
 /** The configured connection for `url`, if there is one. */
 export const serverByUrl = (url: string): ServerConnection | undefined =>
   getState().servers.find((candidate) => candidate.url === url)

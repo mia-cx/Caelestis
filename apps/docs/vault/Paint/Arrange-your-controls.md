@@ -46,7 +46,7 @@ In the default layout:
 
 - The Caelestis moon sits in the bottom-right corner, beside Wplace's **Favorite places**.
 - Down the left edge: **Show only the selected colour**, then the mismatch, target and overflow marker buttons. See [Make the overlay readable](Make-the-overlay-readable#set-up-markers).
-- Down the right edge: **Measure a distance**, **Claim a region**, **Show other painters and claims**, [**Friends**](Friends), [**Finish calendar**](Follow-progress#see-when-templates-finish) and **Christmas challenges** during the event.
+- Down the right edge: **Measure a distance**, [**Friends**](Friends) and **Christmas challenges** during the event. Once you've added [a server](Join-your-groups-server), **Claim a region**, **Show other painters and claims** and [**Finish calendar**](Follow-progress#see-when-templates-finish) join them.
 - On the panel's rail: tile borders and art outside templates.
 - Above Wplace's **Paint** button: the [charge countdown](Charge-and-level-reminders).
 - In your profile menu: the [level calculator](Charge-and-level-reminders#estimate-the-time-to-a-level).
