@@ -9,7 +9,7 @@ Every Caelestis setting and keyboard shortcut, in the order the **Settings** pag
 
 To open Settings on Wplace, click the Caelestis moon beside **Favorite places** to open the panel, then choose **Settings** at the foot of the panel rail. The top level lists these pages: **Servers**, **Features**, **Notifications**, **Other painters**, **Privacy and sharing**, **Painting**, **Keyboard**, **Accessibility**, **Performance** and **About**. Some rows show a short summary, such as how many servers you have or how many features are on. Choose a page to open it, and use the back button in the panel header to return.
 
-![The Settings top level with ten pages: Servers (2 servers), Features (All on), Notifications (1 on), Other painters (On), Privacy and sharing, Painting, Keyboard, Accessibility, Performance (7 of 7 fixes) and About (1.17.1).](images/settings/settings-top.png)
+![The Settings top level with ten pages: Servers (2 servers), Features (All on), Notifications (1 on), Other painters (On), Privacy and sharing, Painting, Keyboard, Accessibility, Performance (7 of 7 fixes) and About with the installed version.](images/settings/settings-top.png)
 
 The extension's button in the browser toolbar opens a popup with the settings that apply to every Wplace tab. It names some groups differently: **Contribution** and **Painters** hold the switches of **Privacy and sharing** and **Other painters**, **Map** holds **Tile borders**, and **Dangerous settings** is the **Danger zone**. A change in the popup applies to open Wplace tabs straight away.
 

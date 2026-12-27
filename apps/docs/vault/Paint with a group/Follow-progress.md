@@ -34,7 +34,7 @@ A published server template's expanded row also shows a graph of correct and mis
 
 ## See when templates finish
 
-The **Finish calendar** shows a month of finish dates for the published world-map templates on the servers you're connected to.
+The **Finish calendar** button appears when you [add your first server](Join-your-groups-server). The calendar shows a month of finish dates for the published world-map templates on the servers you're connected to.
 
 1. Click **Finish calendar** on the right edge of the map. If you moved it, see [Arrange your controls](Arrange-your-controls).
 2. Look for dots under the days. A filled dot is an estimated finish. A hollow dot is a template a lead marked [finished](Glossary#finished-and-frozen).

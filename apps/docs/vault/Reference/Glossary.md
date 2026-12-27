@@ -51,7 +51,7 @@ Pixels you've placed in Wplace's paint mode but not submitted yet. A draft costs
 
 ## Edit layout
 
-The Caelestis tool for moving, resizing and hiding the controls on the map. Hidden controls go to its **Hidden** tray. See [Arrange your controls](Arrange-your-controls#edit-layout).
+The Caelestis tool for moving, grouping, resizing and hiding the controls on the map. Hidden controls go to its **Hidden** tray. See [Arrange your controls](Arrange-your-controls#edit-layout).
 
 ## Favourite
 
@@ -64,6 +64,10 @@ A month calendar of the day each server template should finish, at its current [
 ## Finished and frozen
 
 Marks an administrator puts on a server template. **Finished** says the work is done and freezes its timelapse. **Frozen** stops the timelapse only. See [Manage a template's history](Manage-a-templates-history).
+
+## Group
+
+A set of controls behind one button on the map. For example, **Markers** opens four controls on the left edge of the map. See [Group controls behind one button](Arrange-your-controls#group-controls-behind-one-button).
 
 ## Invite link
 

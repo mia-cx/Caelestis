@@ -36,6 +36,8 @@ Wplace keeps the pixels you place as a [draft](Glossary#draft) until you press i
 2. Open Wplace's paint drawer and choose Wplace's colour picker. Click or tap a template square. Wplace selects that square's colour. With a mouse, middle-clicking a template square does the same in one step.
 3. Click or tap a pixel whose square has that colour, then press **Paint**.
 
+To see the cyan crosses shown below, open **Markers** on the left edge of the map and turn on [target markers](Make-the-overlay-readable#set-up-markers) with the **+** button.
+
 ![On a phone, Wplace's colour picker active over the template, with Pick a color from the map.](images/getting-started/phone-picker.png) ![The same view after tapping a yellow square: Yellow is selected in the drawer and its squares show target markers.](images/getting-started/phone-picked.png)
 
 ![The template at pixel zoom with Yellow selected and 4 left on its swatch, and one yellow pixel drafted on a matching square.](images/getting-started/first-pixel.png)

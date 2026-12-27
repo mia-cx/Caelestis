@@ -20,7 +20,7 @@ Open **Appearance** at the foot of the Caelestis panel's [rail](Glossary#rail), 
 
 ![One patch of map at pixel zoom, labelled: a template marker on a pixel that still needs paint, a cyan target marker on a pixel that needs the selected Yellow, a magenta mismatch marker on a wrong pixel, and a red overflow × on a stray draft.](images/overlay/marker-kinds.png)
 
-In the default layout, the **Markers** button on the left edge of the map opens buttons for the same markers: **Show only the selected colour**, then mismatch, target and overflow markers. `W` toggles mismatch markers and `X` toggles target markers.
+In the default layout, open the **Markers** [group](Glossary#group) on the left edge of the map. Its first button shows only the selected colour. The next three toggle mismatch, target and overflow markers. `W` toggles mismatch markers and `X` toggles target markers.
 
 Mismatch markers skip blank pixels unless you open **Marking** and turn on **Include unpainted pixels**. Blank pixels then get a marker once the template is nearly done: **Only under** sets how much of it may still be blank, 5% by default. That way they help you find the last few gaps instead of covering a new template.
 
@@ -45,7 +45,7 @@ Each row has a reset button that restores its default. The reset in the group's 
 
 1. In **Appearance**, expand **Colours**.
 2. Click a swatch to hide or show that colour in the overlay. **All**, **Free**, **Premium** and **Owned** set every swatch at once. **Owned** keeps the colours your Wplace account has.
-3. To follow whatever colour you pick in Wplace's paint drawer, press the paint drop button beside the presets, the **Show only the selected colour** button on the map, or `S`. The overlay then shows only that colour.
+3. To show only the colour you pick in Wplace's paint drawer, press the paint drop beside the presets. You can also choose **Markers → Show only the selected colour** on the map or press `S`.
 
 While you follow the selected colour, mismatch markers for other colours turn yellow, so they read as "not this pass". Change that under **Mismatch markers → Marking**: **Dim other colours** turns it on or off, **Faded to** sets their strength, and **Marked in** sets their colour.
 
