@@ -223,4 +223,38 @@ export const runRailScrollContracts = async () => {
   }
 }
 
-Object.assign(window, { runRailScrollContracts })
+/** Browser contract: a control dropped on the panel's rail takes its first press there. */
+export const runRailDropContract = async () => {
+  await mountShortRail()
+  await browserInput({ screen: {} })
+  openEditLayout()
+  await settle()
+  const measure = document.getElementById('caelestis-measure-mode')
+  const rail = document.getElementById('caelestis-panel')?.shadowRoot?.querySelector('nav')
+  if (measure == null || rail == null) throw new Error('Rail drop: nothing to drop')
+  const from = center(measure)
+  const to = center(rail)
+  await browserInput({ mouse: { type: 'mousePressed', ...from } })
+  for (let step = 1; step <= 8; step++)
+    await browserInput({
+      mouse: {
+        type: 'mouseMoved',
+        x: from.x + ((to.x - from.x) * step) / 8,
+        y: from.y + ((to.y - from.y) * step) / 8,
+      },
+    })
+  await browserInput({ mouse: { type: 'mouseReleased', ...to } })
+  await settle()
+  if (measure.parentElement?.id !== 'caelestis-panel')
+    throw new Error('Rail drop: Measure did not land on the rail')
+  let clicks = 0
+  measure.addEventListener('click', () => clicks++)
+  const at = center(measure)
+  await browserInput({ mouse: { type: 'mousePressed', ...at } })
+  await browserInput({ mouse: { type: 'mouseReleased', ...at } })
+  await settle()
+  if (clicks !== 1) throw new Error('Rail drop: the first press on a dropped control did nothing')
+  return { clicks }
+}
+
+Object.assign(window, { runRailScrollContracts, runRailDropContract })

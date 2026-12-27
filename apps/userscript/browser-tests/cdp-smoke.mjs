@@ -255,6 +255,11 @@ try {
   )
   if (!(rail?.swiped > 0) || !(rail?.carried > 0))
     throw new Error('rail scroll contract returned an incomplete result')
+  const dropped = await runContract(
+    'runRailDropContract()',
+    'data:text/html,<!doctype html><title>rail drop</title>',
+  )
+  if (dropped?.clicks !== 1) throw new Error('rail drop contract returned an incomplete result')
 
   const page = 'data:text/html,<!doctype html><title>event layout</title>'
   const countdown = await runContract('runEventCountdownContract()', page)

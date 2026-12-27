@@ -1205,6 +1205,7 @@ ${PROFILE_MENU} > * { flex-shrink: 0 !important; }`)
   const inEvent = ['@layer caelestis-layout {']
   const next = new Set<string>()
   const lifted = liftedOverPopout(layout)
+  const railScrolls = scrollingRail() !== null
   for (const item of allItems()) {
     if (!onPage.has(item.id)) {
       zooms.delete(item.id)
@@ -1219,6 +1220,10 @@ ${PROFILE_MENU} > * { flex-shrink: 0 !important; }`)
     // A finger on a Wplace control placed on the rail scrolls the rail; see `swipeRailUnder`.
     if (item.owner === 'wplace' && onRail(layout, item.id))
       out.push(`${item.box} { touch-action: none !important; }`)
+    // Ours sit in the rail's scrolling box, where the browser would take the finger carrying one for
+    // a scroll. Only a rail longer than its box keeps up and down for that.
+    else if (draft !== null && onRail(layout, item.id))
+      out.push(`${item.box} { touch-action: ${railScrolls ? 'pan-y' : 'none'} !important; }`)
     const zoom = zoomFor(item, sizeOf(layout, item))
     zooms.set(item.id, zoom)
     if (untouched.has(item.id)) {
@@ -1548,12 +1553,17 @@ const render = (): void => {
   geometry = placed
   // From here on, an item shrunk to stay on screen has the size it's drawn at.
   shown = asDrawn(chosen, placed)
-  // Items back at their owner's spot drop their rule first, so their owner's placement can be
-  // read. Not mid-drag: the dragged item leaving its row moves the owner's placement under it.
+  // Items back at their owner's spot, or in a column the page draws, drop their rule first, so where
+  // they are now can be read. Not mid-drag: the dragged item leaving its row moves the owner's placement under it.
   if (drag === null) {
     const back = [
       ...untouchedItems(shown.map, OWNER_PLACEMENT, (id) => onPage.has(id)),
       ...unplaced,
+      ...liveItems()
+        .filter(({ id, element: own }) =>
+          own === undefined ? inMenu(shown, id) : onRail(shown, id) || inMenu(shown, id),
+        )
+        .map(({ id }) => id),
     ]
     if (back.some((id) => ruled.has(id))) {
       writeRules(shown, written.rects, new Set([...written.untouched, ...back]))
