@@ -283,6 +283,15 @@ const current = (): StagedLayout => draft ?? saved
 /** Whether edit layout is open, so other keyboard handlers stand aside. */
 export const isEditingLayout = (): boolean => draft !== null
 
+/** Our controls in the open group whose popup is open, such as Friends with its menu. */
+const openPopups = (): HTMLElement[] =>
+  openGroup === null
+    ? []
+    : (groups.get(openGroup)?.members ?? []).flatMap((item) => {
+        const own = item.element?.()
+        return own?.model.expanded === true ? [own] : []
+      })
+
 /**
  * What's open over the map, top first: a popup a control opened, such as Friends' menu or Wplace's
  * Search, then the open group, then the overflow menu that group may be in. Escape closes the top
@@ -291,9 +300,7 @@ export const isEditingLayout = (): boolean => draft !== null
  */
 const topLayer = (): 'popup' | 'group' | 'overflow' | null => {
   if (openGroup === null && openDock === null) return null
-  const members = openGroup === null ? [] : (groups.get(openGroup)?.members ?? [])
-  const hangs = members.some((item) => item.element?.().model.expanded === true)
-  if (hangs || focusedElement()?.closest(':modal') != null) return 'popup'
+  if (openPopups().length > 0 || focusedElement()?.closest(':modal') != null) return 'popup'
   return openGroup === null ? 'overflow' : 'group'
 }
 
@@ -1983,7 +1990,11 @@ const closeOthers = (path: readonly EventTarget[]): boolean => {
   const inMenu = menu.some((id) => pressed(id) || (inGroup && id === openGroup))
   const closed = openGroup !== null && !inGroup
   if (!closed && (openDock === null || onMenuButton || inMenu)) return false
-  if (closed) openGroup = null
+  if (closed) {
+    // Their popups would be left hanging from nothing. Pressed again, each control closes its own.
+    for (const control of openPopups()) control.click()
+    openGroup = null
+  }
   if (!onMenuButton && !inMenu) openDock = null
   schedule()
   return closed

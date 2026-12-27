@@ -2,7 +2,9 @@ import type { LayoutDocument } from '@caelestis/shared'
 import { type EditLayoutIntent, registerCaelestisUi } from '@caelestis/ui/elements'
 import { setFeatureOn } from '../src/feature-switches.js'
 import { installKeyboardShortcuts } from '../src/keyboard-shortcuts.js'
+import { friendsMenuOpen, startFriends } from '../src/ui/friends-menu.js'
 import { installLayout, openEditLayout } from '../src/ui/layout.js'
+import { installRail } from '../src/ui/rail.js'
 
 type Point = { readonly x: number; readonly y: number }
 type BrowserInput =
@@ -257,7 +259,7 @@ export const runEditGroupContract = async () => {
  */
 export const runGroupMembersContract = async () => {
   const spot = { corner: 'tl' as const, dx: 200, dy: 200 }
-  const { search } = mountPage({
+  const { search, presses } = mountPage({
     docks: { tr: [['g-1:w-search,w-leaderboard', 'w-search', 'w-leaderboard']] },
     floating: { 'g-2:c-measure,c-friends': spot },
   })
@@ -270,6 +272,25 @@ export const runGroupMembersContract = async () => {
   await browserInput({ key: 'Escape' })
   await settle()
   check('Escape did not give focus back from Search', document.activeElement === group)
+
+  // Friends' menu hangs from its control in the group, so a press on the map closes both.
+  installRail({
+    isOpen: () => false,
+    toggleWorld: () => {},
+    toggleAlliance: () => {},
+    insetAllianceDrawer: () => {},
+  })
+  startFriends()
+  await browserInput(center(byId('caelestis-group-g-2')))
+  await settle()
+  await browserInput(center(byId(FRIENDS)))
+  await settle()
+  check('Friends did not open from its group', friendsMenuOpen() && onScreen(FRIENDS))
+  await browserInput({ x: 900, y: 700 })
+  await settle()
+  check('a press on the map left Friends open', !friendsMenuOpen())
+  check('a press on the map left its group open', !onScreen(FRIENDS))
+  check(`closing both also pressed the map: ${presses}`, presses.length === 0)
 
   setFeatureOn('measure', false)
   await settle()
