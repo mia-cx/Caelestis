@@ -21,7 +21,7 @@ Move, resize or hide the buttons on the map, Wplace's and Caelestis's alike, and
 
 ![The edit layout bar: the Layout menu with New, Duplicate and Delete, Name, the Hidden tray holding Overlays, and Reset, Cancel and Done.](images/panel/edit-layout-bar.png)
 
-The panel's rail is a dock too. Drag a button from the rail onto the map, or put a map control such as Wplace's **Search** on the rail. Controls on the rail travel with the panel when you pop it out, and disappear while the panel is closed.
+The panel's rail is a dock too. Drag a button from the rail onto the map, or put a map control such as Wplace's **Search** on the rail. Controls on the rail travel with the panel when you pop it out, and disappear while the panel is closed. On a phone, edit layout shrinks the panel to its rail, so you can reach the docks around it. Press the moon to show or hide the rail.
 
 During the Christmas event, move **Album**, **Packs**, **Challenges** and **Help** while your village is on screen. Move away from it to arrange **My village**. You can put these buttons on the map or in **Hidden**. The panel's rail doesn't accept them. When there's room, the charge countdown sits above the event buttons.
 

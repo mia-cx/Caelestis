@@ -212,7 +212,7 @@
 <svelte:window onpointermove={pointermove} onpointerup={commit} onpointercancel={commit} />
 
 {#snippet contents()}
-<section class="panel caelestis-panel-surface" class:editing-layout={model.editingLayout} aria-label="Caelestis">
+<section class="panel caelestis-panel-surface" class:editing-layout={model.editingLayout} class:rail-only={model.railOnly} aria-label="Caelestis">
   {#if !poppedOut && model.minWidth < model.maxWidth}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -368,6 +368,9 @@
   .body { display: grid; flex: 1; min-block-size: 0; min-inline-size: 0; }
   /* Edit layout dims the panel like the map; its rail's controls stay lit (see Panel.element). */
   .editing-layout > header, .editing-layout .body, .editing-layout .sidebar { filter: brightness(0.4) saturate(0.7); }
+  .rail-only > header, .rail-only > .resize, .rail-only .body, .rail-only .sidebar { display: none; }
+  /* It ends above edit layout's bar in the middle of the screen, and scrolls past that. */
+  .rail-only .rail { max-block-size: calc(50dvh - 12.5rem); min-block-size: 3.5rem; box-sizing: border-box; }
   .sidebar { display: flex; flex: none; flex-direction: column; inline-size: min(28rem, 45%); min-block-size: 0; }
   .sidebar-head { display: flex; flex: none; align-items: center; gap: 0.5rem; padding: 0.5rem 0.5rem 0 var(--caelestis-content-inset); }
   h3 { flex: 1; margin: 0; font: 700 0.875rem/1.25 var(--caelestis-font); }
