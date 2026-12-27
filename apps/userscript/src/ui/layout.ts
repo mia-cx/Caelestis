@@ -921,6 +921,37 @@ const railView = (): LayoutRect | null => {
   return view == null ? null : rectOf(view)
 }
 
+/** How tall edit layout's bar draws, whatever it has to scroll: more hidden items, more rows. */
+const editBarHeight = (): number => {
+  const bar = host?.shadowRoot?.querySelector<HTMLElement>('.bar')
+  return bar == null ? 0 : bar.scrollHeight + bar.offsetHeight - bar.clientHeight
+}
+
+/** The panel while only its rail shows, as on a phone in edit layout. */
+const phoneRail = (): HTMLElement | null => {
+  const panel = document.getElementById(PANEL_ID) as CaelestisElement<'caelestis-panel'> | null
+  return panel?.model?.railOnly === true ? panel : null
+}
+
+/**
+ * Puts the phone's rail in the middle of the screen, past where the top dock takes a drop, with the
+ * room that leaves above the bar and the docks at the bottom. Its own reach stays clear of the top
+ * dock's. The bar draws after this and may change height, so the next frame looks again.
+ */
+const placePhoneRail = (docks: StageGeometry['docks']): void => {
+  const panel = phoneRail()
+  if (panel === null) return
+  const top = docks.t.zone.y + docks.t.zone.h + DOCK_REACH
+  const bar = editBarHeight()
+  const bottom = Math.min(docks.b.zone.y, docks.bl.zone.y, docks.br.zone.y)
+  const room = Math.max(0, bottom - bar - 2 * EDGE - top)
+  panel.style.top = `${top}px`
+  panel.style.setProperty('--rail-room', `${room}px`)
+  requestAnimationFrame(() => {
+    if (editBarHeight() !== bar) schedule()
+  })
+}
+
 /** How many pixels a wheel line moves, for wheels that count in lines rather than pixels. */
 const WHEEL_LINE_PX = 16
 
@@ -1207,6 +1238,7 @@ ${PROFILE_MENU} > * { flex-shrink: 0 !important; }`)
   const inEvent = ['@layer caelestis-layout {']
   const next = new Set<string>()
   const lifted = liftedOverPopout(layout)
+  const railScrolls = scrollingRail() !== null
   for (const item of allItems()) {
     if (!onPage.has(item.id)) {
       zooms.delete(item.id)
@@ -1221,6 +1253,10 @@ ${PROFILE_MENU} > * { flex-shrink: 0 !important; }`)
     // A finger on a Wplace control placed on the rail scrolls the rail; see `swipeRailUnder`.
     if (item.owner === 'wplace' && onRail(layout, item.id))
       out.push(`${item.box} { touch-action: none !important; }`)
+    // Ours sit in the rail's scrolling box, where the browser would take the finger carrying one for
+    // a scroll. Only a rail longer than its box keeps up and down for that.
+    else if (draft !== null && onRail(layout, item.id))
+      out.push(`${item.box} { touch-action: ${railScrolls ? 'pan-y' : 'none'} !important; }`)
     const zoom = zoomFor(item, sizeOf(layout, item))
     zooms.set(item.id, zoom)
     if (untouched.has(item.id)) {
@@ -1442,6 +1478,7 @@ const modelFor = (
   const menu = openMenu()
   const covered = (rect: LayoutRect): boolean => menu !== null && overlaps(rect, menu)
   const railScrolls = scrollingRail() !== null
+  const rail = phoneRail()?.getBoundingClientRect()
   const inGroup = target?.kind === 'group' && target.index !== undefined
   const zone = (dock: StageDockId | 'group', rect: LayoutRect | null) =>
     rect === null || ((dock === 'group' || !isMenuDock(dock)) && covered(rect))
@@ -1456,6 +1493,7 @@ const modelFor = (
   return {
     ...empty,
     editing: true,
+    ...(rail === undefined ? {} : { barFrom: rail.bottom + EDGE }),
     // The open group's controls draw over what's behind them, so they're the first to take a press.
     items: [
       ...liveItems().filter(({ id }) => lastGroup?.rects.has(id)),
@@ -1550,12 +1588,17 @@ const render = (): void => {
   geometry = placed
   // From here on, an item shrunk to stay on screen has the size it's drawn at.
   shown = asDrawn(chosen, placed)
-  // Items back at their owner's spot drop their rule first, so their owner's placement can be
-  // read. Not mid-drag: the dragged item leaving its row moves the owner's placement under it.
+  // Items back at their owner's spot, or in a column the page draws, drop their rule first, so where
+  // they are now can be read. Not mid-drag: the dragged item leaving its row moves the owner's placement under it.
   if (drag === null) {
     const back = [
       ...untouchedItems(shown.map, OWNER_PLACEMENT, (id) => onPage.has(id)),
       ...unplaced,
+      ...liveItems()
+        .filter(({ id, element: own }) =>
+          own === undefined ? inMenu(shown, id) : onRail(shown, id) || inMenu(shown, id),
+        )
+        .map(({ id }) => id),
     ]
     if (back.some((id) => ruled.has(id))) {
       writeRules(shown, written.rects, new Set([...written.untouched, ...back]))
@@ -1564,6 +1607,8 @@ const render = (): void => {
       shown = asDrawn(chosen, placed)
     }
   }
+  // It holds still while an item is carried, so a drop lands where the painter aimed.
+  if (drag === null) placePhoneRail(placed.docks)
   const rects = new Map(placed.rects)
   const overflowing = openDock === null ? undefined : placed.docks[openDock]
   if (
@@ -2065,6 +2110,9 @@ const OUR_ITEMS = new Set([
   PANEL_ID,
 ])
 
+const isEditBar = (target: EventTarget): boolean =>
+  target instanceof Element && target.matches('.bar')
+
 const mountHost = (): EditLayoutHost => {
   const el = document.createElement('caelestis-edit-layout')
   el.id = HOST_ID
@@ -2081,7 +2129,8 @@ const mountHost = (): EditLayoutHost => {
     (event) => {
       if (draft === null) return
       event.stopPropagation()
-      event.preventDefault()
+      // The bar scrolls on a screen too short for it; nothing else under a wheel moves.
+      if (event.ctrlKey || !event.composedPath().some(isEditBar)) event.preventDefault()
     },
     { passive: false },
   )

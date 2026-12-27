@@ -30,6 +30,8 @@ export interface PanelModel {
    * edit layout arranges. A popped-out panel docks back.
    */
   readonly editingLayout?: boolean
+  /** Whether only the rail's dock shows, as on a phone in edit layout, to leave the map's docks clear. */
+  readonly railOnly?: boolean
   /** The panel's whole width, rail included. Equal min and max widths leave nothing to resize. */
   readonly width: number
   readonly minWidth: number

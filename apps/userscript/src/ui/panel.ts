@@ -71,7 +71,7 @@ import { positionChargeForecast } from './charge-forecast.js'
 import { closeChallenges } from './event-challenges.js'
 import { showGuide } from './guide.js'
 import { followPanel, isEditingLayout, onEditLayoutChange, openEditLayout } from './layout.js'
-import { CLEAR_OF_RAIL, EDGE, GAP, PANEL_LAYER } from './metrics.js'
+import { CLEAR_OF_RAIL, EDGE, GAP, PANEL_LAYER, RAIL_BUTTON } from './metrics.js'
 import { mountNotificationsIn, showToast, syncToastPlacement } from './notification-host.js'
 import { glideOverlayControls, invalidateOverlayControlsEdge } from './overlay-menu.js'
 import {
@@ -141,13 +141,23 @@ const PHONE = '(max-width: 40rem)'
 const fillsScreen = (): boolean =>
   panelSessions.scope() === 'world' && window.matchMedia(PHONE).matches
 
+/**
+ * On a phone, edit layout leaves only the panel's rail on screen: the whole panel would lie over the
+ * map's docks, and there is no room beside it.
+ */
+const railOnly = (): boolean => fillsScreen() && isEditingLayout()
+/** The rail with its own padding. */
+const RAIL_ONLY_WIDTH = RAIL_BUTTON + 2 * EDGE
+
 const maximumPanelWidth = (): number =>
   fillsScreen()
     ? document.documentElement.clientWidth
     : Math.min(720, Math.max(0, document.documentElement.clientWidth - 96))
 const minimumPanelWidth = (): number => Math.min(260, maximumPanelWidth())
 const panelWidthForViewport = (wanted: number): number =>
-  Math.min(maximumPanelWidth(), Math.max(minimumPanelWidth(), wanted))
+  fillsScreen()
+    ? maximumPanelWidth()
+    : Math.min(maximumPanelWidth(), Math.max(minimumPanelWidth(), wanted))
 
 const panelSessions = new PanelSessions()
 let panelSurface: TemplateSurface = WORLD_TEMPLATE_SURFACE
@@ -191,11 +201,20 @@ const insetFromScreenEdge = (): number => {
   return (panelSide === 'right' ? viewport - button.left : button.right) + GAP
 }
 
-/** Float the world panel beside its rail, or fill the screen on a phone. */
+/** Float the world panel beside its rail, or fill the screen on a phone: see `railOnly` for editing. */
 const placeWorldPanel = (panel: PanelHost): void => {
+  const away = panelSide === 'right' ? 'left' : 'right'
+  if (railOnly()) {
+    // Between the docks on both sides; the layout sets how far down, as that depends on the docks.
+    const x = `calc(50% - ${RAIL_ONLY_WIDTH / 2}px)`
+    Object.assign(panel.style, { bottom: 'auto', [panelSide]: x })
+    panel.style[away] = 'auto'
+    panel.style.setProperty('--pane-inset', x)
+    panel.style.setProperty('--panel-radius', 'var(--caelestis-radius)')
+    return
+  }
   const full = fillsScreen()
   const inset = full ? 0 : insetFromScreenEdge()
-  const away = panelSide === 'right' ? 'left' : 'right'
   Object.assign(panel.style, {
     top: full ? '0' : `${EDGE}px`,
     bottom: full ? '0' : `${EDGE}px`,
@@ -288,8 +307,10 @@ const panelModel = (width = panelWidthForViewport(getState().panelWidth)): Panel
   view: currentView(),
   title: panelTitle(panelSurface),
   showSettings: showsSettings(),
-  ...(hasOwnRail() ? { side: panelSide, rail: true, editingLayout: isEditingLayout() } : {}),
-  width,
+  ...(hasOwnRail()
+    ? { side: panelSide, rail: true, editingLayout: isEditingLayout(), railOnly: railOnly() }
+    : {}),
+  width: railOnly() ? RAIL_ONLY_WIDTH : width,
   minWidth: minimumPanelWidth(),
   maxWidth: maximumPanelWidth(),
   ...(treeShown() ? treeViewModel() : {}),
@@ -297,8 +318,11 @@ const panelModel = (width = panelWidthForViewport(getState().panelWidth)): Panel
   ...(currentView() === 'settings' && showsSettings() ? { settings: settingsModel() } : {}),
 })
 
+/** Whether the painter can see the world's templates, which `railOnly` leaves out. */
+const worldTreeOnScreen = (): boolean => panelSessions.isWorldTreeVisible() && !railOnly()
+
 const notifyWorldTreeVisible = (): void => {
-  if (panelSessions.isWorldTreeVisible()) acknowledgeVisibleAlarms()
+  if (worldTreeOnScreen()) acknowledgeVisibleAlarms()
 }
 
 const syncSettingsVisible = (): void =>
@@ -710,7 +734,7 @@ const selectAlliancePanelSurface = (active: ActiveAllianceSurface | null): void 
 
 /** Whether the open world tree presents this template after search, filters, and collapse. */
 const isWorldTemplatePresented = (server: ServerConnection, templateId: string): boolean =>
-  panelSessions.isWorldTreeVisible() && treeViewPresents(serverTemplateTreeKey(server, templateId))
+  worldTreeOnScreen() && treeViewPresents(serverTemplateTreeKey(server, templateId))
 
 /** The panel hides while the template studio is open, and comes back if it was open before. */
 let hiddenForStudio = false
@@ -754,10 +778,16 @@ export const installPanel = (): void => {
     },
   })
   onClaimEditorChange(closePanelForMobileDrawing)
-  // Edit layout dims the panel around its rail, and docks it if it's popped out.
+  // Edit layout dims the panel around its rail, and docks it if it's popped out. On a phone it leaves
+  // the rail alone on screen, and the panel fills it again after.
   onEditLayoutChange(() => {
     const panel = currentPanel()
-    if (panel !== null && hasOwnRail()) panel.model = panelModel(currentPanelWidth(panel))
+    if (panel === null || !hasOwnRail()) return
+    panel.model = fillsScreen() ? panelModel() : panelModel(currentPanelWidth(panel))
+    placeWorldPanel(panel)
+    followPanel(0)
+    // On a phone, the templates are back on screen.
+    notifyWorldTreeVisible()
   })
   // The Painters drawer's claim button follows the editor opening and closing, not every drag step.
   let claimModeWasActive = isClaimModeActive()

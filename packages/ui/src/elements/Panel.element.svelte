@@ -34,7 +34,7 @@
       <div class="rail-dock" data-layout-dock="rail">
         <svelte:element this={'slot'} name="rail" />
       </div>
-      <div class="rail-end" class:dimmed={model.editingLayout}>
+      <div class="rail-end" class:dimmed={model.editingLayout} hidden={model.railOnly}>
         <hr />
         <svelte:element this={'slot'} name="rail-end" />
       </div>
@@ -80,6 +80,7 @@
   .rail-dock { display: flex; flex: 1; flex-direction: column; align-items: center; gap: 0.75rem; align-self: stretch; }
   /* Appearance and Settings sit at the rail's foot, below a separator. */
   .rail-end { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; margin-block-start: auto; }
+  .rail-end[hidden] { display: none; }
   .rail-end.dimmed { filter: brightness(0.4) saturate(0.7); }
   hr { align-self: stretch; margin: 0; border: 0; border-block-start: 1px solid var(--caelestis-border); }
 </style>

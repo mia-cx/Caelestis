@@ -54,10 +54,11 @@ socket.addEventListener('message', ({ data }) => {
     const { id, input } = JSON.parse(response.params.payload)
     void (async () => {
       if (input.screen) {
-        // A screen `height` tall, with touch input, until the contract asks for the default back.
-        const { height, touch } = input.screen
+        // A screen this size, with touch input, until the contract asks for the default back.
+        const { width, height, touch } = input.screen
         await call('Emulation.setDeviceMetricsOverride', {
           ...SCREEN,
+          ...(width === undefined ? {} : { width }),
           ...(height === undefined ? {} : { height }),
         })
         await call('Emulation.setTouchEmulationEnabled', { enabled: touch === true })
@@ -255,6 +256,35 @@ try {
   )
   if (!(rail?.swiped > 0) || !(rail?.carried > 0))
     throw new Error('rail scroll contract returned an incomplete result')
+  const dropped = await runContract(
+    'runRailDropContract()',
+    'data:text/html,<!doctype html><title>rail drop</title>',
+  )
+  if (dropped?.clicks !== 1) throw new Error('rail drop contract returned an incomplete result')
+  for (const [width, height] of [
+    [390, 844],
+    [360, 640],
+    [320, 568],
+  ])
+    for (const count of [1, 6]) {
+      const phone = await runContract(
+        `runPhoneRailContract(${width}, ${height}, ${count})`,
+        'data:text/html,<!doctype html><title>phone rail</title>',
+      )
+      if (phone?.filled !== width)
+        throw new Error('phone rail contract returned an incomplete result')
+    }
+  const shortBar = await runContract(
+    'runShortBarContract()',
+    'data:text/html,<!doctype html><title>short bar</title>',
+  )
+  if (!(shortBar?.scrolled > 0)) throw new Error("a wheel didn't scroll edit layout's bar")
+  const crowded = await runContract(
+    'runCrowdedBarContract()',
+    'data:text/html,<!doctype html><title>crowded bar</title>',
+  )
+  if (crowded?.reached !== 'Done')
+    throw new Error('crowded bar contract returned an incomplete result')
 
   const page = 'data:text/html,<!doctype html><title>event layout</title>'
   const countdown = await runContract('runEventCountdownContract()', page)
