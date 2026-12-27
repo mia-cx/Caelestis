@@ -1,6 +1,7 @@
 import { encodeIndexedPng } from '@caelestis/shared'
 import './event-layout.js'
 import './open-menu.js'
+import './layout-groups.js'
 import './overlay-menu.js'
 import './rail-scroll.js'
 import { clearDraftPixels, draftPixels, registerDraftCanvas } from '../src/draft-pixels.js'

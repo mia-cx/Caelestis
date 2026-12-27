@@ -5,6 +5,7 @@
   import Choices from '../foundations/Choices.svelte'
   import Icon from '../foundations/Icon.svelte'
   import MenuStyles from '../foundations/MenuStyles.svelte'
+  import { selectFace } from '../foundations/select-face.js'
   import RailControl from '../rail/RailControl.svelte'
   import type { EditLayoutIntent, EditLayoutModel, EditLayoutSide } from './model.js'
 
@@ -19,6 +20,7 @@
   /** Space between a popover and what it opens from, and from the viewport's edge. */
   const POPOVER_GAP = 8
 
+  let bar = $state<HTMLElement | null>()
   let tray = $state<HTMLElement>()
   let toolbar = $state<HTMLElement>()
   let overflowMenu = $state<HTMLElement>()
@@ -101,9 +103,11 @@
   const itemAt = (x: number, y: number) =>
     model.items.find(({ id, rect }) => id !== model.dragging && within(rect, x, y))
 
+  const isMenu = (dock: EditLayoutModel['zones'][number]['dock']): boolean => dock !== 'group' && isMenuDock(dock)
+
   /** Whether a menu's docks show, and (x, y) is outside all of them. */
   const outsideMenu = (x: number, y: number): boolean => {
-    const docks = model.zones.filter((zone) => isMenuDock(zone.dock))
+    const docks = model.zones.filter((zone) => isMenu(zone.dock))
     return docks.length > 0 && !docks.some((zone) => within(zone.rect, x, y))
   }
 
@@ -196,6 +200,22 @@
     if (overflowMenu !== undefined && model.overflowMenu !== undefined)
       placeBeside(overflowMenu, model.overflowMenu.anchor, model.overflowMenu.side)
   })
+  // The bar sits in the middle, and steps past an open group it would cover, as one is on a phone.
+  $effect(() => {
+    // Null once edit layout has closed and taken it away.
+    if (bar == null) return
+    const { offsetWidth: width, offsetHeight: height } = bar
+    const x = (window.innerWidth - width) / 2
+    const y = (window.innerHeight - height) / 2
+    const group = model.zones.find((zone) => zone.dock === 'group')?.rect
+    const covers =
+      group !== undefined &&
+      group.x < x + width && group.x + group.w > x && group.y < y + height && group.y + group.h > y
+    const below = covers ? group.y + group.h + POPOVER_GAP : 0
+    const above = covers ? group.y - POPOVER_GAP - height : 0
+    bar.style.top = covers ? `${below + height <= window.innerHeight ? below : above}px` : ''
+    bar.style.translate = covers ? '-50% 0' : ''
+  })
 </script>
 
 <MenuStyles />
@@ -203,7 +223,7 @@
 <div class="stage" class:editing={model.editing} bind:this={stage}>
   {#if model.editing}
     {#each model.zones as zone (zone.dock)}
-      <div class="zone" class:surface={zone.dock === 'rail' || isMenuDock(zone.dock)} class:target={zone.target} style={box(zone.rect)}></div>
+      <div class="zone" class:surface={zone.dock === 'rail' || isMenu(zone.dock)} class:target={zone.target} style={box(zone.rect)}></div>
     {/each}
     {#if model.guide !== undefined}<div class="guide" style={box(model.guide)}></div>{/if}
     <!-- The pointer passes through handles to the items under them; keys open their size and Hide. -->
@@ -213,6 +233,7 @@
         class="handle {item.owner}"
         class:hovered={hovered === item.id}
         class:selected={model.selected === item.id}
+        class:grouping={model.grouping === item.id}
         class:dragging={model.dragging === item.id}
         style={box(item.rect)}
         aria-label={item.label}
@@ -228,15 +249,21 @@
   {/each}
 
   {#if model.editing}
-    <section class="bar caelestis-menu" aria-label={m.layout_edit()}>
+    <section class="bar caelestis-menu" aria-label={m.layout_edit()} bind:this={bar}>
       {#if model.layouts !== undefined}
         {@const layouts = model.layouts}
+        {@const name = layouts.items.find((layout) => layout.id === layouts.active)?.name ?? ''}
         <h2>{m.layout_title()}</h2>
         <div class="layouts">
           <select
             class="caelestis-select"
             aria-label={m.layout_title()}
             value={layouts.active}
+            {@attach (select) => {
+              // The face copies the name when it's made, so a new name needs a new one.
+              void name
+              return selectFace(select)
+            }}
             onchange={(event) => onIntent({ type: 'layout-switch', id: event.currentTarget.value })}
           >
             {#each layouts.items as layout (layout.id)}<option value={layout.id}>{layout.name}</option>{/each}
@@ -250,7 +277,7 @@
           <!-- Keys never get past edit layout, so the name commits as it's typed. -->
           <input
             class="caelestis-field caelestis-field-look"
-            value={layouts.items.find((layout) => layout.id === layouts.active)?.name ?? ''}
+            value={name}
             oninput={(event) => onIntent({ type: 'layout-rename', name: event.currentTarget.value })}
           />
         </label>
@@ -274,14 +301,32 @@
       {@const item = model.toolbar}
       <div class="pop caelestis-menu" role="dialog" tabindex="-1" aria-label={item.label} bind:this={toolbar} onmousedown={keepFocus}>
         <strong>{item.label}</strong>
-        <Choices
-          label={m.layout_size()}
-          options={(['s', 'm', 'l'] as const).map((size) => ({ id: size, label: size.toUpperCase(), title: SIZE_NAMES[size], disabled: !item.sizes.includes(size) }))}
-          active={item.size}
-          onChoose={(size) => onIntent({ type: 'size', id: item.id, size })}
-        />
+        {#if item.sizes.length > 0}
+          <Choices
+            label={m.layout_size()}
+            options={(['s', 'm', 'l'] as const).map((size) => ({ id: size, label: size.toUpperCase(), title: SIZE_NAMES[size], disabled: !item.sizes.includes(size) }))}
+            active={item.size}
+            onChoose={(size) => onIntent({ type: 'size', id: item.id, size })}
+          />
+        {/if}
         {#if item.hideable}
           <Button label={m.layout_hide()} kind="ghost" size="small" onclick={() => onIntent({ type: 'hide', id: item.id })} />
+        {/if}
+        {#if item.ungroups !== undefined}
+          <Button label={item.ungroups === 'group' ? m.layout_ungroup() : m.layout_take_out()} kind="ghost" size="small" onclick={() => onIntent({ type: 'ungroup', id: item.id })} />
+        {/if}
+        {#if item.groupWith.length > 0}
+          <!-- Its picker needs the press that `keepFocus` would cancel. -->
+          <select
+            class="caelestis-select"
+            aria-label={m.layout_group_with()}
+            value=""
+            onmousedown={(event) => event.stopPropagation()}
+            onchange={(event) => onIntent({ type: 'group', id: item.id, with: event.currentTarget.value })}
+          >
+            <option value="" disabled hidden>{m.layout_group_with()}</option>
+            {#each item.groupWith as other (other.id)}<option value={other.id}>{other.label}</option>{/each}
+          </select>
         {/if}
       </div>
     {/if}
@@ -314,9 +359,10 @@
   .handle::before { content: ''; position: absolute; inset-block-start: -4px; inset-inline-start: -4px; inline-size: 8px; block-size: 8px; border: 2px solid var(--caelestis-pixel-ink); background: white; }
   .handle.caelestis::before { background: var(--caelestis-primary); }
   @media (hover: hover) { .handle.hovered { outline: 2px solid rgb(255 255 255 / 0.7); outline-offset: 2px; } }
+  .handle.grouping { outline: 3px solid var(--caelestis-primary); outline-offset: 3px; background: color-mix(in oklab, var(--caelestis-primary) 35%, transparent); }
   .handle.selected, .handle:focus-visible { outline: 3px solid var(--caelestis-primary); outline-offset: 3px; }
 
-  .bar { position: absolute; inset-block-start: 50%; inset-inline-start: 50%; translate: -50% -50%; display: flex; flex-direction: column; gap: 0.5rem; inline-size: min(22rem, calc(100% - 2rem)); padding: 0.75rem; box-shadow: var(--caelestis-popover-shadow); }
+  .bar { position: absolute; inset-block-start: 50%; inset-inline-start: 50%; translate: -50% -50%; display: flex; flex-direction: column; gap: 0.5rem; /* On a phone, clear of the docks on both sides. */ inline-size: min(22rem, max(100% - 7.5rem, 15rem)); padding: 0.75rem; box-shadow: var(--caelestis-popover-shadow); }
   h2 { margin: 0; font: 600 0.75rem/1 var(--caelestis-font); color: var(--caelestis-muted-text); }
   .layouts { display: flex; gap: 0.25rem; align-items: center; }
   .layouts select { flex: 1; min-inline-size: 0; }
@@ -327,9 +373,10 @@
   .empty { padding-inline: 0.25rem; color: var(--caelestis-muted-text); font-size: 0.75rem; }
   .actions { display: flex; gap: 0.5rem; justify-content: flex-end; }
 
-  .chip { display: inline-flex; align-items: center; block-size: 2rem; padding-inline: 0.625rem; border: var(--caelestis-border-width) solid var(--caelestis-border); border-radius: var(--caelestis-radius); background: var(--caelestis-raised-surface); color: var(--caelestis-text); font: 600 0.75rem/1 var(--caelestis-font); cursor: grab; touch-action: none; }
+  .chip { overflow: hidden; max-inline-size: 100%; text-overflow: ellipsis; white-space: nowrap; block-size: 2rem; padding-inline: 0.625rem; border: var(--caelestis-border-width) solid var(--caelestis-border); border-radius: var(--caelestis-radius); background: var(--caelestis-raised-surface); color: var(--caelestis-text); font: 600 0.75rem/1 var(--caelestis-font); cursor: grab; touch-action: none; }
 
   .pop { z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; max-inline-size: 18rem; padding: 0.5rem; box-shadow: var(--caelestis-popover-shadow); }
+  .pop select { flex-basis: 100%; }
   .pop strong { flex-basis: 100%; font: 600 0.8125rem/1.2 var(--caelestis-font); }
 
   @media (prefers-reduced-motion: no-preference) {

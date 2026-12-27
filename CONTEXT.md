@@ -83,6 +83,10 @@ The menu a dock opens for items that don't fit in it, with its arrow pointing aw
 An item on screen that does something when interacted with, like a rail button. Wplace's own buttons are controls too.
 _Avoid_: Button (for the general case)
 
+**Group**:
+Two or more controls behind one button, which opens them beside it. A group sits in a layout as a control does, and holds no widget or other group.
+_Avoid_: Folder, stack, menu
+
 **Widget**:
 An item on screen that shows information, like the charge countdown. Pressing one acts on what it shows, if anything: the charge countdown adds the moment charges are full to a calendar.
 

@@ -116,3 +116,19 @@ describe('a layout saved before the Christmas event', () => {
     expect(inEvent.map(({ id }) => stageOfItem(loaded, id))).toEqual([null, null, null, null, null])
   })
 })
+
+describe('the Markers group the default layout starts with', () => {
+  const MARKERS = ['c-colour', 'c-markers', 'c-target', 'c-overflow']
+
+  it('goes to a painter who arranged other controls', () => {
+    const { docks, groups } = load({ map: { docks: { bl: [['c-archive', 'w-settings']] } } }).map
+    expect(docks.l).toEqual([['g-markers']])
+    expect(groups).toEqual({ 'g-markers': MARKERS })
+  })
+
+  it('leaves the marker toggles loose for a painter who arranged them', () => {
+    const { docks, groups } = load({ map: { docks: { l: [[...MARKERS, 'c-friends']] } } }).map
+    expect(docks.l).toEqual([[...MARKERS, 'c-friends']])
+    expect(groups).toEqual({})
+  })
+})

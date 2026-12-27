@@ -108,3 +108,29 @@ it('opens again from Settings for a painter who finished it long ago', async () 
   await vi.advanceTimersByTimeAsync(1_000)
   expect(step()).toBe('moon')
 })
+
+it('says what a group is for, and leaves the controls it opens alone', async () => {
+  const group = ['g-1:w-search,w-leaderboard,c-measure', 'w-search', 'w-leaderboard', 'c-measure']
+  localStorage.setItem('caelestis.layouts', JSON.stringify({ version: 1, ids: ['a'] }))
+  localStorage.setItem(
+    'caelestis.layout.a',
+    JSON.stringify({ version: 1, name: 'Mine', stages: { map: { docks: { tr: [group] } } } }),
+  )
+  await load()
+  document
+    .querySelector('.disable-pinch-zoom > div')
+    ?.insertAdjacentHTML(
+      'beforeend',
+      '<button data-tooltip="Search"></button><button data-tooltip="Leaderboard"></button>',
+    )
+  installLayout()
+  await vi.advanceTimersByTimeAsync(100)
+  document.getElementById('caelestis-group-g-1')?.click()
+  showGuide()
+  await vi.advanceTimersByTimeAsync(1_000)
+  act('next')
+  const said = new Map(shown()?.model.buttons.map(({ id, says }) => [id, says]))
+  expect(said.get('caelestis-group-g-markers')).toBe('Mark pixels to paint or fix')
+  expect(said.get('caelestis-group-g-1')).toBe('Search, Leaderboard +1')
+  expect(['w-search', 'w-leaderboard', 'c-measure'].filter((id) => said.has(id))).toEqual([])
+})

@@ -9,7 +9,8 @@ import { type Stop, stopAll } from '../listeners.js'
 import { onStoredValueChange, storedKeys, storedValue, storeValue } from '../stored-values.js'
 import { OPEN_DIALOG } from '../wplace-dom.js'
 import { isPaintOpen } from '../wplace-paint.js'
-import { isEditingLayout, openEditLayout } from './layout.js'
+import { sayGroup } from './control-groups.js'
+import { groupedControls, isEditingLayout, openEditLayout } from './layout.js'
 import { LAYOUT_ITEMS, type LayoutItem, layoutItem } from './layout-items.js'
 import { EDITOR_LAYER } from './metrics.js'
 import { railContainer } from './rail.js'
@@ -115,9 +116,10 @@ const buttonsOnScreen = (): GuideModel['buttons'] => {
     if (rect === null) return []
     const id = itemByElement.get(`#${el.id}`) ?? el.id
     const label = layoutItem.get(id)?.label ?? (el as RailControl).model?.label
-    return [{ id, rect, says: SAYS[id] ?? label }]
+    return [{ id, rect, says: SAYS[id] ?? sayGroup(el) ?? label }]
   })
-  const known = new Set(ours.map(({ id }) => id))
+  // A group's controls come and go with it, so its button alone is outlined.
+  const known = new Set([...ours.map(({ id }) => id), ...groupedControls()])
   const others = LAYOUT_ITEMS.flatMap((item) => {
     const rect = known.has(item.id) || item.element !== undefined ? null : shownAt(find(item))
     return rect === null ? [] : [{ id: item.id, rect }]
@@ -203,7 +205,10 @@ const look = (): void => {
       step === 'layout'
         ? onScreen
         : onScreen.filter(({ id }) => id === 'c-menu').map(({ id, rect }) => ({ id, rect })),
-    onScreen: onScreen.map(({ rect }) => rect),
+    onScreen: [
+      ...onScreen.map(({ rect }) => rect),
+      ...groupedControls().flatMap((id) => rectOf(id) ?? []),
+    ],
     paint: rectOf('w-paint'),
     editLayout,
   }

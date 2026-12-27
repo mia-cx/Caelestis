@@ -6,7 +6,7 @@ export type RailControl = CaelestisElement<'caelestis-rail-control'>
 interface RailButtonOptions {
   readonly model: RailControlModel
   /** Runs when the button is clicked. */
-  readonly activate: () => void
+  readonly activate: (event: MouseEvent) => void
   readonly id?: string
   /** The document the button lives in: an alliance editor's, or the page's. */
   readonly document?: Document
@@ -33,10 +33,18 @@ const WPLACE_CLASSES = new Set(Object.values(WPLACE_BUTTON).flat())
 /** Wplace draws a `.btn` pressed with this class, as it does one with `aria-pressed`. */
 const WPLACE_PRESSED = 'btn-active'
 
+const modelListeners = new Set<() => void>()
+
+/** Run `listener` whenever a rail button shows another model, on the page or off it. */
+export const onRailModelChange = (listener: () => void): void => {
+  modelListeners.add(listener)
+}
+
 /** Show `model` on `button`; dressed as a Wplace button, it also shows Wplace's pressed look. */
 export const setRailModel = (button: RailControl, model: RailControlModel): void => {
   button.model = model
   button.classList.toggle(WPLACE_PRESSED, button.plain && model.pressed === true)
+  for (const listener of modelListeners) listener()
 }
 
 /** Dress a rail control in `look`; in the menu, `name` shows beside its icon. */

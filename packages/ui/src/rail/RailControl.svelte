@@ -34,6 +34,7 @@
 >
   {#if model.icon === 'logo'}<Logo />{:else}<Icon name={model.icon} size="1.25rem" />{/if}
   {#if caption !== ''}<span aria-hidden="true">{caption}</span>{/if}
+  {#if model.group}<span class="group" aria-hidden="true"></span>{/if}
   {#if model.badge !== undefined && model.badge > 0}
     <span class="badge" aria-label={m.rail_new_alarms({ count: model.badge })}>{model.badge}</span>
   {/if}
@@ -67,6 +68,7 @@
   button:active:not([aria-disabled='true']) { translate: 0 0.5px; box-shadow: none; }
   button:focus-visible { outline: 2px solid var(--button-colour, var(--caelestis-focus)); outline-offset: 2px; }
   .badge { position: absolute; inset-block-start: -0.35rem; inset-inline-end: -0.35rem; display: grid; place-items: center; min-inline-size: 1.2rem; block-size: 1.2rem; padding-inline: 0.25rem; border: 2px solid var(--button-colour); border-radius: var(--caelestis-pill-radius); background: var(--caelestis-danger); color: var(--caelestis-danger-content); font: 800 0.65rem/1 var(--caelestis-font); }
+  .group { position: absolute; inset-block-end: 4px; inset-inline-end: 4px; border: 3px solid; border-block-start-color: transparent; border-inline-start-color: transparent; }
   @media (prefers-reduced-motion: no-preference) { button { transition: color 200ms, background-color 200ms, border-color 200ms, box-shadow 200ms, translate 200ms; } }
 
   /* Pixel chrome: square bevel flush with Wplace's own rail buttons. */
