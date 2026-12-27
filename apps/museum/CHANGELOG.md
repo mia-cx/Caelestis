@@ -1,5 +1,11 @@
 # @caelestis/wplace-museum
 
+## 0.8.1
+
+### Patch Changes
+
+- 1e91287: Links to busy timelapses always get a preview: one too large to show in full plays at half the size, or shows the last moment.
+
 ## 0.8.0
 
 ### Minor Changes
