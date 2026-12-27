@@ -33,11 +33,14 @@ user_agent        = "wplace-archive/0.1"
 [baseline]
 refetch_404_every = "6h"         # re-probe empty tiles to catch new paint (frontier)
 
-# Check every tile in an area often until a set time, empty ones included, such as where an
-# event is painted. Repeat the section for more areas.
+# A watch: how often to check every tile in an area between two times, empty ones included, such
+# as where an event is painted. It begins and ends by itself; without `from` it begins at once.
+# Repeat the section for more; where they overlap, the fastest counts.
 # [[watch]]
+# name   = "Christmas"             # optional, for the log
 # region = { x = [400, 535], y = [0, 100] }
 # every  = "2m"
+# from   = "2026-12-24T18:00:00Z"
 # until  = "2027-01-01T00:00:00Z"
 
 [storage]

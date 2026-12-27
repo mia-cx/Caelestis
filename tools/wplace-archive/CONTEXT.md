@@ -19,6 +19,10 @@ _Avoid_: partition, region
 The newest moment the archive shows: the earliest of the shards' ends, the same for every level and every tile.
 _Avoid_: latest, now
 
+**Watch**:
+How often to check which tiles, at least, between two times. It begins and ends by itself, and its tiles then go back to the pace the archiver learned for them.
+_Avoid_: event (a change inside a segment; also a Wplace event, on the museum's map), boost, schedule
+
 ### Counting change
 
 **Change**:

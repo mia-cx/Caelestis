@@ -31,6 +31,7 @@
 //!
 //!   wplace-archive [config.toml]   (defaults to ./config.toml)
 
+use std::collections::HashSet;
 use std::net::{IpAddr, Ipv6Addr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -38,6 +39,7 @@ use std::sync::{Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, bail};
+use humantime::{format_duration, format_rfc3339_seconds};
 use url::{Host, Url};
 use wpa_activity::{Activity, ActivityPrior, BandPrior, BandTiles, HOUR_SECS, HourlyRates};
 use wpa_archive::{
@@ -361,12 +363,22 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
             (temporal, AdaptiveScheduler::new(prior, scheduler_config, seeds))
         }
     };
-    let watches = config.watch.iter().map(|watch| Watch {
-        tiles: watch.region.tiles().collect(),
-        every: watch.every,
-        until_unix: watch.until.duration_since(UNIX_EPOCH).map_or(0, |until| until.as_secs()),
-    });
-    scheduler.watch(watches.collect(), Instant::now());
+    let mut watches = Vec::new();
+    for watch in &config.watch {
+        let unix = |time: SystemTime| time.duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs());
+        let tiles: HashSet<TileId> = watch.region.tiles().filter(|&tile| scheduler.due_at(tile).is_some()).collect();
+        println!(
+            "watch{}: {} tiles every {}, {}until {}",
+            watch.name.as_ref().map_or(String::new(), |name| format!(" {name:?}")),
+            tiles.len(),
+            format_duration(watch.every),
+            watch.from.map_or(String::new(), |from| format!("from {} ", format_rfc3339_seconds(from))),
+            format_rfc3339_seconds(watch.until),
+        );
+        let (from_unix, until_unix) = (watch.from.map_or(0, unix), unix(watch.until));
+        watches.push(Watch { tiles, every: watch.every, from_unix, until_unix });
+    }
+    scheduler.watch(watches, Instant::now());
     let only_capture = config.runtime.stop_after == Some(StopAfter::Capture);
     if let Some(timelapse) = &config.storage.timelapse {
         spawn_freeing(store.clone(), timelapse.clone())?;

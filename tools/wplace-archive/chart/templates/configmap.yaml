@@ -35,8 +35,14 @@ data:
     {{- range .Values.archive.watch }}
 
     [[watch]]
+    {{- with .name }}
+    name   = {{ . | quote }}
+    {{- end }}
     region = { x = {{ toJson .columns }}, y = {{ toJson .rows }} }
     every  = {{ .every | quote }}
+    {{- with .from }}
+    from   = {{ . | quote }}
+    {{- end }}
     until  = {{ .until | quote }}
     {{- end }}
 
