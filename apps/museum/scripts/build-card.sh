@@ -6,6 +6,7 @@ set -eu
 app=$(cd "$(dirname "$0")/.." && pwd)
 # rust-toolchain.toml applies from the archive's directory, not from --manifest-path.
 cd "$app/../../tools/wplace-archive"
-cargo build -p wpa-card --lib --release --target wasm32-unknown-unknown --config profile.release.strip=true
+# Every Workers runtime has wasm's vector instructions.
+RUSTFLAGS="-C target-feature=+simd128" cargo build -p wpa-card --lib --release --target wasm32-unknown-unknown --config profile.release.strip=true
 mkdir -p "$app/src/lib/server/card"
 cp target/wasm32-unknown-unknown/release/wpa_card.wasm "$app/src/lib/server/card/card.wasm"

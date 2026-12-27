@@ -8,10 +8,11 @@
 //! Each pixel depends only on the samples under it, so an animation repaints only the
 //! [`Blocks`] whose samples changed.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::ops::Range;
 
-use wpa_pyramid::{PAGE, PageId};
+use wpa_pyramid::{PAGE, PAGE_SAMPLES, PageId};
+use wpa_view::flash;
 use wpa_view::frame::Frame;
 
 use crate::street::Street;
@@ -20,8 +21,13 @@ use crate::street::Street;
 type Colour = [f32; 4];
 
 const CLEAR: Colour = [0.0; 4];
-/// The side of a block of pixels an animation repaints together.
-const BLOCK: u32 = 16;
+/// The side of a block of pixels an animation repaints together: small, as changes scatter.
+const BLOCK: u32 = 4;
+/// Equal steps of linear light [`Look::byte`] starts its search from.
+const STARTS: usize = 4096;
+/// The groups of samples a page can have flashing at once, one per frame. The shortest frames
+/// that follow one another last 62 ms, so 9 start before the first has faded.
+const GROUPS: usize = 15;
 
 /// sRGB-encoded value to linear light, as a GPU decodes an sRGB texture.
 fn linear(c: f32) -> f32 {
@@ -51,6 +57,8 @@ pub struct Look {
     /// The least linear value [`srgb_byte`] takes to each byte above 0, so encoding is a
     /// search rather than a power.
     steps: Vec<f32>,
+    /// The byte of each of [`STARTS`] equal steps, a byte or so below any value within it.
+    starts: Vec<u8>,
 }
 
 impl Look {
@@ -59,7 +67,7 @@ impl Look {
         let lut: [f32; 256] = std::array::from_fn(|v| linear(v as f32 / 255.0));
         // srgb_byte rises with its input, so each step is a bisection over f32's ordered bits
         // between 0 and 1.
-        let steps = (1..=255u8)
+        let steps: Vec<f32> = (1..=255u8)
             .map(|byte| {
                 let (mut low, mut high) = (0u32, 1f32.to_bits());
                 while low < high {
@@ -69,6 +77,7 @@ impl Look {
                 f32::from_bits(low)
             })
             .collect();
+        let starts = (0..STARTS).map(|i| steps.partition_point(|&step| step <= i as f32 / STARTS as f32) as u8).collect();
         Self {
             palette: std::array::from_fn(|i| match palette.get(i) {
                 Some(&[r, g, b, a]) => {
@@ -80,25 +89,95 @@ impl Look {
             background: background.map(|c| lut[usize::from(c)]),
             lut,
             steps,
+            starts,
         }
     }
 
     /// [`srgb_byte`] of `c` in `[0, 1]`, or beyond it clamped.
     fn byte(&self, c: f32) -> u8 {
-        self.steps.partition_point(|&step| step <= c) as u8
+        let mut byte = self.starts[((c * STARTS as f32) as usize).min(STARTS - 1)];
+        while self.steps.get(usize::from(byte)).is_some_and(|&step| step <= c) {
+            byte += 1;
+        }
+        byte
     }
 }
 
-/// A sample that changed.
-pub struct Flash {
-    /// When, in the animation's milliseconds.
-    pub at: f64,
-    /// How strongly white covers it in the frame being drawn ([`wpa_view::flash::cover`]).
-    pub cover: f32,
+/// The samples flashing in one page. Those that changed in the same frame fade as one group.
+pub struct Flashes {
+    /// Each sample's group, two to a byte; 0 for none.
+    groups: Vec<u8>,
+    /// Each group's samples, in order, with when they changed in the animation's milliseconds.
+    /// A sample that changed again since is in its newer group too.
+    changed: [(f64, Vec<u32>); GROUPS],
+    /// How strongly white covers each group in the frame being drawn ([`flash::cover`]), and
+    /// none of the samples without one.
+    covers: [f32; GROUPS + 1],
 }
 
-/// The samples flashing in each page, by index.
-pub type Flashes = BTreeMap<PageId, HashMap<u32, Flash>>;
+impl Default for Flashes {
+    fn default() -> Self {
+        Self { groups: vec![0; PAGE_SAMPLES / 2], changed: Default::default(), covers: [0.0; GROUPS + 1] }
+    }
+}
+
+impl Flashes {
+    fn group(&self, sample: u32) -> usize {
+        usize::from(self.groups[sample as usize / 2] >> (sample % 2 * 4) & 0xf)
+    }
+
+    fn set_group(&mut self, sample: u32, group: usize) {
+        let (byte, shift) = (&mut self.groups[sample as usize / 2], sample % 2 * 4);
+        *byte = *byte & !(0xf << shift) | (group as u8) << shift;
+    }
+
+    /// `samples`, in order, changed `now`.
+    pub fn add(&mut self, samples: Vec<u32>, now: f64) {
+        let free = self.changed.iter().position(|(_, samples)| samples.is_empty()).expect("a flash fades within a few frames");
+        for &sample in &samples {
+            self.set_group(sample, free + 1);
+        }
+        self.covers[free + 1] = 1.0;
+        self.changed[free] = (now, samples);
+    }
+
+    /// Fade every flash to `now`. Returns the runs of samples this changes, each within a row of
+    /// the page.
+    pub fn fade(&mut self, now: f64) -> Vec<Range<u32>> {
+        let mut runs: Vec<Range<u32>> = Vec::new();
+        for at in 0..GROUPS {
+            let group = at + 1;
+            let (since, mut samples) = std::mem::take(&mut self.changed[at]);
+            samples.retain(|&sample| self.group(sample) == group);
+            let cover = flash::cover((now - since) / 1000.0);
+            self.covers[group] = cover;
+            for &sample in &samples {
+                match runs.last_mut() {
+                    Some(run) if run.end == sample && !sample.is_multiple_of(PAGE) => run.end += 1,
+                    _ => runs.push(sample..sample + 1),
+                }
+                if cover <= 0.0 {
+                    self.set_group(sample, 0);
+                }
+            }
+            if cover > 0.0 {
+                self.changed[at] = (since, samples);
+            }
+        }
+        runs
+    }
+}
+
+/// Where the filter reads along one axis for a row or column of pixels: two neighbouring
+/// samples, as the cell each is in and its place there, and how far to blend to the second.
+struct Tap {
+    /// [`OUTSIDE`] past the table's pages.
+    cells: [u32; 2],
+    at: [u32; 2],
+    blend: f32,
+}
+
+const OUTSIDE: u32 = u32::MAX;
 
 /// One level's pages in view, as the shader's `Grid` and its page table name them.
 struct Table<'a> {
@@ -109,7 +188,33 @@ struct Table<'a> {
     /// Each cell's page and its samples, row by row; `None` for a page with nothing to draw.
     cells: Vec<(PageId, Option<&'a [u8]>)>,
     /// Each cell's flashes, if any.
-    flashes: Vec<Option<&'a HashMap<u32, Flash>>>,
+    flashes: Vec<Option<&'a Flashes>>,
+    /// Where each column and each row of pixels reads.
+    taps: [Vec<Tap>; 2],
+}
+
+impl Table<'_> {
+    /// Where the pixels along `axis` of `frame` read: the shader's `filtered`, a coordinate at a
+    /// time. `sharpness` 1 is bilinear; above 1 the blend narrows to an anti-aliased hard edge.
+    fn taps(&self, frame: &Frame, axis: usize, sharpness: f32) -> Vec<Tap> {
+        // The uniforms, as the player hands them to the shader.
+        let (origin, scale) = (frame.origin[axis] as f32, frame.scale as f32);
+        let stride = (1u32 << self.level) as f32;
+        (0..frame.size[axis] as u32)
+            .map(|pixel| {
+                let canvas = origin + (pixel as f32 + 0.5) * scale;
+                // In samples, edges on integers.
+                let p = canvas / stride + self.offset[axis] - 0.5;
+                let corner = p.floor();
+                let samples = [0, 1].map(|next| u32::try_from(corner as i32 + next).ok().filter(|v| v / PAGE < self.size[axis]));
+                Tap {
+                    cells: samples.map(|v| v.map_or(OUTSIDE, |v| v / PAGE)),
+                    at: samples.map(|v| v.map_or(0, |v| v % PAGE)),
+                    blend: ((p - corner - 0.5) * sharpness + 0.5).clamp(0.0, 1.0),
+                }
+            })
+            .collect()
+    }
 }
 
 /// One frame's art at one moment: the frame's uniforms and the samples it reads.
@@ -127,7 +232,7 @@ impl<'a> Art<'a> {
         look: &'a Look,
         frame: &'a Frame,
         street: Option<&'a Street>,
-        flashes: &'a Flashes,
+        flashes: &'a BTreeMap<PageId, Flashes>,
         samples: impl Fn(PageId) -> Option<&'a [u8]>,
     ) -> Self {
         let tables = frame
@@ -136,83 +241,72 @@ impl<'a> Art<'a> {
             .map(|grid| {
                 let stride = f64::from(1u32 << grid.level);
                 let first = [grid.columns.start, grid.rows.start];
-                Table {
+                let mut table = Table {
                     level: grid.level,
                     size: [grid.columns.len() as u32, grid.rows.len() as u32],
                     offset: [0, 1].map(|i| (frame.reference[i] / stride - f64::from(first[i]) * f64::from(PAGE)) as f32),
                     cells: grid.pages().map(|page| (page, samples(page))).collect(),
                     flashes: grid.pages().map(|page| flashes.get(&page)).collect(),
-                }
+                    taps: Default::default(),
+                };
+                // Zoomed in, pixels keep hard edges.
+                let sharpness = if frame.lod <= 0.0 { 1.0 / frame.scale as f32 } else { 1.0 };
+                table.taps = [0, 1].map(|axis| table.taps(frame, axis, sharpness));
+                table
             })
             .collect();
         Self { look, frame, street, tables }
     }
 
-    /// The shader's `texel`: sample `at` of `table`, transparent outside its pages.
-    fn texel(&self, table: &Table, at: [i32; 2]) -> Colour {
-        if at[0] < 0 || at[1] < 0 {
-            return CLEAR;
-        }
-        let [x, y] = at.map(|v| v as u32);
-        let cell = [x / PAGE, y / PAGE];
-        if cell[0] >= table.size[0] || cell[1] >= table.size[1] {
-            return CLEAR;
-        }
-        let cell_at = (cell[1] * table.size[0] + cell[0]) as usize;
-        let (_, Some(samples)) = table.cells[cell_at] else {
-            return CLEAR;
-        };
-        let i = ((y - cell[1] * PAGE) * PAGE + x - cell[0] * PAGE) as usize;
+    /// The shader's `texel`: sample `i` of cell `cell` of `table`.
+    #[inline(always)]
+    fn texel(&self, table: &Table, cell: usize, samples: &[u8], i: u32) -> Colour {
+        let at = i as usize;
         let colour = if table.level == 0 {
-            self.look.palette[usize::from(samples[i])]
+            self.look.palette[usize::from(samples[at])]
         } else {
-            let s = &samples[4 * i..4 * i + 4];
+            let s = &samples[4 * at..4 * at + 4];
             let lut = &self.look.lut;
             [lut[usize::from(s[0])], lut[usize::from(s[1])], lut[usize::from(s[2])], f32::from(s[3]) / 255.0]
         };
-        match table.flashes[cell_at].and_then(|flashes| flashes.get(&(i as u32))) {
-            Some(flash) => mix(colour, [1.0; 4], flash.cover),
-            None => colour,
+        match table.flashes[cell].map(|flashes| flashes.covers[flashes.group(i)]) {
+            Some(cover) if cover > 0.0 => mix(colour, [1.0; 4], cover),
+            _ => colour,
         }
     }
 
-    /// The shader's `filtered`: `table` filtered at `s` (samples, edges on integers).
-    /// `sharpness` 1 is bilinear; above 1 the blend narrows to an anti-aliased hard edge.
-    fn filtered(&self, table: &Table, s: [f32; 2], sharpness: f32) -> Colour {
-        let p = s.map(|v| v - 0.5);
-        let corner = p.map(f32::floor);
-        let f: [f32; 2] = std::array::from_fn(|i| ((p[i] - corner[i] - 0.5) * sharpness + 0.5).clamp(0.0, 1.0));
-        let at = corner.map(|v| v as i32);
-        let texel = |dx, dy| self.texel(table, [at[0] + dx, at[1] + dy]);
-        let top = mix(texel(0, 0), texel(1, 0), f[0]);
-        let bottom = mix(texel(0, 1), texel(1, 1), f[0]);
-        mix(top, bottom, f[1])
+    /// The shader's `filtered`: `table` filtered where the pixel's column and row read,
+    /// transparent outside its pages.
+    #[inline(always)]
+    fn filtered(&self, table: &Table, x: &Tap, y: &Tap) -> Colour {
+        let texel = |dx: usize, dy: usize| {
+            if x.cells[dx] == OUTSIDE || y.cells[dy] == OUTSIDE {
+                return CLEAR;
+            }
+            let cell = (y.cells[dy] * table.size[0] + x.cells[dx]) as usize;
+            match table.cells[cell].1 {
+                Some(samples) => self.texel(table, cell, samples, y.at[dy] * PAGE + x.at[dx]),
+                None => CLEAR,
+            }
+        };
+        let top = mix(texel(0, 0), texel(1, 0), x.blend);
+        let bottom = mix(texel(0, 1), texel(1, 1), x.blend);
+        mix(top, bottom, y.blend)
     }
 
     /// Paint the pixels `x` × `y` of `rgb`, rows of the frame's width in RGB.
     fn paint_rect(&self, x: Range<u32>, y: Range<u32>, rgb: &mut [u8]) {
-        let frame = self.frame;
-        // The uniforms, as the player hands them to the shader.
-        let origin = frame.origin.map(|v| v as f32);
-        let scale = frame.scale as f32;
-        let lod = frame.lod as f32;
-        let width = frame.size[0] as usize;
-        let at_level = |table: &Table, canvas: [f32; 2]| -> [f32; 2] {
-            let stride = (1u32 << table.level) as f32;
-            std::array::from_fn(|i| canvas[i] / stride + table.offset[i])
-        };
+        let width = self.frame.size[0] as usize;
+        // How far to blend to the coarser level.
+        let coarser = self.frame.lod as f32 - (self.frame.lod as f32).floor();
         let fine = &self.tables[0];
+        let coarse = self.tables.get(1);
         for py in y {
             for px in x.clone() {
-                let canvas = [origin[0] + (px as f32 + 0.5) * scale, origin[1] + (py as f32 + 0.5) * scale];
-                let c = if lod <= 0.0 {
-                    self.filtered(fine, at_level(fine, canvas), 1.0 / scale)
-                } else {
-                    let c = self.filtered(fine, at_level(fine, canvas), 1.0);
-                    match self.tables.get(1) {
-                        Some(coarse) => mix(c, self.filtered(coarse, at_level(coarse, canvas), 1.0), lod - lod.floor()),
-                        None => c,
-                    }
+                let read = |table: &Table| self.filtered(table, &table.taps[0][px as usize], &table.taps[1][py as usize]);
+                let c = match coarse {
+                    Some(coarse) => mix(read(fine), read(coarse), coarser),
+                    None => read(fine),
                 };
                 // Over the opaque background, then encoded for an 8-bit target.
                 let at = (py as usize * width + px as usize) * 3;
@@ -230,9 +324,16 @@ impl<'a> Art<'a> {
     /// Paint every pixel `blocks` marks into `rgb`.
     pub fn paint(&self, blocks: &Blocks, rgb: &mut [u8]) {
         let [width, height] = self.frame.size.map(|v| v as u32);
-        for (i, _) in blocks.marked.iter().enumerate().filter(|(_, marked)| **marked) {
-            let [bx, by] = [i as u32 % blocks.columns, i as u32 / blocks.columns].map(|v| v * BLOCK);
-            self.paint_rect(bx..(bx + BLOCK).min(width), by..(by + BLOCK).min(height), rgb);
+        for (by, row) in (0..).step_by(BLOCK as usize).zip(blocks.marked.chunks(blocks.columns as usize)) {
+            // Neighbouring blocks in one go.
+            let mut bx = 0;
+            for run in row.chunk_by(|a, b| a == b) {
+                let end = bx + run.len() as u32 * BLOCK;
+                if run[0] {
+                    self.paint_rect(bx..end.min(width), by..(by + BLOCK).min(height), rgb);
+                }
+                bx = end;
+            }
         }
     }
 

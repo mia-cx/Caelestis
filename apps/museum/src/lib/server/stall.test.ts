@@ -41,6 +41,21 @@ describe('a request cancelled mid-render', () => {
     expect(most).toBe(1)
   })
 
+  it('leaves a card that keeps renewing the slot to finish', async () => {
+    const order: string[] = []
+    const long = oneAtATime(async (renew) => {
+      for (let round = 0; round < 3; round++) {
+        await new Promise((done) => setTimeout(done, 20_000))
+        renew()
+      }
+      order.push('long')
+    })
+    const next = oneAtATime(async () => order.push('next'))
+    await vi.advanceTimersByTimeAsync(60_000)
+    await Promise.all([long, next])
+    expect(order).toEqual(['long', 'next'])
+  })
+
   it("doesn't keep a manifest fetch that never settles for the next request", async () => {
     const manifest = { start_ms: 1, end_ms: 2 }
     const fetch = vi

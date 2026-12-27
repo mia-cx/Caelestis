@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 
 use image_webp::WebPDecoder;
-use wpa_card::{Card, SIZE, Shown, Theme};
+use wpa_card::{Card, Limits, SIZE, Shown, Theme};
 use wpa_codec::manifest::{Activity, FORMAT, MANIFEST, Manifest, PageIndex, TileBounds, index_path, segment_path};
 use wpa_codec::{PAGE_SAMPLES, SegmentWriter};
 use wpa_publish::{Bucket, Uploader};
@@ -79,7 +79,10 @@ fn render(root: &Path, names: &[&str], card: &mut Card) -> Vec<u8> {
     loop {
         let wants = card.wants();
         if wants.is_empty() {
-            break;
+            match card.render().unwrap() {
+                Some(file) => return file,
+                None => continue,
+            }
         }
         for want in wants {
             let at = want.at;
@@ -87,7 +90,6 @@ fn render(root: &Path, names: &[&str], card: &mut Card) -> Vec<u8> {
             card.feed(want.source, at.pack, at.offset, &pack[at.offset as usize..(at.offset + at.len) as usize]).unwrap();
         }
     }
-    card.render().unwrap()
 }
 
 /// A selection fills the map right to its bottom edge. The street credit must travel
@@ -242,6 +244,32 @@ fn a_change_flashes_in_the_animation() {
     assert!(colours[1..].windows(2).all(|pair| pair[0][0] > pair[1][0]), "{colours:?}");
     let end = decode(draw(root.path(), &["live"], &[&manifest], Some(marked_place()), Shown::At(Some(2_000))));
     assert!(frames.last().unwrap().0 == end[0].0, "the last frame is the end's still");
+}
+
+/// An animation too large for a file is drawn at half the size, and one still too large, or with
+/// more history than there is memory for, is the still of the span's end.
+#[test]
+fn an_animation_over_its_limits_gives_way() {
+    let root = tempfile::tempdir().unwrap();
+    let manifest = live(root.path());
+    let shown = Shown::Span { start: 1_000, end: 2_000, speed: 1_000.0 };
+    let within = |limits: Limits| {
+        let mut card = Card::new(&[&manifest], Some(marked_place()), shown).unwrap().with_limits(limits);
+        render(root.path(), &["live"], &mut card)
+    };
+    let full = within(Limits::default());
+    let half = within(Limits { file: full.len() - 1, ..Limits::default() });
+    let mut decoder = WebPDecoder::new(std::io::Cursor::new(&half)).unwrap();
+    assert_eq!(decoder.dimensions(), (960, 564));
+    let mut pixels = vec![0; decoder.output_buffer_size().unwrap()];
+    for colour in [GREEN, BLUE] {
+        decoder.read_frame(&mut pixels).unwrap();
+        let middle = (270 * 960 + 480) * 4;
+        assert_eq!(pixels[middle..middle + 3], colour);
+    }
+    let end = draw(root.path(), &["live"], &[&manifest], Some(marked_place()), Shown::At(Some(2_000)));
+    assert!(within(Limits { file: half.len() - 1, ..Limits::default() }) == end);
+    assert!(within(Limits { segments: 0, ..Limits::default() }) == end);
 }
 
 /// A span played over ten minutes steps a second and more at a time, which would hold a flash

@@ -15,6 +15,8 @@ use crate::{Card, Shown, Theme};
 
 const OK: i32 = 0;
 const FAILED: i32 = -1;
+/// [`card_render`] needs more pages first.
+const AGAIN: i32 = 1;
 
 thread_local! {
     static OUTPUT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
@@ -156,9 +158,9 @@ pub unsafe extern "C" fn card_feed(card: *mut Card, source: u32, pack: f64, offs
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn card_map(card: *const Card) {
     // SAFETY: as the caller promises.
-    let frame = unsafe { &(*card).frame };
-    let [x, y] = [0, 1].map(|i| (frame.reference[i] + frame.origin[i]) / frame.scale);
-    let world = f64::from(wpa_pyramid::CANVAS) / frame.scale;
+    let camera = unsafe { &(*card).camera };
+    let [x, y] = [0, 1].map(|i| camera.center[i] * camera.zoom - f64::from(crate::SIZE[i]) / 2.0);
+    let world = f64::from(wpa_pyramid::CANVAS) * camera.zoom;
     output([x, y, world].into_iter().flat_map(f64::to_le_bytes).collect());
 }
 
@@ -173,7 +175,8 @@ pub unsafe extern "C" fn card_tile(card: *mut Card, data: *const u8, len: usize,
     finish(card.street_tile(data, x, y, side).map(|()| Vec::new()))
 }
 
-/// [`Card::render`]: the WebP file as the output. Discard a partial map if any tile failed.
+/// [`Card::render`]: the WebP file as the output, or [`AGAIN`] when the card wants more pages
+/// before the next call. Discard a partial map if any tile failed.
 ///
 /// # Safety
 /// `card` is from [`card_new`].
@@ -184,5 +187,8 @@ pub unsafe extern "C" fn card_render(card: *mut Card, street: bool) -> i32 {
     if !street {
         card.street = None;
     }
-    finish(card.render())
+    match card.render().transpose() {
+        Some(file) => finish(file),
+        None => AGAIN,
+    }
 }
