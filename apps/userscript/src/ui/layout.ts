@@ -283,6 +283,10 @@ const current = (): StagedLayout => draft ?? saved
 /** Whether edit layout is open, so other keyboard handlers stand aside. */
 export const isEditingLayout = (): boolean => draft !== null
 
+/** Whether Escape would close an open group now, so other keyboard handlers leave it that. */
+export const escapeClosesGroup = (): boolean =>
+  openGroup !== null && !groupHasPopup() && focusedElement()?.closest(':modal') == null
+
 const editListeners = new Set<() => void>()
 
 /** Follow edit layout opening and closing. */
@@ -1909,8 +1913,7 @@ const focusedElement = (): Element | null => {
 const onKey = (event: KeyboardEvent): void => {
   if (draft === null) {
     const escaped = event.type === 'keydown' && event.key === 'Escape'
-    if (escaped && openGroup !== null && !groupHasPopup()) {
-      if (focusedElement()?.closest(':modal') != null) return
+    if (escaped && escapeClosesGroup()) {
       event.stopImmediatePropagation()
       event.preventDefault()
       closeGroup()

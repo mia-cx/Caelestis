@@ -3,6 +3,7 @@ import { installKeyboardShortcuts } from '../src/keyboard-shortcuts.js'
 import { isOverlayPeekActive } from '../src/overlay-peek.js'
 import { setState } from '../src/settings.js'
 import { forwardEraserKey } from '../src/simulated-input.js'
+import { installLayout } from '../src/ui/layout.js'
 
 // Wplace's paint drawer: history controls, two world swatches, and its Paint button.
 const DRAWER = `
@@ -221,4 +222,24 @@ it("keeps a held peek on while Erase taps Wplace's eraser on the same key", () =
   expect(isOverlayPeekActive()).toBe(true)
   window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyG', key: 'g', bubbles: true }))
   expect(isOverlayPeekActive()).toBe(false)
+})
+
+it('leaves the paint drawer open when Escape closes a group of controls', async () => {
+  const clicked = recordClicks(DRAWER)
+  installLayout()
+  const group = await vi.waitFor(() => {
+    const found = document.getElementById('caelestis-group-g-markers')
+    if (found === null) throw new Error('no Markers group yet')
+    return found
+  })
+  const escape = () =>
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  const open = () => document.getElementById('caelestis-open-group')?.childElementCount === 4
+  group.click()
+  expect(open()).toBe(true)
+  escape()
+  expect(open()).toBe(false)
+  expect(clicked).toEqual([])
+  escape()
+  expect(clicked).toEqual(['Close'])
 })
