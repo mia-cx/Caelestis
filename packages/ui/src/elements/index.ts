@@ -6,6 +6,7 @@ import EditLayoutElement from './EditLayout.element.svelte'
 import ExtensionSettingsElement from './ExtensionSettings.element.svelte'
 import FinishCalendarElement from './FinishCalendar.element.svelte'
 import FriendsElement from './Friends.element.svelte'
+import GuideElement from './Guide.element.svelte'
 import NotificationsElement from './Notifications.element.svelte'
 import OverlayControlsElement from './OverlayControls.element.svelte'
 import PainterMenuElement from './PainterMenu.element.svelte'
@@ -40,6 +41,7 @@ export type * from '../finish-calendar/model.js'
 export { drawIcon, type IconSet, useIconSet } from '../foundations/icons.svelte.js'
 export { slot } from '../foundations/sentence.js'
 export type * from '../friends/model.js'
+export type * from '../guide/model.js'
 export type * from '../layout/model.js'
 export type * from '../notifications/model.js'
 export type * from '../overlay/model.js'
@@ -68,6 +70,7 @@ const ELEMENTS: Readonly<Record<CaelestisTag, { readonly element?: typeof HTMLEl
   'caelestis-extension-settings': ExtensionSettingsElement,
   'caelestis-finish-calendar': FinishCalendarElement,
   'caelestis-friends': FriendsElement,
+  'caelestis-guide': GuideElement,
   'caelestis-notifications': NotificationsElement,
   'caelestis-overlay-controls': OverlayControlsElement,
   'caelestis-painter-menu': PainterMenuElement,

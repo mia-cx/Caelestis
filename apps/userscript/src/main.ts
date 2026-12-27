@@ -34,9 +34,10 @@ import { installStudioFrame } from './templates/studio-frame.js'
 import { installTerritoryRefusals } from './territory-refusals.js'
 import { installTilePixelCapture } from './tile-capture-scope.js'
 import { startChargeNotification } from './ui/charge-forecast.js'
+import { installGuide, rememberFirstRun } from './ui/guide.js'
 import { installLayout } from './ui/layout.js'
 import { installOverlayControls, showAllianceOverlayControls } from './ui/overlay-menu.js'
-import { installPanel } from './ui/panel.js'
+import { EDIT_LAYOUT, installPanel } from './ui/panel.js'
 import { openInviteFromLocation } from './ui/settings-controller.js'
 import { installTreeCopy } from './ui/tree-copy.js'
 import { installUserscriptUpdateCheck } from './userscript-update.js'
@@ -106,6 +107,8 @@ export const installPageHooks = (): void => {
  * followers run in the order their features install, and the map view goes after all of them.
  */
 export const installFeatures = (): void => {
+  // First: whether anything is stored yet tells a new painter from one who uses Caelestis already.
+  step('first run', rememberFirstRun)
   step('debug logging', loadDebugSetting)
   step('performance profile', installProfile)
   step('Wplace settings', installWplaceSettings)
@@ -153,6 +156,8 @@ export const installFeatures = (): void => {
   step('panel', () => afterDocumentLoads(installPanel))
   // After the panel, whose rail and countdown are items of the layout.
   step('layout', () => afterDocumentLoads(installLayout))
+  // It points at the layout's items.
+  step('guide', () => afterDocumentLoads(() => installGuide(EDIT_LAYOUT)))
   // Invite links ride in the fragment. Consume one only once the panel exists — its toast is how
   // the outcome is reported — and again whenever the fragment changes in an open tab.
   step('invite links', () => {

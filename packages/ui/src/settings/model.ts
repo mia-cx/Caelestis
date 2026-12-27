@@ -217,6 +217,8 @@ export type SettingsIntent =
   | { readonly type: 'reset-shortcut-bindings' }
   | { readonly type: 'reset-profile' }
   | { readonly type: 'copy-profile' }
+  /** Show the first-run guide again, on the map. */
+  | { readonly type: 'show-guide' }
 
 export interface ShortcutSettingsModel {
   readonly platform: ShortcutHelpPlatform
