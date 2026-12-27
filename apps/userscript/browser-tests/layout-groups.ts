@@ -1,6 +1,7 @@
 import type { LayoutDocument } from '@caelestis/shared'
 import { type EditLayoutIntent, registerCaelestisUi } from '@caelestis/ui/elements'
 import { setFeatureOn } from '../src/feature-switches.js'
+import { installKeyboardShortcuts } from '../src/keyboard-shortcuts.js'
 import { installLayout, openEditLayout } from '../src/ui/layout.js'
 
 type Point = { readonly x: number; readonly y: number }
@@ -121,7 +122,19 @@ const mountPage = (arranged: LayoutDocument['stages'][string] = {}) => {
  * they're pressed. A press on the map only closes it, and Escape closes nothing else with it.
  */
 export const runOpenGroupContract = async () => {
+  // Before the layout, as the app starts them.
+  installKeyboardShortcuts('windows-linux')
   const { presses } = mountPage()
+  // Wplace's paint drawer, open, which Escape closes when there's nothing over it.
+  const drawer = document.createElement('section')
+  drawer.style.cssText = 'position: fixed; inset: auto 0 0; pointer-events: none'
+  drawer.innerHTML = `<header><button aria-label="Undo"></button><button aria-label="Redo"></button>
+    <button aria-label="Close"></button></header>
+    <button id="color-1" aria-label="Black" class="ring-primary"></button>
+    <button class="btn btn-primary">Paint</button>`
+  document.body.append(drawer)
+  let drawerClosed = 0
+  drawer.querySelector('[aria-label="Close"]')?.addEventListener('click', () => drawerClosed++)
   await settle()
   const group = byId(MARKER_GROUP)
   check('the marker toggles show before their group opens', !MARKERS.some(onScreen))
@@ -170,7 +183,9 @@ export const runOpenGroupContract = async () => {
   await settle()
   check('Escape left the group open', !MARKERS.some(onScreen))
   check('Escape did not give focus back to the group', document.activeElement === group)
-  check('closing the group let Escape through', escapes === 0)
+  check('closing the group let Escape through', escapes === 0 && drawerClosed === 0)
+  await browserInput({ key: 'Escape' })
+  check('the next Escape left the paint drawer open', drawerClosed === 1)
   await browserInput({ x: 640, y: 700 })
   check('the map takes no press once the group is closed', presses.includes('click'))
   return { opened: MARKERS.length }
