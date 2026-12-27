@@ -52,10 +52,17 @@ fn main() -> anyhow::Result<()> {
     let manifests: Vec<&[u8]> = manifests.iter().map(Vec::as_slice).collect();
     let mut card = Card::new(&manifests, place, shown)?.with_flash(std::env::var_os("FLASH").is_some());
     cpu += clock.elapsed();
-    loop {
+    let mut render = Duration::ZERO;
+    let image = loop {
         let wants = card.wants();
         if wants.is_empty() {
-            break;
+            let clock = Instant::now();
+            let image = card.render()?;
+            render += clock.elapsed();
+            match image {
+                Some(image) => break image,
+                None => continue,
+            }
         }
         for want in wants {
             let (base, at) = (&bases[want.source], want.at);
@@ -67,10 +74,7 @@ fn main() -> anyhow::Result<()> {
             card.feed(want.source, at.pack, at.offset, &data)?;
             cpu += clock.elapsed();
         }
-    }
-    let clock = Instant::now();
-    let image = card.render()?;
-    let render = clock.elapsed();
+    };
     std::fs::write(out, &image)?;
     // What a viewer gets: the frames the file holds, and how long they loop.
     let mut decoder = image_webp::WebPDecoder::new(std::io::Cursor::new(&image))?;
@@ -81,8 +85,9 @@ fn main() -> anyhow::Result<()> {
     } else {
         (1, 0)
     };
+    let (width, height) = decoder.dimensions();
     println!(
-        "t {}  frames {} ({written} in the file, looping {loop_ms} ms)  cpu {:.1} ms (drawing and encoding {:.1} ms)  fetching {:.0} ms in {requests} requests, {:.1} MB  webp {:.0} KB",
+        "{width}x{height}  t {}  frames {} ({written} in the file, looping {loop_ms} ms)  cpu {:.1} ms (drawing and encoding {:.1} ms)  fetching {:.0} ms in {requests} requests, {:.1} MB  webp {:.0} KB",
         card.t(),
         card.frames(),
         (cpu + render).as_secs_f64() * 1e3,

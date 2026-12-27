@@ -50,27 +50,34 @@ type Exports = {
 }
 
 const OK = 0
-/** The longest a card may take to fetch what it draws. */
+/** `card_render`: the card changed, and wants more pages before the next try. */
+const AGAIN = 1
+/** The longest a card may take to fetch what it wants next. */
 const FETCH_TIMEOUT_MS = 20_000
-/** How long a card may hold the isolate's one drawing slot before the next takes it over: past
- * the longest a card draws, so only one whose fetches were cancelled under it, and never
- * settle, is passed. */
+/** How long a card may hold the isolate's one drawing slot, since it took it or last renewed it,
+ * before the next takes it over: past the longest a card fetches at a time, so only one whose
+ * fetches were cancelled under it, and never settle, is passed. */
 const HOLD_MS = FETCH_TIMEOUT_MS + 5_000
 
-/** The card the isolate is drawing: when it started, and its end, settled either way. */
+/** The card the isolate is drawing: since when it holds the slot, and its end, settled either
+ * way. */
 let slot: { since: number; done: Promise<unknown> } | undefined
 
 /** Runs `job` once no other job holds the slot, or once the one holding it has held it for
- * `HOLD_MS`. Each waiter rechecks who holds the slot when it wakes, so as one job ends, only
- * the first waiter takes it. */
-export async function oneAtATime<T>(job: () => Promise<T>): Promise<T> {
+ * `HOLD_MS`. A job that gets somewhere calls `renew` to hold it as long again. Each waiter
+ * rechecks who holds the slot when it wakes, so as one job ends, only the first waiter takes
+ * it. */
+export async function oneAtATime<T>(job: (renew: () => void) => Promise<T>): Promise<T> {
   for (let held = slot; held; held = slot) {
     const left = held.since + HOLD_MS - Date.now()
     if (left <= 0) break
     await Promise.race([held.done, delay(left)])
   }
-  const result = job()
-  const mine = { since: Date.now(), done: result.catch(() => {}) }
+  const mine: NonNullable<typeof slot> = { since: Date.now(), done: Promise.resolve() }
+  const result = job(() => {
+    mine.since = Date.now()
+  })
+  mine.done = result.catch(() => {})
   slot = mine
   mine.done.then(() => {
     if (slot === mine) slot = undefined
@@ -81,12 +88,16 @@ export async function oneAtATime<T>(job: () => Promise<T>): Promise<T> {
 /** `view`'s card, as a WebP file, from `chain`: the live archive, after its older history when
  * the view needs it. A temporary map outage gets an uncached artwork-only response. */
 export function renderCard(chain: [Timelapse] | [Timelapse, Timelapse], view: CardView) {
-  return oneAtATime(() => draw(chain, view))
+  return oneAtATime((renew) => draw(chain, view, renew))
 }
 
-async function draw(chain: [Timelapse] | [Timelapse, Timelapse], view: CardView) {
+async function draw(
+  chain: [Timelapse] | [Timelapse, Timelapse],
+  view: CardView,
+  renew: () => void,
+) {
   const failed = new AbortController()
-  const signal = AbortSignal.any([failed.signal, AbortSignal.timeout(FETCH_TIMEOUT_MS)])
+  const fetching = () => AbortSignal.any([failed.signal, AbortSignal.timeout(FETCH_TIMEOUT_MS)])
   const card = new WebAssembly.Instance(wasm, {}).exports as unknown as Exports
   const output = () => new Uint8Array(card.memory.buffer, card.output_ptr(), card.output_len())
   const failure = () => new Error(new TextDecoder().decode(output()))
@@ -133,6 +144,7 @@ async function draw(chain: [Timelapse] | [Timelapse, Timelapse], view: CardView)
     if (view.street === false) return false
     card.card_map(handle)
     const [left, top, world] = new Float64Array(output().slice().buffer)
+    const signal = fetching()
     await drawStreet(left, top, world, signal, (bytes, x, y, side) => {
       const fed = withInputs([bytes], (data, length) =>
         card.card_tile(handle, data, length, x, y, side),
@@ -142,15 +154,17 @@ async function draw(chain: [Timelapse] | [Timelapse, Timelapse], view: CardView)
     return true
   }
   const mapped = map().catch((error) => {
-    if (!signal.aborted) console.error('Street map unavailable for preview', error)
+    if (!failed.signal.aborted) console.error('Street map unavailable for preview', error)
     return false
   })
-  try {
+  /** Fetches what the card wants, round after round, until it can be drawn. */
+  async function feed() {
     for (;;) {
       if (withInputs([], () => card.card_wants(handle)) !== OK) throw failure()
       // Each wanted range as its timelapse's place in the chain, pack, offset and length.
       const numbers = new Float64Array(output().slice().buffer)
-      if (numbers.length === 0) break
+      if (numbers.length === 0) return
+      const signal = fetching()
       const ranges = []
       for (let i = 0; i < numbers.length; i += 4) ranges.push(numbers.slice(i, i + 4))
       // Let each response go as soon as wasm has its bytes. A full HD view can
@@ -172,13 +186,23 @@ async function draw(chain: [Timelapse] | [Timelapse, Timelapse], view: CardView)
         }),
       )
       signal.throwIfAborted()
+      renew()
+    }
+  }
+  try {
+    for (;;) {
+      await feed()
+      const street = await mapped
+      const drawn = withInputs([], () => card.card_render(handle, street))
+      if (drawn === OK) {
+        return { image: output().slice(), cacheable: street || view.street === false }
+      }
+      if (drawn !== AGAIN) throw failure()
+      renew()
     }
   } catch (error) {
     failed.abort(error)
     await mapped
     throw error
   }
-  const street = await mapped
-  if (withInputs([], () => card.card_render(handle, street)) !== OK) throw failure()
-  return { image: output().slice(), cacheable: street || view.street === false }
 }

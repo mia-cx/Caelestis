@@ -52,12 +52,14 @@ pub struct Animation {
     /// What the frames so far leave on the canvas, as RGB rows; empty before the first.
     pub canvas: Vec<u8>,
     file: Vec<u8>,
+    /// The most bytes the file may take.
+    max: usize,
     /// Byte offset of the last frame's duration, and its start in milliseconds.
     last: Option<(usize, u32)>,
 }
 
 impl Animation {
-    pub fn new(size: [u32; 2]) -> Self {
+    pub fn new(size: [u32; 2], max: usize) -> Self {
         // Write the container in place. Copying a finished animation into another
         // buffer just to prepend its header can exhaust the Worker's memory.
         let mut file = b"RIFF\0\0\0\0WEBP".to_vec();
@@ -68,7 +70,7 @@ impl Animation {
         chunk(&mut file, b"VP8X", &vp8x);
         // Opaque background and loop count 0 (forever).
         chunk(&mut file, b"ANIM", &[0, 0, 0, 0xff, 0, 0]);
-        Self { size, canvas: Vec::new(), file, last: None }
+        Self { size, canvas: Vec::new(), file, max, last: None }
     }
 
     /// Set the previous frame's duration once we know when the next change occurs.
@@ -128,7 +130,7 @@ impl Animation {
             drop(masked);
             // Below one bit per pixel the delta is already compact. Re-encoding
             // every unchanged street and painting can cost seconds on a busy view.
-            if out.len() * 8 < pixels && self.file.len() + FRAME_OVERHEAD + out.len() <= crate::MAX_BYTES {
+            if out.len() * 8 < pixels && self.file.len() + FRAME_OVERHEAD + out.len() <= self.max {
                 out
             } else {
                 let full = opaque()?;
@@ -137,11 +139,11 @@ impl Animation {
         };
         let payload = vp8l(&image)?;
         let needed = self.file.len() + FRAME_OVERHEAD + image.len();
-        if needed > crate::MAX_BYTES {
+        if needed > self.max {
             return Ok(false);
         }
         if needed > self.file.capacity() {
-            let capacity = (2 * self.file.capacity()).clamp(needed, crate::MAX_BYTES);
+            let capacity = (2 * self.file.capacity()).clamp(needed, self.max);
             self.file.reserve_exact(capacity - self.file.len());
         }
         self.end_at(start, 1);

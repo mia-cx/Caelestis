@@ -13,7 +13,7 @@ mod mvt;
 use anyhow::Context;
 use tiny_skia::{Color, FillRule, LineCap, LineJoin, Paint, Pixmap, Stroke, StrokeDash, Transform};
 
-use crate::{SIZE, Theme, Themed};
+use crate::{SIZE, Theme, Themed, shrunk};
 use mvt::{Feature, Kind, Value};
 
 /// Liberty's `background`: where no tile draws, the land.
@@ -209,7 +209,7 @@ const STEPS: &[Step] = &[
     line("boundary", |f| border(f, 2.0..=2.0), colour([104, 104, 106, 255], [41, 41, 43, 255]), 1.0, &[(3.0, 1.0), (5.0, 1.2), (12.0, 3.0)]),
 ];
 
-/// The street map of a card, [`SIZE`] pixels.
+/// The street map of a card, drawn at [`SIZE`].
 pub(crate) struct Street {
     /// The card's zoom, as MapLibre's: 512-pixel tiles at zoom 0 span the world.
     zoom: f32,
@@ -286,6 +286,11 @@ impl Street {
             }
         }
         Ok(())
+    }
+
+    /// The map `shrink` times smaller, for a card that size.
+    pub(crate) fn shrunk(&self, shrink: u32) -> Self {
+        Self { zoom: self.zoom, theme: self.theme, rgb: shrunk(&self.rgb, SIZE[0], shrink) }
     }
 
     /// The map's colour at pixel `index`, row-major.
