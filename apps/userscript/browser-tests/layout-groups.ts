@@ -281,7 +281,8 @@ export const runGroupMembersContract = async () => {
 
 /**
  * Browser contract: on a screen too short for its dock, a group opens from the dock's overflow menu,
- * and Wplace's Search from the group. Each Escape, and each press elsewhere, closes the top one only.
+ * and Wplace's Search from the group. Each Escape closes the top one only, and a press closes every
+ * one it lands outside of.
  */
 export const runStackedLayersContract = async () => {
   const tl = [
@@ -293,7 +294,11 @@ export const runStackedLayersContract = async () => {
     'w-search',
     'w-leaderboard',
   ]
-  const { search, presses } = mountPage({ docks: { tl: [tl] } })
+  // Across the screen from the menu, which would otherwise open over it.
+  const markers = ['c-colour', 'c-markers', 'c-target', 'c-overflow']
+  const { search, presses } = mountPage({
+    docks: { tl: [tl], l: [], r: [[`g-markers:${markers}`, ...markers]] },
+  })
   const dialog = document.createElement('dialog')
   dialog.innerHTML = '<input />'
   document.body.append(dialog)
@@ -330,10 +335,19 @@ export const runStackedLayersContract = async () => {
 
   await open(more(), 'menu')
   await open(center(byId(NEW_GROUP)), 'group menu')
-  const map = { x: 900, y: 130 }
-  await open(map, 'menu')
+  await open({ x: 900, y: 130 }, '')
   check(`closing the group also pressed the map: ${presses}`, presses.length === 0)
-  await open(map, '')
+
+  await open(more(), 'menu')
+  await open(center(byId(MARKER_GROUP)), '')
+  check('Markers did not open with the menu closing', MARKERS.every(onScreen))
+  await open(more(), 'menu')
+  check('opening the menu left Markers open', !MARKERS.some(onScreen))
+  // From the keyboard too, where no press comes first.
+  button(byId(MARKER_GROUP)).focus()
+  await browserInput({ key: 'Enter' })
+  await settle()
+  check('Enter on Markers left the menu open', layers() === '' && MARKERS.every(onScreen))
   await browserInput({ screen: {} })
   return { layers: 3 }
 }

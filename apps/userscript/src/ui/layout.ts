@@ -285,8 +285,9 @@ export const isEditingLayout = (): boolean => draft !== null
 
 /**
  * What's open over the map, top first: a popup a control opened, such as Friends' menu or Wplace's
- * Search, then the open group, then the overflow menu that group may be in. A press or an Escape
- * goes to the top one alone, and the ones under it stay. A popup closes itself.
+ * Search, then the open group, then the overflow menu that group may be in. Escape closes the top
+ * one alone. A press closes every one that doesn't hold what was pressed; see `onPress`. A popup
+ * closes itself.
  */
 const topLayer = (): 'popup' | 'group' | 'overflow' | null => {
   if (openGroup === null && openDock === null) return null
@@ -1958,15 +1959,30 @@ const closeGroup = (): void => {
   render()
 }
 
-/** Whether an event lands on the open group: its button, or one of its controls. */
-const onOpenGroup = (event: Event): boolean => {
-  if (openGroup === null) return false
-  const path = event.composedPath()
-  return [openGroup, ...openMembers()].some((id) => {
+/**
+ * Closes the open group and the overflow menu, except where they hold what was pressed: a control
+ * in the group, the group's button in the menu, or a popup one of their controls opened. Returns
+ * whether it closed a group.
+ */
+const closeOthers = (path: readonly EventTarget[]): boolean => {
+  const popup = path.some((node) => node instanceof Element && node.matches('dialog, [popover]'))
+  if (popup && topLayer() === 'popup') return false
+  const pressed = (id: string): boolean => {
     const item = liveItem(id)
     const el = item === undefined ? null : element(item)
     return el !== null && path.includes(el)
-  })
+  }
+  const inGroup = openGroup !== null && [openGroup, ...openMembers()].some(pressed)
+  const menu = openDock === null ? [] : (geometry?.docks[openDock].overflow ?? [])
+  // The overlay draws the menus' own buttons, which open and close them.
+  const onMenuButton = host !== null && path.includes(host)
+  const inMenu = menu.some((id) => pressed(id) || (inGroup && id === openGroup))
+  const closed = openGroup !== null && !inGroup
+  if (!closed && (openDock === null || onMenuButton || inMenu)) return false
+  if (closed) openGroup = null
+  if (!onMenuButton && !inMenu) openDock = null
+  schedule()
+  return closed
 }
 
 const PRESS_EVENTS = [
@@ -1979,41 +1995,25 @@ const PRESS_EVENTS = [
   'touchend',
   'click',
 ] as const
-/** The press under way: what was on top as it began, and whether it only closes a group. */
-let press: { readonly top: ReturnType<typeof topLayer>; readonly closing: boolean } = {
-  top: null,
-  closing: false,
-}
+/** Whether the press under way closed a group, on the map, and does nothing else there. */
+let closingPress = false
 
 /**
- * Outside edit layout, a press off the `topLayer` closes that one. For a group on the map, that's
- * all it does, so it never paints, opens a pixel or moves the map; on another control it still does
- * its own job. The overflow menu closes after the click has done its job, unless that opened a group
- * in the menu.
+ * Outside edit layout, a press closes what it lands outside of. When that's a group and the press is
+ * on the map, that's all it does, so it never paints, opens a pixel or moves the map; on another
+ * control it still does its own job.
  */
 const onPress = (event: Event): void => {
   const path = event.composedPath()
-  if (event.type === 'pointerdown') {
-    press = { top: draft === null ? topLayer() : null, closing: false }
-    if (press.top !== 'group' || onOpenGroup(event)) return
-    openGroup = null
-    schedule()
-    const onMap = path.some((node) => node instanceof Element && node.id === 'map')
-    press = { top: 'group', closing: onMap }
-  }
   // A click with no detail came from the keyboard, with no press before it.
   const typed = event.type === 'click' && (event as MouseEvent).detail === 0
-  if (event.type === 'click' && draft === null && (typed ? topLayer() : press.top) === 'overflow') {
-    const onButton = [...groups.values()].some(({ item }) => {
-      const button = element(item)
-      return button !== null && path.includes(button)
-    })
-    if (host !== null && !path.includes(host) && !onButton) {
-      openDock = null
-      schedule()
-    }
+  if (event.type === 'pointerdown') closingPress = false
+  if (draft === null && (event.type === 'pointerdown' || typed)) {
+    const closed = closeOthers(path)
+    if (!typed)
+      closingPress = closed && path.some((node) => node instanceof Element && node.id === 'map')
   }
-  if (!press.closing || typed) return
+  if (!closingPress || typed) return
   event.stopImmediatePropagation()
   if (event.cancelable) event.preventDefault()
 }
