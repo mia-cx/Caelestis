@@ -7,10 +7,16 @@ import {
 import { type EditLayoutIntent, registerCaelestisUi } from '@caelestis/ui/elements'
 import { installLayout, openEditLayout } from '../src/ui/layout.js'
 import { DEFAULT_LAYOUT } from '../src/ui/layout-items.js'
-import { togglePanel } from '../src/ui/panel.js'
+import { installPanel, togglePanel } from '../src/ui/panel.js'
 
 type BrowserInput =
-  | { readonly screen: { readonly height?: number; readonly touch?: boolean } }
+  | {
+      readonly screen: {
+        readonly width?: number
+        readonly height?: number
+        readonly touch?: boolean
+      }
+    }
   | { readonly wheel: { readonly x: number; readonly y: number; readonly deltaY: number } }
   | { readonly touch: readonly { readonly x: number; readonly y: number }[] }
   | {
@@ -257,4 +263,52 @@ export const runRailDropContract = async () => {
   return { clicks }
 }
 
-Object.assign(window, { runRailScrollContracts, runRailDropContract })
+/**
+ * Browser contract: on a phone, edit layout leaves only the panel's rail on screen, clear of every
+ * dock, a finger carries a control off it, and the panel fills the screen again after.
+ */
+export const runPhoneRailContract = async () => {
+  await browserInput({ screen: { width: 390, height: 844, touch: true } })
+  registerCaelestisUi()
+  installPanel()
+  installLayout()
+  togglePanel()
+  await settle()
+  openEditLayout()
+  await settle()
+  const panel = document.getElementById('caelestis-panel')
+  const editor = document.querySelector('caelestis-edit-layout')
+  const borders = document.getElementById('caelestis-tile-borders-mode')
+  if (panel === null || editor === null || borders === null)
+    throw new Error('Phone rail: nothing to arrange')
+  const box = panel.getBoundingClientRect()
+  const covered = editor.model.zones.filter(
+    ({ dock, rect }) =>
+      dock !== 'rail' &&
+      rect.x < box.right &&
+      rect.x + rect.w > box.left &&
+      rect.y < box.bottom &&
+      rect.y + rect.h > box.top,
+  )
+  if (box.width === 0 || covered.length > 0)
+    throw new Error(`Phone rail: the panel covers ${covered.map(({ dock }) => dock)}`)
+  const from = center(borders)
+  const to = { x: 28, y: 300 }
+  await browserInput({
+    touch: Array.from({ length: 9 }, (_, step) => ({
+      x: from.x + ((to.x - from.x) * step) / 8,
+      y: from.y + ((to.y - from.y) * step) / 8,
+    })),
+  })
+  await settle()
+  if (borders.parentElement === panel) throw new Error('Phone rail: a finger left it on the rail')
+  editor.dispatchEvent(
+    new CustomEvent('caelestis-edit-layout-intent', { detail: { type: 'done' } }),
+  )
+  await settle()
+  const { width } = panel.getBoundingClientRect()
+  await browserInput({ screen: {} })
+  return { width }
+}
+
+Object.assign(window, { runRailScrollContracts, runRailDropContract, runPhoneRailContract })

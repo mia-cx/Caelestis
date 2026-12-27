@@ -54,10 +54,11 @@ socket.addEventListener('message', ({ data }) => {
     const { id, input } = JSON.parse(response.params.payload)
     void (async () => {
       if (input.screen) {
-        // A screen `height` tall, with touch input, until the contract asks for the default back.
-        const { height, touch } = input.screen
+        // A screen this size, with touch input, until the contract asks for the default back.
+        const { width, height, touch } = input.screen
         await call('Emulation.setDeviceMetricsOverride', {
           ...SCREEN,
+          ...(width === undefined ? {} : { width }),
           ...(height === undefined ? {} : { height }),
         })
         await call('Emulation.setTouchEmulationEnabled', { enabled: touch === true })
@@ -260,6 +261,11 @@ try {
     'data:text/html,<!doctype html><title>rail drop</title>',
   )
   if (dropped?.clicks !== 1) throw new Error('rail drop contract returned an incomplete result')
+  const phone = await runContract(
+    'runPhoneRailContract()',
+    'data:text/html,<!doctype html><title>phone rail</title>',
+  )
+  if (phone?.width !== 390) throw new Error('phone rail contract returned an incomplete result')
 
   const page = 'data:text/html,<!doctype html><title>event layout</title>'
   const countdown = await runContract('runEventCountdownContract()', page)
