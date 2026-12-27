@@ -5,6 +5,7 @@
   import Choices from '../foundations/Choices.svelte'
   import Icon from '../foundations/Icon.svelte'
   import MenuStyles from '../foundations/MenuStyles.svelte'
+  import { selectFace } from '../foundations/select-face.js'
   import RailControl from '../rail/RailControl.svelte'
   import type { EditLayoutIntent, EditLayoutModel, EditLayoutSide } from './model.js'
 
@@ -251,12 +252,18 @@
     <section class="bar caelestis-menu" aria-label={m.layout_edit()} bind:this={bar}>
       {#if model.layouts !== undefined}
         {@const layouts = model.layouts}
+        {@const name = layouts.items.find((layout) => layout.id === layouts.active)?.name ?? ''}
         <h2>{m.layout_title()}</h2>
         <div class="layouts">
           <select
             class="caelestis-select"
             aria-label={m.layout_title()}
             value={layouts.active}
+            {@attach (select) => {
+              // The face copies the name when it's made, so a new name needs a new one.
+              void name
+              return selectFace(select)
+            }}
             onchange={(event) => onIntent({ type: 'layout-switch', id: event.currentTarget.value })}
           >
             {#each layouts.items as layout (layout.id)}<option value={layout.id}>{layout.name}</option>{/each}
@@ -270,7 +277,7 @@
           <!-- Keys never get past edit layout, so the name commits as it's typed. -->
           <input
             class="caelestis-field caelestis-field-look"
-            value={layouts.items.find((layout) => layout.id === layouts.active)?.name ?? ''}
+            value={name}
             oninput={(event) => onIntent({ type: 'layout-rename', name: event.currentTarget.value })}
           />
         </label>
