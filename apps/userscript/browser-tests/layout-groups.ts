@@ -1,4 +1,6 @@
+import type { LayoutDocument } from '@caelestis/shared'
 import { type EditLayoutIntent, registerCaelestisUi } from '@caelestis/ui/elements'
+import { setFeatureOn } from '../src/feature-switches.js'
 import { installLayout, openEditLayout } from '../src/ui/layout.js'
 
 type Point = { readonly x: number; readonly y: number }
@@ -73,9 +75,16 @@ const FRIENDS = 'caelestis-friends-mode'
 /** The first group a painter makes. */
 const NEW_GROUP = 'caelestis-group-g-1'
 
-/** Wplace's map, counting every press that reaches it, with Search in its dock. */
-const mountPage = () => {
-  const stored = new Map<string, string>()
+/** Wplace's map, counting every press that reaches it, with Search and Leaderboard in its dock. */
+const mountPage = (arranged: LayoutDocument['stages'][string] = {}) => {
+  const stored = new Map([
+    [
+      'caelestis.layout.a',
+      JSON.stringify({ version: 1, name: 'Groups', stages: { map: arranged } }),
+    ],
+    ['caelestis.layouts', JSON.stringify({ version: 1, ids: ['a'] })],
+    ['caelestis.local.active-layout', 'a'],
+  ])
   Object.assign(globalThis, {
     GM_getValue: (key: string) => stored.get(key) ?? null,
     GM_setValue: (key: string, value: string) => stored.set(key, value),
@@ -96,7 +105,8 @@ const mountPage = () => {
     map.addEventListener(type, () => presses.push(type))
   const stage = document.createElement('div')
   stage.className = 'disable-pinch-zoom'
-  stage.innerHTML = '<div class="dock"><button data-tooltip="Search">S</button></div>'
+  stage.innerHTML =
+    '<div class="dock"><button data-tooltip="Search">S</button><button data-tooltip="Leaderboard">L</button></div>'
   document.body.append(map, stage)
   const search = stage.querySelector('button') as HTMLElement
   let searches = 0
@@ -148,9 +158,6 @@ export const runOpenGroupContract = async () => {
   await settle()
   check('a press on the map left the group open', !MARKERS.some(onScreen))
   check(`closing on the map also pressed it: ${presses}`, presses.length === 0)
-  await browserInput({ x: 640, y: 700 })
-  check('the map takes no press after that', presses.includes('click'))
-
   let escapes = 0
   window.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') escapes++
@@ -164,6 +171,8 @@ export const runOpenGroupContract = async () => {
   check('Escape left the group open', !MARKERS.some(onScreen))
   check('Escape did not give focus back to the group', document.activeElement === group)
   check('closing the group let Escape through', escapes === 0)
+  await browserInput({ x: 640, y: 700 })
+  check('the map takes no press once the group is closed', presses.includes('click'))
   return { opened: MARKERS.length }
 }
 
@@ -225,4 +234,32 @@ export const runEditGroupContract = async () => {
   return { searches: searches() }
 }
 
-Object.assign(window, { runOpenGroupContract, runEditGroupContract })
+/**
+ * Browser contract: the keyboard goes into a group of Wplace's controls and back out, and a floating
+ * group with one control to show has it in the group's own spot.
+ */
+export const runGroupMembersContract = async () => {
+  const spot = { corner: 'tl' as const, dx: 200, dy: 200 }
+  const { search } = mountPage({
+    docks: { tr: [['g-1:w-search,w-leaderboard', 'w-search', 'w-leaderboard']] },
+    floating: { 'g-2:c-measure,c-friends': spot },
+  })
+  await settle()
+  const group = byId(NEW_GROUP)
+  button(group).focus()
+  await browserInput({ key: 'Enter' })
+  await settle()
+  check('Enter did not move focus to Search', document.activeElement === search)
+  await browserInput({ key: 'Escape' })
+  await settle()
+  check('Escape did not give focus back from Search', document.activeElement === group)
+
+  setFeatureOn('measure', false)
+  await settle()
+  const { x, y } = byId(FRIENDS).getBoundingClientRect()
+  setFeatureOn('measure', true)
+  check(`Friends alone is at ${x},${y}`, x === 200 && y === 200)
+  return { x }
+}
+
+Object.assign(window, { runOpenGroupContract, runEditGroupContract, runGroupMembersContract })

@@ -391,7 +391,9 @@ export const moveItem = <S extends string>(
   const group = home === null ? null : groupOfItem(home, id)
   const next: Record<S, StageLayout> = { ...layout }
   if (target.kind === 'group') {
-    if (target.with === id || isGroup(id)) return layout
+    // A control its owner places, like an event's, has no spot here for a group to take.
+    if (target.with === id || isGroup(id) || stageOfItem(layout, target.with) === null)
+      return layout
     // Within its own group, it only changes places.
     if (group !== null && group === target.with && target.index === undefined) return layout
     if (group !== null && group === target.with && home !== null) {

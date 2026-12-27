@@ -83,6 +83,7 @@ import {
   type LayoutItem,
   layoutItem,
   OWNER_PLACEMENT,
+  PROFILE_BUTTON,
   PROFILE_DROPDOWN,
   PROFILE_RING,
   type StageName,
@@ -371,8 +372,11 @@ const readGroups = (layout: StagedLayout): StagedLayout => {
     for (const [group, ids] of Object.entries(held)) {
       const members = showable(ids)
       const home = homeOf(layout, group)
-      if (members.length === 1 && draft === null) next[home] = ungroup(next[home], group)
-      else if (members.length > 0)
+      const [only] = members.length === 1 && draft === null ? members : []
+      if (only !== undefined) {
+        const held = { ...next[home].groups, [group]: [only.id] }
+        next[home] = ungroup({ ...next[home], groups: held }, group)
+      } else if (members.length > 0)
         read.set(group, { item: groupItem(group, members, pressGroup), members })
     }
   groups = read
@@ -391,8 +395,19 @@ const pressGroup = (group: string, event: MouseEvent): void => {
   render()
   if (openGroup === null || event.detail !== 0) return
   // A control back on the page draws its button a moment later.
-  requestAnimationFrame(() => document.querySelector<HTMLElement>(`#${OPEN_GROUP_ID} > *`)?.focus())
+  requestAnimationFrame(() => {
+    const [first] = memberElements()
+    // Profile's box isn't what takes focus; the button in it is.
+    const inner = first?.querySelector<HTMLElement>(PROFILE_BUTTON)
+    ;(inner ?? first)?.focus()
+  })
 }
+
+/** The open group's controls on the page, in its order. */
+const memberElements = (): HTMLElement[] =>
+  openGroup === null
+    ? []
+    : (groups.get(openGroup)?.members ?? []).flatMap((item) => element(item) ?? [])
 
 let onPage = new Set<string>()
 /** Each item's size before the layout scales it, read off the page. */
@@ -1354,8 +1369,9 @@ const groupChoices = (layout: StagedLayout, item: LayoutItem): EditLayoutModel['
   const rank = ({ id, owner }: LayoutItem) => (isGroup(id) ? 0 : owner === 'caelestis' ? 1 : 2)
   return liveItems()
     .filter((other) => {
-      const home = homeOf(layout, other.id)
+      const home = stageOfItem(layout, other.id)
       return (
+        home !== null &&
         other.id !== item.id &&
         onPage.has(other.id) &&
         canBeGrouped(other) &&
@@ -1919,7 +1935,8 @@ const onKey = (event: KeyboardEvent): void => {
 /** Closes the open group from the keyboard, giving its button any focus inside it. */
 const closeGroup = (): void => {
   const button = openGroup === null ? undefined : liveItem(openGroup)?.element?.()
-  if (document.getElementById(OPEN_GROUP_ID)?.contains(document.activeElement)) button?.focus()
+  const [host, inner] = [document.activeElement, focusedElement()]
+  if (memberElements().some((el) => el.contains(host) || el.contains(inner))) button?.focus()
   openGroup = null
   render()
 }
@@ -1965,7 +1982,8 @@ const pressOffGroup = (event: Event): void => {
     schedule()
     closingPress = event.composedPath().some((node) => node instanceof Element && node.id === 'map')
   }
-  if (!closingPress) return
+  // A click with no detail came from the keyboard, not from that press.
+  if (!closingPress || (event.type === 'click' && (event as MouseEvent).detail === 0)) return
   event.stopImmediatePropagation()
   if (event.cancelable) event.preventDefault()
 }

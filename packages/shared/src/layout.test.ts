@@ -287,6 +287,10 @@ describe('groups', () => {
     expect(group(made, 'g-1', 'a')).toEqual(made)
   })
 
+  it('never start on a control that has no place in the layout', () => {
+    expect(group(loose, 'a', 'album')).toEqual(loose)
+  })
+
   describe('a drop on a row', () => {
     // a to c are centred at y 28, 76 and 124; d comes from another corner.
     const row = layout({ tl: [['a', 'b', 'c']], br: [['d']] })
