@@ -146,9 +146,8 @@ const fillsScreen = (): boolean =>
  * map's docks, and there is no room beside it.
  */
 const railOnly = (): boolean => fillsScreen() && isEditingLayout()
-/** The rail with its own padding, and how far down it starts: past the top dock, which it hangs under. */
+/** The rail with its own padding. */
 const RAIL_ONLY_WIDTH = RAIL_BUTTON + 2 * EDGE
-const RAIL_ONLY_TOP = RAIL_BUTTON + 3 * EDGE
 
 const maximumPanelWidth = (): number =>
   fillsScreen()
@@ -206,8 +205,9 @@ const insetFromScreenEdge = (): number => {
 const placeWorldPanel = (panel: PanelHost): void => {
   const away = panelSide === 'right' ? 'left' : 'right'
   if (railOnly()) {
+    // Between the docks on both sides; the layout sets how far down, as that depends on the docks.
     const x = `calc(50% - ${RAIL_ONLY_WIDTH / 2}px)`
-    Object.assign(panel.style, { top: `${RAIL_ONLY_TOP}px`, bottom: 'auto', [panelSide]: x })
+    Object.assign(panel.style, { bottom: 'auto', [panelSide]: x })
     panel.style[away] = 'auto'
     panel.style.setProperty('--pane-inset', x)
     panel.style.setProperty('--panel-radius', 'var(--caelestis-radius)')
@@ -318,8 +318,11 @@ const panelModel = (width = panelWidthForViewport(getState().panelWidth)): Panel
   ...(currentView() === 'settings' && showsSettings() ? { settings: settingsModel() } : {}),
 })
 
+/** Whether the painter can see the world's templates, which `railOnly` leaves out. */
+const worldTreeOnScreen = (): boolean => panelSessions.isWorldTreeVisible() && !railOnly()
+
 const notifyWorldTreeVisible = (): void => {
-  if (panelSessions.isWorldTreeVisible()) acknowledgeVisibleAlarms()
+  if (worldTreeOnScreen()) acknowledgeVisibleAlarms()
 }
 
 const syncSettingsVisible = (): void =>
@@ -731,7 +734,7 @@ const selectAlliancePanelSurface = (active: ActiveAllianceSurface | null): void 
 
 /** Whether the open world tree presents this template after search, filters, and collapse. */
 const isWorldTemplatePresented = (server: ServerConnection, templateId: string): boolean =>
-  panelSessions.isWorldTreeVisible() && treeViewPresents(serverTemplateTreeKey(server, templateId))
+  worldTreeOnScreen() && treeViewPresents(serverTemplateTreeKey(server, templateId))
 
 /** The panel hides while the template studio is open, and comes back if it was open before. */
 let hiddenForStudio = false
@@ -783,6 +786,8 @@ export const installPanel = (): void => {
     panel.model = fillsScreen() ? panelModel() : panelModel(currentPanelWidth(panel))
     placeWorldPanel(panel)
     followPanel(0)
+    // On a phone, the templates are back on screen.
+    notifyWorldTreeVisible()
   })
   // The Painters drawer's claim button follows the editor opening and closing, not every drag step.
   let claimModeWasActive = isClaimModeActive()

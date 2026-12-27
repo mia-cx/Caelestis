@@ -33,6 +33,8 @@ export interface EditLayoutModel {
     readonly open: boolean
   }[]
   /** The rest is for edit layout only. */
+  /** The bar stays below this: the panel's rail, which shares the middle of a phone's screen with it. */
+  readonly barFrom?: number
   readonly items: readonly EditLayoutItem[]
   /** Every dock on screen, the panel's rail included while the panel is open, and the open group. */
   readonly zones: readonly {

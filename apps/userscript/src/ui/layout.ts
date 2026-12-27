@@ -921,6 +921,37 @@ const railView = (): LayoutRect | null => {
   return view == null ? null : rectOf(view)
 }
 
+/** How tall edit layout's bar draws, whatever it has to scroll: more hidden items, more rows. */
+const editBarHeight = (): number => {
+  const bar = host?.shadowRoot?.querySelector<HTMLElement>('.bar')
+  return bar == null ? 0 : bar.scrollHeight + bar.offsetHeight - bar.clientHeight
+}
+
+/** The panel while only its rail shows, as on a phone in edit layout. */
+const phoneRail = (): HTMLElement | null => {
+  const panel = document.getElementById(PANEL_ID) as CaelestisElement<'caelestis-panel'> | null
+  return panel?.model?.railOnly === true ? panel : null
+}
+
+/**
+ * Puts the phone's rail in the middle of the screen, past where the top dock takes a drop, with the
+ * room that leaves above the bar and the docks at the bottom. Its own reach stays clear of the top
+ * dock's. The bar draws after this and may change height, so the next frame looks again.
+ */
+const placePhoneRail = (docks: StageGeometry['docks']): void => {
+  const panel = phoneRail()
+  if (panel === null) return
+  const top = docks.t.zone.y + docks.t.zone.h + DOCK_REACH
+  const bar = editBarHeight()
+  const bottom = Math.min(docks.b.zone.y, docks.bl.zone.y, docks.br.zone.y)
+  const room = Math.max(0, bottom - bar - 2 * EDGE - top)
+  panel.style.top = `${top}px`
+  panel.style.setProperty('--rail-room', `${room}px`)
+  requestAnimationFrame(() => {
+    if (editBarHeight() !== bar) schedule()
+  })
+}
+
 /** How many pixels a wheel line moves, for wheels that count in lines rather than pixels. */
 const WHEEL_LINE_PX = 16
 
@@ -1447,6 +1478,7 @@ const modelFor = (
   const menu = openMenu()
   const covered = (rect: LayoutRect): boolean => menu !== null && overlaps(rect, menu)
   const railScrolls = scrollingRail() !== null
+  const rail = phoneRail()?.getBoundingClientRect()
   const inGroup = target?.kind === 'group' && target.index !== undefined
   const zone = (dock: StageDockId | 'group', rect: LayoutRect | null) =>
     rect === null || ((dock === 'group' || !isMenuDock(dock)) && covered(rect))
@@ -1461,6 +1493,7 @@ const modelFor = (
   return {
     ...empty,
     editing: true,
+    ...(rail === undefined ? {} : { barFrom: rail.bottom + EDGE }),
     // The open group's controls draw over what's behind them, so they're the first to take a press.
     items: [
       ...liveItems().filter(({ id }) => lastGroup?.rects.has(id)),
@@ -1574,6 +1607,8 @@ const render = (): void => {
       shown = asDrawn(chosen, placed)
     }
   }
+  // It holds still while an item is carried, so a drop lands where the painter aimed.
+  if (drag === null) placePhoneRail(placed.docks)
   const rects = new Map(placed.rects)
   const overflowing = openDock === null ? undefined : placed.docks[openDock]
   if (

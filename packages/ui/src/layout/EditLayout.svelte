@@ -200,21 +200,25 @@
     if (overflowMenu !== undefined && model.overflowMenu !== undefined)
       placeBeside(overflowMenu, model.overflowMenu.anchor, model.overflowMenu.side)
   })
-  // The bar sits in the middle, and steps past an open group it would cover, as one is on a phone.
+  // The bar sits in the middle, below the panel's rail on a phone, and steps past an open group it
+  // would cover, as one is there. Where the screen ends before it does, it scrolls.
   $effect(() => {
     // Null once edit layout has closed and taken it away.
     if (bar == null) return
+    bar.style.maxHeight = ''
     const { offsetWidth: width, offsetHeight: height } = bar
     const x = (window.innerWidth - width) / 2
-    const y = (window.innerHeight - height) / 2
+    const from = model.barFrom ?? 0
+    const middle = Math.max(from, (window.innerHeight - height) / 2)
     const group = model.zones.find((zone) => zone.dock === 'group')?.rect
     const covers =
       group !== undefined &&
-      group.x < x + width && group.x + group.w > x && group.y < y + height && group.y + group.h > y
-    const below = covers ? group.y + group.h + POPOVER_GAP : 0
-    const above = covers ? group.y - POPOVER_GAP - height : 0
-    bar.style.top = covers ? `${below + height <= window.innerHeight ? below : above}px` : ''
-    bar.style.translate = covers ? '-50% 0' : ''
+      group.x < x + width && group.x + group.w > x && group.y < middle + height && group.y + group.h > middle
+    const below = covers ? group.y + group.h + POPOVER_GAP : middle
+    const above = covers ? group.y - POPOVER_GAP - height : middle
+    const top = below + height > window.innerHeight && above >= from ? above : below
+    bar.style.top = `${top}px`
+    bar.style.maxHeight = `${window.innerHeight - top - POPOVER_GAP}px`
   })
 </script>
 
@@ -362,7 +366,7 @@
   .handle.grouping { outline: 3px solid var(--caelestis-primary); outline-offset: 3px; background: color-mix(in oklab, var(--caelestis-primary) 35%, transparent); }
   .handle.selected, .handle:focus-visible { outline: 3px solid var(--caelestis-primary); outline-offset: 3px; }
 
-  .bar { position: absolute; inset-block-start: 50%; inset-inline-start: 50%; translate: -50% -50%; display: flex; flex-direction: column; gap: 0.5rem; /* On a phone, clear of the docks on both sides. */ inline-size: min(22rem, max(100% - 7.5rem, 15rem)); padding: 0.75rem; box-shadow: var(--caelestis-popover-shadow); }
+  .bar { position: absolute; inset-inline-start: 50%; translate: -50% 0; box-sizing: border-box; overflow-y: auto; touch-action: pan-y; display: flex; flex-direction: column; gap: 0.5rem; /* On a phone, clear of the docks on both sides. */ inline-size: min(22rem, max(100% - 7.5rem, 15rem)); padding: 0.75rem; box-shadow: var(--caelestis-popover-shadow); }
   h2 { margin: 0; font: 600 0.75rem/1 var(--caelestis-font); color: var(--caelestis-muted-text); }
   .layouts { display: flex; gap: 0.25rem; align-items: center; }
   .layouts select { flex: 1; min-inline-size: 0; }

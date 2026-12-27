@@ -263,12 +263,40 @@ export const runRailDropContract = async () => {
   return { clicks }
 }
 
+/** The toggles a phone's rail holds here: the first alone, or all six, which it has to scroll. */
+const PHONE_RAIL = [
+  ['c-tile-borders', 'caelestis-tile-borders-mode'],
+  ['c-measure', 'caelestis-measure-mode'],
+  ['c-friends', 'caelestis-friends-mode'],
+  ['c-target', 'caelestis-target-mode'],
+  ['c-overflow', 'caelestis-overflow-mode'],
+  ['c-markers', 'caelestis-mismatch-mode'],
+] as const
+
 /**
- * Browser contract: on a phone, edit layout leaves only the panel's rail on screen, clear of every
- * dock, a finger carries a control off it, and the panel fills the screen again after.
+ * Browser contract: on a phone, edit layout leaves only the panel's rail on screen, clear of the bar
+ * and of every dock's drop area. A finger reaches every control on it, carries one off and back, and the
+ * panel fills the screen again after.
  */
-export const runPhoneRailContract = async () => {
-  await browserInput({ screen: { width: 390, height: 844, touch: true } })
+export const runPhoneRailContract = async (width: number, height: number, count: number) => {
+  const fail = (what: string): never => {
+    throw new Error(`Phone rail, ${count} on ${width} x ${height}: ${what}`)
+  }
+  const held = PHONE_RAIL.slice(0, count)
+  const away = ['c-painted-art', ...PHONE_RAIL.slice(count).map(([id]) => id)]
+  const stages = { panel: { docks: { rail: [held.map(([id]) => id)] }, hidden: away } }
+  const stored = new Map([
+    ['caelestis.layout.a', JSON.stringify({ version: 1, name: 'Phone', stages })],
+    ['caelestis.layouts', JSON.stringify({ version: 1, ids: ['a'] })],
+    ['caelestis.local.active-layout', 'a'],
+  ])
+  Object.assign(globalThis, {
+    GM_getValue: (key: string) => stored.get(key) ?? null,
+    GM_setValue: (key: string, value: string) => stored.set(key, value),
+    GM_deleteValue: (key: string) => stored.delete(key),
+    GM_listValues: () => [...stored.keys()],
+  })
+  await browserInput({ screen: { width, height, touch: true } })
   registerCaelestisUi()
   installPanel()
   installLayout()
@@ -276,39 +304,67 @@ export const runPhoneRailContract = async () => {
   await settle()
   openEditLayout()
   await settle()
-  const panel = document.getElementById('caelestis-panel')
-  const editor = document.querySelector('caelestis-edit-layout')
-  const borders = document.getElementById('caelestis-tile-borders-mode')
-  if (panel === null || editor === null || borders === null)
-    throw new Error('Phone rail: nothing to arrange')
+  const panel = document.getElementById('caelestis-panel') ?? fail('no panel')
+  const editor = document.querySelector('caelestis-edit-layout') ?? fail('no editor')
+  const bar = editor.shadowRoot?.querySelector('.bar') ?? fail('no bar')
+  const rail = panel.shadowRoot?.querySelector('nav') ?? fail('no rail')
+
   const box = panel.getBoundingClientRect()
+  const barBox = bar.getBoundingClientRect()
+  if (barBox.top < box.bottom) fail('the bar covers the rail')
+  if (barBox.bottom > height) fail('the bar runs off the screen')
+  // A drop within 24px of the rail lands on it. A dock's outline shows 4px past its drop area.
+  const reach = 24 - 4
   const covered = editor.model.zones.filter(
     ({ dock, rect }) =>
       dock !== 'rail' &&
       rect.x < box.right &&
       rect.x + rect.w > box.left &&
-      rect.y < box.bottom &&
-      rect.y + rect.h > box.top,
+      rect.y < box.bottom + reach &&
+      rect.y + rect.h > box.top - reach + 1,
   )
-  if (box.width === 0 || covered.length > 0)
-    throw new Error(`Phone rail: the panel covers ${covered.map(({ dock }) => dock)}`)
-  const from = center(borders)
-  const to = { x: 28, y: 300 }
+  if (covered.length > 0) fail(`it takes drops meant for ${covered.map(({ dock }) => dock)}`)
+
+  const last = document.getElementById(held.at(-1)?.[1] ?? '') ?? fail('nothing on the rail')
+  const hit = () => {
+    const at = center(last)
+    return document.elementFromPoint(at.x, at.y) === last
+  }
+  for (let swipes = 0; swipes < 12 && !hit(); swipes++) {
+    const at = center(rail)
+    await browserInput({ touch: swipe({ x: at.x, y: at.y + 20 }, -40) })
+    await settle()
+  }
+  if (!hit()) fail('a finger can not reach its last control')
+  const from = center(last)
+  const to = { x: 28, y: Math.round(height / 2) - 70 }
   await browserInput({
     touch: Array.from({ length: 9 }, (_, step) => ({
       x: from.x + ((to.x - from.x) * step) / 8,
-      y: from.y + ((to.y - from.y) * step) / 8,
+      y: from.y + ((to.y - from.y) * step * step) / 64,
     })),
   })
   await settle()
-  if (borders.parentElement === panel) throw new Error('Phone rail: a finger left it on the rail')
+  if (last.parentElement === panel) fail('a finger did not carry its last control off')
+  // Back on, which with one control is onto an empty rail.
+  const out = center(last)
+  // Below the ones still there, since the middle of one would group with it.
+  const back = { x: center(rail).x, y: rail.getBoundingClientRect().bottom - 9 }
+  await browserInput({
+    touch: Array.from({ length: 9 }, (_, step) => ({
+      x: out.x + ((back.x - out.x) * step) / 8,
+      y: out.y + ((back.y - out.y) * step) / 8,
+    })),
+  })
+  await settle()
+  if (last.parentElement !== panel) fail('a finger did not put it back')
   editor.dispatchEvent(
     new CustomEvent('caelestis-edit-layout-intent', { detail: { type: 'done' } }),
   )
   await settle()
-  const { width } = panel.getBoundingClientRect()
+  const filled = panel.getBoundingClientRect().width
   await browserInput({ screen: {} })
-  return { width }
+  return { filled }
 }
 
 Object.assign(window, { runRailScrollContracts, runRailDropContract, runPhoneRailContract })

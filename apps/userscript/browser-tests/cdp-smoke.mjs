@@ -261,11 +261,19 @@ try {
     'data:text/html,<!doctype html><title>rail drop</title>',
   )
   if (dropped?.clicks !== 1) throw new Error('rail drop contract returned an incomplete result')
-  const phone = await runContract(
-    'runPhoneRailContract()',
-    'data:text/html,<!doctype html><title>phone rail</title>',
-  )
-  if (phone?.width !== 390) throw new Error('phone rail contract returned an incomplete result')
+  for (const [width, height] of [
+    [390, 844],
+    [360, 640],
+    [320, 568],
+  ])
+    for (const count of [1, 6]) {
+      const phone = await runContract(
+        `runPhoneRailContract(${width}, ${height}, ${count})`,
+        'data:text/html,<!doctype html><title>phone rail</title>',
+      )
+      if (phone?.filled !== width)
+        throw new Error('phone rail contract returned an incomplete result')
+    }
 
   const page = 'data:text/html,<!doctype html><title>event layout</title>'
   const countdown = await runContract('runEventCountdownContract()', page)
