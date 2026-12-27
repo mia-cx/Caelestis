@@ -1075,6 +1075,8 @@ const openGroupTarget = (id: string, pointer: Point): DropTarget | null => {
   const zone = groupZone()
   if (zone === null || lastGroup === null || openGroup === null) return null
   if (isGroup(id) || !canGroup(id) || distanceTo(zone, pointer) > ZONE_MARGIN) return null
+  // What can't sit on the panel's rail can't sit in a group there either.
+  if (onRail(current(), openGroup) && liveItem(id)?.fitsRail === false) return null
   const others = [...lastGroup.rects].filter(([each]) => each !== id)
   // The group's own list may hold controls that aren't on screen now.
   const index = lineIndex(
