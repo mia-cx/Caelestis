@@ -75,7 +75,7 @@
     "svelte": "^5.61.0"
   },
   "devDependencies": {
-    "@sveltejs/package": "^3.0.3",
+    "@sveltejs/package": "^4.0.1",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@typescript/native": "npm:typescript@^7.0.2",
     "ditherette": "1.0.3",
