@@ -59,7 +59,7 @@ The privacy policy lists every service that receives data, and the Caelestis pro
 
 ## The code and permissions
 
-- All the source code is public on [GitHub](https://github.com/mia-cx/Caelestis) under the [MCX License](https://github.com/mia-cx/Caelestis/blob/main/LICENSE), based on the Mozilla Public License 2.0.
+- All the source code is public on [GitHub](https://github.com/mia-cx/Caelestis) under the [Mozilla Public License 2.0](https://github.com/mia-cx/Caelestis/blob/main/LICENSE).
 - Grab the extension from the Chrome Web Store or Firefox Add-ons, or get the userscript from [GitHub releases](https://github.com/mia-cx/Caelestis/releases).
 - The extension only asks for two permissions: storage (for your settings and server tokens, which the Wplace page can't read) and access to wplace.live (to draw templates over the map and compare them with Wplace's tiles). It doesn't run on any other site.
 - On Firefox, the extension also declares what data it can send: your Wplace ID and name, server tokens, your painting activity, and map tiles, and all of that only goes to servers you connect.
