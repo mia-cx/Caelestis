@@ -64,7 +64,7 @@ const metadata = `// ==UserScript==
 // @description  Shared pixel-art templates for wplace.live, overlaid from one or more alliance servers
 // @author       mia-riezebos
 // @copyright    2026, Mia Riezebos (https://mia.cx)
-// @license      ${REPOSITORY_URL}/blob/main/LICENSE
+// @license      MPL-2.0
 // @compatible   chrome Tampermonkey, Violentmonkey, or another userscript manager
 // @compatible   firefox Tampermonkey, Violentmonkey, or another userscript manager
 // @compatible   edge Tampermonkey, Violentmonkey, or another userscript manager

@@ -19,4 +19,4 @@ I'm [Mia](https://mia.cx), and I build Caelestis with the people who send change
 
 [The docs](/docs/) walk you through installing Caelestis, placing templates, painting together and running your own server. Painters ask questions and report bugs in [the Discord server](https://discord.gg/b7gQFHhQkk).
 
-You can read [the source on GitHub](https://github.com/mia-cx/Caelestis). It's under the MCX License, which is based on the Mozilla Public License 2.0.
+You can read [the source on GitHub](https://github.com/mia-cx/Caelestis). It's under the Mozilla Public License 2.0.

@@ -149,7 +149,7 @@ No, on Chrome and Edge.
 
 ### License
 
-AMO only. Choose a custom license, named `MCX License`, and paste the text of `LICENSE`.
+AMO only. Choose Mozilla Public License 2.0.
 
 ## Privacy
 

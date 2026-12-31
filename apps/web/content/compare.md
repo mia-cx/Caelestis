@@ -110,7 +110,7 @@ Pick by the thing you want that Wplace's own overlays don't do:
 
 <ol start="31">
 <li id="note-31">MPL-2.0.</li>
-<li id="note-32">MCX License, based on MPL-2.0.</li>
+<li id="note-32">MPL-2.0.</li>
 <li id="note-33">Greasy Fork lists MIT.</li>
 <li id="note-34">Overlay changes in v1.7.22 and v1.7.23, released after 1 November 2026.</li>
 <li id="note-35">0.96.0 on 1 December 2026.</li>

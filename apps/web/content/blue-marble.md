@@ -53,7 +53,7 @@ Your Blue Marble colour filter choices, which templates were enabled, and its se
 | Pick a template colour | :yes: Wplace's eyedropper | :yes: Wplace's picker or middle-click |
 | Pixels left to paint | :unknown: Not in its README | :yes: Markers and counts per colour |
 | Paint with an alliance | :unknown: Not in its README | :yes: On a [Caelestis server](/docs/start-here/connect-to-a-server/) |
-| Licence | Mozilla Public License 2.0 | MCX License, based on MPL 2.0 |
+| Licence | Mozilla Public License 2.0 | Mozilla Public License 2.0 |
 
 Sources: [Blue Marble's README](https://github.com/SwingTheVine/Wplace-BlueMarble/blob/main/docs/README.md), [the commit that marks it unmaintained](https://github.com/SwingTheVine/Wplace-BlueMarble/commit/a9e1e8a6), [its template storage and download code](https://github.com/SwingTheVine/Wplace-BlueMarble/blob/main/src/templateManager.js). Checked on 6 December 2026.
 
