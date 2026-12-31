@@ -7,3 +7,8 @@ main = ".svelte-kit/cloudflare/_worker.js"
 [assets]
 directory = ".svelte-kit/cloudflare"
 binding = "ASSETS"
+
+# What `vite dev` simulates locally; deploys bind wrangler.toml's namespaces.
+[[kv_namespaces]]
+binding = "PUSH"
+id = "local"
