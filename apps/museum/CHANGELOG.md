@@ -1,5 +1,11 @@
 # @caelestis/wplace-museum
 
+## 0.9.0
+
+### Minor Changes
+
+- 7ebf231: Plan how often the archiver checks an area between two times: a watch begins and ends by itself, and its tiles then go back to their own pace.
+
 ## 0.8.1
 
 ### Patch Changes
