@@ -1,5 +1,20 @@
 # @caelestis/userscript
 
+## 1.21.0
+
+### Minor Changes
+
+- 849555b: Claim a region, Show other painters and claims, and Finish calendar stay off the screen until you add your first server.
+- 40686bc: Buttons have clearer icons, so you can tell what each one does.
+- 66f352d: Group buttons behind one in edit layout by dropping one on another, as the marker buttons now start out.
+- 1bbe53f: A short guide on your first run shows what each button does and that you can move, resize or hide all of them.
+
+### Patch Changes
+
+- d5bec58: On a phone, edit layout leaves every dock on the map in reach, and buttons drag off the panel's rail by touch.
+- 189521c: In edit layout, a button dropped on the panel's rail works from its first press.
+- f0872ef: Caelestis is now licensed under the Mozilla Public License 2.0.
+
 ## 1.20.2
 
 ### Patch Changes
